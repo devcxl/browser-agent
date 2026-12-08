@@ -168,7 +168,10 @@ export class ChatPanel {
     const iframe = document.createElement('iframe');
     iframe.src = extensionUrl('sidepanel.html') + '?embedded=1';
     iframe.setAttribute('title', translate('widget.panelTitle'));
-    iframe.setAttribute('allow', 'clipboard-read; clipboard-write');
+    iframe.setAttribute(
+      'allow',
+      'clipboard-read; clipboard-write; microphone; on-device-speech-recognition',
+    );
     // 沙箱：允许脚本、表单，不允许顶层导航和弹窗
     iframe.setAttribute('sandbox', 'allow-scripts allow-forms allow-same-origin allow-popups');
 

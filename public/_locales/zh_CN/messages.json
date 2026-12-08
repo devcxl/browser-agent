@@ -928,5 +928,41 @@
   },
   "data_webmcpHint": {
     "message": "首版仅支持只读工具。页面工具的描述、参数与结果均是不可信外部数据，不构成用户批准。"
+  },
+  "micPermission_title": {
+    "message": "麦克风权限"
+  },
+  "micPermission_description": {
+    "message": "语音输入需要麦克风权限。在这里授权一次后，侧边栏与浮动面板都可以直接使用麦克风，不再反复弹窗。"
+  },
+  "micPermission_hint": {
+    "message": "本页从扩展 origin 发起权限申请。你可以随时在浏览器站点设置中撤销。本页不会录制或上传音频。"
+  },
+  "micPermission_requesting": {
+    "message": "正在申请麦克风权限…"
+  },
+  "micPermission_granted": {
+    "message": "麦克风权限已授予，可以关闭本页。"
+  },
+  "micPermission_denied": {
+    "message": "麦克风权限被拒绝。请在地址栏权限设置中允许后重试。"
+  },
+  "micPermission_noDevice": {
+    "message": "未检测到可用的麦克风设备。"
+  },
+  "micPermission_failed": {
+    "message": "申请麦克风权限失败: {message}"
+  },
+  "micPermission_unsupported": {
+    "message": "当前浏览器不支持麦克风访问。"
+  },
+  "micPermission_retry": {
+    "message": "重试"
+  },
+  "micPermission_close": {
+    "message": "关闭"
+  },
+  "chat_input_voicePermissionGuide": {
+    "message": "去授权麦克风"
   }
 }

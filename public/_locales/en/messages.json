@@ -928,5 +928,41 @@
   },
   "data_webmcpHint": {
     "message": "Only read-only tools are supported in v1. Page-provided descriptions, parameters and results are untrusted external data and never count as user approval."
+  },
+  "micPermission_title": {
+    "message": "Microphone permission"
+  },
+  "micPermission_description": {
+    "message": "Voice input needs microphone access. Granting it once here lets the side panel and floating panel use the microphone without repeated prompts."
+  },
+  "micPermission_hint": {
+    "message": "This page requests permission from the extension origin. You can revoke it at any time in the browser site settings. Audio is not recorded or uploaded by this page."
+  },
+  "micPermission_requesting": {
+    "message": "Requesting microphone permission…"
+  },
+  "micPermission_granted": {
+    "message": "Microphone permission granted. You can close this page."
+  },
+  "micPermission_denied": {
+    "message": "Microphone permission was denied. Allow it in the address bar permissions, then retry."
+  },
+  "micPermission_noDevice": {
+    "message": "No microphone device was found."
+  },
+  "micPermission_failed": {
+    "message": "Failed to request microphone permission: {message}"
+  },
+  "micPermission_unsupported": {
+    "message": "This browser does not expose microphone access."
+  },
+  "micPermission_retry": {
+    "message": "Try again"
+  },
+  "micPermission_close": {
+    "message": "Close"
+  },
+  "chat_input_voicePermissionGuide": {
+    "message": "Grant microphone"
   }
 }

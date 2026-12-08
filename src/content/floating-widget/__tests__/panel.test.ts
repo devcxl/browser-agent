@@ -258,6 +258,8 @@ describe('ChatPanel', () => {
       expect(iframe.getAttribute('title')).toBe('AI 助手');
       expect(iframe.getAttribute('sandbox')).toContain('allow-scripts');
       expect(iframe.getAttribute('allow')).toContain('clipboard-read');
+      expect(iframe.getAttribute('allow')).toContain('microphone');
+      expect(iframe.getAttribute('allow')).toContain('on-device-speech-recognition');
     });
 
     it('iframe 填满容器样式（width/height/border）', () => {

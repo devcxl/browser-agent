@@ -14,6 +14,10 @@ beforeEach(() => {
 });
 
 const mockUseVoiceInput = vi.fn();
+const mockOpenMicPermissionPage = vi.hoisted(() => vi.fn().mockResolvedValue(1));
+vi.mock('@/shared/mic-permission', () => ({
+  openMicPermissionPage: () => mockOpenMicPermissionPage(),
+}));
 vi.mock('../hooks/useVoiceInput', () => ({
   useVoiceInput: (options: {
     providers: ProviderConfig[];
@@ -436,6 +440,30 @@ describe('MessageInput', () => {
     expect(alert.textContent).toContain('转写失败：网络错误');
     await userEvent.click(within(alert).getByRole('button', { name: '关闭' }));
     expect(clearError).toHaveBeenCalledOnce();
+  });
+
+  it('麦克风权限被拒时提供权限引导入口', async () => {
+    mockOpenMicPermissionPage.mockClear();
+    mockUseVoiceInput.mockReturnValue({
+      ...defaultMock(),
+      voiceState: 'error',
+      errorMessage: '麦克风权限被拒绝',
+      micPermissionRequired: true,
+      clearError: vi.fn(),
+    });
+
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
+    );
+
+    await userEvent.click(screen.getByTestId('voice-permission-guide'));
+    expect(mockOpenMicPermissionPage).toHaveBeenCalledOnce();
   });
 
   it('录音中点击发送按钮仍可正常发送', async () => {

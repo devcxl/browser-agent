@@ -210,6 +210,7 @@ describe('useVoiceInput', () => {
     });
     expect(result.current.voiceState).toBe('error');
     expect(result.current.errorMessage).toContain('麦克风权限被拒绝');
+    expect(result.current.micPermissionRequired).toBe(true);
   });
 
   it('startRecording 无设备 → error', async () => {
@@ -225,6 +226,7 @@ describe('useVoiceInput', () => {
     });
     expect(result.current.voiceState).toBe('error');
     expect(result.current.errorMessage).toContain('未检测到麦克风设备');
+    expect(result.current.micPermissionRequired).toBe(false);
   });
 
   it('startRecording 其他错误 → error', async () => {
