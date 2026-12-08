@@ -109,6 +109,34 @@ describe('全量快照：providers 与 Jev 设置不进备份、导入忽略旧�
     expect(getMock.mock.calls.some(([key]) => key === 'jevSettings')).toBe(false);
   });
 
+  it('导出快照不包含 ASR 设置，导入旧备份忽略 asrSettings', async () => {
+    storeMock.get.mockImplementation((async (key: string) => {
+      if (key === 'asrSettings') {
+        return { defaultEngine: 'provider', providers: [{ id: 'a1', apiKey: 'asr-secret' }] };
+      }
+      return undefined;
+    }) as never);
+
+    const text = await captureExport();
+    const snapshot = JSON.parse(text);
+    expect(snapshot.settings).not.toHaveProperty('asrSettings');
+    expect(text).not.toContain('asr-secret');
+    expect(getMock.mock.calls.some(([key]) => key === 'asrSettings')).toBe(false);
+
+    const raw = JSON.stringify({
+      format: 'browser-agent-snapshot',
+      version: 1,
+      exportedAt: 0,
+      conversations: [],
+      settings: {
+        asrSettings: { defaultEngine: 'provider', providers: [{ apiKey: 'asr-secret' }] },
+      },
+    });
+    const result = await importFullSnapshot(raw);
+    expect(result.settingsKeys).not.toContain('asrSettings');
+    expect(setMock.mock.calls.some(([key]) => key === 'asrSettings')).toBe(false);
+  });
+
   it('导出快照保留会话摘要格式版本', async () => {
     dbMock.listConversationsByUpdatedAt.mockResolvedValue([
       {

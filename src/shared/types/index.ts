@@ -98,6 +98,14 @@ export type {
 } from './conversation';
 
 export type {
+  AsrEngine,
+  AsrProviderKind,
+  AsrProviderType,
+  AsrProviderConfig,
+  AsrSettings,
+} from './asr';
+
+export type {
   AgentConfig,
   AgentRunInput,
   AgentRunOutput,

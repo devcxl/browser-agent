@@ -6,6 +6,7 @@ import type {
   UserPreferences,
 } from '@/shared/types';
 import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from '@/shared/accent-palette';
+import { DEFAULT_ASR_SETTINGS, normalizeAsrSettings } from '@/shared/asr-settings';
 import { PANEL_WIDTH_DEFAULT, clampPanelWidth } from '@/shared/panel-width';
 
 /** 读/写共用的浮窗设置归一化：补齐缺省 panelWidth 并钳制到合法区间 */
@@ -33,6 +34,7 @@ const DEFAULTS: StorageSchema = {
     enabled: false,
     apiKey: '',
   },
+  asrSettings: DEFAULT_ASR_SETTINGS,
   preferences: {
     theme: 'system',
     accentColor: DEFAULT_ACCENT_COLOR,
@@ -103,6 +105,9 @@ export class ConfigStore implements IConfigStore {
           : fallback;
       return normalizeFloatingButtonSettings(stored) as T;
     }
+    if (key === 'asrSettings') {
+      return normalizeAsrSettings(value) as unknown as T;
+    }
     if (value !== undefined) {
       return value as T;
     }
@@ -116,6 +121,7 @@ export class ConfigStore implements IConfigStore {
       ...DEFAULTS,
       ...stored,
       preferences: withValidAccent(stored.preferences),
+      asrSettings: normalizeAsrSettings(stored.asrSettings),
     };
     return {
       ...merged,
@@ -131,7 +137,9 @@ export class ConfigStore implements IConfigStore {
         ? withValidAccent(value as Partial<UserPreferences>)
         : key === 'floatingButtonSettings'
           ? normalizeFloatingButtonSettings(value as FloatingButtonSettings)
-          : value;
+          : key === 'asrSettings'
+            ? normalizeAsrSettings(value)
+            : value;
     await this.storage.set({ [key]: next });
   }
 
@@ -140,6 +148,9 @@ export class ConfigStore implements IConfigStore {
     // 仅在显式携带主色时校验，保持部分更新的原有语义
     if (next.preferences && 'accentColor' in next.preferences) {
       next.preferences = withValidAccent(next.preferences);
+    }
+    if (next.asrSettings) {
+      next.asrSettings = normalizeAsrSettings(next.asrSettings);
     }
     await this.storage.set(next as Record<string, unknown>);
   }
@@ -164,6 +175,8 @@ export class ConfigStore implements IConfigStore {
           nextValue = normalizeFloatingButtonSettings(
             (nextValue as FloatingButtonSettings | undefined) ?? DEFAULTS.floatingButtonSettings,
           );
+        } else if (key === 'asrSettings') {
+          nextValue = normalizeAsrSettings(nextValue);
         }
         (typedChanges as Record<string, unknown>)[key] = nextValue;
       }

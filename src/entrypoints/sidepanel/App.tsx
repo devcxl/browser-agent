@@ -14,7 +14,8 @@ import { pickConnectionTestModelId, testProviderConnection } from '@/provider/co
 import type { ConnectionTestResult } from '@/provider/connection-test';
 import { applyTheme } from './theme';
 import type { AgentSettings, ExpertModeSettings } from './types';
-import type { ProviderConfig, ReasoningEffort } from '@/shared/types';
+import type { AsrSettings, ProviderConfig, ReasoningEffort } from '@/shared/types';
+import { migrateLegacyAsrSettings } from '@/shared/asr-settings';
 import { DEFAULT_SYSTEM_PROMPT } from '@/shared/types/storage';
 import type { UserPreferences } from '@/shared/types/storage';
 import { WIDGET_MESSAGE_SOURCE, type CloseRequestMessage } from '@/shared/widget-protocol';
@@ -120,6 +121,11 @@ function ChatLayout() {
         await store.set('providers', migratedProviders);
       }
       replaceProviders(migratedProviders);
+      const savedAsrSettings = await store.get<AsrSettings>('asrSettings');
+      const migratedAsrSettings = migrateLegacyAsrSettings(migratedProviders, savedAsrSettings);
+      if (JSON.stringify(savedAsrSettings) !== JSON.stringify(migratedAsrSettings)) {
+        await store.set('asrSettings', migratedAsrSettings);
+      }
       setProvidersLoaded(true);
       const complete = migratedProviders.filter((p) => getProviderReadiness(p).isComplete);
       const firstComplete = complete.find((provider) => provider.isDefault) ?? complete[0];
