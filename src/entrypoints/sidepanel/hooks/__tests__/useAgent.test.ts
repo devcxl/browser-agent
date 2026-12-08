@@ -814,7 +814,8 @@ describe('useAgent', () => {
         params: {},
         affectedObjects: [],
         warnings: [],
-      });
+        riskLevel: 'high',
+      } as never);
     });
     expect(result.current.status).toBe('waitingConfirmation');
 
@@ -823,6 +824,7 @@ describe('useAgent', () => {
     });
     expect(result.current.status).toBe('running');
     await expect(approval).resolves.toBe('approve');
+    expect(mockRpcRequest).toHaveBeenCalledWith('policy.approve', { riskLevel: 'high' });
 
     releaseRun();
     await act(async () => {

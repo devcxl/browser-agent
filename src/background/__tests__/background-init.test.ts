@@ -24,10 +24,25 @@ describe('Background initialization', () => {
 
     (globalThis as any).browser = {
       runtime: {
+        id: 'ext-test',
+        getURL: vi.fn((path: string) => `chrome-extension://ext-test/${path}`),
         onConnect: {
           addListener: vi.fn(),
           removeListener: vi.fn(),
         },
+      },
+      storage: {
+        local: {
+          get: vi.fn(async () => ({})),
+          set: vi.fn(async () => undefined),
+          onChanged: {
+            addListener: vi.fn(),
+            removeListener: vi.fn(),
+          },
+        },
+      },
+      permissions: {
+        getAll: vi.fn(async () => ({ permissions: [], origins: [] })),
       },
     };
 
@@ -99,6 +114,42 @@ describe('Background initialization', () => {
     destroy();
 
     expect(browser.runtime.onConnect.removeListener).toHaveBeenCalled();
+  });
+
+  it('所有注册方法都有后台策略', () => {
+    const { router, rpcPolicy, destroy } = initBackground();
+    expect(rpcPolicy.missingMethods(router.listMethods())).toEqual([]);
+    destroy();
+  });
+
+  it('只接受扩展自身页面的 chat-agent 连接', () => {
+    const { destroy } = initBackground();
+    const listener = vi.mocked(browser.runtime.onConnect.addListener).mock.calls[0]![0] as (port: unknown) => void;
+
+    const sidepanelPort = {
+      name: 'chat-agent',
+      sender: {
+        id: 'ext-test',
+        url: 'chrome-extension://ext-test/sidepanel.html',
+      },
+      onMessage: { addListener: vi.fn() },
+      onDisconnect: { addListener: vi.fn() },
+      postMessage: vi.fn(),
+    };
+    listener(sidepanelPort);
+    expect(sidepanelPort.onMessage.addListener).toHaveBeenCalledTimes(1);
+
+    const contentPort = {
+      name: 'chat-agent',
+      sender: { id: 'ext-test', url: 'https://example.com', tab: { id: 1 } },
+      onMessage: { addListener: vi.fn() },
+      onDisconnect: { addListener: vi.fn() },
+      postMessage: vi.fn(),
+    };
+    listener(contentPort);
+    expect(contentPort.onMessage.addListener).not.toHaveBeenCalled();
+
+    destroy();
   });
 
   it('should handle notifications.create RPC method', async () => {

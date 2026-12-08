@@ -1,5 +1,11 @@
-import type { JsonRpcRequest, JsonRpcResponse, BrowserState } from '@/shared/types';
+import {
+  JsonRpcErrorCode,
+  type JsonRpcRequest,
+  type JsonRpcResponse,
+  type BrowserState,
+} from '@/shared/types';
 import { JsonRpcRouter } from './jsonrpc-router';
+import { RpcPolicy } from './rpc-policy';
 import { TabsProxy } from './proxies/tabs-proxy';
 import { WindowsProxy } from './proxies/windows-proxy';
 import { GroupsProxy } from './proxies/groups-proxy';
@@ -23,10 +29,12 @@ import { registerBuiltinSkills } from '@/shared/skills/builtin-skills';
 export function initBackground(): {
   router: JsonRpcRouter;
   eventHub: BrowserEventHub;
+  rpcPolicy: RpcPolicy;
   destroy: () => void;
 } {
   const adapter = getAdapter();
   const router = new JsonRpcRouter();
+  const rpcPolicy = new RpcPolicy(adapter);
   const tabsProxy = new TabsProxy(adapter);
   const windowsProxy = new WindowsProxy(adapter);
   const groupsProxy = new GroupsProxy(adapter);
@@ -184,6 +192,9 @@ export function initBackground(): {
   router.register('dnr.addDynamicRules', (p) => dnrProxy.addDynamicRules(p as any));
   router.register('dnr.removeDynamicRules', (p) => dnrProxy.removeDynamicRules(p as any));
 
+  // ── 后台策略：用户确认后签发短期审批票据 ─────────
+  router.register('policy.approve', (p) => Promise.resolve(rpcPolicy.approve(p)));
+
   // 管理已连接的 Chat Page Port
   const connectedPorts = new Set<ReturnType<typeof browser.runtime.connect>>();
 
@@ -193,15 +204,36 @@ export function initBackground(): {
     onDisconnect: { addListener: (fn: any) => void };
     postMessage: (msg: unknown) => void;
     name: string;
+    sender?: { id?: string; url?: string; tab?: unknown };
   }) => {
     // 只处理 Chat Agent 的连接
     if (port.name !== 'chat-agent') return;
+
+    // 只接受扩展自身页面；内容脚本（sender.tab）不得直接调用后台能力。
+    const sender = port.sender;
+    if (!sender || sender.tab) return;
+    if (sender.id !== browser.runtime.id) return;
+    const extensionOrigin = browser.runtime.getURL('');
+    if (sender.url && !sender.url.startsWith(extensionOrigin)) return;
 
     connectedPorts.add(port as any);
 
     port.onMessage.addListener(async (message: unknown) => {
       const msg = message as JsonRpcRequest;
       if (msg.jsonrpc === '2.0' && msg.id !== undefined) {
+        const decision = await rpcPolicy.check(msg.method, msg.params);
+        if (!decision.allowed) {
+          const response: JsonRpcResponse = {
+            jsonrpc: '2.0',
+            id: msg.id,
+            error: {
+              code: JsonRpcErrorCode.POLICY_DENIED,
+              message: decision.reason ?? '后台策略拒绝执行',
+            },
+          };
+          port.postMessage(response);
+          return;
+        }
         const response: JsonRpcResponse = await router.handle(msg);
         port.postMessage(response);
       }
@@ -237,10 +269,12 @@ export function initBackground(): {
   return {
     router,
     eventHub,
+    rpcPolicy,
     destroy: () => {
       eventHub.stop();
       browser.runtime.onConnect.removeListener(onConnectHandler as any);
       connectedPorts.clear();
+      rpcPolicy.clear();
     },
   };
 }
