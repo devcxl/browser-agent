@@ -152,6 +152,44 @@ describe('Background initialization', () => {
     destroy();
   });
 
+  it('后台高风险动作需要审批票据，批准后执行', async () => {
+    const adapter = getAdapter() as any;
+    adapter.tabs.get.mockResolvedValue({ id: 1 });
+    adapter.tabs.remove.mockResolvedValue(undefined);
+    const { destroy } = initBackground();
+    const listener = vi.mocked(browser.runtime.onConnect.addListener).mock.calls[0]![0] as (
+      port: unknown,
+    ) => void;
+    const responses: unknown[] = [];
+    const port = {
+      name: 'chat-agent',
+      sender: { id: 'ext-test', url: 'chrome-extension://ext-test/sidepanel.html' },
+      onMessage: { addListener: vi.fn() },
+      onDisconnect: { addListener: vi.fn() },
+      postMessage: vi.fn((message: unknown) => responses.push(message)),
+    };
+    listener(port);
+    const handler = vi.mocked(port.onMessage.addListener).mock.calls[0]![0] as (
+      message: unknown,
+    ) => Promise<void>;
+
+    await handler({ jsonrpc: '2.0', id: 1, method: 'tabs.remove', params: { tabIds: [1] } });
+    expect(responses[0]).toMatchObject({ id: 1, error: { code: -32002 } });
+
+    await handler({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'policy.approve',
+      params: { riskLevel: 'high', targetIds: [1] },
+    });
+    expect(responses[1]).toMatchObject({ id: 2, result: { success: true } });
+
+    await handler({ jsonrpc: '2.0', id: 3, method: 'tabs.remove', params: { tabIds: [1] } });
+    expect(responses[2]).toMatchObject({ id: 3, result: { removedCount: 1 } });
+    expect(adapter.tabs.remove).toHaveBeenCalledWith([1]);
+    destroy();
+  });
+
   it('should handle notifications.create RPC method', async () => {
     const { router, destroy } = initBackground();
 
