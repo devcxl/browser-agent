@@ -12,6 +12,11 @@ export class JsonRpcRouter {
     this.handlers.set(method, handler);
   }
 
+  /** 已注册方法列表（用于策略覆盖测试/诊断）。 */
+  listMethods(): string[] {
+    return [...this.handlers.keys()];
+  }
+
   async handle(request: JsonRpcRequest): Promise<JsonRpcResponse> {
     const handler = this.handlers.get(request.method);
 

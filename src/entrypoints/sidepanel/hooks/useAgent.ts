@@ -28,6 +28,25 @@ import { getGrantedPermissions } from '@/shared/permissions';
 
 import type { ISkillStore } from '@/shared/types/skill';
 
+/** 从工具参数/影响对象提取可绑定到审批票据的目标 ID。 */
+function collectApprovalTargetIds(
+  params: Record<string, unknown>,
+  affectedObjects: Array<{ id?: string }> | undefined,
+): number[] {
+  const ids = new Set<number>();
+  const add = (value: unknown) => {
+    if (typeof value === 'number' && Number.isFinite(value)) ids.add(value);
+  };
+  add(params.tabId);
+  add(params.windowId);
+  if (Array.isArray(params.tabIds)) params.tabIds.forEach(add);
+  for (const object of affectedObjects ?? []) {
+    const id = Number(object.id);
+    if (Number.isFinite(id)) ids.add(id);
+  }
+  return [...ids];
+}
+
 interface AgentCallbacks {
   onMessage?: (msg: UIMessage, conversationId: string) => void;
   onConfirm?: (req: ConfirmRequest) => void;
@@ -216,7 +235,8 @@ export function useAgent() {
       try {
         setStatus('streaming');
 
-        const { ToolLoopAdapter, registry, guardrail, convManager, LlmClient } = await getDeps();
+        const { ToolLoopAdapter, registry, guardrail, convManager, LlmClient, rpc } =
+          await getDeps();
         const savedAgentSettings =
           await ConfigStore.getInstance().get<AgentSettings>('agentSettings');
         const savedJevSettings = await ConfigStore.getInstance().get<JevSettings>('jevSettings');
@@ -260,9 +280,28 @@ export function useAgent() {
             return new Promise<'approve' | 'deny'>((resolve) => {
               setStatus('waitingConfirmation');
               confirmResolveRef.current = (allowed: boolean) => {
-                // 确认已给出，工具即将执行：先离开「等待确认」，执行期由 onToolCall 标为 running
+                // 用户已给出决定：立即离开「等待确认」，票据签发在后台异步完成。
                 setStatus('running');
-                resolve(allowed ? 'approve' : 'deny');
+                if (!allowed) {
+                  resolve('deny');
+                  return;
+                }
+                void (async () => {
+                  try {
+                    const targetIds = collectApprovalTargetIds(
+                      request.params,
+                      request.affectedObjects,
+                    );
+                    await rpc.request('policy.approve', {
+                      riskLevel: request.riskLevel,
+                      ...(targetIds.length > 0 ? { targetIds } : {}),
+                    });
+                  } catch (err) {
+                    // 票据签发失败时后台会拒绝动作（fail closed），这里保留工具执行以便拿到明确错误。
+                    console.warn('[Policy] 审批票据签发失败', err);
+                  }
+                  resolve('approve');
+                })();
               };
               cbRef.current.onConfirm?.({
                 toolName: request.toolName,

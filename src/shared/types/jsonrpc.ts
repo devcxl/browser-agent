@@ -44,6 +44,7 @@ export const JsonRpcErrorCode = {
   // 自定义
   TIMEOUT: -32000,
   DISCONNECTED: -32001,
+  POLICY_DENIED: -32002,
   UNKNOWN: -32099,
 } as const;
 
