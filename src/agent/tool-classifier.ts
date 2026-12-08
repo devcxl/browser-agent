@@ -3,6 +3,7 @@ import type { ToolCategory } from '@/shared/types/tool';
 import {
   LOCAL_CATEGORY_KEYWORDS,
   TOOL_CATEGORY_DESCRIPTIONS,
+  TOOL_CATEGORY_NAMES,
 } from '@/shared/tool-categories';
 import type { JevSettings } from '@/shared/types/storage';
 import {
@@ -20,7 +21,8 @@ const CATEGORY_LISTING = (Object.keys(TOOL_CATEGORY_DESCRIPTIONS) as ToolCategor
   .map((category) => `- ${category}: ${TOOL_CATEGORY_DESCRIPTIONS[category]}`)
   .join('\n');
 
-const CLASSIFIER_PROMPT = `你是浏览器工具分类器。根据用户消息判断需要用到哪些工具类别，以 JSON 字符串数组格式输出。
+const CLASSIFIER_PROMPT =
+  `你是浏览器工具分类器。根据用户消息判断需要用到哪些工具类别，以 JSON 字符串数组格式输出。
 
 可用类别及其说明：
 ${CATEGORY_LISTING}
@@ -101,7 +103,10 @@ export class ToolClassifier {
       );
 
       if (validCategories.length !== raw.length) {
-        console.debug('[ToolClassifier] 过滤无效类别:', raw.filter(c => !CATEGORY_NAMES.has(c as ToolCategory)));
+        console.debug(
+          '[ToolClassifier] 过滤无效类别:',
+          raw.filter((c) => !CATEGORY_NAMES.has(c as ToolCategory)),
+        );
       }
 
       this.remember(userMessage, validCategories);
@@ -189,27 +194,4 @@ function parseCategoryArray(text: string): string[] {
 }
 
 // 所有合法 category 名称的集合
-const CATEGORY_NAMES: ReadonlySet<ToolCategory> = new Set([
-  'tabs',
-  'windows',
-  'tabGroups',
-  'bookmarks',
-  'history',
-  'downloads',
-  'sessions',
-  'page',
-  'cookies',
-  'storage',
-  'clipboard',
-  'notifications',
-  'contextMenus',
-  'sidePanel',
-  'alarms',
-  'system',
-  'expert',
-  'management',
-  'privacy',
-  'proxy',
-  'debugger',
-  'declarativeNetRequest',
-]);
+const CATEGORY_NAMES: ReadonlySet<ToolCategory> = new Set(TOOL_CATEGORY_NAMES);
