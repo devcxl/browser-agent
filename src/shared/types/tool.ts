@@ -71,6 +71,8 @@ export interface SchemaProperty {
   items?: SchemaProperty;
   properties?: Record<string, SchemaProperty>;
   required?: string[];
+  /** 允许任意额外字段（用于页面工具的开放式入参对象） */
+  additionalProperties?: boolean;
 }
 
 /** OpenAI Function Calling Schema - parameters 部分 */

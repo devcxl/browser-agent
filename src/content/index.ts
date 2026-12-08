@@ -5,6 +5,7 @@ import { convertToMarkdown } from './markdown-converter';
 import { simulateClick } from './simulate-click';
 import { scrollPage } from './scroll-page';
 import { startFloatingWidget } from './floating-widget/index';
+import { WebMcpAdapter } from './webmcp';
 
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -12,6 +13,13 @@ export default defineContentScript({
     const readability = new ReadabilityExtractor();
     const selection = new SelectionReader();
     const metadata = new MetadataReader();
+    const webmcp = new WebMcpAdapter();
+
+    // 页面工具集合变化时清空快照；导航会重建 content script 上下文。
+    const modelContext = (document as unknown as {
+      modelContext?: { addEventListener?: (type: string, listener: () => void) => void };
+    }).modelContext;
+    modelContext?.addEventListener?.('toolchange', () => webmcp.invalidate());
 
     browser.runtime.onConnect.addListener((port) => {
       if (port.name !== 'content-script-bridge') return;
@@ -47,6 +55,22 @@ export default defineContentScript({
             case 'clipboard.write':
               await navigator.clipboard.writeText(params?.text ?? '');
               result = { success: true };
+              break;
+            case 'webmcp.getStatus':
+              result = webmcp.getStatus();
+              break;
+            case 'webmcp.listTools':
+              result = await webmcp.listTools();
+              break;
+            case 'webmcp.callTool':
+              result = await webmcp.callTool(
+                String(params?.toolId ?? ''),
+                params?.input,
+                String(params?.executionId ?? ''),
+              );
+              break;
+            case 'webmcp.cancel':
+              result = webmcp.cancel(String(params?.executionId ?? ''));
               break;
             default:
               throw new Error(`未知方法: ${method}`);

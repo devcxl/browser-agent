@@ -528,6 +528,23 @@ describe('jsonSchemaToZod — 真实工具 schema', () => {
     expect(result.success).toBe(true);
   });
 
+  it('object + additionalProperties 接受任意对象', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        input: { type: 'object', additionalProperties: true },
+      },
+      required: ['input'],
+    };
+    const valid = parseSafely(schema, { input: { text: 'x', nested: { a: 1 } } });
+    expect(valid.success).toBe(true);
+    if (valid.success) {
+      expect(valid.data).toEqual({ input: { text: 'x', nested: { a: 1 } } });
+    }
+    expect(parseSafely(schema, { input: 'x' }).success).toBe(false);
+    expect(parseSafely(schema, { input: [1, 2] }).success).toBe(false);
+  });
+
   it('tabs_group — 混合 array + number + nested object', () => {
     const result = parseSafely(
       {

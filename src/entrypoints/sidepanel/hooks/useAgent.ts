@@ -25,6 +25,7 @@ import { ConfigStore } from '@/shared/storage';
 import { collectBrowserEnv } from '@/shared/browser-env';
 import { getAdapter } from '@/adapters';
 import { getGrantedPermissions } from '@/shared/permissions';
+import { createWebMcpTools } from '@/tools/webmcp/webmcp-tools';
 import { buildLowSensitivityContext } from '@/shared/browser-context';
 import type { BrowserState, LowSensitivityContext } from '@/shared/types/browser';
 
@@ -128,6 +129,9 @@ async function getDeps(): Promise<AgentDeps> {
     registry.registerAll(createWindowsTools(rpc));
     registry.registerAll(createTabGroupsTools(rpc));
     registerPhase2Tools(registry, rpc, getAdapter().browserType);
+    registry.registerAll(
+      createWebMcpTools(rpc, () => ConfigStore.getInstance().get('webmcpSettings')),
+    );
     registry.registerAll(
       createPageTools(async (params) => {
         try {

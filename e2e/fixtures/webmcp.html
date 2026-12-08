@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Browser Agent · WebMCP 受控测试页</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 720px;
+        margin: 40px auto;
+        line-height: 1.6;
+        padding: 0 16px;
+      }
+      code {
+        background: #f2f2f2;
+        padding: 2px 4px;
+        border-radius: 4px;
+      }
+      #log {
+        white-space: pre-wrap;
+        background: #111;
+        color: #d6f5d6;
+        padding: 12px;
+        border-radius: 8px;
+        min-height: 80px;
+      }
+      button {
+        margin: 4px 4px 4px 0;
+        padding: 6px 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>WebMCP 受控测试页</h1>
+    <p>
+      这是 Browser Agent 的本地 WebMCP 验收页，只注册受控工具。扩展消费路径依赖
+      <code>document.modelContext</code>（Chrome 146+ 实验能力，推荐 159+ 并开启
+      <code>--enable-features=WebMCP</code>）。
+    </p>
+    <p id="status">检测中…</p>
+
+    <h2>已注册工具</h2>
+    <ul>
+      <li><code>get_page_info</code>：只读，返回当前页标题/URL/段落数。</li>
+      <li><code>count_words</code>：只读，入参 <code>{ text: string }</code>，返回词数。</li>
+      <li><code>slow_read</code>：只读，延迟 5s 返回；用于验证取消（AbortSignal）。</li>
+      <li><code>throw_error</code>：只读，立即抛错；用于验证异常结果。</li>
+      <li>
+        <code>add_todo</code>：有副作用（<code>readOnlyHint: false</code>），不应出现在扩展列表里。
+      </li>
+    </ul>
+
+    <h2>操作</h2>
+    <button id="register-extra">注册 get_extra_tool</button>
+    <button id="unregister-extra">注销 get_extra_tool</button>
+    <button id="reload">刷新页面（验证跨文档失效）</button>
+
+    <h2>页面日志</h2>
+    <pre id="log"></pre>
+
+    <script>
+      (() => {
+      const logEl = document.getElementById('log');
+      const statusEl = document.getElementById('status');
+      const log = (message) => {
+        logEl.textContent += `${new Date().toISOString()} ${message}\n`;
+      };
+
+      const context = document.modelContext;
+      if (!context) {
+        statusEl.textContent =
+          '当前浏览器未启用 WebMCP：document.modelContext 不存在。请使用 Chrome 159+ 并开启 --enable-features=WebMCP。';
+        statusEl.style.color = '#b00';
+        return;
+      }
+
+      statusEl.textContent = `WebMCP 可用 · origin=${location.origin}`;
+      statusEl.style.color = '#080';
+
+      const register = (tool, options) => {
+        try {
+          const result = context.registerTool(tool, options);
+          if (result && typeof result.catch === 'function') {
+            result.catch((error) => log(`注册 ${tool.name} 失败: ${error.message}`));
+          }
+          log(`注册 ${tool.name}`);
+        } catch (error) {
+          log(`注册 ${tool.name} 失败: ${error.message}`);
+        }
+      };
+
+      register({
+        name: 'get_page_info',
+        title: '页面信息',
+        description: '返回当前页面的标题、URL 与段落数量。',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        outputSchema: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            url: { type: 'string' },
+            paragraphs: { type: 'number' },
+          },
+        },
+        annotations: { readOnlyHint: true },
+        execute: async () => {
+          log('execute get_page_info');
+          return JSON.stringify({
+            title: document.title,
+            url: location.href,
+            paragraphs: document.querySelectorAll('p').length,
+          });
+        },
+      });
+
+      register({
+        name: 'count_words',
+        title: '统计词数',
+        description: '统计入参 text 的空白分隔词数；这是只读工具。',
+        inputSchema: {
+          type: 'object',
+          properties: { text: { type: 'string' } },
+          required: ['text'],
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: true },
+        execute: async ({ text }) => {
+          log(`execute count_words(${JSON.stringify(text)})`);
+          return String(
+            String(text ?? '')
+              .trim()
+              .split(/\s+/)
+              .filter(Boolean).length,
+          );
+        },
+      });
+
+      register({
+        name: 'slow_read',
+        title: '慢速读取',
+        description: '延迟 5 秒后返回 done；用于验证 AbortSignal 取消。',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        annotations: { readOnlyHint: true },
+        execute: async (_input, options) => {
+          log('execute slow_read 开始');
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(resolve, 5000);
+            options?.signal?.addEventListener('abort', () => {
+              clearTimeout(timer);
+              reject(new DOMException('aborted', 'AbortError'));
+            });
+          });
+          log('execute slow_read 完成');
+          return 'done';
+        },
+      });
+
+      register({
+        name: 'throw_error',
+        title: '异常工具',
+        description: '立即抛出异常；用于验证执行错误被转成结构化失败。',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        annotations: { readOnlyHint: true },
+        execute: async () => {
+          log('execute throw_error');
+          throw new Error('controlled failure');
+        },
+      });
+
+      register({
+        name: 'add_todo',
+        title: '新增待办',
+        description: '有副作用；扩展首版必须隐藏该工具。',
+        inputSchema: {
+          type: 'object',
+          properties: { text: { type: 'string' } },
+          required: ['text'],
+        },
+        annotations: { readOnlyHint: false },
+        execute: async ({ text }) => {
+          log(`execute add_todo(${text})`);
+          return 'added';
+        },
+      });
+
+      let extraAbort;
+      document.getElementById('register-extra').addEventListener('click', () => {
+        extraAbort = new AbortController();
+        register(
+          {
+            name: 'get_extra_tool',
+            title: '动态工具',
+            description: '点击后动态注册；用于验证 toolchange 刷新。',
+            inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+            annotations: { readOnlyHint: true },
+            execute: async () => 'extra',
+          },
+          { signal: extraAbort.signal },
+        );
+      });
+
+      document.getElementById('unregister-extra').addEventListener('click', () => {
+        extraAbort?.abort();
+        extraAbort = undefined;
+        log('注销 get_extra_tool');
+      });
+
+      document.getElementById('reload').addEventListener('click', () => location.reload());
+      })();
+    </script>
+  </body>
+</html>
