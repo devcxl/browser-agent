@@ -14,9 +14,9 @@ function createMockAdapter(): IBrowserAdapter {
     downloads: {} as any,
     cookies: {} as any,
     sessions: {
-      getRecentlyClosed: vi.fn().mockResolvedValue([
-        { lastModified: 1000, tab: { id: 1, title: 'Tab1' } },
-      ]),
+      getRecentlyClosed: vi
+        .fn()
+        .mockResolvedValue([{ lastModified: 1000, tab: { id: 1, title: 'Tab1' } }]),
       restore: vi.fn().mockResolvedValue({ lastModified: 1000, tab: { id: 1, title: 'Restored' } }),
     },
     storage: {} as any,
@@ -26,17 +26,7 @@ function createMockAdapter(): IBrowserAdapter {
 }
 
 describe('SessionsProxy', () => {
-  it('save should call getRecentlyClosed and return count', async () => {
-    const adapter = createMockAdapter();
-    const proxy = new SessionsProxy(adapter);
-
-    const result = await proxy.save();
-
-    expect(adapter.sessions.getRecentlyClosed).toHaveBeenCalledWith({ maxResults: 25 });
-    expect(result).toEqual({ saved: true, count: 1 });
-  });
-
-  it('restore should delegate to adapter.sessions.restore', async () => {
+  it('restore 委托给 adapter.sessions.restore', async () => {
     const adapter = createMockAdapter();
     const proxy = new SessionsProxy(adapter);
 
@@ -46,7 +36,25 @@ describe('SessionsProxy', () => {
     expect(result.tab?.title).toBe('Restored');
   });
 
-  it('list should delegate to adapter.sessions.getRecentlyClosed', async () => {
+  it('restore 遇到无效 ID 时把浏览器异常向上抛出，由工具层转换为失败', async () => {
+    const adapter = createMockAdapter();
+    vi.mocked(adapter.sessions.restore).mockRejectedValue(new Error('Invalid session id'));
+    const proxy = new SessionsProxy(adapter);
+
+    await expect(proxy.restore({ sessionId: 'missing' })).rejects.toThrow('Invalid session id');
+  });
+
+  it('list 默认最多返回 25 条最近关闭记录', async () => {
+    const adapter = createMockAdapter();
+    const proxy = new SessionsProxy(adapter);
+
+    const result = await proxy.list();
+
+    expect(adapter.sessions.getRecentlyClosed).toHaveBeenCalledWith({ maxResults: 25 });
+    expect(result).toHaveLength(1);
+  });
+
+  it('list 透传调用方过滤条件', async () => {
     const adapter = createMockAdapter();
     const proxy = new SessionsProxy(adapter);
 
@@ -54,14 +62,5 @@ describe('SessionsProxy', () => {
 
     expect(adapter.sessions.getRecentlyClosed).toHaveBeenCalledWith({ maxResults: 10 });
     expect(result).toHaveLength(1);
-  });
-
-  it('delete should return error (no manual delete API)', async () => {
-    const adapter = createMockAdapter();
-    const proxy = new SessionsProxy(adapter);
-
-    const result = await proxy.delete({ sessionId: 's1' });
-
-    expect(result.success).toBe(false);
   });
 });

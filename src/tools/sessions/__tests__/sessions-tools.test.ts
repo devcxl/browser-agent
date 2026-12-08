@@ -17,114 +17,84 @@ function createMockRpc(): IJsonRpcClient {
 
 describe('Sessions tools', () => {
   describe('createSessionsTools', () => {
-    it('返回 4 个工具', () => {
-      const rpc = createMockRpc();
-      const tools = createSessionsTools(rpc);
-      expect(tools).toHaveLength(4);
+    it('只暴露浏览器实际支持的查看与恢复工具', () => {
+      const tools = createSessionsTools(createMockRpc());
+      expect(tools.map((tool) => tool.name)).toEqual(['session_restore', 'session_list']);
     });
 
     it('所有工具的 category 为 "sessions"', () => {
-      const rpc = createMockRpc();
-      const tools = createSessionsTools(rpc);
+      const tools = createSessionsTools(createMockRpc());
       for (const tool of tools) {
         expect(tool.category).toBe('sessions');
       }
     });
 
-    it('session_save: riskLevel low, confirmationRequired false', () => {
-      const rpc = createMockRpc();
-      const tools = createSessionsTools(rpc);
-      const tool = tools.find((t) => t.name === 'session_save')!;
-      expect(tool).toBeDefined();
-      expect(tool.riskLevel).toBe('low');
-      expect(tool.confirmationRequired).toBe(false);
-    });
-
     it('session_restore: riskLevel medium, confirmationRequired true', () => {
-      const rpc = createMockRpc();
-      const tools = createSessionsTools(rpc);
+      const tools = createSessionsTools(createMockRpc());
       const tool = tools.find((t) => t.name === 'session_restore')!;
-      expect(tool).toBeDefined();
       expect(tool.riskLevel).toBe('medium');
       expect(tool.confirmationRequired).toBe(true);
     });
 
-    it('session_list: riskLevel low, confirmationRequired false', () => {
-      const rpc = createMockRpc();
-      const tools = createSessionsTools(rpc);
+    it('session_list: riskLevel low, confirmationRequired false，描述为最近关闭记录', () => {
+      const tools = createSessionsTools(createMockRpc());
       const tool = tools.find((t) => t.name === 'session_list')!;
-      expect(tool).toBeDefined();
       expect(tool.riskLevel).toBe('low');
       expect(tool.confirmationRequired).toBe(false);
+      expect(tool.description).toContain('最近关闭');
+      expect(tool.description).not.toContain('快照列表');
     });
 
-    it('session_remove: riskLevel medium, confirmationRequired false, 有 preflight', () => {
-      const rpc = createMockRpc();
-      const tools = createSessionsTools(rpc);
-      const tool = tools.find((t) => t.name === 'session_remove')!;
-      expect(tool).toBeDefined();
-      expect(tool.riskLevel).toBe('medium');
-      expect(tool.confirmationRequired).toBe(false);
-      expect(tool.preflight).toBeDefined();
-    });
-
-    it('session_save execute 调用 rpc.request("sessions.save")', async () => {
-      const rpc = createMockRpc();
-      vi.mocked(rpc.request).mockResolvedValue({ id: 'snap-1', tabs: [] });
-
-      const tools = createSessionsTools(rpc);
-      const tool = tools.find((t) => t.name === 'session_save')!;
-      const result = await tool.execute({});
-
-      expect(rpc.request).toHaveBeenCalledWith('sessions.save', {});
-      expect(result).toEqual({ success: true, data: { id: 'snap-1', tabs: [] } });
-    });
-
-    it('session_restore execute 调用 rpc.request("sessions.restore")', async () => {
+    it('session_restore 成功时返回恢复结果', async () => {
       const rpc = createMockRpc();
       vi.mocked(rpc.request).mockResolvedValue({ id: 'snap-1', restored: true });
 
-      const tools = createSessionsTools(rpc);
-      const tool = tools.find((t) => t.name === 'session_restore')!;
+      const tool = createSessionsTools(rpc).find((t) => t.name === 'session_restore')!;
       const result = await tool.execute({ sessionId: 'snap-1' });
 
       expect(rpc.request).toHaveBeenCalledWith('sessions.restore', { sessionId: 'snap-1' });
       expect(result).toEqual({ success: true, data: { id: 'snap-1', restored: true } });
     });
 
-    it('session_remove preflight 返回正确格式', async () => {
+    it('session_restore 未知会话时返回明确失败而不是假成功', async () => {
       const rpc = createMockRpc();
-      const tools = createSessionsTools(rpc);
-      const tool = tools.find((t) => t.name === 'session_remove')!;
-      const result = await tool.preflight!({ sessionId: 'snap-1' });
+      vi.mocked(rpc.request).mockRejectedValue(new Error('Invalid session id'));
 
-      expect(result.affectedObjects).toHaveLength(1);
-      expect(result.affectedObjects[0]?.id).toBe('snap-1');
-      expect(result.affectedObjects[0]?.reason).toContain('删除会话快照');
+      const tool = createSessionsTools(rpc).find((t) => t.name === 'session_restore')!;
+      const result = await tool.execute({ sessionId: 'missing' });
+
+      expect(result).toEqual({ success: false, error: 'Invalid session id' });
     });
 
-    it('session_list execute 调用 rpc.request("sessions.list")', async () => {
+    it('session_list 把最近关闭记录传给 rpc', async () => {
       const rpc = createMockRpc();
       vi.mocked(rpc.request).mockResolvedValue([{ id: 'snap-1' }]);
 
-      const tools = createSessionsTools(rpc);
-      const tool = tools.find((t) => t.name === 'session_list')!;
-      const result = await tool.execute({});
+      const tool = createSessionsTools(rpc).find((t) => t.name === 'session_list')!;
+      const result = await tool.execute({ maxResults: 5 });
 
-      expect(rpc.request).toHaveBeenCalledWith('sessions.list', {});
+      expect(rpc.request).toHaveBeenCalledWith('sessions.list', { maxResults: 5 });
       expect(result).toEqual({ success: true, data: [{ id: 'snap-1' }] });
     });
 
-    it('session_remove execute 调用 rpc.request("sessions.delete")', async () => {
+    it('session_list 在平台不支持时返回明确失败', async () => {
       const rpc = createMockRpc();
-      vi.mocked(rpc.request).mockResolvedValue(undefined);
+      vi.mocked(rpc.request).mockRejectedValue(new Error('sessions is not supported'));
 
-      const tools = createSessionsTools(rpc);
-      const tool = tools.find((t) => t.name === 'session_remove')!;
-      const result = await tool.execute({ sessionId: 'snap-1' });
+      const tool = createSessionsTools(rpc).find((t) => t.name === 'session_list')!;
+      const result = await tool.execute({});
 
-      expect(rpc.request).toHaveBeenCalledWith('sessions.delete', { sessionId: 'snap-1' });
-      expect(result).toEqual({ success: true });
+      expect(result).toEqual({ success: false, error: 'sessions is not supported' });
+    });
+
+    it('非 Error 异常也转换为通用失败，不泄漏未处理拒绝', async () => {
+      const rpc = createMockRpc();
+      vi.mocked(rpc.request).mockRejectedValue('boom');
+
+      const tool = createSessionsTools(rpc).find((t) => t.name === 'session_list')!;
+      const result = await tool.execute({});
+
+      expect(result).toEqual({ success: false, error: '会话操作失败' });
     });
   });
 });

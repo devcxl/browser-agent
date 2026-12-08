@@ -213,9 +213,7 @@ describe('useVoiceInput', () => {
   });
 
   it('startRecording 无设备 → error', async () => {
-    mockGetUserMedia.mockRejectedValueOnce(
-      new DOMException('Not found', 'NotFoundError'),
-    );
+    mockGetUserMedia.mockRejectedValueOnce(new DOMException('Not found', 'NotFoundError'));
     const { result } = renderHook(() =>
       useVoiceInput({
         providers: [makeProvider()],
@@ -469,12 +467,8 @@ describe('useVoiceInput', () => {
   // ---------- providers 变化 ----------
 
   it('providers 变化时 voiceAvailable 更新', () => {
-    const { result, rerender } = renderHook<
-      UseVoiceInputReturn,
-      { providers: ProviderConfig[] }
-    >(
-      ({ providers }) =>
-        useVoiceInput({ providers, onTranscribed: vi.fn() }),
+    const { result, rerender } = renderHook<UseVoiceInputReturn, { providers: ProviderConfig[] }>(
+      ({ providers }) => useVoiceInput({ providers, onTranscribed: vi.fn() }),
       { initialProps: { providers: [] } },
     );
     expect(result.current.voiceAvailable).toBe(false);
@@ -518,5 +512,127 @@ describe('useVoiceInput', () => {
 
     expect(onTranscribed1).not.toHaveBeenCalled();
     expect(onTranscribed2).toHaveBeenCalledWith('updated text');
+  });
+
+  // ---------- 转写服务选择 ----------
+
+  it('优先使用当前聊天 Provider；它没有 sttModel 时回退到默认/首个可用 Provider', () => {
+    const p1 = makeProvider({ id: 'p1', name: 'P1', isDefault: true });
+    const p2 = makeProvider({ id: 'p2', name: 'P2' });
+
+    const { result, rerender } = renderHook(
+      ({ preferredProviderId }: { preferredProviderId?: string }) =>
+        useVoiceInput({
+          providers: [p1, p2],
+          onTranscribed: vi.fn(),
+          preferredProviderId,
+        }),
+      { initialProps: { preferredProviderId: 'p2' } },
+    );
+    expect(result.current.transcriptionProvider).toEqual({
+      id: 'p2',
+      name: 'P2',
+      model: 'whisper-1',
+    });
+
+    // 当前 Provider 没有语音模型 → 回退到默认 Provider
+    rerender({ preferredProviderId: 'p3-without-stt' });
+    expect(result.current.transcriptionProvider?.id).toBe('p1');
+  });
+
+  // ---------- 取消：权限等待 ----------
+
+  it('requesting 阶段取消：getUserMedia 随后返回时立即归还麦克风', async () => {
+    let resolveStream: ((stream: MediaStream) => void) | undefined;
+    mockGetUserMedia.mockReturnValueOnce(
+      new Promise<MediaStream>((resolve) => {
+        resolveStream = resolve;
+      }),
+    );
+    const onTranscribed = vi.fn();
+    const { result } = renderHook(() =>
+      useVoiceInput({ providers: [makeProvider()], onTranscribed }),
+    );
+
+    act(() => {
+      void result.current.startRecording();
+    });
+    await waitFor(() => expect(result.current.voiceState).toBe('requesting'));
+
+    act(() => result.current.cancelRecording());
+    expect(result.current.voiceState).toBe('idle');
+
+    await act(async () => {
+      resolveStream?.(mockStream as unknown as MediaStream);
+    });
+
+    expect(mockTrackStop).toHaveBeenCalled();
+    expect(result.current.voiceState).toBe('idle');
+    expect(onTranscribed).not.toHaveBeenCalled();
+  });
+
+  // ---------- 取消：转写中 ----------
+
+  it('transcribing 阶段取消：中止请求并忽略迟到的转写结果', async () => {
+    let rejectTranscribe: ((reason?: unknown) => void) | undefined;
+    mockTranscribe.mockImplementation(
+      (_blob: Blob, signal: AbortSignal) =>
+        new Promise((_, reject) => {
+          rejectTranscribe = reject;
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        }),
+    );
+    const onTranscribed = vi.fn();
+    const { result } = renderHook(() =>
+      useVoiceInput({ providers: [makeProvider()], onTranscribed }),
+    );
+
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    await waitFor(() => expect(result.current.voiceState).toBe('recording'));
+
+    act(() => result.current.stopRecording());
+    await waitFor(() => expect(result.current.voiceState).toBe('transcribing'));
+
+    act(() => result.current.cancelRecording());
+    expect(result.current.voiceState).toBe('idle');
+
+    await act(async () => {
+      rejectTranscribe?.(new Error('aborted'));
+    });
+
+    expect(onTranscribed).not.toHaveBeenCalled();
+    expect(result.current.voiceState).toBe('idle');
+  });
+
+  it('取消后即使转写成功返回，也不会写回输入框', async () => {
+    let resolveTranscribe: ((text: string) => void) | undefined;
+    mockTranscribe.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveTranscribe = resolve;
+        }),
+    );
+    const onTranscribed = vi.fn();
+    const { result } = renderHook(() =>
+      useVoiceInput({ providers: [makeProvider()], onTranscribed }),
+    );
+
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    await waitFor(() => expect(result.current.voiceState).toBe('recording'));
+
+    act(() => result.current.stopRecording());
+    await waitFor(() => expect(result.current.voiceState).toBe('transcribing'));
+
+    act(() => result.current.cancelRecording());
+    await act(async () => {
+      resolveTranscribe?.('too late');
+    });
+
+    expect(onTranscribed).not.toHaveBeenCalled();
+    expect(result.current.voiceState).toBe('idle');
   });
 });

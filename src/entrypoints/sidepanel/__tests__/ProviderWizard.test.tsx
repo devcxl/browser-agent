@@ -32,10 +32,10 @@ function createMockBrowser() {
   };
 
   const onChanged = {
-    addListener: vi.fn((listener: typeof listeners[0]) => {
+    addListener: vi.fn((listener: (typeof listeners)[0]) => {
       listeners.push(listener);
     }),
-    removeListener: vi.fn((listener: typeof listeners[0]) => {
+    removeListener: vi.fn((listener: (typeof listeners)[0]) => {
       const idx = listeners.indexOf(listener);
       if (idx >= 0) listeners.splice(idx, 1);
     }),
@@ -247,21 +247,41 @@ describe('ProviderWizard', () => {
       expect(screen.getByDisplayValue('我的 Provider')).toBeTruthy();
     });
 
+    it('编辑已有 provider 时可查看并修改语音转写模型', async () => {
+      await setLanguage('zh-CN');
+      const provider = makeProvider({ sttModel: 'whisper-1' });
+      const props = makeProps({ provider });
+      renderWithI18n(<ProviderWizard {...props} />);
+
+      const input = screen.getByTestId('provider-stt-model-input') as HTMLInputElement;
+      expect(input.value).toBe('whisper-1');
+
+      await userEvent.clear(input);
+      await userEvent.type(input, 'whisper-large-v3');
+      expect(input.value).toBe('whisper-large-v3');
+    });
+
     it('保存时校验失败显示中文提示', async () => {
       await setLanguage('zh-CN');
       function TestComp() {
         const { t } = useI18n();
         return (
           <>
-            <span data-testid="msg-model-invalid">{t('settings.provider.wizard.validation.modelInvalid')}</span>
-            <span data-testid="msg-duplicate-id">{t('settings.provider.wizard.models.duplicateId')}</span>
+            <span data-testid="msg-model-invalid">
+              {t('settings.provider.wizard.validation.modelInvalid')}
+            </span>
+            <span data-testid="msg-duplicate-id">
+              {t('settings.provider.wizard.models.duplicateId')}
+            </span>
           </>
         );
       }
       renderWithI18n(<TestComp />);
 
       await waitFor(() => {
-        expect(screen.getByTestId('msg-model-invalid').textContent).toBe('请完善所有模型配置后再保存。');
+        expect(screen.getByTestId('msg-model-invalid').textContent).toBe(
+          '请完善所有模型配置后再保存。',
+        );
         expect(screen.getByTestId('msg-duplicate-id').textContent).toBe('Model ID 不能重复。');
       });
     });
@@ -270,7 +290,14 @@ describe('ProviderWizard', () => {
       await setLanguage('zh-CN');
       const provider = makeProvider({
         models: {
-          'bad': { id: '', name: '', limit: { context: 0, output: 0 }, defaults: {}, tool_call: false, reasoning: false },
+          bad: {
+            id: '',
+            name: '',
+            limit: { context: 0, output: 0 },
+            defaults: {},
+            tool_call: false,
+            reasoning: false,
+          },
         },
         defaultModelId: 'bad',
       });
@@ -292,8 +319,8 @@ describe('ProviderWizard', () => {
       };
       const provider = makeProvider({
         models: {
-          'key1': dupModel,
-          'key2': { ...dupModel },
+          key1: dupModel,
+          key2: { ...dupModel },
         },
         defaultModelId: 'same-id',
       });
@@ -317,7 +344,7 @@ describe('ProviderWizard', () => {
       };
 
       const provider = makeProvider({
-        models: { 'm1': validModel },
+        models: { m1: validModel },
         defaultModelId: 'gpt-4o',
       });
       const props = makeProps({ provider, initialStep: 'models' });
@@ -338,7 +365,7 @@ describe('ProviderWizard', () => {
       };
 
       const provider = makeProvider({
-        models: { 'm1': invalidModel },
+        models: { m1: invalidModel },
         defaultModelId: '',
       });
       const props = makeProps({ provider, initialStep: 'models' });

@@ -1,10 +1,6 @@
 import { test as base, expect, chromium, type Page, type BrowserContext } from '@playwright/test';
 import path from 'path';
-import {
-  createMockResponder,
-  skillCavemanResponses,
-  noSkillResponse,
-} from './helpers/mock-llm';
+import { createMockResponder, skillCavemanResponses, noSkillResponse } from './helpers/mock-llm';
 
 const EXTENSION_PATH = path.resolve(import.meta.dirname, '../dist/chrome-mv3');
 const SIDEPANEL_PATH = 'sidepanel.html';
@@ -74,7 +70,11 @@ const test = base.extend<TestFixtures>({
 });
 
 /** 在 sidepanel 页面打开前，通过临时页面写入 storage */
-async function seedStorage(context: BrowserContext, extensionId: string, data: Record<string, unknown>) {
+async function seedStorage(
+  context: BrowserContext,
+  extensionId: string,
+  data: Record<string, unknown>,
+) {
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/${SIDEPANEL_PATH}`);
   await page.waitForLoadState('domcontentloaded');
@@ -93,29 +93,38 @@ async function openFreshSidepanel(context: BrowserContext, extensionId: string):
   return page;
 }
 
-async function mockLlm(page: Page, responses: object[]) {
+async function mockLlm(page: Page, responses: object[], capturedRequests: string[]) {
   const responder = createMockResponder(responses);
-  await page.route('**/v1/chat/completions', responder);
+  await page.route('**/v1/chat/completions', async (route) => {
+    capturedRequests.push(route.request().postData() ?? '');
+    await responder(route);
+  });
 }
 
 test.describe('Skill System E2E', () => {
-  test('E2E-5: LLM 调用 skill tool → 回复符合 skill prompt', async ({ extensionContext, extensionId }) => {
+  test('E2E-5: LLM 调用 skill tool → 回复符合 skill prompt', async ({
+    extensionContext,
+    extensionId,
+  }) => {
     await seedStorage(extensionContext, extensionId, {
       providers: [MOCK_PROVIDER],
       preferences: { theme: 'system', sidebarExpanded: true, reasoningAutoExpand: false },
-      skills: [{
-        id: 'caveman-skill',
-        name: 'caveman',
-        description: 'Ultra-compressed communication mode',
-        prompt: 'Speak in caveman style. Short sentences. No fluff.',
-        enabled: true,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      }],
+      skills: [
+        {
+          id: 'caveman-skill',
+          name: 'caveman',
+          description: 'Ultra-compressed communication mode',
+          prompt: 'Speak in caveman style. Short sentences. No fluff.',
+          enabled: true,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      ],
     });
 
     const page = await openFreshSidepanel(extensionContext, extensionId);
-    await mockLlm(page, skillCavemanResponses);
+    const capturedRequests: string[] = [];
+    await mockLlm(page, skillCavemanResponses, capturedRequests);
 
     const input = page.locator('[data-testid="message-input"]');
     await input.fill('帮我整理标签页');
@@ -125,6 +134,16 @@ test.describe('Skill System E2E', () => {
       'Me caveman',
       { timeout: 15000 },
     );
+
+    // 不只断言 mock 回复：后续请求必须真的携带选中 Skill 的指令。
+    // 注意 run 结束后还会触发标题生成请求，不能只看最后一条，否则会偶发失败。
+    expect(capturedRequests.length).toBeGreaterThanOrEqual(2);
+    expect(
+      capturedRequests.some((body) =>
+        body.includes('Speak in caveman style. Short sentences. No fluff.'),
+      ),
+    ).toBe(true);
+    expect(capturedRequests.some((body) => body.includes('caveman'))).toBe(true);
   });
 
   test('E2E-6: 空 skill 列表 → 发送消息 → 正常回复', async ({ extensionContext, extensionId }) => {
@@ -135,7 +154,8 @@ test.describe('Skill System E2E', () => {
     });
 
     const page = await openFreshSidepanel(extensionContext, extensionId);
-    await mockLlm(page, [noSkillResponse]);
+    const capturedRequests: string[] = [];
+    await mockLlm(page, [noSkillResponse], capturedRequests);
 
     const input = page.locator('[data-testid="message-input"]');
     await input.fill('你好');
@@ -145,5 +165,8 @@ test.describe('Skill System E2E', () => {
       '有什么可以帮你的',
       { timeout: 15000 },
     );
+
+    expect(capturedRequests.length).toBeGreaterThan(0);
+    expect(capturedRequests.some((body) => body.includes('Speak in caveman style'))).toBe(false);
   });
 });

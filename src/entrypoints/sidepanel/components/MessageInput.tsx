@@ -34,24 +34,44 @@ interface Props {
 }
 
 const SpinnerIcon = (
-  <svg className="animate-spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+  <svg
+    className="animate-spin"
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+  >
     <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" opacity="0.25" />
     <path d="M4 12a8 8 0 0 1 8-8" stroke="currentColor" strokeWidth="2" opacity="0.75" />
   </svg>
 );
 
 export function MessageInput({
-  onSend, onAbort, disabled, isRunning, queuedCount = 0, otherRunning = false,
-  providers, selectedProviderId = '', onSelectProvider = () => {}, selectedModelId = '', onSelectModel = () => {},
-  reasoningEffort, onReasoningEffortChange = () => {},
+  onSend,
+  onAbort,
+  disabled,
+  isRunning,
+  queuedCount = 0,
+  otherRunning = false,
+  providers,
+  selectedProviderId = '',
+  onSelectProvider = () => {},
+  selectedModelId = '',
+  onSelectModel = () => {},
+  reasoningEffort,
+  onReasoningEffortChange = () => {},
   variant = 'chat',
-  tokenUsage, contextWindowTokens,
+  tokenUsage,
+  contextWindowTokens,
 }: Props) {
   const { t } = useI18n();
   const [text, setText] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const activeProvider = providers.find((provider) => provider.id === selectedProviderId) ?? providers[0] ?? null;
+  const activeProvider =
+    providers.find((provider) => provider.id === selectedProviderId) ?? providers[0] ?? null;
   const models = Object.values(activeProvider?.models ?? {});
   const activeModel = activeProvider?.models?.[selectedModelId] ?? null;
 
@@ -65,8 +85,21 @@ export function MessageInput({
     });
   }, []);
 
-  const { voiceState, errorMessage, voiceAvailable, startRecording, stopRecording, clearError } =
-    useVoiceInput({ providers, onTranscribed: handleTranscribed, t });
+  const {
+    voiceState,
+    errorMessage,
+    voiceAvailable,
+    transcriptionProvider,
+    startRecording,
+    stopRecording,
+    cancelRecording,
+    clearError,
+  } = useVoiceInput({
+    providers,
+    onTranscribed: handleTranscribed,
+    t,
+    preferredProviderId: activeProvider?.id,
+  });
 
   const handleSend = () => {
     const trimmed = text.trim();
@@ -92,6 +125,30 @@ export function MessageInput({
   const baseMicClass =
     'shrink-0 w-7 h-7 flex items-center justify-center rounded-full transition-colors';
 
+  const voiceProviderLabel = transcriptionProvider
+    ? t('chat.input.voiceUsing', {
+        provider: transcriptionProvider.name,
+        model: transcriptionProvider.model,
+      })
+    : '';
+  const voiceStatusText =
+    transcriptionProvider && voiceState === 'requesting'
+      ? t('chat.input.voiceRequestingWith', {
+          provider: transcriptionProvider.name,
+          model: transcriptionProvider.model,
+        })
+      : transcriptionProvider && voiceState === 'recording'
+        ? t('chat.input.voiceRecordingWith', {
+            provider: transcriptionProvider.name,
+            model: transcriptionProvider.model,
+          })
+        : transcriptionProvider && voiceState === 'transcribing'
+          ? t('chat.input.voiceTranscribingWith', {
+              provider: transcriptionProvider.name,
+              model: transcriptionProvider.model,
+            })
+          : null;
+
   const renderMicButton = () => {
     if (!voiceAvailable) return null;
 
@@ -108,21 +165,41 @@ export function MessageInput({
               'text-mute hover:text-ink hover:bg-surface-soft',
               disabled && 'opacity-40 cursor-not-allowed',
             )}
-            title={t('chat.input.voiceInput')}
+            title={
+              voiceProviderLabel
+                ? `${t('chat.input.voiceInput')} · ${voiceProviderLabel}`
+                : t('chat.input.voiceInput')
+            }
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
-              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-              <line x1="12" y1="19" x2="12" y2="23"/>
-              <line x1="8" y1="23" x2="16" y2="23"/>
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="23" />
+              <line x1="8" y1="23" x2="16" y2="23" />
             </svg>
           </button>
         );
       case 'requesting':
         return (
-          <span data-testid="mic-button" className={cn(baseMicClass, 'text-mute')} title={t('chat.input.requestingMic')}>
+          <button
+            type="button"
+            data-testid="mic-button"
+            onClick={() => cancelRecording()}
+            className={cn(baseMicClass, 'text-mute hover:text-ink hover:bg-surface-soft')}
+            title={t('chat.input.voiceCancel')}
+            aria-label={t('chat.input.voiceCancel')}
+          >
             {SpinnerIcon}
-          </span>
+          </button>
         );
       case 'recording':
         return (
@@ -131,16 +208,27 @@ export function MessageInput({
             data-testid="mic-button"
             onClick={() => stopRecording()}
             className={cn(baseMicClass, 'bg-danger/10 hover:bg-danger/20')}
-            title={t('chat.input.stopRecording')}
+            title={
+              voiceProviderLabel
+                ? `${t('chat.input.stopRecording')} · ${voiceProviderLabel}`
+                : t('chat.input.stopRecording')
+            }
           >
             <span className="w-3 h-3 rounded-full bg-danger animate-pulse" />
           </button>
         );
       case 'transcribing':
         return (
-          <span data-testid="mic-button" className={cn(baseMicClass, 'text-mute opacity-60')} title={t('chat.input.transcribing')}>
+          <button
+            type="button"
+            data-testid="mic-button"
+            onClick={() => cancelRecording()}
+            className={cn(baseMicClass, 'text-mute hover:text-ink hover:bg-surface-soft')}
+            title={t('chat.input.voiceCancel')}
+            aria-label={t('chat.input.voiceCancel')}
+          >
             {SpinnerIcon}
-          </span>
+          </button>
         );
       case 'error':
         return (
@@ -151,10 +239,19 @@ export function MessageInput({
             className={cn(baseMicClass, 'text-warning hover:text-orange-600')}
             title={errorMessage ?? t('chat.input.voiceError')}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-              <line x1="12" y1="9" x2="12" y2="13"/>
-              <line x1="12" y1="17" x2="12.01" y2="17"/>
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
             </svg>
           </button>
         );
@@ -165,7 +262,7 @@ export function MessageInput({
 
   const canSend = !!text.trim() && !disabled && (!activeProvider || !!activeModel);
   const hasConfigRow = !!activeProvider;
-  const reasoningEfforts = activeModel?.reasoning ? activeModel.reasoningEfforts ?? [] : [];
+  const reasoningEfforts = activeModel?.reasoning ? (activeModel.reasoningEfforts ?? []) : [];
   const isHome = variant === 'home';
 
   const [openSelectId, setOpenSelectId] = useState<string | null>(null);
@@ -181,6 +278,41 @@ export function MessageInput({
 
   return (
     <div className={cn(!isHome && 'border-t border-hairline bg-canvas px-3 pt-2 pb-3')}>
+      {/* 语音状态：明确展示当前转写服务，并允许在权限等待/识别阶段取消 */}
+      {voiceStatusText && (
+        <div
+          data-testid="voice-status"
+          className="mb-1.5 flex items-center gap-1.5 px-1 text-xs text-mute overflow-hidden"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-danger animate-pulse shrink-0" />
+          <span className="truncate">{voiceStatusText}</span>
+          <button
+            type="button"
+            onClick={() => cancelRecording()}
+            aria-label={t('chat.input.voiceCancel')}
+            className="ml-auto shrink-0 rounded px-1 text-mute hover:text-ink"
+          >
+            ×
+          </button>
+        </div>
+      )}
+      {voiceState === 'error' && errorMessage && (
+        <div
+          role="alert"
+          data-testid="voice-error"
+          className="mb-1.5 flex items-center gap-1.5 rounded-md bg-danger/10 px-2 py-1 text-xs text-danger overflow-hidden"
+        >
+          <span className="truncate">{errorMessage}</span>
+          <button
+            type="button"
+            onClick={() => clearError()}
+            aria-label={t('common.close')}
+            className="ml-auto shrink-0 rounded px-1 hover:text-ink"
+          >
+            ×
+          </button>
+        </div>
+      )}
       {/* 排队提示：agent 运行期间发送的消息将按序发出 */}
       <AnimatePresence initial={false}>
         {queuedCount > 0 && (
@@ -193,7 +325,13 @@ export function MessageInput({
             animate="visible"
             exit="exit"
           >
-            <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <svg
+              className="w-3.5 h-3.5 shrink-0"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
               <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h10" />
             </svg>
             {t('chat.input.queuedChip', { count: queuedCount })}
@@ -269,7 +407,9 @@ export function MessageInput({
                   label={t('chat.configuration.reasoning')}
                   value={reasoningEffort ?? ''}
                   options={reasoningOptions}
-                  onChange={(v) => onReasoningEffortChange?.(v ? (v as ReasoningEffort) : undefined)}
+                  onChange={(v) =>
+                    onReasoningEffortChange?.(v ? (v as ReasoningEffort) : undefined)
+                  }
                   disabled={reasoningEfforts.length === 0}
                   openSelectId={openSelectId}
                   onOpenChange={setOpenSelectId}
@@ -291,46 +431,55 @@ export function MessageInput({
 
           <div className="ml-auto flex items-center gap-2">
             <AnimatePresence initial={false} mode="popLayout">
-            {isRunning ? (
-              <motion.button
-                key="abort"
-                type="button"
-                data-testid="abort-button"
-                onClick={onAbort}
-                className="w-[30px] h-[30px] rounded-full bg-danger text-on-primary flex items-center justify-center hover:bg-danger-hover transition-colors"
-                title={t('chat.input.abort')}
-                initial={{ opacity: 0, scale: 0.7, rotate: -90 }}
-                animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                exit={{ opacity: 0, scale: 0.7, rotate: 90 }}
-                transition={{ duration: 0.15, ease: 'easeOut' }}
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="6" y="6" width="12" height="12" rx="2" />
-                </svg>
-              </motion.button>
-            ) : (
-              <motion.button
-                type="button"
-                data-testid="send-button"
-                onClick={handleSend}
-                initial={{ opacity: 0, scale: 0.7 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.7 }}
-                transition={{ duration: 0.15, ease: 'easeOut' }}
-                disabled={!canSend}
-                aria-label={t('chat.input.send')}
-                className={cn(
-                  'w-[30px] h-[30px] rounded-full flex items-center justify-center transition-all',
-                  canSend
-                    ? 'bg-primary text-on-primary hover:bg-primary-active active:scale-95'
-                    : 'bg-surface-soft text-mute cursor-not-allowed',
-                )}
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M5 12h14M13 6l6 6-6 6" />
-                </svg>
-              </motion.button>
-            )}
+              {isRunning ? (
+                <motion.button
+                  key="abort"
+                  type="button"
+                  data-testid="abort-button"
+                  onClick={onAbort}
+                  className="w-[30px] h-[30px] rounded-full bg-danger text-on-primary flex items-center justify-center hover:bg-danger-hover transition-colors"
+                  title={t('chat.input.abort')}
+                  initial={{ opacity: 0, scale: 0.7, rotate: -90 }}
+                  animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                  exit={{ opacity: 0, scale: 0.7, rotate: 90 }}
+                  transition={{ duration: 0.15, ease: 'easeOut' }}
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="6" y="6" width="12" height="12" rx="2" />
+                  </svg>
+                </motion.button>
+              ) : (
+                <motion.button
+                  type="button"
+                  data-testid="send-button"
+                  onClick={handleSend}
+                  initial={{ opacity: 0, scale: 0.7 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.7 }}
+                  transition={{ duration: 0.15, ease: 'easeOut' }}
+                  disabled={!canSend}
+                  aria-label={t('chat.input.send')}
+                  className={cn(
+                    'w-[30px] h-[30px] rounded-full flex items-center justify-center transition-all',
+                    canSend
+                      ? 'bg-primary text-on-primary hover:bg-primary-active active:scale-95'
+                      : 'bg-surface-soft text-mute cursor-not-allowed',
+                  )}
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M5 12h14M13 6l6 6-6 6" />
+                  </svg>
+                </motion.button>
+              )}
             </AnimatePresence>
           </div>
         </div>

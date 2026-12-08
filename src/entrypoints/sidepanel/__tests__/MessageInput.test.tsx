@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MessageInput } from '../components/MessageInput';
@@ -9,11 +9,16 @@ import type { ProviderConfig } from '@/shared/types';
 
 // ── Module-level mocks (vi.mock is hoisted above imports) ──
 
-beforeEach(() => { mockBrowserStorage(); });
+beforeEach(() => {
+  mockBrowserStorage();
+});
 
 const mockUseVoiceInput = vi.fn();
 vi.mock('../hooks/useVoiceInput', () => ({
-  useVoiceInput: (options: { providers: ProviderConfig[]; onTranscribed: (text: string) => void }) => {
+  useVoiceInput: (options: {
+    providers: ProviderConfig[];
+    onTranscribed: (text: string) => void;
+  }) => {
     const result = mockUseVoiceInput();
     (result as UseVoiceInputReturn & { __onTranscribed: (text: string) => void }).__onTranscribed =
       options.onTranscribed;
@@ -28,6 +33,7 @@ function defaultMock(): UseVoiceInputReturn {
     voiceState: 'idle',
     errorMessage: null,
     voiceAvailable: true,
+    transcriptionProvider: { id: 'p1', name: 'Test Provider', model: 'whisper-1' },
     startRecording: vi.fn().mockResolvedValue(undefined),
     stopRecording: vi.fn(),
     cancelRecording: vi.fn(),
@@ -92,7 +98,13 @@ describe('MessageInput', () => {
   it('sends text on button click', async () => {
     const onSend = vi.fn();
     wrappedRender(
-      <MessageInput onSend={onSend} onAbort={vi.fn()} disabled={false} isRunning={false} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={onSend}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     const input = screen.getByTestId('message-input');
@@ -107,7 +119,13 @@ describe('MessageInput', () => {
   it('sends text on Enter key', async () => {
     const onSend = vi.fn();
     wrappedRender(
-      <MessageInput onSend={onSend} onAbort={vi.fn()} disabled={false} isRunning={false} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={onSend}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     const input = screen.getByTestId('message-input');
@@ -119,7 +137,13 @@ describe('MessageInput', () => {
   it('does not send empty input', async () => {
     const onSend = vi.fn();
     wrappedRender(
-      <MessageInput onSend={onSend} onAbort={vi.fn()} disabled={false} isRunning={false} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={onSend}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     const sendBtn = screen.getByTestId('send-button');
@@ -131,7 +155,13 @@ describe('MessageInput', () => {
   it('does not send whitespace-only input', async () => {
     const onSend = vi.fn();
     wrappedRender(
-      <MessageInput onSend={onSend} onAbort={vi.fn()} disabled={false} isRunning={false} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={onSend}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     const input = screen.getByTestId('message-input');
@@ -143,7 +173,13 @@ describe('MessageInput', () => {
 
   it('shows abort button when running', () => {
     wrappedRender(
-      <MessageInput onSend={vi.fn()} onAbort={vi.fn()} disabled={true} isRunning={true} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={true}
+        isRunning={true}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     expect(screen.getByTestId('abort-button')).toBeDefined();
@@ -153,7 +189,13 @@ describe('MessageInput', () => {
   it('calls onAbort when abort button clicked', async () => {
     const onAbort = vi.fn();
     wrappedRender(
-      <MessageInput onSend={vi.fn()} onAbort={onAbort} disabled={true} isRunning={true} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={onAbort}
+        disabled={true}
+        isRunning={true}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     await userEvent.click(screen.getByTestId('abort-button'));
@@ -163,7 +205,13 @@ describe('MessageInput', () => {
   it('clears input after sending', async () => {
     const onSend = vi.fn();
     wrappedRender(
-      <MessageInput onSend={onSend} onAbort={vi.fn()} disabled={false} isRunning={false} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={onSend}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     const input = screen.getByTestId('message-input') as HTMLTextAreaElement;
@@ -177,7 +225,13 @@ describe('MessageInput', () => {
   it('voiceAvailable === false 时不渲染麦克风按钮', () => {
     mockUseVoiceInput.mockReturnValue({ ...defaultMock(), voiceAvailable: false });
     wrappedRender(
-      <MessageInput onSend={vi.fn()} onAbort={vi.fn()} disabled={false} isRunning={false} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     expect(screen.queryByTestId('mic-button')).toBeNull();
@@ -188,7 +242,13 @@ describe('MessageInput', () => {
     mockUseVoiceInput.mockReturnValue({ ...defaultMock(), startRecording });
 
     wrappedRender(
-      <MessageInput onSend={vi.fn()} onAbort={vi.fn()} disabled={false} isRunning={false} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     const btn = screen.getByTestId('mic-button');
@@ -202,7 +262,13 @@ describe('MessageInput', () => {
     mockUseVoiceInput.mockReturnValue({ ...defaultMock(), voiceState: 'recording', stopRecording });
 
     wrappedRender(
-      <MessageInput onSend={vi.fn()} onAbort={vi.fn()} disabled={false} isRunning={false} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     const btn = screen.getByTestId('mic-button');
@@ -210,15 +276,28 @@ describe('MessageInput', () => {
     expect(stopRecording).toHaveBeenCalledOnce();
   });
 
-  it('transcribing 状态按钮不可交互（渲染为 span）', () => {
-    mockUseVoiceInput.mockReturnValue({ ...defaultMock(), voiceState: 'transcribing' });
+  it('transcribing 状态可取消转写', async () => {
+    const cancelRecording = vi.fn();
+    mockUseVoiceInput.mockReturnValue({
+      ...defaultMock(),
+      voiceState: 'transcribing',
+      cancelRecording,
+    });
 
     wrappedRender(
-      <MessageInput onSend={vi.fn()} onAbort={vi.fn()} disabled={false} isRunning={false} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     const btn = screen.getByTestId('mic-button');
-    expect(btn.tagName).toBe('SPAN');
+    expect(btn.tagName).toBe('BUTTON');
+    await userEvent.click(btn);
+    expect(cancelRecording).toHaveBeenCalledOnce();
   });
 
   it('error 状态显示警告图标，点击调用 clearError', async () => {
@@ -231,7 +310,13 @@ describe('MessageInput', () => {
     });
 
     wrappedRender(
-      <MessageInput onSend={vi.fn()} onAbort={vi.fn()} disabled={false} isRunning={false} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     const btn = screen.getByTestId('mic-button');
@@ -242,7 +327,13 @@ describe('MessageInput', () => {
 
   it('转写成功后文本追加到 textarea', async () => {
     wrappedRender(
-      <MessageInput onSend={vi.fn()} onAbort={vi.fn()} disabled={false} isRunning={false} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     const input = screen.getByTestId('message-input') as HTMLTextAreaElement;
@@ -260,22 +351,91 @@ describe('MessageInput', () => {
     mockUseVoiceInput.mockReturnValue(defaultMock());
 
     wrappedRender(
-      <MessageInput onSend={vi.fn()} onAbort={vi.fn()} disabled={true} isRunning={false} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={true}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     const btn = screen.getByTestId('mic-button');
     expect(btn).toBeDisabled();
   });
 
-  it('requesting 状态显示加载 spinner', () => {
-    mockUseVoiceInput.mockReturnValue({ ...defaultMock(), voiceState: 'requesting' });
+  it('requesting 状态显示 spinner 且可取消权限等待', async () => {
+    const cancelRecording = vi.fn();
+    mockUseVoiceInput.mockReturnValue({
+      ...defaultMock(),
+      voiceState: 'requesting',
+      cancelRecording,
+    });
 
     wrappedRender(
-      <MessageInput onSend={vi.fn()} onAbort={vi.fn()} disabled={false} isRunning={false} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     const btn = screen.getByTestId('mic-button');
-    expect(btn.tagName).toBe('SPAN');
+    expect(btn.tagName).toBe('BUTTON');
+    await userEvent.click(btn);
+    expect(cancelRecording).toHaveBeenCalledOnce();
+  });
+
+  it('进行中时明确展示转写服务，并可从状态条取消', async () => {
+    const cancelRecording = vi.fn();
+    mockUseVoiceInput.mockReturnValue({
+      ...defaultMock(),
+      voiceState: 'recording',
+      cancelRecording,
+    });
+
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
+    );
+
+    const status = screen.getByTestId('voice-status');
+    expect(status.textContent).toContain('Test Provider');
+    expect(status.textContent).toContain('whisper-1');
+    await userEvent.click(within(status).getByRole('button', { name: '取消语音输入' }));
+    expect(cancelRecording).toHaveBeenCalledOnce();
+  });
+
+  it('语音失败时显示可见的错误提示并可关闭', async () => {
+    const clearError = vi.fn();
+    mockUseVoiceInput.mockReturnValue({
+      ...defaultMock(),
+      voiceState: 'error',
+      errorMessage: '转写失败：网络错误',
+      clearError,
+    });
+
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
+    );
+
+    const alert = screen.getByTestId('voice-error');
+    expect(alert.textContent).toContain('转写失败：网络错误');
+    await userEvent.click(within(alert).getByRole('button', { name: '关闭' }));
+    expect(clearError).toHaveBeenCalledOnce();
   });
 
   it('录音中点击发送按钮仍可正常发送', async () => {
@@ -283,7 +443,13 @@ describe('MessageInput', () => {
     mockUseVoiceInput.mockReturnValue({ ...defaultMock(), voiceState: 'recording' });
 
     wrappedRender(
-      <MessageInput onSend={onSend} onAbort={vi.fn()} disabled={false} isRunning={false} providers={EMPTY_PROVIDERS} />,
+      <MessageInput
+        onSend={onSend}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
     );
 
     const input = screen.getByTestId('message-input');
@@ -482,49 +648,88 @@ describe('MessageInput', () => {
     expect(follows(ring, mic)).toBe(true);
   });
 
-
   // ── 消息队列（运行中可输入，入队提示） ──
 
   it('运行中输入框可用且占位提示切换为排队文案', () => {
     wrappedRender(
-      <MessageInput onSend={vi.fn()} onAbort={vi.fn()} disabled={false} isRunning providers={[PROVIDER_NO_CONTEXT_LIMIT]} selectedModelId="chat" />,
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning
+        providers={[PROVIDER_NO_CONTEXT_LIMIT]}
+        selectedModelId="chat"
+      />,
     );
 
     const input = screen.getByTestId('message-input') as HTMLTextAreaElement;
     expect(input.disabled).toBe(false);
     // 排队占位（zh/en 视浏览器语言），不等于普通占位
-    expect(input.placeholder === '回复生成中，新消息将排队发送…' || input.placeholder.includes('queued')).toBe(true);
+    expect(
+      input.placeholder === '回复生成中，新消息将排队发送…' || input.placeholder.includes('queued'),
+    ).toBe(true);
   });
 
   it('queuedCount > 0 时显示排队提示条，为 0 时不显示', async () => {
     const { rerender } = wrappedRender(
-      <MessageInput onSend={vi.fn()} onAbort={vi.fn()} disabled={false} isRunning queuedCount={2} providers={[PROVIDER_NO_CONTEXT_LIMIT]} selectedModelId="chat" />,
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning
+        queuedCount={2}
+        providers={[PROVIDER_NO_CONTEXT_LIMIT]}
+        selectedModelId="chat"
+      />,
     );
     expect(screen.getByTestId('queued-messages-chip')).toBeTruthy();
 
     rerender(
-      <MessageInput onSend={vi.fn()} onAbort={vi.fn()} disabled={false} isRunning queuedCount={0} providers={[PROVIDER_NO_CONTEXT_LIMIT]} selectedModelId="chat" />,
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning
+        queuedCount={0}
+        providers={[PROVIDER_NO_CONTEXT_LIMIT]}
+        selectedModelId="chat"
+      />,
     );
     await waitFor(() => expect(screen.queryByTestId('queued-messages-chip')).toBeNull());
   });
 
   it('查看其他会话（otherRunning）时禁用输入并提示稍后发送', () => {
     wrappedRender(
-      <MessageInput onSend={vi.fn()} onAbort={vi.fn()} disabled isRunning={false} otherRunning providers={[PROVIDER_NO_CONTEXT_LIMIT]} selectedModelId="chat" />,
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled
+        isRunning={false}
+        otherRunning
+        providers={[PROVIDER_NO_CONTEXT_LIMIT]}
+        selectedModelId="chat"
+      />,
     );
 
     const input = screen.getByTestId('message-input') as HTMLTextAreaElement;
     expect(input.disabled).toBe(true);
     expect(
-      input.placeholder === '其他会话正在执行任务，完成后可在此发送'
-      || input.placeholder.includes('Another conversation is running'),
+      input.placeholder === '其他会话正在执行任务，完成后可在此发送' ||
+        input.placeholder.includes('Another conversation is running'),
     ).toBe(true);
   });
 
   it('运行中发送消息正常回调（Enter 不再被禁用拦截）', async () => {
     const onSend = vi.fn();
     wrappedRender(
-      <MessageInput onSend={onSend} onAbort={vi.fn()} disabled={false} isRunning={false} providers={[PROVIDER_NO_CONTEXT_LIMIT]} selectedModelId="chat" />,
+      <MessageInput
+        onSend={onSend}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={[PROVIDER_NO_CONTEXT_LIMIT]}
+        selectedModelId="chat"
+      />,
     );
 
     const input = screen.getByTestId('message-input');

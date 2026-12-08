@@ -21,6 +21,8 @@ export interface SkillSubscription {
   type: 'github';
   enabled: boolean;
   lastSyncedAt: number | null;
+  /** 最近一次成功同步的 GitHub commit SHA；旧数据缺省 */
+  lastSyncedRevision?: string;
   createdAt: number;
 }
 

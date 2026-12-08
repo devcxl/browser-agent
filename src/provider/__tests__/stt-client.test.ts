@@ -236,7 +236,7 @@ describe('SttClient', () => {
       const result = await client.checkHealth();
 
       expect(result).toBe(true);
-      expect(fetchSpy.mock.calls[0]![0]).toBe('https://api.test.com/v1/models');
+      expect(fetchSpy.mock.calls[0]![0]).toBe('https://api.test.com/models');
       const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
       expect(init.method).toBe('GET');
       expect(init.headers).toMatchObject({ Authorization: 'Bearer sk-test-key' });
@@ -250,7 +250,7 @@ describe('SttClient', () => {
 
       await slashClient.checkHealth();
 
-      expect(fetchSpy.mock.calls[0]![0]).toBe('https://api.test.com/v1/models');
+      expect(fetchSpy.mock.calls[0]![0]).toBe('https://api.test.com/models');
     });
 
     it('should prefer api over endpoint', async () => {
@@ -263,18 +263,30 @@ describe('SttClient', () => {
 
       await apiClient.checkHealth();
 
-      expect(fetchSpy.mock.calls[0]![0]).toBe('https://custom.example.com/v1/models');
+      expect(fetchSpy.mock.calls[0]![0]).toBe('https://custom.example.com/models');
     });
 
-    it('should use relative path when neither api nor endpoint is set', async () => {
+    it('should return false without a base url instead of fetching a relative path', async () => {
       const bareClient = new SttClient(makeConfig({ api: undefined, endpoint: undefined }));
       const fetchSpy = vi
         .spyOn(globalThis, 'fetch')
         .mockResolvedValue(new Response(null, { status: 200 }));
 
-      await bareClient.checkHealth();
+      const result = await bareClient.checkHealth();
 
-      expect(fetchSpy.mock.calls[0]![0]).toBe('/v1/models');
+      expect(result).toBe(false);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('should not duplicate the /v1 prefix when endpoint already includes it', async () => {
+      const versioned = new SttClient(makeConfig({ endpoint: 'https://api.test.com/v1' }));
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response(null, { status: 200 }));
+
+      await versioned.checkHealth();
+
+      expect(fetchSpy.mock.calls[0]![0]).toBe('https://api.test.com/v1/models');
     });
 
     it('should return false on 401', async () => {

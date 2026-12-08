@@ -12,25 +12,21 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 export class SttClient {
   constructor(private config: ProviderConfig) {}
 
-  private createTimeoutSignal(
-    externalSignal?: AbortSignal,
-  ): { signal: AbortSignal; clear: () => void } {
+  private createTimeoutSignal(externalSignal?: AbortSignal): {
+    signal: AbortSignal;
+    clear: () => void;
+  } {
     const timeoutMs = this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const controller = new AbortController();
-    const timeoutId = setTimeout(
-      () => controller.abort(new Error('请求超时')),
-      timeoutMs,
-    );
+    const timeoutId = setTimeout(() => controller.abort(new Error('请求超时')), timeoutMs);
 
     if (externalSignal) {
       if (externalSignal.aborted) {
         controller.abort(externalSignal.reason);
       } else {
-        externalSignal.addEventListener(
-          'abort',
-          () => controller.abort(externalSignal.reason),
-          { once: true },
-        );
+        externalSignal.addEventListener('abort', () => controller.abort(externalSignal.reason), {
+          once: true,
+        });
       }
     }
 
@@ -70,14 +66,14 @@ export class SttClient {
 
   async checkHealth(): Promise<boolean> {
     try {
+      const base = (this.config.api ?? this.config.endpoint ?? '').replace(/\/+$/, '');
+      // endpoint 约定与聊天/转写一致：base 已包含 /v1 之类的版本前缀，只追加资源路径。
+      if (!base) return false;
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 10_000);
-      const base = (this.config.api ?? this.config.endpoint ?? '').replace(/\/+$/, '');
-      const response = await fetch(`${base}/v1/models`, {
+      const response = await fetch(`${base}/models`, {
         method: 'GET',
-        headers: this.config.apiKey
-          ? { Authorization: `Bearer ${this.config.apiKey}` }
-          : {},
+        headers: this.config.apiKey ? { Authorization: `Bearer ${this.config.apiKey}` } : {},
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
