@@ -1,0 +1,1346 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Voice Mode · 交互原型</title>
+    <style>
+      :root {
+        --canvas: #e8e3da;
+        --card: #fffdf9;
+        --card-2: #f8f4ed;
+        --ink: #211d18;
+        --mute: #7b7469;
+        --hairline: #e7e0d5;
+        --primary: #c2410c;
+        --primary-soft: #fff0e8;
+        --accent: #ff7a45;
+        --success: #15803d;
+        --warning: #b45309;
+        --danger: #b91c1c;
+        --shadow: 0 24px 70px -28px rgba(41, 30, 16, 0.45);
+        --radius: 18px;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        font-family:
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          'PingFang SC',
+          'Noto Sans SC',
+          sans-serif;
+        background:
+          radial-gradient(1200px 600px at 10% -10%, #f6f1e7 0%, transparent 55%),
+          radial-gradient(900px 500px at 100% 0%, #ffe6d8 0%, transparent 45%), var(--canvas);
+        color: var(--ink);
+        min-height: 100vh;
+      }
+      button {
+        font: inherit;
+      }
+      .page {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 30px 22px 60px;
+      }
+      .page-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 18px;
+        margin-bottom: 22px;
+      }
+      .eyebrow {
+        font-size: 11px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--primary);
+        font-weight: 700;
+      }
+      h1 {
+        margin: 6px 0 6px;
+        font-size: 25px;
+        letter-spacing: -0.02em;
+      }
+      .lede {
+        margin: 0;
+        color: var(--mute);
+        font-size: 13px;
+        line-height: 1.6;
+        max-width: 660px;
+      }
+      .badge-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        justify-content: flex-end;
+      }
+      .badge {
+        border: 1px solid var(--hairline);
+        background: rgba(255, 255, 255, 0.55);
+        color: var(--mute);
+        border-radius: 999px;
+        padding: 5px 9px;
+        font-size: 11px;
+        white-space: nowrap;
+      }
+      .badge strong {
+        color: var(--ink);
+        font-weight: 600;
+      }
+
+      .workspace {
+        display: grid;
+        grid-template-columns: minmax(340px, 430px) minmax(300px, 1fr);
+        gap: 22px;
+        align-items: start;
+      }
+      .frame-label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 0 2px 8px;
+        font-size: 11px;
+        color: var(--mute);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .panel {
+        background: var(--card);
+        border: 1px solid rgba(255, 255, 255, 0.7);
+        border-radius: 22px;
+        box-shadow: var(--shadow);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        min-height: 640px;
+      }
+      .panel-top {
+        height: 46px;
+        border-bottom: 1px solid var(--hairline);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 14px;
+        background: linear-gradient(180deg, #fffdf9, #fdf9f2);
+      }
+      .panel-title {
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+      .panel-top .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: var(--success);
+        box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.12);
+        display: inline-block;
+        margin-right: 7px;
+      }
+      .icon-btn {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--mute);
+        cursor: pointer;
+      }
+      .icon-btn:hover {
+        background: var(--card-2);
+        color: var(--ink);
+      }
+
+      .chat {
+        flex: 1;
+        overflow: auto;
+        padding: 16px 14px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .bubble {
+        max-width: 88%;
+        border-radius: 14px;
+        padding: 9px 12px;
+        font-size: 12.5px;
+        line-height: 1.55;
+        border: 1px solid transparent;
+      }
+      .bubble.user {
+        align-self: flex-end;
+        background: var(--primary);
+        color: #fff;
+        border-bottom-right-radius: 5px;
+      }
+      .bubble.assistant {
+        align-self: flex-start;
+        background: var(--card-2);
+        color: var(--ink);
+        border-color: var(--hairline);
+        border-bottom-left-radius: 5px;
+      }
+      .bubble .meta {
+        display: block;
+        font-size: 10px;
+        opacity: 0.65;
+        margin-bottom: 3px;
+        letter-spacing: 0.02em;
+      }
+      .bubble.sensitive {
+        border-color: #f0c9a8;
+        background: #fff7ed;
+      }
+      .sensitive-card {
+        align-self: flex-start;
+        max-width: 92%;
+        border: 1px dashed #e7b48a;
+        background: #fff8f0;
+        border-radius: 14px;
+        padding: 10px 12px;
+        font-size: 12px;
+        color: var(--warning);
+      }
+      .sensitive-card b {
+        display: block;
+        color: #8a3d0f;
+        margin-bottom: 3px;
+        font-size: 12px;
+      }
+      .sensitive-actions {
+        display: flex;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .tiny-btn {
+        border: 1px solid var(--hairline);
+        background: #fff;
+        color: var(--ink);
+        border-radius: 8px;
+        padding: 4px 8px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .tiny-btn:hover {
+        background: var(--card-2);
+      }
+      .tiny-btn.primary {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: #fff;
+      }
+
+      .voice-card {
+        margin: 4px 12px 10px;
+        border: 1px solid var(--hairline);
+        border-radius: 16px;
+        background: linear-gradient(180deg, #fffdf9, #fbf6ee);
+        padding: 14px 14px 12px;
+      }
+      .voice-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .orb {
+        width: 46px;
+        height: 46px;
+        border-radius: 999px;
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        background: radial-gradient(circle at 32% 28%, #ffd7be, var(--accent) 45%, #b9330a);
+        box-shadow: 0 8px 20px -8px rgba(194, 65, 12, 0.65);
+        position: relative;
+        color: #fff;
+      }
+      .orb::after {
+        content: '';
+        position: absolute;
+        inset: -6px;
+        border-radius: inherit;
+        border: 1px solid rgba(255, 122, 69, 0.25);
+        opacity: 0;
+      }
+      .orb.listening::after,
+      .orb.hearing::after,
+      .orb.speaking::after {
+        opacity: 1;
+        animation: pulse 1.6s ease-out infinite;
+      }
+      .orb.speaking {
+        background: radial-gradient(circle at 32% 28%, #d8f3df, #34a853 50%, #166c33);
+        box-shadow: 0 8px 20px -8px rgba(21, 128, 61, 0.55);
+      }
+      .orb.thinking {
+        background: radial-gradient(circle at 32% 28%, #ffe7b8, #f59e0b 50%, #9a5b06);
+        box-shadow: 0 8px 20px -8px rgba(180, 83, 9, 0.5);
+      }
+      .orb.error {
+        background: radial-gradient(circle at 32% 28%, #ffd5d5, #ef4444 50%, #991b1b);
+        box-shadow: 0 8px 20px -8px rgba(185, 28, 28, 0.5);
+      }
+      .orb.muted {
+        filter: grayscale(0.85);
+        opacity: 0.8;
+      }
+      .orb-icon {
+        position: relative;
+        z-index: 1;
+        width: 20px;
+        height: 20px;
+      }
+      @keyframes pulse {
+        0% {
+          transform: scale(0.9);
+          opacity: 0.8;
+        }
+        100% {
+          transform: scale(1.28);
+          opacity: 0;
+        }
+      }
+      .voice-copy {
+        min-width: 0;
+        flex: 1;
+      }
+      .state-label {
+        font-size: 13px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .state-hint {
+        font-size: 11px;
+        color: var(--mute);
+        margin-top: 3px;
+        line-height: 1.5;
+      }
+      .wave {
+        display: flex;
+        align-items: flex-end;
+        gap: 3px;
+        height: 18px;
+        margin-left: auto;
+      }
+      .wave i {
+        display: block;
+        width: 3px;
+        border-radius: 999px;
+        background: var(--accent);
+        opacity: 0.45;
+        height: 6px;
+      }
+      .wave.on i {
+        animation: wave 1s ease-in-out infinite;
+        opacity: 0.9;
+      }
+      .wave.on i:nth-child(2) {
+        animation-delay: 0.1s;
+      }
+      .wave.on i:nth-child(3) {
+        animation-delay: 0.2s;
+      }
+      .wave.on i:nth-child(4) {
+        animation-delay: 0.3s;
+      }
+      .wave.on i:nth-child(5) {
+        animation-delay: 0.4s;
+      }
+      .wave.on i:nth-child(6) {
+        animation-delay: 0.5s;
+      }
+      .wave.on i:nth-child(7) {
+        animation-delay: 0.6s;
+      }
+      @keyframes wave {
+        0%,
+        100% {
+          height: 5px;
+        }
+        50% {
+          height: 18px;
+        }
+      }
+      .interim {
+        min-height: 18px;
+        margin-top: 10px;
+        font-size: 12px;
+        color: var(--mute);
+        font-style: italic;
+        border-top: 1px dashed var(--hairline);
+        padding-top: 9px;
+      }
+      .interim.live {
+        color: var(--ink);
+        font-style: normal;
+      }
+      .interim .cursor {
+        display: inline-block;
+        width: 6px;
+        height: 12px;
+        background: var(--accent);
+        vertical-align: -2px;
+        margin-left: 2px;
+        animation: blink 0.9s steps(2) infinite;
+      }
+      @keyframes blink {
+        50% {
+          opacity: 0;
+        }
+      }
+      .voice-actions {
+        display: flex;
+        gap: 7px;
+        margin-top: 11px;
+        flex-wrap: wrap;
+      }
+      .ctrl {
+        border: 1px solid var(--hairline);
+        background: #fff;
+        color: var(--ink);
+        border-radius: 10px;
+        padding: 7px 10px;
+        font-size: 11.5px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .ctrl:hover {
+        background: var(--card-2);
+      }
+      .ctrl.primary {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: #fff;
+      }
+      .ctrl.primary:hover {
+        filter: brightness(1.05);
+      }
+      .ctrl.danger {
+        color: var(--danger);
+        border-color: #f0c7c7;
+        background: #fff8f8;
+      }
+      .ctrl:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .ctrl svg {
+        width: 13px;
+        height: 13px;
+      }
+      .voice-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px 10px;
+        margin-top: 10px;
+        padding-top: 9px;
+        border-top: 1px solid var(--hairline);
+        color: var(--mute);
+        font-size: 10.5px;
+      }
+      .voice-meta b {
+        color: var(--ink);
+        font-weight: 600;
+      }
+
+      .composer {
+        border-top: 1px solid var(--hairline);
+        padding: 10px 12px 12px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: #fffdf9;
+      }
+      .composer .fake-input {
+        flex: 1;
+        border: 1px solid var(--hairline);
+        border-radius: 10px;
+        padding: 9px 11px;
+        color: var(--mute);
+        font-size: 12px;
+        background: #fff;
+      }
+      .composer .mic {
+        width: 30px;
+        height: 30px;
+        border-radius: 999px;
+        border: 1px solid var(--hairline);
+        background: #fff;
+        color: var(--mute);
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+      }
+      .composer .mic.active {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: #fff;
+      }
+
+      .widget-stage {
+        min-height: 640px;
+        position: relative;
+        border: 1px dashed rgba(123, 116, 105, 0.28);
+        border-radius: 22px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.08));
+        padding: 18px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        overflow: hidden;
+      }
+      .widget-stage::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(rgba(123, 116, 105, 0.13) 1px, transparent 1px);
+        background-size: 18px 18px;
+        opacity: 0.5;
+        pointer-events: none;
+      }
+      .widget-ball {
+        width: 76px;
+        height: 76px;
+        border-radius: 999px;
+        background: radial-gradient(circle at 32% 28%, #ffd7be, var(--accent) 45%, #b9330a);
+        box-shadow:
+          0 20px 40px -16px rgba(194, 65, 12, 0.7),
+          0 0 0 10px rgba(255, 122, 69, 0.08);
+        display: grid;
+        place-items: center;
+        color: #fff;
+        position: relative;
+        z-index: 1;
+        transition: transform 0.2s ease;
+      }
+      .widget-ball.listening,
+      .widget-ball.hearing,
+      .widget-ball.speaking {
+        animation: bob 2.2s ease-in-out infinite;
+      }
+      .widget-ball.speaking {
+        background: radial-gradient(circle at 32% 28%, #d8f3df, #34a853 50%, #166c33);
+        box-shadow:
+          0 20px 40px -16px rgba(21, 128, 61, 0.6),
+          0 0 0 10px rgba(52, 168, 83, 0.1);
+      }
+      .widget-ball.thinking {
+        background: radial-gradient(circle at 32% 28%, #ffe7b8, #f59e0b 50%, #9a5b06);
+      }
+      .widget-ball.error {
+        background: radial-gradient(circle at 32% 28%, #ffd5d5, #ef4444 50%, #991b1b);
+      }
+      .widget-ball.muted {
+        filter: grayscale(0.85);
+        opacity: 0.85;
+        animation: none;
+      }
+      @keyframes bob {
+        0%,
+        100% {
+          transform: translateY(0);
+        }
+        50% {
+          transform: translateY(-4px);
+        }
+      }
+      .widget-ball svg {
+        width: 30px;
+        height: 30px;
+        position: relative;
+        z-index: 1;
+      }
+      .widget-panel {
+        width: 100%;
+        max-width: 340px;
+        background: var(--card);
+        border: 1px solid rgba(255, 255, 255, 0.7);
+        border-radius: 18px;
+        box-shadow: var(--shadow);
+        overflow: hidden;
+        position: relative;
+        z-index: 1;
+      }
+      .widget-panel .wp-head {
+        padding: 11px 13px;
+        border-bottom: 1px solid var(--hairline);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .wp-body {
+        padding: 12px 13px;
+      }
+      .wp-state {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .wp-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        background: var(--success);
+      }
+      .wp-dot.listening,
+      .wp-dot.hearing {
+        background: var(--accent);
+      }
+      .wp-dot.thinking {
+        background: #f59e0b;
+      }
+      .wp-dot.speaking {
+        background: var(--success);
+      }
+      .wp-dot.error {
+        background: var(--danger);
+      }
+      .wp-dot.muted {
+        background: var(--mute);
+      }
+      .wp-hint {
+        font-size: 11px;
+        color: var(--mute);
+        margin: 5px 0 10px;
+        line-height: 1.5;
+      }
+      .wp-actions {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .wp-meta {
+        margin-top: 10px;
+        padding-top: 9px;
+        border-top: 1px solid var(--hairline);
+        font-size: 10.5px;
+        color: var(--mute);
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .surface-note {
+        font-size: 11px;
+        color: var(--mute);
+        text-align: center;
+        max-width: 320px;
+        line-height: 1.6;
+        position: relative;
+        z-index: 1;
+      }
+
+      .demo-controls {
+        margin-top: 22px;
+        background: rgba(255, 253, 249, 0.72);
+        border: 1px solid rgba(255, 255, 255, 0.7);
+        border-radius: 18px;
+        padding: 14px 16px;
+        box-shadow: 0 12px 40px -30px rgba(41, 30, 16, 0.4);
+      }
+      .demo-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 9px;
+      }
+      .demo-head h2 {
+        margin: 0;
+        font-size: 13px;
+        letter-spacing: 0.02em;
+      }
+      .demo-head span {
+        font-size: 11px;
+        color: var(--mute);
+      }
+      .demo-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+      }
+      .demo-row label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border: 1px solid var(--hairline);
+        background: #fffdf9;
+        border-radius: 9px;
+        padding: 6px 9px;
+        font-size: 11.5px;
+        color: var(--ink);
+        cursor: pointer;
+      }
+      .demo-row input {
+        accent-color: var(--primary);
+      }
+
+      .lower {
+        display: grid;
+        grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+        gap: 22px;
+        margin-top: 22px;
+        align-items: start;
+      }
+      .card {
+        background: rgba(255, 253, 249, 0.72);
+        border: 1px solid rgba(255, 255, 255, 0.7);
+        border-radius: 18px;
+        padding: 15px 16px;
+        box-shadow: 0 12px 40px -30px rgba(41, 30, 16, 0.4);
+      }
+      .card h2 {
+        margin: 0 0 10px;
+        font-size: 13px;
+        letter-spacing: 0.02em;
+      }
+      .machine {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+      .node {
+        border: 1px solid var(--hairline);
+        background: #fffdf9;
+        border-radius: 9px;
+        padding: 6px 8px;
+        font-size: 11px;
+        color: var(--mute);
+        transition: 0.2s ease;
+      }
+      .node.active {
+        border-color: var(--accent);
+        background: var(--primary-soft);
+        color: var(--primary);
+        font-weight: 700;
+        box-shadow: 0 0 0 3px rgba(255, 122, 69, 0.12);
+      }
+      .arrow {
+        color: #b8b0a4;
+        font-size: 12px;
+      }
+      .machine-note {
+        margin-top: 9px;
+        font-size: 11px;
+        color: var(--mute);
+        line-height: 1.6;
+      }
+      .decision-list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+      .decision-list li {
+        display: flex;
+        gap: 8px;
+        font-size: 11.5px;
+        line-height: 1.55;
+        color: var(--mute);
+      }
+      .decision-list b {
+        color: var(--ink);
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .pill {
+        display: inline-block;
+        border-radius: 999px;
+        padding: 1px 7px;
+        font-size: 10px;
+        background: var(--primary-soft);
+        color: var(--primary);
+        font-weight: 700;
+      }
+
+      @media (max-width: 880px) {
+        .workspace,
+        .lower {
+          grid-template-columns: 1fr;
+        }
+        .widget-stage {
+          min-height: 420px;
+        }
+        .page-head {
+          flex-direction: column;
+        }
+        .badge-row {
+          justify-content: flex-start;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="page-head">
+        <div>
+          <div class="eyebrow">Prototype · #308</div>
+          <h1>纯语音模式：收音 → 识别 → Agent → 朗读 → 继续</h1>
+          <p class="lede">
+            这是 #295
+            的交互原型，用来确认状态机、入口与安全边界。所有识别/回复均为本地模拟，不调用模型、不采集麦克风。
+            侧栏与浮窗共享同一状态；右侧可试听/打断/静音。
+          </p>
+        </div>
+        <div class="badge-row" aria-label="原型约束">
+          <span class="badge">默认 <strong>不后台常听</strong></span>
+          <span class="badge">句末 <strong>只入队一次</strong></span>
+          <span class="badge">敏感内容 <strong>不默认外放</strong></span>
+          <span class="badge">首版 <strong>只读浏览</strong></span>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section>
+          <div class="frame-label"><span>侧栏 Sidepanel</span><span>主入口</span></div>
+          <div class="panel" data-surface="sidepanel">
+            <div class="panel-top">
+              <div class="panel-title"><span class="dot"></span>语音对话</div>
+              <button class="icon-btn" title="设置" aria-label="设置">⚙</button>
+            </div>
+
+            <div class="chat" id="chat">
+              <div class="bubble assistant">
+                <span class="meta">助手 · 09:41</span
+                >可以开始语音模式。我会在你说完后处理，并在朗读时暂停收音。
+              </div>
+            </div>
+
+            <div class="voice-card">
+              <div class="voice-head">
+                <div class="orb off" id="orb" aria-hidden="true">
+                  <svg
+                    class="orb-icon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <path d="M12 19v3" />
+                  </svg>
+                </div>
+                <div class="voice-copy">
+                  <div class="state-label" id="state-label">语音模式未开启</div>
+                  <div class="state-hint" id="state-hint">
+                    点「开始语音」后，默认不后台常听；退出会释放麦克风。
+                  </div>
+                </div>
+                <div class="wave" id="wave" aria-hidden="true">
+                  <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+                </div>
+              </div>
+              <div class="interim" id="interim">等待开口…</div>
+              <div class="voice-actions">
+                <button class="ctrl primary" id="btn-start" data-testid="voice-start">
+                  开始语音
+                </button>
+                <button class="ctrl" id="btn-mute" data-testid="voice-mute" disabled>静音</button>
+                <button class="ctrl" id="btn-interrupt" data-testid="voice-interrupt" disabled>
+                  打断朗读
+                </button>
+                <button class="ctrl danger" id="btn-exit" data-testid="voice-exit" disabled>
+                  退出语音
+                </button>
+              </div>
+              <div class="voice-meta">
+                <span>识别 <b id="engine-label">浏览器 · 本机</b></span>
+                <span>回复 <b id="tts-label">浏览器 TTS · 开</b></span>
+                <span>敏感内容 <b>静音 + 手动朗读</b></span>
+                <span>麦克风 <b id="mic-label">未占用</b></span>
+              </div>
+            </div>
+
+            <div class="composer">
+              <div class="fake-input">语音输入的最终文本会进入这里并发送…</div>
+              <button class="mic" id="composer-mic" title="语音输入" aria-label="语音输入">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                >
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <path d="M12 19v3" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <div class="frame-label"><span>浮窗 Floating widget</span><span>同一状态机</span></div>
+          <div class="widget-stage">
+            <div class="widget-ball off" id="widget-ball" aria-hidden="true">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                <path d="M12 19v3" />
+              </svg>
+            </div>
+
+            <div class="widget-panel">
+              <div class="wp-head">
+                <span>语音对话</span
+                ><span style="color: var(--mute); font-weight: 500" id="wp-clock">09:42</span>
+              </div>
+              <div class="wp-body">
+                <div class="wp-state">
+                  <span class="wp-dot off" id="wp-dot"></span><span id="wp-state">未开启</span>
+                </div>
+                <div class="wp-hint" id="wp-hint">
+                  点浮球开始语音后，可以直接说话；朗读时自动暂停收音。
+                </div>
+                <div class="wp-actions">
+                  <button class="ctrl primary" id="wp-start" data-testid="wp-start">
+                    开始语音
+                  </button>
+                  <button class="ctrl" id="wp-mute" data-testid="wp-mute" disabled>静音</button>
+                  <button class="ctrl" id="wp-exit" data-testid="wp-exit" disabled>退出</button>
+                </div>
+                <div class="wp-meta">
+                  <span>识别 <b id="wp-engine">浏览器 · 本机</b></span
+                  ><span id="wp-mic">麦克风未占用</span>
+                </div>
+              </div>
+            </div>
+            <div class="surface-note">
+              浮窗与侧栏复用同一状态机；任一入口退出都会释放麦克风。嵌入 iframe 时需要
+              <code>allow="microphone; on-device-speech-recognition"</code>。
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <section class="demo-controls">
+        <div class="demo-head">
+          <h2>演示开关</h2>
+          <span>不接真实麦克风 / 不调用模型</span>
+        </div>
+        <div class="demo-row">
+          <label><input type="checkbox" id="opt-tts" checked /> 浏览器 TTS 朗读</label>
+          <label><input type="checkbox" id="opt-online" /> 本机语言包不可用（改走在线识别）</label>
+          <label><input type="checkbox" id="opt-sensitive" /> 下一轮回复包含敏感内容</label>
+          <label><input type="checkbox" id="opt-permission" /> 模拟麦克风权限被拒绝</label>
+          <label><input type="checkbox" id="opt-offline" /> 模拟 ASR 断线</label>
+          <button class="ctrl" id="btn-reset" data-testid="voice-reset">重置原型</button>
+        </div>
+      </section>
+
+      <div class="lower">
+        <section class="card">
+          <h2>状态机</h2>
+          <div class="machine" aria-label="语音模式状态机">
+            <span class="node" data-state="off">Off</span><span class="arrow">→</span>
+            <span class="node" data-state="listening">Listening</span><span class="arrow">→</span>
+            <span class="node" data-state="hearing">Hearing</span><span class="arrow">→</span>
+            <span class="node" data-state="thinking">Thinking</span><span class="arrow">→</span>
+            <span class="node" data-state="speaking">Speaking</span><span class="arrow">→</span>
+            <span class="node" data-state="listening">Listening</span>
+          </div>
+          <div class="machine" style="margin-top: 8px">
+            <span class="node" data-state="muted">Muted</span><span class="arrow">/</span>
+            <span class="node" data-state="error">Error</span><span class="arrow">→</span>
+            <span class="node" data-state="off">Off</span>
+          </div>
+          <p class="machine-note">
+            由应用层状态机驱动，复用现有 Agent / Guardrails / 会话，不另做执行引擎。VAD
+            只在本地分句；中间转写不进历史，最终结果才入队一次。
+          </p>
+        </section>
+
+        <section class="card">
+          <h2>已确认的交互默认值</h2>
+      <p class="machine-note" style="margin:-2px 0 9px">已与用户确认（#308）；#310/#311 的实现以这些默认值为准。</p>
+          <ul class="decision-list">
+            <li><b>入口</b><span>侧栏 + 浮窗同步；首版不做“仅浮窗”独立状态机。</span></li>
+            <li>
+              <b>中间转写</b><span>独立状态卡展示，不写输入框；最终文本才进输入框并发送。</span>
+            </li>
+            <li><b>打断</b><span>首版点按“打断朗读”，不启用语音打断，避免误触发。</span></li>
+            <li><b>TTS</b><span>默认开启；敏感内容只显示不朗读，用户可手动点朗读。</span></li>
+            <li><b>权限</b><span>失败时引导打开扩展授权页；不静默改用其他供应商。</span></li>
+            <li><b>权限范围</b><span>首版只读浏览；敏感操作沿用现有明确确认流程。</span></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        const $ = (id) => document.getElementById(id);
+
+        const state = {
+          mode: 'off',
+          muted: false,
+          ttsEnabled: true,
+          onlineFallback: false,
+          sensitiveReply: false,
+          permissionDenied: false,
+          offline: false,
+          interim: '',
+          timers: [],
+          cycle: 0,
+        };
+
+        const syncLabel = {
+          off: ['语音模式未开启', '点「开始语音」后，默认不后台常听；退出会释放麦克风。'],
+          listening: ['监听中', '本地 VAD 等待开口；说一句话后只把最终文本送入 Agent。'],
+          hearing: ['正在识别', '中间结果只作显示；句末定稿后才会入队。'],
+          thinking: ['Agent 处理中', '最终文本已发送；工具执行沿用现有审批与 Guardrails。'],
+          speaking: ['正在朗读', '朗读期间暂停收音，避免把自己的声音当成下一条指令。'],
+          muted: ['已静音', '麦克风暂停；恢复后继续监听，不丢失当前会话。'],
+          error: ['语音模式出错', '根据错误类型给出可恢复的下一步，不静默切换供应商。'],
+        };
+
+        const chat = $('chat');
+        const orb = $('orb');
+        const widgetBall = $('widget-ball');
+        const stateLabel = $('state-label');
+        const stateHint = $('state-hint');
+        const interim = $('interim');
+        const wave = $('wave');
+        const wpState = $('wp-state');
+        const wpHint = $('wp-hint');
+        const wpDot = $('wp-dot');
+
+        function clearTimers() {
+          state.timers.forEach((t) => clearTimeout(t));
+          state.timers = [];
+        }
+
+        function later(fn, ms) {
+          const t = setTimeout(fn, ms);
+          state.timers.push(t);
+          return t;
+        }
+
+        function setMode(mode) {
+          state.mode = mode;
+          render();
+        }
+
+        function render() {
+          const mode = state.mode;
+          const labels = syncLabel[mode] || syncLabel.off;
+          stateLabel.textContent = labels[0];
+          stateHint.textContent = labels[1];
+          orb.className = 'orb ' + mode;
+          widgetBall.className = 'widget-ball ' + mode;
+          wpDot.className = 'wp-dot ' + mode;
+          wpState.textContent =
+            mode === 'off'
+              ? '未开启'
+              : mode === 'listening'
+                ? '监听中'
+                : mode === 'hearing'
+                  ? '正在识别'
+                  : mode === 'thinking'
+                    ? 'Agent 处理中'
+                    : mode === 'speaking'
+                      ? '正在朗读'
+                      : mode === 'muted'
+                        ? '已静音'
+                        : '出错';
+          wpHint.textContent =
+            mode === 'off'
+              ? '点浮球开始语音后，可以直接说话；朗读时自动暂停收音。'
+              : mode === 'listening'
+                ? '等待开口；句末只入队一次。'
+                : mode === 'hearing'
+                  ? '中间转写仅显示，定稿后才进入 Agent。'
+                  : mode === 'thinking'
+                    ? '最终文本已发送；工具执行沿用现有审批。'
+                    : mode === 'speaking'
+                      ? '朗读期间已暂停收音；可随时打断。'
+                      : mode === 'muted'
+                        ? '麦克风暂停；恢复后继续监听。'
+                        : '查看提示后重试，或切换到手动 ASR Provider。';
+
+          const running = mode !== 'off';
+          const canMute = mode === 'listening' || mode === 'hearing' || mode === 'speaking';
+          const canInterrupt = mode === 'speaking';
+          const canExit = running;
+          const micActive = mode === 'listening' || mode === 'hearing';
+
+          $('btn-start').disabled = running;
+          $('btn-mute').disabled = !canMute;
+          $('btn-interrupt').disabled = !canInterrupt;
+          $('btn-exit').disabled = !canExit;
+          $('wp-start').disabled = running;
+          $('wp-mute').disabled = !canMute;
+          $('wp-exit').disabled = !canExit;
+          $('btn-mute').textContent = state.muted ? '恢复收音' : '静音';
+          $('wp-mute').textContent = state.muted ? '恢复收音' : '静音';
+          $('composer-mic').classList.toggle('active', micActive);
+          wave.classList.toggle(
+            'on',
+            mode === 'listening' || mode === 'hearing' || mode === 'speaking',
+          );
+          orb.classList.toggle('muted', mode === 'muted');
+          widgetBall.classList.toggle('muted', mode === 'muted');
+          interim.className = 'interim' + (state.interim ? ' live' : '');
+          interim.innerHTML = state.interim
+            ? state.interim + '<span class="cursor"></span>'
+            : mode === 'listening'
+              ? '等待开口…'
+              : mode === 'off'
+                ? '等待开始…'
+                : '';
+          const micText =
+            mode === 'speaking'
+              ? '已暂停（播报中）'
+              : running && mode !== 'muted' && mode !== 'error'
+                ? '使用中'
+                : '未占用';
+          $('mic-label').textContent = micText;
+          $('wp-mic').textContent =
+            micText === '使用中'
+              ? '麦克风使用中'
+              : micText === '未占用'
+                ? '麦克风未占用'
+                : '播报中已暂停收音';
+          $('engine-label').textContent = state.onlineFallback ? '浏览器 · 在线' : '浏览器 · 本机';
+          $('wp-engine').textContent = state.onlineFallback ? '浏览器 · 在线' : '浏览器 · 本机';
+          $('tts-label').textContent = state.ttsEnabled ? '浏览器 TTS · 开' : '浏览器 TTS · 关';
+
+          document.querySelectorAll('.node[data-state]').forEach((node) => {
+            node.classList.toggle('active', node.dataset.state === mode);
+          });
+        }
+
+        function addBubble(role, text, opts) {
+          const el = document.createElement('div');
+          el.className = 'bubble ' + role + (opts && opts.sensitive ? ' sensitive' : '');
+          const meta = document.createElement('span');
+          meta.className = 'meta';
+          meta.textContent = role === 'user' ? '你 · 刚刚' : '助手 · 刚刚';
+          el.appendChild(meta);
+          el.appendChild(document.createTextNode(text));
+          chat.appendChild(el);
+          chat.scrollTop = chat.scrollHeight;
+          return el;
+        }
+
+        function addSensitiveCard() {
+          const card = document.createElement('div');
+          card.className = 'sensitive-card';
+          card.innerHTML =
+            '<b>敏感内容未自动朗读</b>该回复包含敏感信息。首版默认只显示文本，避免外放；你可以手动朗读。' +
+            '<div class="sensitive-actions"><button class="tiny-btn primary" id="speak-sensitive">手动朗读</button><button class="tiny-btn" id="dismiss-sensitive">只看文本</button></div>';
+          chat.appendChild(card);
+          chat.scrollTop = chat.scrollHeight;
+          const speak = card.querySelector('#speak-sensitive');
+          const dismiss = card.querySelector('#dismiss-sensitive');
+          if (speak)
+            speak.addEventListener('click', () => {
+              card.remove();
+              startSpeaking(true);
+            });
+          if (dismiss)
+            dismiss.addEventListener('click', () => {
+              card.remove();
+              setMode('listening');
+            });
+        }
+
+        function startListeningCycle() {
+          if (state.mode === 'muted') return;
+          const reply = state.sensitiveReply
+            ? '我看到这个页面里有一段包含账号信息的敏感文本，已为你保留在本地，不会自动朗读。'
+            : '我看完了这个页面。它主要是一篇关于本地语音识别的技术说明，需要我继续总结吗？';
+          const finalText =
+            state.cycle === 0 ? '帮我读一下这个页面，看看讲了什么。' : '继续，简单总结三点。';
+
+          state.cycle += 1;
+          state.interim = '';
+          setMode('listening');
+
+          const words = finalText.split('');
+          let i = 0;
+          later(function tick() {
+            if (state.mode !== 'listening' && state.mode !== 'hearing') return;
+            state.interim = finalText.slice(0, i + 1);
+            if (state.mode === 'listening') setMode('hearing');
+            else render();
+            i += 1;
+            if (i < words.length) {
+              later(tick, 55);
+            } else {
+              later(() => {
+                if (state.mode !== 'hearing') return;
+                state.interim = '';
+                addBubble('user', finalText);
+                setMode('thinking');
+                later(() => {
+                  if (state.mode !== 'thinking') return;
+                  addBubble('assistant', reply, { sensitive: state.sensitiveReply });
+                  if (state.sensitiveReply) {
+                    state.sensitiveReply = false;
+                    $('opt-sensitive').checked = false;
+                    addSensitiveCard();
+                    // 敏感内容不自动朗读；直接回到监听，用户可以手动朗读或继续说下一句。
+                    setMode('listening');
+                  } else {
+                    startSpeaking(false);
+                  }
+                }, 1200);
+              }, 650);
+            }
+          }, 600);
+        }
+
+        function startSpeaking(manual) {
+          if (!state.ttsEnabled && !manual) {
+            setMode('listening');
+            later(startListeningCycle, 700);
+            return;
+          }
+          setMode('speaking');
+          later(() => {
+            if (state.mode !== 'speaking') return;
+            setMode('listening');
+            later(startListeningCycle, 700);
+          }, 2600);
+        }
+
+        function start() {
+          clearTimers();
+          if (state.permissionDenied) {
+            setMode('error');
+            stateHint.textContent =
+              '麦克风权限被拒绝。打开扩展授权页完成授权后再回来；不会静默改用其他供应商。';
+            return;
+          }
+          if (state.offline) {
+            setMode('error');
+            stateHint.textContent = '识别服务断线。检查网络后重试，或切换到手动 ASR Provider。';
+            return;
+          }
+          state.muted = false;
+          state.interim = '';
+          setMode('listening');
+          later(startListeningCycle, 450);
+        }
+
+        function mute() {
+          if (state.mode === 'muted') {
+            state.muted = false;
+            setMode('listening');
+            later(startListeningCycle, 500);
+            return;
+          }
+          if (state.mode === 'speaking') clearTimers();
+          state.muted = true;
+          state.interim = '';
+          setMode('muted');
+        }
+
+        function interrupt() {
+          if (state.mode !== 'speaking') return;
+          clearTimers();
+          setMode('listening');
+          later(startListeningCycle, 500);
+        }
+
+        function exit() {
+          clearTimers();
+          state.muted = false;
+          state.interim = '';
+          setMode('off');
+        }
+
+        function reset() {
+          clearTimers();
+          state.mode = 'off';
+          state.muted = false;
+          state.interim = '';
+          state.cycle = 0;
+          state.sensitiveReply = false;
+          state.permissionDenied = false;
+          state.offline = false;
+          $('opt-sensitive').checked = false;
+          $('opt-permission').checked = false;
+          $('opt-offline').checked = false;
+          $('opt-online').checked = false;
+          state.onlineFallback = false;
+          chat.querySelectorAll('.bubble.user, .bubble.assistant').forEach((el, idx) => {
+            if (idx > 0) el.remove();
+          });
+          chat.querySelectorAll('.sensitive-card').forEach((el) => el.remove());
+          render();
+        }
+
+        $('btn-start').addEventListener('click', start);
+        $('wp-start').addEventListener('click', start);
+        $('btn-mute').addEventListener('click', mute);
+        $('wp-mute').addEventListener('click', mute);
+        $('btn-interrupt').addEventListener('click', interrupt);
+        $('btn-exit').addEventListener('click', exit);
+        $('wp-exit').addEventListener('click', exit);
+        $('composer-mic').addEventListener('click', () => {
+          if (state.mode === 'off') start();
+          else exit();
+        });
+        $('btn-reset').addEventListener('click', reset);
+
+        $('opt-tts').addEventListener('change', (e) => {
+          state.ttsEnabled = e.target.checked;
+          render();
+        });
+        $('opt-online').addEventListener('change', (e) => {
+          state.onlineFallback = e.target.checked;
+          render();
+        });
+        $('opt-sensitive').addEventListener('change', (e) => {
+          state.sensitiveReply = e.target.checked;
+        });
+        $('opt-permission').addEventListener('change', (e) => {
+          state.permissionDenied = e.target.checked;
+        });
+        $('opt-offline').addEventListener('change', (e) => {
+          state.offline = e.target.checked;
+        });
+
+        render();
+      })();
+    </script>
+  </body>
+</html>
