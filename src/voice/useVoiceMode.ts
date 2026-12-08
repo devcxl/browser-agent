@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserSpeechAdapter } from '@/asr/adapters/browser-native';
-import { BrowserTts, type TtsEngine } from './tts';
+import { BrowserTts, shouldAutoSpeak, type TtsEngine } from './tts';
 import { VoiceModeController } from './controller';
 import type { VoiceModeState } from './state-machine';
+import type { SensitivityLevel } from '@/shared/types/tool';
 
 export interface UseVoiceModeOptions {
   onTranscript: (text: string) => void;
   /** 最近一条助手回复，用于朗读 */
   assistantText?: string;
+  assistantSensitivity?: SensitivityLevel;
   agentStatus: string;
   language?: string;
   /** 测试注入 */
@@ -43,6 +45,7 @@ function createDefaultTts(language?: string): TtsEngine | undefined {
 export function useVoiceMode({
   onTranscript,
   assistantText,
+  assistantSensitivity,
   agentStatus,
   language,
   createAdapter,
@@ -63,6 +66,7 @@ export function useVoiceMode({
   const controllerRef = useRef<VoiceModeController | null>(null);
   const onTranscriptRef = useRef(onTranscript);
   const assistantTextRef = useRef(assistantText);
+  const assistantSensitivityRef = useRef(assistantSensitivity);
   const lastStateRef = useRef<VoiceModeState>('idle');
   const sawAgentRunningRef = useRef(false);
 
@@ -72,6 +76,9 @@ export function useVoiceMode({
   useEffect(() => {
     assistantTextRef.current = assistantText;
   }, [assistantText]);
+  useEffect(() => {
+    assistantSensitivityRef.current = assistantSensitivity;
+  }, [assistantSensitivity]);
 
   const getController = useCallback(() => {
     if (controllerRef.current) return controllerRef.current;
@@ -100,7 +107,9 @@ export function useVoiceMode({
     // 只有真正观察到 Agent 从运行回到空闲，才朗读回复；避免首个 thinking 立刻结束
     if (previous === 'thinking' && state === 'thinking' && sawAgentRunningRef.current) {
       sawAgentRunningRef.current = false;
-      controllerRef.current?.notifyAgentIdle(assistantTextRef.current);
+      controllerRef.current?.notifyAgentIdle(assistantTextRef.current, {
+        autoSpeak: shouldAutoSpeak(assistantSensitivityRef.current),
+      });
     }
   }, [agentStatus, state]);
 

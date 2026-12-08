@@ -145,4 +145,45 @@ describe('useVoiceMode', () => {
     );
     expect(third.result.current.ttsAvailable).toBe(false);
   });
+
+  it('敏感回复不自动朗读，只保留手动朗读', async () => {
+    const fakeAdapter = makeAdapter();
+    const fakeTts = makeTts();
+    const { result, rerender } = renderHook(
+      (props: { agentStatus: string; assistantText?: string; assistantSensitivity?: 'sensitive' }) =>
+        useVoiceMode({
+          onTranscript: vi.fn(),
+          agentStatus: props.agentStatus,
+          ...(props.assistantText ? { assistantText: props.assistantText } : {}),
+          ...(props.assistantSensitivity
+            ? { assistantSensitivity: props.assistantSensitivity }
+            : {}),
+          createAdapter: () => fakeAdapter.adapter,
+          createTts: () => fakeTts.tts,
+        }),
+      {
+        initialProps: {
+          agentStatus: 'idle',
+          assistantText: undefined as string | undefined,
+          assistantSensitivity: undefined as 'sensitive' | undefined,
+        },
+      },
+    );
+
+    await act(async () => {
+      await result.current.start();
+    });
+    act(() => fakeAdapter.handlers().onFinal?.('你好'));
+    rerender({ agentStatus: 'running', assistantText: undefined, assistantSensitivity: undefined });
+    rerender({
+      agentStatus: 'idle',
+      assistantText: '敏感回复',
+      assistantSensitivity: 'sensitive',
+    });
+
+    expect(fakeTts.speak).not.toHaveBeenCalled();
+    expect(result.current.state).toBe('listening');
+    expect(result.current.speakLast()).toBe(true);
+    expect(fakeTts.speak).toHaveBeenCalledWith('敏感回复', expect.any(Object));
+  });
 });

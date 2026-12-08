@@ -1,3 +1,5 @@
+import type { SensitivityLevel } from '@/shared/types/tool';
+
 /** 语音朗读：浏览器 SpeechSynthesis，便于测试注入。 */
 
 export interface TtsSpeakOptions {
@@ -97,4 +99,12 @@ export class BrowserTts implements TtsEngine {
       // 不支持 cancel 时忽略
     }
   }
+}
+
+/**
+ * 是否自动朗读：sensitive/critical 只显示文本，由用户手动点「朗读」。
+ * 复用统一策略的会话敏感级，不单独发明敏感判定。
+ */
+export function shouldAutoSpeak(sensitivity: SensitivityLevel | undefined): boolean {
+  return sensitivity !== 'sensitive' && sensitivity !== 'critical';
 }

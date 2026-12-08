@@ -259,4 +259,41 @@ describe('VoiceModeController', () => {
     onEnd?.();
     expect(controller.state).toBe('listening');
   });
+
+  it('朗读期间暂停识别，结束/打断后重新开始监听', async () => {
+    fakeTts = makeTts();
+    const sessions = [makeSession(), makeSession(), makeSession()];
+    let handlers: VoiceAsrHandlers | undefined;
+    const createSession = vi.fn(async (next: VoiceAsrHandlers) => {
+      handlers = next;
+      return sessions[createSession.mock.calls.length - 1]!;
+    });
+    const controller = new VoiceModeController({
+      createSession,
+      tts: fakeTts,
+      onTranscript: vi.fn(),
+    });
+    await controller.start();
+    handlers!.onFinal?.('你好');
+    controller.notifyAgentIdle('回复');
+    expect(sessions[0]!.stop).toHaveBeenCalled();
+    expect(controller.state).toBe('speaking');
+
+    // 朗读期间即使识别结果到达也不入队
+    handlers!.onFinal?.('朗读声');
+    expect(createSession).toHaveBeenCalledTimes(1);
+
+    fakeTts.lastOnEnd?.();
+    await Promise.resolve();
+    expect(controller.state).toBe('listening');
+    expect(createSession).toHaveBeenCalledTimes(2);
+
+    // 第二次朗读后打断，也会恢复监听
+    handlers!.onFinal?.('第二句');
+    controller.notifyAgentIdle('回复2');
+    controller.interrupt();
+    await Promise.resolve();
+    expect(createSession).toHaveBeenCalledTimes(3);
+    expect(controller.state).toBe('listening');
+  });
 });

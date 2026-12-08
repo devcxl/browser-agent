@@ -4,12 +4,14 @@ import { asrErrorKey } from '@/shared/asr-error-messages';
 import { useVoiceMode } from '@/voice/useVoiceMode';
 import { isVoiceModeActive, type VoiceModeState } from '@/voice/state-machine';
 import { cn } from '../utils';
+import type { SensitivityLevel } from '@/shared/types/tool';
 
 export interface VoiceModePanelProps {
   open: boolean;
   onClose: () => void;
   onTranscript: (text: string) => void;
   assistantText?: string;
+  assistantSensitivity?: SensitivityLevel;
   agentStatus: string;
   language?: string;
 }
@@ -29,6 +31,7 @@ export function VoiceModePanel({
   onClose,
   onTranscript,
   assistantText,
+  assistantSensitivity,
   agentStatus,
   language,
 }: VoiceModePanelProps) {
@@ -36,6 +39,7 @@ export function VoiceModePanel({
   const voice = useVoiceMode({
     onTranscript,
     ...(assistantText ? { assistantText } : {}),
+    ...(assistantSensitivity ? { assistantSensitivity } : {}),
     agentStatus,
     ...(language ? { language } : {}),
   });
