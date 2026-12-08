@@ -3,10 +3,25 @@ import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import type { GuardrailContext } from '@/shared/types/guardrail';
 import type { JevSettings } from '@/shared/types/storage';
 import type { ToolCategory } from '@/shared/types/tool';
+import { getRequiredPermissions } from '@/shared/permissions';
+import { isToolCategory } from '@/shared/tool-categories';
 import { ToolClassifier } from './tool-classifier';
 
 /** 常驻类别：高频操作不参与懒加载过滤，分类失效时仍有核心能力可用 */
 const CORE_TOOL_CATEGORIES: readonly ToolCategory[] = ['tabs', 'windows', 'tabGroups', 'page'];
+
+/** 常驻元工具：模型可按需请求额外工具类别 */
+export const DISCOVERY_TOOL_NAME = 'tool_request_categories';
+
+export interface CategoryRequestResult {
+  success: boolean;
+  data: {
+    accepted: ToolCategory[];
+    addedTools: string[];
+    rejected: Array<{ category: string; reason: string }>;
+    activeToolCount: number;
+  };
+}
 
 export interface ToolSelectorDeps {
   registry: IToolRegistry;
@@ -18,6 +33,7 @@ export interface ToolSelectorDeps {
 
 /**
  * 工具路由：第 0 步分类命中类别 + 常驻核心类别；后续步骤继承同一子集。
+ * 模型可通过 tool_request_categories 在已授权范围内按需追加类别。
  * 分类失败时降级到「当前浏览器可用工具」，绝不回退到全部工具。
  */
 export class ToolSelector {
@@ -34,7 +50,7 @@ export class ToolSelector {
     stepNumber: number,
     model: LanguageModel,
   ): Promise<{ activeTools?: string[] }> {
-    // 后续步骤沿用第 0 步确定的子集；返回 {} 会让 SDK 回退到全部工具
+    // 后续步骤沿用已确定的子集；返回 {} 会让 SDK 回退到全部工具
     if (stepNumber !== 0) {
       return { activeTools: this.lastActiveTools ?? this.getAvailableToolNames() };
     }
@@ -67,7 +83,7 @@ export class ToolSelector {
       }
 
       const baseTools = this.getBaseTools();
-      const activeTools = baseTools
+      const matchedTools = baseTools
         .filter(
           (t) =>
             CORE_TOOL_CATEGORIES.includes(t.category) ||
@@ -75,6 +91,13 @@ export class ToolSelector {
             categories.includes(t.category),
         )
         .map((t) => t.name);
+      // 元工具不算“命中类别”；没有任何匹配时仍回退到全部可用工具。
+      if (matchedTools.length === 0) {
+        return this.fallbackToAvailableTools();
+      }
+      const activeTools = matchedTools.includes(DISCOVERY_TOOL_NAME)
+        ? matchedTools
+        : [...matchedTools, DISCOVERY_TOOL_NAME];
 
       console.debug('[ToolSelector] classify: 过滤结果', {
         totalTools: baseTools.length,
@@ -83,8 +106,8 @@ export class ToolSelector {
         activeTools,
       });
 
-      this.lastActiveTools = activeTools.length > 0 ? activeTools : baseTools.map((t) => t.name);
-      return { activeTools: this.lastActiveTools };
+      this.lastActiveTools = activeTools;
+      return { activeTools };
     } catch (err) {
       console.warn('[ToolSelector] classify: 分类失败, 降级到可用工具', {
         errorType: err instanceof Error ? err.name : typeof err,
@@ -93,16 +116,91 @@ export class ToolSelector {
     }
   }
 
-  /** 当前浏览器可用的工具：非 Expert Mode 下排除 expertOnly 与 expert 类别工具 */
+  /** 当前浏览器可用的工具：Expert + 已授予权限双层过滤。 */
   getBaseTools(): ToolDefinition[] {
     const ctx = this.deps.getGuardrailContext();
-    return this.deps.registry
-      .getAllTools()
-      .filter((t) => (!t.expertOnly && t.category !== 'expert') || ctx.expertModeEnabled);
+    const granted = new Set(ctx.grantedPermissions);
+    return this.deps.registry.getAllTools().filter((t) => {
+      if ((t.expertOnly || t.category === 'expert') && !ctx.expertModeEnabled) return false;
+      return getRequiredPermissions(t.category).every((permission) => granted.has(permission));
+    });
+  }
+
+  /**
+   * 按需发现：只合并当前已授权且可用的类别。
+   * 未知/未授权/Expert 类别返回原因，不扩大权限。
+   */
+  requestCategories(categories: unknown): CategoryRequestResult {
+    const requested = Array.isArray(categories)
+      ? categories.filter((category): category is string => typeof category === 'string')
+      : [];
+    const ctx = this.deps.getGuardrailContext();
+    const baseTools = this.getBaseTools();
+    const allTools = this.deps.registry.getAllTools();
+    const current = new Set(this.lastActiveTools ?? this.getAvailableToolNames());
+    const accepted: ToolCategory[] = [];
+    const addedTools = new Set<string>();
+    const rejected: Array<{ category: string; reason: string }> = [];
+    const seen = new Set<string>();
+
+    for (const raw of requested) {
+      if (seen.has(raw)) continue;
+      seen.add(raw);
+
+      if (!isToolCategory(raw)) {
+        rejected.push({ category: raw, reason: '未知类别' });
+        continue;
+      }
+
+      const matchingBase = baseTools.filter((tool) => tool.category === raw);
+      if (matchingBase.length > 0) {
+        accepted.push(raw);
+        for (const tool of matchingBase) {
+          if (!current.has(tool.name)) addedTools.add(tool.name);
+          current.add(tool.name);
+        }
+        continue;
+      }
+
+      const matchingAll = allTools.filter((tool) => tool.category === raw);
+      if (matchingAll.length === 0) {
+        rejected.push({ category: raw, reason: '没有可用工具' });
+        continue;
+      }
+
+      const expertBlocked = matchingAll.every(
+        (tool) => (tool.expertOnly || tool.category === 'expert') && !ctx.expertModeEnabled,
+      );
+      if (expertBlocked) {
+        rejected.push({ category: raw, reason: '需要 Expert Mode' });
+        continue;
+      }
+
+      const missing = getRequiredPermissions(raw).filter(
+        (permission) => !ctx.grantedPermissions.includes(permission),
+      );
+      rejected.push({
+        category: raw,
+        reason: missing.length > 0 ? `缺少权限: ${missing.join(', ')}` : '没有可用工具',
+      });
+    }
+
+    this.lastActiveTools = Array.from(current);
+    return {
+      success: true,
+      data: {
+        accepted,
+        addedTools: Array.from(addedTools),
+        rejected,
+        activeToolCount: current.size,
+      },
+    };
   }
 
   private getAvailableToolNames(): string[] {
-    return this.getBaseTools().map((t) => t.name);
+    return Array.from(
+      new Set([...this.getBaseTools().map((tool) => tool.name), DISCOVERY_TOOL_NAME]),
+    );
   }
 
   /** 分类不可用时的降级：保留可用工具集合并记录，供后续步骤继承 */

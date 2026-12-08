@@ -32,9 +32,9 @@ import {
   selectSummaryCutoff,
 } from './conversation-compaction';
 import { ToolClassifier } from './tool-classifier';
-import { ToolSelector } from './tool-selection';
+import { DISCOVERY_TOOL_NAME, ToolSelector } from './tool-selection';
 import { createToolApprovalHandler } from './tool-approval';
-import { ToolExecutor } from './tool-executor';
+import { ToolExecutor, type AdapterTools } from './tool-executor';
 import { createStopConditions } from './tool-loop-stop-conditions';
 import { mapReasoningEffort } from './reasoning-effort';
 import { estimateContextTokens, pruneContextIfNeeded } from './context-budget';
@@ -45,6 +45,8 @@ import { DuplicateCallGuard } from './duplicate-call-guard';
 import { reconstructToolProtocol } from '@/shared/tool-protocol';
 import { DEFAULT_AGENT_CONFIG } from './agent-config';
 import { DEFAULT_SYSTEM_PROMPT } from '@/shared/types/storage';
+import { jsonSchemaToZod } from '@/shared/json-schema-to-zod';
+import { TOOL_CATEGORY_NAMES } from '@/shared/tool-categories';
 import { buildBrowserContextMessage, buildSystemMessageContent } from './system-message';
 import { convertToModelMessage as toModelMessage } from './message-conversion';
 import { recordStepToolCalls, persistStepMessages } from './step-persistence';
@@ -125,8 +127,35 @@ export class ToolLoopAdapter implements IAgentRuntime {
     });
   }
 
-  private get tools() {
-    return this.toolExecutor.getTools();
+  private get tools(): AdapterTools {
+    return {
+      ...this.toolExecutor.getTools(),
+      [DISCOVERY_TOOL_NAME]: this.createDiscoveryTool(),
+    };
+  }
+
+  /** 常驻元工具：模型按需请求额外工具类别；只由选择器在权限上限内合并。 */
+  private createDiscoveryTool(): AISdkTool {
+    return {
+      description:
+        '按需请求额外的工具类别。仅当当前任务需要尚未提供的工具域时调用；只会合并当前已授权且可用的类别，不会扩大权限。',
+      inputSchema: jsonSchemaToZod({
+        type: 'object',
+        properties: {
+          categories: {
+            type: 'array',
+            items: {
+              type: 'string',
+              enum: TOOL_CATEGORY_NAMES,
+            },
+            description: '需要追加的工具类别',
+          },
+        },
+        required: ['categories'],
+      }),
+      execute: async (input: { categories: string[] }) =>
+        this.toolSelector.requestCategories(input.categories),
+    } as AISdkTool;
   }
 
   // ─── IAgentRuntime 接口 ──────────────────────────────

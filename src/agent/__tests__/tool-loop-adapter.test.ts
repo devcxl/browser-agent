@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ToolLoopAdapter } from '../tool-loop-adapter';
+import { DISCOVERY_TOOL_NAME } from '../tool-selection';
 import type { AgentConfig, AgentRunInput } from '@/shared/types/agent';
 import type { IToolRegistry, ToolDefinition, ToolResult } from '@/registry/types';
 import type { IGuardrail, GuardrailCheck } from '@/shared/types/guardrail';
@@ -578,7 +579,7 @@ describe('ToolLoopAdapter', () => {
 
     expect(mockToolClassifierClassify).toHaveBeenCalledWith('查询标签页', {});
     // tabs 由分类命中，windows 属常驻核心类别一并激活
-    expect(result.activeTools).toEqual(['tabs_query', 'windows_query']);
+    expect(result.activeTools).toEqual(['tabs_query', 'windows_query', DISCOVERY_TOOL_NAME]);
     expect(mockPruneMessages).not.toHaveBeenCalled();
   });
 
@@ -1852,7 +1853,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(result.activeTools).toEqual(['tabs_query']);
+    expect(result.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
   });
 
   it('prepareStep 在非 step0 时跳过分类并沿用可用工具集', async () => {
@@ -1875,7 +1876,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 1,
       model: {},
     });
-    expect(result.activeTools).toEqual(['tabs_query']);
+    expect(result.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
     expect(mockToolClassifierClassify).not.toHaveBeenCalled();
   });
 
@@ -1899,7 +1900,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(result.activeTools).toEqual(['tabs_query']);
+    expect(result.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
     expect(mockToolClassifierClassify).not.toHaveBeenCalled();
   });
 
@@ -1924,7 +1925,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(result.activeTools).toEqual(['tabs_query']);
+    expect(result.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
   });
 
   it('分类结果只命中非核心类别且无该类别工具时降级到 baseTools', async () => {
@@ -1949,7 +1950,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(result.activeTools).toEqual(['proxy_set']);
+    expect(result.activeTools).toEqual(['proxy_set', DISCOVERY_TOOL_NAME]);
   });
 
   // ── 多步活跃工具继承（#222）────────────────────────
@@ -1980,7 +1981,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(step0.activeTools).toEqual(['tabs_query']);
+    expect(step0.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
 
     // 第 1、2 步沿用第 0 步的子集，而不是回退到全部工具
     const step1 = await prepareStep({
@@ -1993,8 +1994,8 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 2,
       model: {},
     });
-    expect(step1.activeTools).toEqual(['tabs_query']);
-    expect(step2.activeTools).toEqual(['tabs_query']);
+    expect(step1.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
+    expect(step2.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
     expect(mockToolClassifierClassify).toHaveBeenCalledTimes(1);
   });
 
@@ -2026,7 +2027,11 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
 
     // 新一轮 run 后，分类命中 debugger，不应残留上一轮的 tabs 子集
     mockToolClassifierClassify.mockResolvedValueOnce(['debugger']);
-    await lazyAdapter.run({ ...basicInput, userMessage: '调试页面' });
+    await lazyAdapter.run({
+      ...basicInput,
+      userMessage: '调试页面',
+      grantedPermissions: ['debugger'],
+    });
     const secondPrepareStep = capturedToolLoopAgentOptions?.prepareStep as (input: {
       messages: Array<{ role: string; content: string }>;
       stepNumber: number;
@@ -2038,7 +2043,11 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       model: {},
     });
 
-    expect(result.activeTools).toEqual(['tabs_query', 'debugger_attach']);
+    expect(result.activeTools).toEqual([
+      'tabs_query',
+      'debugger_attach',
+      DISCOVERY_TOOL_NAME,
+    ]);
   });
 
   // ── Expert 工具按 Expert Mode 过滤（#222）───────────
@@ -2068,7 +2077,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(classified.activeTools).toEqual(['tabs_query']);
+    expect(classified.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
 
     // 分类失败的降级路径同样排除 expert 工具
     mockToolClassifierClassify.mockRejectedValue(new Error('classify error'));
@@ -2077,7 +2086,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(fallback.activeTools).toEqual(['tabs_query']);
+    expect(fallback.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
 
     // 后续步骤继承的子集也不含 expert 工具
     const nextStep = await prepareStep({
@@ -2085,7 +2094,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 1,
       model: {},
     });
-    expect(nextStep.activeTools).toEqual(['tabs_query']);
+    expect(nextStep.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
   });
 
   it('expertModeEnabled=true 时 expert 类别工具可进入 activeTools', async () => {
@@ -2116,7 +2125,11 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(result.activeTools).toEqual(['tabs_query', 'skill_execute']);
+    expect(result.activeTools).toEqual([
+      'tabs_query',
+      'skill_execute',
+      DISCOVERY_TOOL_NAME,
+    ]);
   });
 
   it('上一条同文 user 消息保留，本轮输入按唯一身份追加一次', async () => {

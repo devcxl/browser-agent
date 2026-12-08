@@ -29,6 +29,14 @@ export const TOOL_CATEGORY_DESCRIPTIONS: Record<ToolCategory, string> = {
   declarativeNetRequest: '网络请求规则',
 };
 
+/** 全部工具类别（顺序与描述表一致），供分类、发现与校验共用。 */
+export const TOOL_CATEGORY_NAMES = Object.keys(TOOL_CATEGORY_DESCRIPTIONS) as ToolCategory[];
+
+/** 判断字符串是否为合法工具类别。 */
+export function isToolCategory(value: string): value is ToolCategory {
+  return Object.prototype.hasOwnProperty.call(TOOL_CATEGORY_DESCRIPTIONS, value);
+}
+
 /**
  * 本地关键词 → 类别映射。
  * 用户消息命中任意关键词即激活对应类别，避免为常见指令付出 LLM 往返。
