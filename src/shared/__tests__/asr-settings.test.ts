@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { asrProviderKind, migrateLegacyAsrSettings, normalizeAsrSettings } from '../asr-settings';
+import {
+  asrProviderKind,
+  migrateLegacyAsrSettings,
+  normalizeAsrSettings,
+  validateAsrProvider,
+} from '../asr-settings';
 import type { ProviderConfig } from '../types/llm';
 
 function chatProvider(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
@@ -212,5 +217,56 @@ describe('asrProviderKind', () => {
     expect(asrProviderKind('openai-realtime')).toBe('streaming');
     expect(asrProviderKind('doubao-realtime')).toBe('streaming');
     expect(asrProviderKind('qwen-realtime')).toBe('streaming');
+  });
+});
+
+describe('validateAsrProvider', () => {
+  const base = { id: 'p', name: 'Provider' };
+  it('检查名称与文件 Provider 必填项', () => {
+    expect(validateAsrProvider({ ...base, name: ' ', kind: 'file', type: 'openai-compatible' })).toEqual([
+      'name',
+      'endpoint',
+      'model',
+    ]);
+    expect(
+      validateAsrProvider({ ...base, kind: 'file', type: 'openai-compatible', endpoint: 'https://x' }),
+    ).toEqual(['model']);
+    expect(validateAsrProvider({ ...base, kind: 'file', type: 'deepseek' })).toEqual(['apiKey']);
+  });
+
+  it('OpenAI Realtime 要求长期 key', () => {
+    expect(validateAsrProvider({ ...base, kind: 'streaming', type: 'openai-realtime' })).toEqual([
+      'apiKey',
+    ]);
+    expect(
+      validateAsrProvider({
+        ...base,
+        kind: 'streaming',
+        type: 'openai-realtime',
+        apiKey: 'k',
+      }),
+    ).toEqual([]);
+  });
+
+  it('桥接类型要求合法 ws/wss 地址', () => {
+    expect(validateAsrProvider({ ...base, kind: 'streaming', type: 'doubao-realtime' })).toEqual([
+      'bridgeUrl',
+    ]);
+    expect(
+      validateAsrProvider({
+        ...base,
+        kind: 'streaming',
+        type: 'qwen-realtime',
+        bridgeUrl: 'https://x.test',
+      }),
+    ).toEqual(['bridgeUrl']);
+    expect(
+      validateAsrProvider({
+        ...base,
+        kind: 'streaming',
+        type: 'qwen-realtime',
+        bridgeUrl: 'wss://bridge.test/ws',
+      }),
+    ).toEqual([]);
   });
 });

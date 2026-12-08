@@ -14,6 +14,7 @@ import { ExpertSettingsSection } from './settings/ExpertSettingsSection';
 import { JevSettingsSection } from './settings/JevSettingsSection';
 import { SkillsSettingsSection } from './settings/SkillsSettingsSection';
 import { DataSettingsSection } from './settings/DataSettingsSection';
+import { AsrSettingsSection } from './settings/AsrSettingsSection';
 
 /** 把失败原因转换为简明排查提示（不泄露上游报文、headers 或密钥） */
 function getConnectionTestReasonMessage(
@@ -84,7 +85,15 @@ export function SettingsPanel({
 }: Props) {
   const { t } = useI18n();
   const [tab, setTab] = useState<
-    'appearance' | 'provider' | 'agent' | 'expert' | 'jev' | 'skills' | 'floatingButton' | 'data'
+    | 'appearance'
+    | 'provider'
+    | 'agent'
+    | 'expert'
+    | 'jev'
+    | 'skills'
+    | 'floatingButton'
+    | 'asr'
+    | 'data'
   >('appearance');
   const [openSession, setOpenSession] = useState(0);
   const wasOpenRef = useRef(open);
@@ -236,6 +245,7 @@ export function SettingsPanel({
                   'jev',
                   'skills',
                   'floatingButton',
+                  'asr',
                   'data',
                 ] as const
               ).map((tabKey) => (
@@ -374,6 +384,7 @@ export function SettingsPanel({
 
               {tab === 'floatingButton' && <FloatingButtonSection />}
 
+              {tab === 'asr' && <AsrSettingsSection />}
               {tab === 'data' && <DataSettingsSection />}
 
               {tab === 'appearance' && <AppearanceSettingsSection />}
