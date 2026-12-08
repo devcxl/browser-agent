@@ -146,6 +146,21 @@
   "chat_input_voiceError": {
     "message": "语音识别出错"
   },
+  "chat_input_voiceUsing": {
+    "message": "转写服务：{provider} / {model}"
+  },
+  "chat_input_voiceCancel": {
+    "message": "取消语音输入"
+  },
+  "chat_input_voiceRequestingWith": {
+    "message": "正在请求麦克风权限…（转写：{provider} / {model}）"
+  },
+  "chat_input_voiceRecordingWith": {
+    "message": "正在录音…（转写：{provider} / {model}）"
+  },
+  "chat_input_voiceTranscribingWith": {
+    "message": "正在转写…（{provider} / {model}）"
+  },
   "chat_contextUsage_tooltip": {
     "message": "上下文占用：{used} / {limit}"
   },
@@ -283,6 +298,9 @@
   },
   "settings_provider_voiceModel": {
     "message": "语音模型"
+  },
+  "settings_provider_voiceHint": {
+    "message": "可选：OpenAI 兼容 /audio/transcriptions 模型，例如 whisper-1"
   },
   "settings_provider_audioFormat": {
     "message": "输出格式"
@@ -557,6 +575,9 @@
   "settings_expert_subSwitchHint": {
     "message": "开启 Expert Mode 后，逐个开启以下 API 域"
   },
+  "settings_expert_permissionDenied": {
+    "message": "未获得 {domain} 所需权限，开关未启用"
+  },
   "settings_expert_domains_proxy": {
     "message": "控制浏览器代理设置"
   },
@@ -569,14 +590,8 @@
   "settings_expert_domains_privacy": {
     "message": "读取和修改浏览器隐私设置"
   },
-  "settings_expert_domains_webRequest": {
-    "message": "拦截和修改网络请求"
-  },
   "settings_expert_domains_declarativeNetRequest": {
     "message": "声明式网络请求规则，屏蔽或重定向请求"
-  },
-  "settings_expert_domains_nativeMessaging": {
-    "message": "与本地原生应用通信"
   },
   "settings_skills_panelTitle": {
     "message": "技能管理"
@@ -625,6 +640,9 @@
   },
   "settings_skills_syncComplete": {
     "message": "同步完成，共 {count} 个技能"
+  },
+  "settings_skills_syncPartial": {
+    "message": "同步完成 {count} 个技能，{warnings} 项资源读取失败"
   },
   "settings_skills_syncFailed": {
     "message": "同步失败: {error}"
@@ -835,6 +853,12 @@
   },
   "data_importFailed": {
     "message": "导入失败"
+  },
+  "data_importConflicts": {
+    "message": "将覆盖现有会话 {c} 个、消息 {m} 条"
+  },
+  "data_importPartial": {
+    "message": "会话已导入，但配置写入失败（已尝试恢复原配置）：{error}"
   },
   "data_pickFile": {
     "message": "选择备份文件"

@@ -146,6 +146,21 @@
   "chat_input_voiceError": {
     "message": "Voice recognition error"
   },
+  "chat_input_voiceUsing": {
+    "message": "Transcribing with: {provider} / {model}"
+  },
+  "chat_input_voiceCancel": {
+    "message": "Cancel voice input"
+  },
+  "chat_input_voiceRequestingWith": {
+    "message": "Requesting microphone access… (transcribing with: {provider} / {model})"
+  },
+  "chat_input_voiceRecordingWith": {
+    "message": "Recording… (transcribing with: {provider} / {model})"
+  },
+  "chat_input_voiceTranscribingWith": {
+    "message": "Transcribing… ({provider} / {model})"
+  },
   "chat_contextUsage_tooltip": {
     "message": "Context usage: {used} / {limit}"
   },
@@ -283,6 +298,9 @@
   },
   "settings_provider_voiceModel": {
     "message": "STT Model"
+  },
+  "settings_provider_voiceHint": {
+    "message": "Optional: OpenAI-compatible /audio/transcriptions model, e.g. whisper-1"
   },
   "settings_provider_audioFormat": {
     "message": "Output Format"
@@ -557,6 +575,9 @@
   "settings_expert_subSwitchHint": {
     "message": "Enable specific API domains after turning on Expert Mode"
   },
+  "settings_expert_permissionDenied": {
+    "message": "Permission for {domain} was not granted; the switch remains off"
+  },
   "settings_expert_domains_proxy": {
     "message": "Control browser proxy settings"
   },
@@ -569,14 +590,8 @@
   "settings_expert_domains_privacy": {
     "message": "Read and modify browser privacy settings"
   },
-  "settings_expert_domains_webRequest": {
-    "message": "Intercept and modify network requests"
-  },
   "settings_expert_domains_declarativeNetRequest": {
     "message": "Declarative network request rules, block or redirect requests"
-  },
-  "settings_expert_domains_nativeMessaging": {
-    "message": "Communicate with native applications"
   },
   "settings_skills_panelTitle": {
     "message": "Skill Management"
@@ -625,6 +640,9 @@
   },
   "settings_skills_syncComplete": {
     "message": "Sync complete, {count} skills total"
+  },
+  "settings_skills_syncPartial": {
+    "message": "Synced {count} skill(s); {warnings} resource read(s) failed"
   },
   "settings_skills_syncFailed": {
     "message": "Sync failed: {error}"
@@ -835,6 +853,12 @@
   },
   "data_importFailed": {
     "message": "Import failed"
+  },
+  "data_importConflicts": {
+    "message": "Will overwrite {c} existing conversation(s) and {m} message(s)"
+  },
+  "data_importPartial": {
+    "message": "Conversations imported, but settings failed (previous settings restored where possible): {error}"
   },
   "data_pickFile": {
     "message": "Choose backup file"

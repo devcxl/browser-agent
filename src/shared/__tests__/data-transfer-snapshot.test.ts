@@ -5,6 +5,8 @@ const dbMock = {
   getMessagesByConversation: vi.fn(async () => []),
   putConversation: vi.fn(async () => undefined),
   putMessagesBatch: vi.fn(async () => undefined),
+  putSnapshotData: vi.fn(async () => undefined),
+  getMessagesByIds: vi.fn(async () => []),
 };
 
 const storeMock = {
@@ -27,8 +29,13 @@ vi.mock('@/shared/storage', () => ({
   ConfigStore: { getInstance: () => storeMock },
 }));
 
-const { exportFullSnapshot, importFullSnapshot, parseSnapshot, SNAPSHOT_SETTINGS_KEYS } =
-  await import('../data-transfer');
+const {
+  exportFullSnapshot,
+  importFullSnapshot,
+  parseSnapshot,
+  validateSnapshot,
+  SNAPSHOT_SETTINGS_KEYS,
+} = await import('../data-transfer');
 
 function provider(overrides: Record<string, unknown> = {}) {
   return {
@@ -75,6 +82,12 @@ describe('全量快照：providers 与 Jev 设置不进备份、导入忽略旧�
     setMock.mockClear();
     getMock.mockClear();
     dbMock.putConversation.mockClear();
+    dbMock.putMessagesBatch.mockClear();
+    dbMock.putSnapshotData.mockClear();
+    dbMock.getMessagesByIds.mockClear();
+    dbMock.getMessagesByIds.mockResolvedValue([]);
+    dbMock.listConversationsByUpdatedAt.mockClear();
+    dbMock.listConversationsByUpdatedAt.mockResolvedValue([]);
   });
 
   it('导出快照完全不包含 providers，也不读取本机 providers', async () => {
@@ -144,7 +157,7 @@ describe('全量快照：providers 与 Jev 设置不进备份、导入忽略旧�
         {
           id: 'c-test',
           title: '会话测试',
-          messages: [{ id: 'm-test', role: 'user', content: 'hello' }],
+          messages: [{ id: 'm-test', conversationId: 'c-test', role: 'user', content: 'hello' }],
         },
       ],
     });
@@ -156,8 +169,10 @@ describe('全量快照：providers 与 Jev 设置不进备份、导入忽略旧�
     expect(result.conversations).toBe(1);
     expect(result.messages).toBe(1);
     expect(result.settingsKeys).toEqual([]);
-    expect(dbMock.putConversation).toHaveBeenCalled();
-    expect(dbMock.putMessagesBatch).toHaveBeenCalled();
+    expect(dbMock.putSnapshotData).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'c-test' })],
+      [expect.objectContaining({ id: 'm-test' })],
+    );
 
     // 当 settings 显式为 null 时
     const rawNullSettings = JSON.stringify({
@@ -189,5 +204,262 @@ describe('全量快照：providers 与 Jev 设置不进备份、导入忽略旧�
 
     // 导出的 settings 键与 SNAPSHOT_SETTINGS_KEYS 完全一致
     expect(Object.keys(snapshot.settings).sort()).toEqual([...SNAPSHOT_SETTINGS_KEYS].sort());
+  });
+
+  it('后半段消息损坏时在写入前整体失败，不产生半导入', async () => {
+    const raw = JSON.stringify({
+      format: 'browser-agent-snapshot',
+      version: 1,
+      exportedAt: 0,
+      conversations: [
+        {
+          id: 'c-ok',
+          title: '正常会话',
+          messages: [{ id: 'm-ok', conversationId: 'c-ok', role: 'user', content: 'hello' }],
+        },
+        {
+          id: 'c-broken',
+          title: '损坏会话',
+          messages: [{ id: 'm-broken', conversationId: 'c-broken', role: 'invalid', content: '' }],
+        },
+      ],
+      settings: { agentSettings: { maxToolRounds: 5 } },
+    });
+
+    await expect(importFullSnapshot(raw)).rejects.toThrow('role 必须是 user/assistant/tool');
+    expect(dbMock.putSnapshotData).not.toHaveBeenCalled();
+    expect(setMock).not.toHaveBeenCalled();
+  });
+
+  it('重复的消息 ID 在写入前被拒绝，同 ID 覆盖语义不会静默丢数据', async () => {
+    const raw = JSON.stringify({
+      format: 'browser-agent-snapshot',
+      version: 1,
+      exportedAt: 0,
+      conversations: [
+        {
+          id: 'c1',
+          title: 'A',
+          messages: [
+            { id: 'm1', conversationId: 'c1', role: 'user', content: 'a' },
+            { id: 'm1', conversationId: 'c1', role: 'assistant', content: 'b' },
+          ],
+        },
+      ],
+      settings: {},
+    });
+
+    await expect(importFullSnapshot(raw)).rejects.toThrow('重复的消息 ID');
+    expect(dbMock.putSnapshotData).not.toHaveBeenCalled();
+  });
+
+  it('导入前列出将被覆盖的现有会话与消息', async () => {
+    dbMock.listConversationsByUpdatedAt.mockResolvedValue([{ id: 'c1' }] as never);
+    dbMock.getMessagesByIds.mockResolvedValue([{ id: 'm1' }] as never);
+    const raw = JSON.stringify({
+      format: 'browser-agent-snapshot',
+      version: 1,
+      exportedAt: 0,
+      conversations: [
+        {
+          id: 'c1',
+          title: 'A',
+          messages: [{ id: 'm1', conversationId: 'c1', role: 'user', content: 'a' }],
+        },
+      ],
+      settings: {},
+    });
+
+    const result = await importFullSnapshot(raw);
+
+    expect(result.conflicts).toEqual({ conversations: ['c1'], messages: ['m1'] });
+    expect(dbMock.putSnapshotData).toHaveBeenCalledTimes(1);
+  });
+
+  it('配置写入失败时保留已导入会话，并尝试恢复导入前配置', async () => {
+    storeMock.get.mockImplementation((async (key: string) => ({ previous: key })) as never);
+    let calls = 0;
+    storeMock.set.mockImplementation((async (_key: string) => {
+      calls++;
+      if (calls === 2) throw new Error('quota exceeded');
+    }) as never);
+    const raw = JSON.stringify({
+      format: 'browser-agent-snapshot',
+      version: 1,
+      exportedAt: 0,
+      conversations: [],
+      settings: {
+        agentSettings: { maxToolRounds: 5 },
+        preferences: { theme: 'dark' },
+      },
+    });
+
+    const result = await importFullSnapshot(raw);
+
+    expect(dbMock.putSnapshotData).toHaveBeenCalledTimes(1);
+    expect(result.conversations).toBe(0);
+    expect(result.settingsKeys).toEqual([]);
+    expect(result.settingsError).toContain('quota exceeded');
+    // 已写入的第一项被恢复为导入前的值
+    expect(setMock.mock.calls).toContainEqual(['agentSettings', { previous: 'agentSettings' }]);
+  });
+
+  it('数据库事务失败时抛出错误，且不写入任何配置', async () => {
+    dbMock.putSnapshotData.mockRejectedValue(new Error('disk full'));
+    const raw = JSON.stringify({
+      format: 'browser-agent-snapshot',
+      version: 1,
+      exportedAt: 0,
+      conversations: [],
+      settings: { agentSettings: { maxToolRounds: 5 } },
+    });
+
+    await expect(importFullSnapshot(raw)).rejects.toThrow('disk full');
+    expect(setMock).not.toHaveBeenCalled();
+  });
+
+  describe('parseSnapshot / validateSnapshot 结构校验', () => {
+    function baseSnapshot(overrides: Record<string, unknown> = {}) {
+      return {
+        format: 'browser-agent-snapshot',
+        version: 1,
+        exportedAt: 0,
+        conversations: [],
+        settings: {},
+        ...overrides,
+      };
+    }
+
+    function conversation(overrides: Record<string, unknown> = {}) {
+      return {
+        id: 'c1',
+        title: '会话',
+        messages: [{ id: 'm1', conversationId: 'c1', role: 'user', content: 'hello' }],
+        ...overrides,
+      };
+    }
+
+    it.each([
+      ['format 不匹配', baseSnapshot({ format: 'other' }), /format\/version 不匹配/],
+      ['version 不匹配', baseSnapshot({ version: 2 }), /format\/version 不匹配/],
+      ['conversations 不是数组', baseSnapshot({ conversations: null }), /缺少会话数据/],
+      ['exportedAt 无效', baseSnapshot({ exportedAt: 'yesterday' }), /exportedAt/],
+    ])('parseSnapshot 拒绝%s', (_name, snapshot, message) => {
+      expect(() => parseSnapshot(JSON.stringify(snapshot))).toThrow(message as RegExp);
+    });
+
+    it.each([
+      ['会话不是对象', { conversations: [null] }, /必须是对象/],
+      ['会话缺少 id', { conversations: [{ messages: [] }] }, /非空字符串/],
+      ['重复会话 ID', { conversations: [conversation(), conversation()] }, /重复的会话 ID/],
+      [
+        'messages 不是数组',
+        { conversations: [{ id: 'c1', messages: 'x' }] },
+        /messages 必须是数组/,
+      ],
+      ['消息不是对象', { conversations: [conversation({ messages: [1] })] }, /必须是对象/],
+      [
+        '消息会话归属不一致',
+        {
+          conversations: [
+            conversation({
+              messages: [{ id: 'm1', conversationId: 'c2', role: 'user', content: '' }],
+            }),
+          ],
+        },
+        /conversationId 与所属会话不一致/,
+      ],
+      [
+        '消息角色非法',
+        {
+          conversations: [
+            conversation({
+              messages: [{ id: 'm1', conversationId: 'c1', role: 'system', content: '' }],
+            }),
+          ],
+        },
+        /role 必须是/,
+      ],
+      [
+        '消息内容不是字符串',
+        {
+          conversations: [
+            conversation({
+              messages: [{ id: 'm1', conversationId: 'c1', role: 'user', content: 1 }],
+            }),
+          ],
+        },
+        /content 必须是字符串/,
+      ],
+      [
+        '消息时间戳非法',
+        {
+          conversations: [
+            conversation({
+              messages: [
+                { id: 'm1', conversationId: 'c1', role: 'user', content: '', timestamp: 'now' },
+              ],
+            }),
+          ],
+        },
+        /timestamp 必须是有限数字/,
+      ],
+      [
+        'summary 类型非法',
+        { conversations: [conversation({ summary: 42 })] },
+        /summary 必须是字符串或 null/,
+      ],
+      ['配置为 null', { settings: { agentSettings: null } }, /不能为 null/],
+      ['skills 不是数组', { settings: { skills: {} } }, /skills 必须是数组/],
+      ['普通配置不是对象', { settings: { preferences: [] } }, /preferences 必须是对象/],
+    ])('validateSnapshot 拒绝%s', (_name, patch, message) => {
+      const snapshot = baseSnapshot(patch as Record<string, unknown>);
+      expect(() => validateSnapshot(snapshot as never)).toThrow(message as RegExp);
+    });
+
+    it('可选字段缺省时归一化，不要求旧备份补齐全部列', () => {
+      const snapshot = baseSnapshot({
+        conversations: [
+          {
+            id: 'c1',
+            messages: [
+              {
+                id: 'm1',
+                conversationId: 'c1',
+                role: 'tool',
+                content: 'ok',
+                toolCalls: '[]',
+                toolCallId: 'call-1',
+                parentMessageId: 'a1',
+              },
+            ],
+          },
+        ],
+      });
+
+      const { conversations } = validateSnapshot(snapshot as never);
+
+      expect(conversations[0]).toMatchObject({
+        id: 'c1',
+        title: '未命名会话',
+        titleGenerated: false,
+        summary: null,
+        summaryUpToIndex: 0,
+        sensitiveDataGranted: false,
+      });
+      expect(conversations[0]!.messages[0]).toMatchObject({
+        timestamp: 0,
+        toolCalls: '[]',
+        toolCallId: 'call-1',
+        parentMessageId: 'a1',
+      });
+    });
+
+    it('settings 缺失或数组时安全归一化为空配置', () => {
+      expect(parseSnapshot(JSON.stringify(baseSnapshot({ settings: undefined }))).settings).toEqual(
+        {},
+      );
+      expect(parseSnapshot(JSON.stringify(baseSnapshot({ settings: [] }))).settings).toEqual({});
+    });
   });
 });

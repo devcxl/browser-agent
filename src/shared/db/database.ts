@@ -247,9 +247,40 @@ export class Database {
     await tx.done;
   }
 
+  /** 按 ID 批量读取消息（用于导入前的冲突检测） */
+  async getMessagesByIds(ids: string[]): Promise<BrowserAgentDB['messages']['value'][]> {
+    if (ids.length === 0) return [];
+    const db = await this.getDB();
+    const tx = db.transaction(StoreNames.MESSAGES);
+    const rows = await Promise.all(ids.map((id) => tx.store.get(id)));
+    await tx.done;
+    return rows.filter((row): row is BrowserAgentDB['messages']['value'] => row !== undefined);
+  }
+
+  /**
+   * 快照导入：会话与消息在同一事务内写入。
+   * 任一行失败都会回滚整个事务，避免出现「前半段已导入、后半段损坏」的半状态。
+   */
+  async putSnapshotData(
+    conversations: BrowserAgentDB['conversations']['value'][],
+    messages: BrowserAgentDB['messages']['value'][],
+  ): Promise<void> {
+    const db = await this.getDB();
+    const tx = db.transaction([StoreNames.CONVERSATIONS, StoreNames.MESSAGES], 'readwrite');
+    for (const conversation of conversations) {
+      await tx.objectStore(StoreNames.CONVERSATIONS).put(conversation);
+    }
+    for (const message of messages) {
+      await tx.objectStore(StoreNames.MESSAGES).put(message);
+    }
+    await tx.done;
+  }
+
   // ── Skill Content CRUD ─────────────────────────────
 
-  async getSkillContent(skillId: string): Promise<BrowserAgentDB['skillContents']['value'] | undefined> {
+  async getSkillContent(
+    skillId: string,
+  ): Promise<BrowserAgentDB['skillContents']['value'] | undefined> {
     const db = await this.getDB();
     return db.get(StoreNames.SKILL_CONTENTS, skillId);
   }
