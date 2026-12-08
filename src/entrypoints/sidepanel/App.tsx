@@ -5,6 +5,7 @@ import { SettingsPanel } from './components/SettingsPanel';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DataGrantDialog } from './components/DataGrantDialog';
 import { ErrorBoundary } from './ErrorBoundary';
+import { VoiceModePanel } from './components/VoiceModePanel';
 import { uid } from './utils';
 import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
 import { ConfigStore } from '@/shared/storage';
@@ -13,7 +14,7 @@ import { normalizeProviderConfig } from '@/provider/provider-config';
 import { pickConnectionTestModelId, testProviderConnection } from '@/provider/connection-test';
 import type { ConnectionTestResult } from '@/provider/connection-test';
 import { applyTheme } from './theme';
-import type { AgentSettings, ExpertModeSettings } from './types';
+import type { AgentSettings, ExpertModeSettings, UIMessage } from './types';
 import type { AsrSettings, ProviderConfig, ReasoningEffort } from '@/shared/types';
 import { migrateLegacyAsrSettings } from '@/shared/asr-settings';
 import { DEFAULT_SYSTEM_PROMPT } from '@/shared/types/storage';
@@ -28,6 +29,25 @@ import type { OnboardingRequest } from './components/HomeContent';
 import { getProviderReadiness } from './provider-readiness';
 
 const store = ConfigStore.getInstance();
+
+function messageText(message: UIMessage): string {
+  if (message.content) return message.content;
+  const parts = (message.parts ?? []) as Array<{ type?: string; text?: string }>;
+  return parts
+    .filter((part) => part.type === 'text' && typeof part.text === 'string')
+    .map((part) => part.text!)
+    .join('');
+}
+
+function lastAssistantTextOf(messages: UIMessage[]): string | undefined {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.role !== 'assistant' || message.status === 'streaming') continue;
+    const text = messageText(message).trim();
+    if (text) return text;
+  }
+  return undefined;
+}
 
 function ChatLayout() {
   const isEmbedded = new URLSearchParams(location.search).get('embedded') === '1';
@@ -64,6 +84,7 @@ function ChatLayout() {
   const dequeueLockRef = useRef(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showVoiceMode, setShowVoiceMode] = useState(false);
   const [providersLoaded, setProvidersLoaded] = useState(false);
   const [autoWizardAttempted, setAutoWizardAttempted] = useState(false);
   const [onboardingRequest, setOnboardingRequest] = useState<OnboardingRequest | null>(null);
@@ -355,6 +376,7 @@ function ChatLayout() {
   );
 
   const isHome = messages.length === 0 && !messagesLoading && agent.status === 'idle';
+  const lastAssistantText = lastAssistantTextOf(messages);
   const activeTitle = conversations.list.find((c) => c.id === conversations.activeId)?.title;
 
   // ── 会话导出：顶栏菜单（Markdown / JSON）
@@ -417,6 +439,15 @@ function ChatLayout() {
             setShowSettings(true);
           }}
           onOpenDrawer={() => setDrawerOpen(true)}
+          onOpenVoiceMode={() => setShowVoiceMode((value) => !value)}
+        />
+
+        <VoiceModePanel
+          open={showVoiceMode}
+          onClose={() => setShowVoiceMode(false)}
+          onTranscript={handleSend}
+          assistantText={lastAssistantText}
+          agentStatus={agent.status}
         />
 
         <HomeContent

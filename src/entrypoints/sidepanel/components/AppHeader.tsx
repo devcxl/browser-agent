@@ -15,6 +15,7 @@ interface Props {
   onExport: (format: 'markdown' | 'json') => void;
   onOpenSettings: () => void;
   onOpenDrawer: () => void;
+  onOpenVoiceMode?: () => void;
 }
 
 /** 顶栏：嵌入模式头部、抽屉/设置/导出菜单与运行进度条。 */
@@ -30,6 +31,7 @@ export function AppHeader({
   onExport,
   onOpenSettings,
   onOpenDrawer,
+  onOpenVoiceMode,
 }: Props) {
   const { t } = useI18n();
 
@@ -61,6 +63,24 @@ export function AppHeader({
           {isHome ? t('app.title') : (activeTitle ?? t('app.title'))}
         </span>
         <div className="flex items-center gap-0.5">
+          {onOpenVoiceMode && (
+            <button
+              type="button"
+              data-testid="voice-mode-button"
+              onClick={onOpenVoiceMode}
+              className="w-7 h-7 flex items-center justify-center rounded-md text-mute hover:text-ink hover:bg-surface-soft transition-colors"
+              title={t('voice.mode.open')}
+              aria-label={t('voice.mode.open')}
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3zM19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"
+                />
+              </svg>
+            </button>
+          )}
           {hasActiveConversation && !isHome && (
             <div className="relative">
               <button
