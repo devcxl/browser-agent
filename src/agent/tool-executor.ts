@@ -1,7 +1,8 @@
 import type { Tool as AISdkTool } from 'ai';
 import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
-import type { ToolResult } from '@/shared/types/tool';
+import type { SensitivityLevel, ToolResult } from '@/shared/types/tool';
+import { computeResultSensitivity } from '@/shared/policy';
 import { jsonSchemaToZod } from '@/shared/json-schema-to-zod';
 import { DuplicateCallGuard, duplicateBlockResult } from './duplicate-call-guard';
 import { truncateToolResult } from './tool-result-utils';
@@ -13,6 +14,8 @@ interface Deps {
   guardrail: IGuardrail;
   getGuardrailContext: () => GuardrailContext;
   duplicateGuard: DuplicateCallGuard;
+  /** 工具结果需要敏感数据授权时调用；返回 true 表示已授权，可重新过滤 */
+  onSensitiveResult?: (sensitivity: SensitivityLevel) => Promise<boolean>;
 }
 
 /** 把 ToolDefinition 转成 AI SDK 工具，并负责 guardrail → preflight → execute → 过滤/截断。 */
@@ -63,7 +66,22 @@ export class ToolExecutor {
     }
 
     const result = await tool.execute(params);
-    const filtered = this.deps.guardrail.filterResultForRemote(tool, result, context);
-    return truncateToolResult(filtered);
+    let filtered = this.deps.guardrail.filterResultForRemote(tool, result, context);
+
+    // 远程 Provider 下敏感结果需要授权：先触发一次授权流程，批准后用新上下文重试。
+    if (filtered.requiresDataGrant) {
+      const sensitivity = computeResultSensitivity(tool.resultSensitivity, result);
+      const approved = await this.deps.onSensitiveResult?.(sensitivity);
+      if (approved) {
+        filtered = this.deps.guardrail.filterResultForRemote(
+          tool,
+          result,
+          this.deps.getGuardrailContext(),
+        );
+      }
+    }
+
+    const sensitivity = computeResultSensitivity(tool.resultSensitivity, result);
+    return truncateToolResult({ ...filtered, sensitivity });
   }
 }

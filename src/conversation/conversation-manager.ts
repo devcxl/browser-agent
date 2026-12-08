@@ -1,4 +1,5 @@
 import type { Conversation, StoredMessage, IConversationManager } from '@/shared/types/conversation';
+import type { SensitivityLevel } from '@/shared/types/tool';
 import type { ILlmClient } from '@/shared/types/llm';
 import type { Database } from '@/shared/db/database';
 
@@ -22,6 +23,7 @@ function dbMsgToStored(msg: {
   toolCalls?: string | null;
   toolCallId?: string | null;
   parentMessageId?: string | null;
+  sensitivity?: SensitivityLevel;
   timestamp: number;
 }): StoredMessage {
   return {
@@ -33,6 +35,7 @@ function dbMsgToStored(msg: {
       : undefined,
     toolCallId: msg.toolCallId ?? undefined,
     parentMessageId: msg.parentMessageId ?? undefined,
+    sensitivity: msg.sensitivity,
     timestamp: msg.timestamp,
   };
 }
@@ -82,6 +85,7 @@ export class ConversationManager implements IConversationManager {
       summary: conv.summary ?? undefined,
       summaryUpToIndex: conv.summaryUpToIndex,
       summaryFormatVersion: conv.summaryFormatVersion,
+      summarySensitivity: conv.summarySensitivity,
       sensitiveDataGrants: conv.sensitiveDataGrants,
     };
   }
@@ -98,6 +102,7 @@ export class ConversationManager implements IConversationManager {
       summary: c.summary ?? undefined,
       summaryUpToIndex: c.summaryUpToIndex,
       summaryFormatVersion: c.summaryFormatVersion,
+      summarySensitivity: c.summarySensitivity,
       sensitiveDataGrants: c.sensitiveDataGrants,
     }));
   }
@@ -117,6 +122,7 @@ export class ConversationManager implements IConversationManager {
       summary: patch.summary ?? existing.summary,
       summaryUpToIndex: patch.summaryUpToIndex ?? existing.summaryUpToIndex,
       summaryFormatVersion: patch.summaryFormatVersion ?? existing.summaryFormatVersion,
+      summarySensitivity: patch.summarySensitivity ?? existing.summarySensitivity,
       sensitiveDataGrants: patch.sensitiveDataGrants ?? existing.sensitiveDataGrants,
       updatedAt: Date.now(),
     });
@@ -152,6 +158,7 @@ export class ConversationManager implements IConversationManager {
           : undefined,
         toolCallId: message.toolCallId,
         parentMessageId: message.parentMessageId,
+        sensitivity: message.sensitivity,
         timestamp: message.timestamp ?? Date.now(),
       })),
     );

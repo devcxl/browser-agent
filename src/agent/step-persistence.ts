@@ -111,6 +111,7 @@ export async function persistStepMessages(
       content: JSON.stringify(result),
       toolCallId: tc.toolCallId,
       parentMessageId: assistantMessageId,
+      sensitivity: result.sensitivity,
     });
   }
 

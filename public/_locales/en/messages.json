@@ -862,5 +862,38 @@
   },
   "data_pickFile": {
     "message": "Choose backup file"
+  },
+  "dialog_dataGrantTitle": {
+    "message": "Allow sending sensitive data?"
+  },
+  "dialog_dataGrantProvider": {
+    "message": "Provider: {provider}"
+  },
+  "dialog_dataGrantSensitivity": {
+    "message": "Data class"
+  },
+  "dialog_dataGrantReason": {
+    "message": "Reason"
+  },
+  "dialog_dataGrantWarning": {
+    "message": "After you allow, raw sensitive data from this conversation can be sent to this remote provider. Critical data is still never sent. You can revoke this grant in Settings → Data."
+  },
+  "dialog_dataGrantAllow": {
+    "message": "Allow and continue"
+  },
+  "data_revokeGrants": {
+    "message": "Revoke sensitive-data grants"
+  },
+  "data_revokeGrantsDesc": {
+    "message": "Clear all per-conversation grants that allow sending sensitive data to remote providers."
+  },
+  "data_revokeGrantsButton": {
+    "message": "Revoke all grants"
+  },
+  "data_revokeGrantsDone": {
+    "message": "Revoked grants for {count} conversation(s)."
+  },
+  "data_revokeGrantsNone": {
+    "message": "No sensitive-data grants found."
   }
 }

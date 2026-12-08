@@ -1,4 +1,5 @@
 import type { SensitiveDataGrants } from '../policy';
+import type { SensitivityLevel } from './tool';
 import type { ILlmClient } from './llm';
 
 // ==================== 消息 ====================
@@ -24,6 +25,8 @@ export interface StoredMessage {
   parentMessageId?: string;
   /** 推理/思考内容（仅 assistant 消息） */
   reasoningContent?: string;
+  /** 工具结果的敏感级（仅 tool 消息）；用于发送时策略 */
+  sensitivity?: SensitivityLevel;
   /** 消息时间戳，缺省时由 ConversationManager 写入 Date.now() */
   timestamp?: number;
 }
@@ -47,6 +50,8 @@ export interface Conversation {
   summaryUpToIndex?: number;
   /** 摘要格式版本；缺失表示旧摘要（legacy），不做历史重写 */
   summaryFormatVersion?: number;
+  /** 摘要内容的最高敏感级；缺失的旧摘要按 sensitive 处理 */
+  summarySensitivity?: SensitivityLevel;
   /**
    * @deprecated 旧字段，从未被运行时读取；敏感数据授权改为
    * `sensitiveDataGrants`（按 Provider 记录）。仅为旧数据兼容保留。

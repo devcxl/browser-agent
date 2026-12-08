@@ -14,7 +14,7 @@ import type {
   ProviderModelConfig,
   WidgetStatusReason,
 } from '@/shared/types';
-import type { ToolCallRecord } from '@/shared/types/agent';
+import type { DataGrantRequest, ToolCallRecord } from '@/shared/types/agent';
 import type { IAgentRuntime, AgentConfig } from '@/shared/types/agent';
 import type { IToolRegistry } from '@/registry/types';
 import type { IGuardrail } from '@/shared/types/guardrail';
@@ -31,6 +31,7 @@ import type { ISkillStore } from '@/shared/types/skill';
 interface AgentCallbacks {
   onMessage?: (msg: UIMessage, conversationId: string) => void;
   onConfirm?: (req: ConfirmRequest) => void;
+  onDataGrant?: (req: DataGrantRequest) => void;
   onTokenUsage?: (usage: TokenUsage) => void;
   onConversationTitle?: (conversationId: string, title: string) => void;
 }
@@ -176,6 +177,7 @@ export function useAgent() {
   const cbRef = useRef<AgentCallbacks>({});
   const loopRef = useRef<IAgentRuntime | null>(null);
   const confirmResolveRef = useRef<((value: boolean) => void) | null>(null);
+  const dataGrantResolveRef = useRef<((value: boolean) => void) | null>(null);
 
   const setCallbacks = useCallback((cb: AgentCallbacks) => {
     cbRef.current = cb;
@@ -294,6 +296,21 @@ export function useAgent() {
           },
           browserEnv: await collectBrowserEnv(),
           callbacks: {
+            onRequestDataGrant: (request) =>
+              new Promise<'approve' | 'deny'>((resolve) => {
+                setStatus('waitingConfirmation');
+                dataGrantResolveRef.current = (allowed: boolean) => {
+                  setStatus('running');
+                  resolve(allowed ? 'approve' : 'deny');
+                };
+                if (!cbRef.current.onDataGrant) {
+                  dataGrantResolveRef.current = null;
+                  setStatus('running');
+                  resolve('deny');
+                  return;
+                }
+                cbRef.current.onDataGrant(request);
+              }),
             onStreamChunk: (chunk: string) => {
               // 工具执行结束、文本恢复输出：从 running 回到 streaming（思考/生成中）
               setStatus((current) =>
@@ -389,12 +406,19 @@ export function useAgent() {
     // 停止时把待确认请求结算为拒绝，避免工具在用户确认后继续执行
     confirmResolveRef.current?.(false);
     confirmResolveRef.current = null;
+    dataGrantResolveRef.current?.(false);
+    dataGrantResolveRef.current = null;
     loopRef.current?.abort();
   }, []);
 
   const resolveConfirm = useCallback((allowed: boolean) => {
     confirmResolveRef.current?.(allowed);
     confirmResolveRef.current = null;
+  }, []);
+
+  const resolveDataGrant = useCallback((allowed: boolean) => {
+    dataGrantResolveRef.current?.(allowed);
+    dataGrantResolveRef.current = null;
   }, []);
 
   return {
@@ -405,6 +429,7 @@ export function useAgent() {
     abort,
     setCallbacks,
     resolveConfirm,
+    resolveDataGrant,
     runningConversationId,
   };
 }

@@ -55,6 +55,10 @@ export interface ToolResult {
   error?: string;
   /** 返回数据中每个字段的敏感级别，用于过滤外发给 LLM 的内容 */
   sensitivityMap?: Record<string, SensitivityLevel>;
+  /** 结果的计算敏感级；用于历史回放与发送时策略 */
+  sensitivity?: SensitivityLevel;
+  /** 需要用户授权敏感数据外发；执行层据此触发授权流程 */
+  requiresDataGrant?: boolean;
 }
 
 // ==================== 工具定义 ====================

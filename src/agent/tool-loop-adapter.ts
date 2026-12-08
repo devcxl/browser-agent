@@ -4,11 +4,19 @@ import type {
   AgentRunOutput,
   AgentConfig,
   ToolCallRecord,
+  DataGrantRequest,
+  OnRequestDataGrant,
 } from '@/shared/types/agent';
 import type { IToolRegistry } from '@/registry/types';
 import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
-import { SUMMARY_FORMAT_VERSION, type IConversationManager } from '@/shared/types/conversation';
+import {
+  SUMMARY_FORMAT_VERSION,
+  type Conversation,
+  type IConversationManager,
+} from '@/shared/types/conversation';
 import type { ProviderConfig, ProviderModelConfig } from '@/shared/types/llm';
+import type { SensitivityLevel } from '@/shared/types/tool';
+import { evaluateDataEgress, normalizeSensitivity } from '@/shared/policy';
 import type { JevSettings } from '@/shared/types/storage';
 import { ToolLoopAgent, generateText } from 'ai';
 import type {
@@ -40,6 +48,7 @@ import { DEFAULT_SYSTEM_PROMPT } from '@/shared/types/storage';
 import { buildBrowserContextMessage, buildSystemMessageContent } from './system-message';
 import { convertToModelMessage as toModelMessage } from './message-conversion';
 import { recordStepToolCalls, persistStepMessages } from './step-persistence';
+import { collectConversationSensitivity, DataEgressBlockedError } from './data-egress';
 
 const RECENT_TURNS_TO_KEEP = 4;
 /** 单次运行的总耗时硬上限；与 maxToolRounds 一起兜住持续产生新步骤的长任务 */
@@ -64,6 +73,9 @@ export class ToolLoopAdapter implements IAgentRuntime {
   /** 重复调用软拦截状态：第 3 次相同调用起注入提示而非执行工具；每次 run 前重置 */
   private duplicateGuard = new DuplicateCallGuard();
   private onRequestApproval?: OnRequestApproval;
+  /** 本次运行的会话与数据授权回调 */
+  private currentConversationId = '';
+  private dataGrantCallback?: OnRequestDataGrant;
   /** 缓存的 LanguageModel；provider 或模型变化时由调用方重建 adapter */
   private _model: Promise<LanguageModelV4> | null = null;
   private readonly modelConfig: ProviderModelConfig | undefined;
@@ -95,6 +107,14 @@ export class ToolLoopAdapter implements IAgentRuntime {
       guardrail,
       getGuardrailContext: () => this.guardrailContext,
       duplicateGuard: this.duplicateGuard,
+      onSensitiveResult: async (sensitivity) => {
+        try {
+          await this.ensureDataEgressAllowed(sensitivity, 'tool');
+          return true;
+        } catch {
+          return false;
+        }
+      },
     });
     this.toolSelector = new ToolSelector({
       registry: toolRegistry,
@@ -120,6 +140,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
   async run(input: AgentRunInput): Promise<AgentRunOutput & AgentRunInterruption> {
     console.debug('[ToolLoopAdapter] run() 开始', { conversationId: input.conversationId });
     this.abortController = new AbortController();
+    this.currentConversationId = input.conversationId;
+    this.dataGrantCallback = input.callbacks?.onRequestDataGrant;
     this.circuitBreaker.reset();
     this.duplicateGuard.reset();
     this.toolSelector.reset();
@@ -334,6 +356,66 @@ export class ToolLoopAdapter implements IAgentRuntime {
     });
   }
 
+  /** 计算会话当前最高敏感级（工具结果 + 摘要 + 回退工具定义）。 */
+  private collectSensitivity(conversation: Conversation): SensitivityLevel {
+    return collectConversationSensitivity(conversation, (toolName) => {
+      const tool = this.toolRegistry.getTool(toolName);
+      return tool ? normalizeSensitivity(tool.resultSensitivity) : undefined;
+    });
+  }
+
+  /**
+   * 发送时数据策略：低敏感直接放行；本地连接放行；
+   * 远程 sensitive 需要 (conversation, provider) 授权；critical 一律拒绝。
+   */
+  private async ensureDataEgressAllowed(
+    sensitivity: SensitivityLevel,
+    purpose: DataGrantRequest['purpose'],
+  ): Promise<void> {
+    if (sensitivity === 'low') return;
+
+    const conversation = await this.conversationManager.get(this.currentConversationId);
+    if (!conversation) {
+      throw new DataEgressBlockedError('会话不存在，无法执行数据外发策略');
+    }
+    const grants = conversation.sensitiveDataGrants ?? {};
+    const decision = evaluateDataEgress({
+      sensitivity,
+      connection: {
+        providerId: this.providerConfig.id,
+        isLocal: this.providerConfig.isLocal,
+      },
+      grants,
+    });
+    if (decision.allowed) return;
+    if (!decision.requiresGrant) {
+      throw new DataEgressBlockedError(decision.reason);
+    }
+    if (!this.dataGrantCallback) {
+      throw new DataEgressBlockedError(decision.reason);
+    }
+
+    const answer = await this.dataGrantCallback({
+      providerId: this.providerConfig.id,
+      providerName: this.providerConfig.name,
+      sensitivity: normalizeSensitivity(sensitivity),
+      reason: decision.reason,
+      purpose,
+    });
+    if (answer !== 'approve') {
+      throw new DataEgressBlockedError('已拒绝向远程 Provider 发送敏感数据');
+    }
+
+    const nextGrants = {
+      ...grants,
+      [this.providerConfig.id]: { grantedAt: Date.now() },
+    };
+    await this.conversationManager.update(this.currentConversationId, {
+      sensitiveDataGrants: nextGrants,
+    });
+    this.guardrailContext.sensitiveDataGrants = nextGrants;
+  }
+
   /** 构建初始 messages */
   private async buildMessages(
     input: AgentRunInput,
@@ -348,6 +430,9 @@ export class ToolLoopAdapter implements IAgentRuntime {
 
     // 2. Conversation summary
     const conversation = await this.conversationManager.get(input.conversationId);
+    if (conversation) {
+      await this.ensureDataEgressAllowed(this.collectSensitivity(conversation), 'chat');
+    }
     if (conversation?.summary) {
       messages.push({
         role: 'system',
@@ -457,6 +542,9 @@ export class ToolLoopAdapter implements IAgentRuntime {
     );
     if (cutoff === null) return false;
 
+    const summarySensitivity = this.collectSensitivity(conversation);
+    await this.ensureDataEgressAllowed(summarySensitivity, 'summary');
+
     // #233：摘要输入同样在完整历史上配对，再按调用方 parent 的原始下标
     // [startIndex, cutoff) 选取逻辑消息。这样边界两侧的调用与结果不会被拆开：
     // 父调用可见时结果跟随进入摘要（即使物理位置在 cutoff 之后），父调用不可见
@@ -479,6 +567,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
         summary,
         summaryUpToIndex: cutoff,
         summaryFormatVersion: SUMMARY_FORMAT_VERSION,
+        summarySensitivity,
       });
       return true;
     } catch (error) {

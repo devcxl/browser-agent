@@ -1,6 +1,6 @@
 import type { ProviderConfig, ProviderModelConfig, ReasoningEffort } from './llm';
 import type { BrowserEnv, LowSensitivityContext } from './browser';
-import type { RiskLevel, ToolResult } from './tool';
+import type { RiskLevel, SensitivityLevel, ToolResult } from './tool';
 import type { Skill } from './skill';
 import type { ExpertModeSettings } from './storage';
 
@@ -21,10 +21,23 @@ export interface AgentConfig {
 
 // ==================== Agent 运行输入/输出 ====================
 
+/** 敏感数据外发授权请求 */
+export interface DataGrantRequest {
+  providerId: string;
+  providerName: string;
+  sensitivity: SensitivityLevel;
+  reason: string;
+  purpose: 'chat' | 'summary' | 'tool';
+}
+
+export type OnRequestDataGrant = (request: DataGrantRequest) => Promise<'approve' | 'deny'>;
+
 export interface AgentRunCallbacks {
   onStreamChunk?: (chunk: string) => void;
   onReasoningChunk?: (chunk: string) => void;
   onToolCall?: (record: ToolCallRecord) => void;
+  /** 需要在发送敏感数据前请求用户授权 */
+  onRequestDataGrant?: OnRequestDataGrant;
 }
 
 export interface AgentRunInput {
