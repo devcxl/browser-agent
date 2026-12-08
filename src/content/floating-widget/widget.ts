@@ -9,11 +9,8 @@
  * 所有样式封装在 closed shadow root 中，与宿主页面隔离。
  */
 
-import { isClick, resolveSide, clampTop } from './drag';
 import { addToBlacklist, shouldMount } from './blacklist';
-import { computeGaze } from './gaze';
 import { GrokBot } from './grokbot';
-import type { Vec2 } from './grokbot';
 import { BotStateController } from './bot-state-controller';
 import { mapAgentStatusToBotState } from './status-map';
 import { translate } from '@/shared/i18n';
@@ -21,6 +18,18 @@ import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from '@/shared/accent-pale
 import { PANEL_WIDTH_DEFAULT } from '@/shared/panel-width';
 import type { FloatingButtonSettings } from '@/shared/types/storage';
 import { ConfigStore } from '@/shared/storage/config-store';
+import {
+  BUTTON_SIZE,
+  DEFAULT_SIDE,
+  DEFAULT_TOP,
+  EYE_COLOR,
+  resolveRestingTurn,
+  type ButtonPosition,
+} from './widget-geometry';
+import { SHADOW_CSS } from './widget-styles';
+import { applyButtonTransform, applyDragTransform, computeSnapPosition } from './widget-position';
+import { DragController } from './widget-drag-controller';
+import { GazeTracker } from './widget-gaze';
 
 /** 面板句柄：动态导入的 ChatPanel 在本模块使用的最小接口 */
 interface ChatPanelHandle {
@@ -28,173 +37,6 @@ interface ChatPanelHandle {
   destroy(): void;
   setWidth(width: number): void;
 }
-
-/** 按钮尺寸（px），与 drag.ts 中 clampTop 的 buttonSize 保持一致 */
-const BUTTON_SIZE = 60;
-/** 长按判定阈值（ms） */
-const LONG_PRESS_DURATION = 500;
-/** 眼睛追踪：归一化变化低于该值视为抖动，跳过重建帧（约 0.5% 满程） */
-const GAZE_EPSILON = 0.01;
-/** 头像眼睛颜色（暖白），不随主色变化 */
-const EYE_COLOR = '#fff7ed';
-
-/** 默认吸附侧 */
-const DEFAULT_SIDE: 'left' | 'right' = 'right';
-/** 默认距顶部距离（px） */
-const DEFAULT_TOP = 200;
-/**
- * 侧边停靠时的自然转头朝向（弧度）：面向屏幕内侧。
- *
- * 几何与美术基准分析：
- * GrokBot 默认 idle 状态首个表情（expression 0）在未偏转时的自然双眼中心约在 x = 161.2，
- * 相对面部中心 FACE_CENTER (114.27) 自带约 +46.9 坐标单位（约 +0.475 rad）的向右偏转。
- * 为使双眼在两侧停靠时均朝向屏幕内侧、且在视口边缘全幅追踪时双眼完整保留、不触碰圆形边框裁剪：
- * - 面向直视中轴对应的校准偏转角约为 -0.475 rad；
- * - 叠加内向倾斜振幅 ±0.175 rad 后：
- *   - 左侧停靠（向右/内侧看）：-0.475 + 0.175 = -0.30 rad（双眼中心偏右约 +18.3 单位，不产生边缘裁切）
- *   - 右侧停靠（向左/内侧看）：-0.475 - 0.175 = -0.65 rad（双眼中心偏左约 -17.0 单位，清晰面向内侧屏幕）
- */
-const RESTING_TURN_BASE = -0.475;
-const RESTING_TURN_DELTA = 0.175;
-
-function resolveRestingTurn(side: 'left' | 'right'): number {
-  return side === 'left' ? RESTING_TURN_BASE + RESTING_TURN_DELTA : RESTING_TURN_BASE - RESTING_TURN_DELTA;
-}
-
-/** 按钮定位接口 */
-interface ButtonPosition {
-  side: 'left' | 'right';
-  top: number;
-}
-
-/** 内联 Shadow DOM CSS（约 120 行），零外部依赖 */
-const SHADOW_CSS = /* css */ `
-:host {
-  all: initial;
-  position: fixed;
-  z-index: 2147483646;
-  font-family: system-ui, -apple-system, sans-serif;
-  font-size: 14px;
-  line-height: 1.4;
-  pointer-events: none;
-}
-
-.float-btn {
-  all: unset;
-  /* 需严格高于 .panel-container，否则面板覆盖按钮区域时无法再点按钮关闭面板。 */
-  position: relative;
-  z-index: 2147483647;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: ${BUTTON_SIZE}px;
-  height: ${BUTTON_SIZE}px;
-  border-radius: 50%;
-  /* 头像本体直接可见：按钮自身不加底色/描边，只用 drop-shadow 保留悬浮感 */
-  background: transparent;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.28));
-  cursor: pointer;
-  pointer-events: auto;
-  user-select: none;
-  -webkit-user-select: none;
-  touch-action: none;
-  transition: filter 0.2s ease, transform 0.15s ease;
-  position: fixed;
-}
-
-.float-btn:hover {
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
-  transform: scale(1.06);
-}
-
-.float-btn:active {
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.22));
-  transform: scale(0.96);
-}
-
-.float-btn canvas {
-  width: ${BUTTON_SIZE}px;
-  height: ${BUTTON_SIZE}px;
-  display: block;
-  pointer-events: none;
-  -webkit-user-drag: none;
-  user-select: none;
-}
-
-.float-btn.dragging {
-  transition: none;
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.32));
-}
-
-/* Canvas 不可用时的兜底：至少保留可见的圆形点击目标（与头像主体同色） */
-.float-btn.avatar-unavailable {
-  background: ${DEFAULT_ACCENT_COLOR};
-}
-
-.context-menu {
-  position: fixed;
-  min-width: 140px;
-  background: #ffffff;
-  border-radius: 8px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15), 0 0 0 1px rgba(0, 0, 0, 0.06);
-  padding: 4px;
-  display: none;
-  pointer-events: auto;
-  z-index: 2147483647;
-  animation: menu-fade-in 0.15s ease-out;
-}
-
-.context-menu.visible {
-  display: block;
-}
-
-.context-menu-item {
-  all: unset;
-  display: block;
-  width: 100%;
-  padding: 8px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 13px;
-  color: #1a1a1a;
-  box-sizing: border-box;
-  white-space: nowrap;
-}
-
-.context-menu-item:hover {
-  background: #f0f0f0;
-}
-
-.context-menu-item:active {
-  background: #e0e0e0;
-}
-
-.panel-container {
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  width: ${PANEL_WIDTH_DEFAULT}px;
-  max-width: 100vw;
-  background: #ffffff;
-  box-shadow: 0 0 40px rgba(0, 0, 0, 0.15);
-  pointer-events: auto;
-  display: none;
-  /* 必须低于 .float-btn（2147483647）：两者同侧时面板覆盖按钮区域，
-     面板若同级或更高会使「再点按钮关闭面板」不可达（spec §7.3）。 */
-  z-index: 2147483646;
-}
-
-.panel-container iframe {
-  width: 100%;
-  height: 100%;
-  border: none;
-}
-
-@keyframes menu-fade-in {
-  from { opacity: 0; transform: scale(0.95); }
-  to   { opacity: 1; transform: scale(1); }
-}
-`;
 
 export class FloatingWidget {
   private settings: FloatingButtonSettings;
@@ -219,19 +61,9 @@ export class FloatingWidget {
   private chatPanel: ChatPanelHandle | null = null;
 
   private position: ButtonPosition;
-  /** 拖拽期间的瞬时偏移（相对于吸附位置） */
-  private dragOffset: { x: number; y: number } = { x: 0, y: 0 };
-  private isDragging = false;
-  private pointerStart = { x: 0, y: 0 };
-  private pointerMoved = 0;
-  private longPressTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly dragController: DragController;
 
-  /** 待执行的 gaze 计算帧；同一帧内的高频 pointermove 合并为一次 */
-  private gazeRafId: number | null = null;
-  /** 最近一次指针坐标（rAF 执行时消费） */
-  private pendingPointer: { x: number; y: number } | null = null;
-  /** 最近一次下发给引擎的 gaze，用于跳过微小抖动 */
-  private lastGaze: Vec2 = { x: 0, y: 0 };
+  private readonly gazeTracker: GazeTracker;
 
   /** 位置变更回调（防抖写入 storage） */
   private onPositionChange: ((pos: ButtonPosition) => void) | null = null;
@@ -261,15 +93,30 @@ export class FloatingWidget {
       ? { side: savedPos.side, top: savedPos.top }
       : { side: DEFAULT_SIDE, top: DEFAULT_TOP };
 
+    this.dragController = new DragController({
+      getButton: () => this.btn,
+      applyDrag: (offset) => this.applyDragTransform(offset),
+      onTap: () => {
+        void this.handleTogglePanel();
+      },
+      onLongPress: () => this.showMenuAtButton(),
+      onSnap: (clientX, clientY) => this.snapToSide(clientX, clientY),
+    });
+
+    this.gazeTracker = new GazeTracker({
+      getButton: () => this.btn,
+      getBot: () => this.bot,
+    });
+
     // 绑定方法，确保 this 指向正确
-    this.boundPointerDown = this.onPointerDown.bind(this);
-    this.boundPointerMove = this.onPointerMove.bind(this);
-    this.boundPointerUp = this.onPointerUp.bind(this);
+    this.boundPointerDown = (e) => this.dragController.pointerDown(e);
+    this.boundPointerMove = (e) => this.dragController.pointerMove(e);
+    this.boundPointerUp = (e) => this.dragController.pointerUp(e);
     this.boundContextMenu = this.onContextMenu.bind(this);
     this.boundDocClick = this.onDocClick.bind(this);
-    this.boundWindowPointerMove = this.onWindowPointerMove.bind(this);
-    this.boundDocumentPointerLeave = this.resetGaze.bind(this);
-    this.boundWindowBlur = this.resetGaze.bind(this);
+    this.boundWindowPointerMove = (e) => this.gazeTracker.handlePointerMove(e);
+    this.boundDocumentPointerLeave = () => this.gazeTracker.reset();
+    this.boundWindowBlur = () => this.gazeTracker.reset();
   }
 
   /** 设置位置变更回调 */
@@ -319,7 +166,6 @@ export class FloatingWidget {
     if (nextPos) {
       const prevSide = this.position.side;
       this.position = { side: nextPos.side, top: nextPos.top };
-      this.resetDragOffset();
       this.applyButtonTransform();
       if (prevSide !== nextPos.side && this.bot) {
         this.bot.update({ turn: resolveRestingTurn(nextPos.side) });
@@ -336,7 +182,7 @@ export class FloatingWidget {
       this.unsubscribePreferences = null;
     }
     this.unbindEvents();
-    this.clearLongPressTimer();
+    this.dragController.cancel();
 
     // 先停状态机，避免销毁过程中仍有去抖/庆祝定时器回调引擎
     this.botState.destroy();
@@ -510,125 +356,10 @@ export class FloatingWidget {
     window.removeEventListener('pointermove', this.boundWindowPointerMove);
     document.removeEventListener('pointerleave', this.boundDocumentPointerLeave);
     window.removeEventListener('blur', this.boundWindowBlur);
-    this.cancelGazeFrame();
-    this.pendingPointer = null;
-  }
-
-  // ── 眼睛追踪 ───────────────────────────────────────────
-
-  /** 全局 pointermove：只记录坐标并排一帧，避免高频重绘 */
-  private onWindowPointerMove(e: PointerEvent): void {
-    this.pendingPointer = { x: e.clientX, y: e.clientY };
-    if (this.gazeRafId !== null) return;
-    this.gazeRafId = requestAnimationFrame(() => {
-      this.gazeRafId = null;
-      this.applyPendingGaze();
-    });
-  }
-
-  /** rAF 回调：用最新指针位置计算 gaze，变化过小则跳过 */
-  private applyPendingGaze(): void {
-    const pointer = this.pendingPointer;
-    const btn = this.btn;
-    const bot = this.bot;
-    this.pendingPointer = null;
-    // 监听仅在 bot 存在时绑定，且销毁会先取消待执行帧；这里的判空是防御性兜底
-    if (!pointer || !btn || !bot) return;
-
-    const rect = btn.getBoundingClientRect();
-    const gaze = computeGaze({
-      pointerX: pointer.x,
-      pointerY: pointer.y,
-      centerX: rect.left + rect.width / 2,
-      centerY: rect.top + rect.height / 2,
-      viewportWidth: window.innerWidth,
-      viewportHeight: window.innerHeight,
-    });
-
-    if (
-      Math.abs(gaze.x - this.lastGaze.x) < GAZE_EPSILON &&
-      Math.abs(gaze.y - this.lastGaze.y) < GAZE_EPSILON
-    ) {
-      return;
-    }
-
-    this.lastGaze = gaze;
-    bot.update({ gaze });
-  }
-
-  /** 指针离开文档或窗口失焦：取消待执行帧并回正 */
-  private resetGaze(): void {
-    this.cancelGazeFrame();
-    this.pendingPointer = null;
-    this.lastGaze = { x: 0, y: 0 };
-    this.bot?.update({ gaze: { x: 0, y: 0 } });
-  }
-
-  private cancelGazeFrame(): void {
-    if (this.gazeRafId === null) return;
-    cancelAnimationFrame(this.gazeRafId);
-    this.gazeRafId = null;
+    this.gazeTracker.destroy();
   }
 
   // ── 拖拽处理 ───────────────────────────────────────────
-
-  private onPointerDown(e: PointerEvent): void {
-    e.preventDefault();
-    this.isDragging = true;
-    this.pointerStart = { x: e.clientX, y: e.clientY };
-    this.pointerMoved = 0;
-    this.resetDragOffset();
-
-    if (this.btn) {
-      this.btn.classList.add('dragging');
-      this.btn.setPointerCapture(e.pointerId);
-    }
-
-    // 启动长按计时
-    this.clearLongPressTimer();
-    this.longPressTimer = setTimeout(() => {
-      if (!this.isDragging) return;
-      // 检查位移是否小于阈值
-      if (isClick(this.pointerMoved)) {
-        this.showMenuAtButton();
-      }
-    }, LONG_PRESS_DURATION);
-  }
-
-  private onPointerMove(e: PointerEvent): void {
-    if (!this.isDragging) return;
-
-    const dx = e.clientX - this.pointerStart.x;
-    const dy = e.clientY - this.pointerStart.y;
-    this.pointerMoved = Math.abs(dx) + Math.abs(dy);
-
-    // 取消长按（发生了明显移动）
-    if (!isClick(this.pointerMoved)) {
-      this.clearLongPressTimer();
-    }
-
-    this.dragOffset = { x: dx, y: dy };
-    this.applyDragTransform();
-  }
-
-  private onPointerUp(e: PointerEvent): void {
-    if (!this.isDragging) return;
-    this.isDragging = false;
-    this.clearLongPressTimer();
-
-    if (this.btn) {
-      this.btn.classList.remove('dragging');
-      try { this.btn.releasePointerCapture(e.pointerId); } catch { /* noop */ }
-    }
-
-    if (isClick(this.pointerMoved)) {
-      // 视为点击 → toggle 面板
-      this.handleTogglePanel();
-    } else {
-      // 视为拖拽 → 计算最终吸附位置
-      this.snapToSide(e.clientX, e.clientY);
-    }
-  }
 
   // ── 右键/快捷菜单 ──────────────────────────────────────
 
@@ -714,95 +445,35 @@ export class FloatingWidget {
   // ── 定位辅助 ───────────────────────────────────────────
 
   /** 重置拖拽偏移 */
-  private resetDragOffset(): void {
-    this.dragOffset = { x: 0, y: 0 };
-  }
 
-  /**
-   * 当前视口下按钮实际可用的 top。
-   *
-   * 保存值可能来自更早、更高的视口（或页面缩放变化），直接渲染会让按钮落在视口外；
-   * 渲染前统一 clamp 到可见区域。只修正显示位置，不回写持久化配置。
-   */
-  private effectiveTop(): number {
-    return clampTop(this.position.top, BUTTON_SIZE, window.innerHeight);
-  }
 
   /** 应用吸附定位（无拖拽状态） */
   private applyButtonTransform(): void {
-    if (!this.btn) return;
-    const style = this.btn.style;
-    const { side } = this.position;
-    const top = this.effectiveTop();
-
-    // 重置所有定位属性
-    style.left = 'auto';
-    style.right = 'auto';
-    style.top = `${top}px`;
-    style.bottom = 'auto';
-
-    if (side === 'left') {
-      style.left = '0';
-    } else {
-      style.right = '0';
-    }
-
-    style.transform = 'none';
+    if (this.btn) applyButtonTransform(this.btn, this.position, window.innerHeight);
   }
 
   /** 应用拖拽期间的瞬时 transform */
-  private applyDragTransform(): void {
-    if (!this.btn) return;
-    const { x, y } = this.dragOffset;
-    const { side } = this.position;
-    // 基准位置与吸附态一致（clamp 后），否则拖拽途中按钮会跳回越界坐标
-    const top = this.effectiveTop();
-
-    // 恢复吸附基准位置，然后叠加 translate
-    const style = this.btn.style;
-    style.left = 'auto';
-    style.right = 'auto';
-
-    if (side === 'left') {
-      style.left = '0';
-    } else {
-      style.right = '0';
+  private applyDragTransform(offset: { x: number; y: number }): void {
+    if (this.btn) {
+      applyDragTransform(this.btn, this.position, offset, window.innerHeight);
     }
-
-    style.top = `${top}px`;
-    style.bottom = 'auto';
-    style.transform = `translate(${x}px, ${y}px)`;
   }
 
   /** 松手后计算吸附位置 */
   private snapToSide(clientX: number, clientY: number): void {
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-
-    const side = resolveSide(clientX, vw);
-    const top = clampTop(clientY - BUTTON_SIZE / 2, BUTTON_SIZE, vh);
-
     const prevSide = this.position.side;
-    this.position = { side, top };
-    this.resetDragOffset();
+    this.position = computeSnapPosition(clientX, clientY, window.innerWidth, window.innerHeight);
     this.applyButtonTransform();
-    if (prevSide !== side && this.bot) {
-      this.bot.update({ turn: resolveRestingTurn(side) });
+    if (prevSide !== this.position.side && this.bot) {
+      this.bot.update({ turn: resolveRestingTurn(this.position.side) });
     }
 
     // 通知外部（延迟写入 storage）
-    if (this.onPositionChange) {
-      this.onPositionChange(this.position);
-    }
+    this.onPositionChange?.(this.position);
   }
 
   // ── 工具方法 ───────────────────────────────────────────
 
-  private clearLongPressTimer(): void {
-    if (this.longPressTimer) {
-      clearTimeout(this.longPressTimer);
-      this.longPressTimer = null;
-    }
-  }
+
 
 }
