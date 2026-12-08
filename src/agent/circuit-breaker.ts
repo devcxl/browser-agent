@@ -30,11 +30,18 @@ export interface CircuitBreakTrip {
   message: string;
 }
 
+/** 步数/耗时硬预算触发时的停止说明 */
+export interface BudgetStop {
+  reason: 'max-steps' | 'max-duration';
+  message: string;
+}
+
 /** 熔断等保护机制触发时附加到 AgentRunOutput 的信息（可选字段，向后兼容） */
 export interface AgentRunInterruption {
   /** 仅在保护机制中止循环时出现 */
   stopReason?: 'interrupted';
   interruption?: CircuitBreakTrip;
+  budgetStop?: BudgetStop;
 }
 
 /** 熔断器观察到的一个执行步骤（与 AI SDK StepResult 结构兼容） */
@@ -47,7 +54,8 @@ export interface CircuitBreakerStep {
 }
 
 const TRIP_MESSAGES: Record<CircuitBreakReason, string> = {
-  'duplicate-tool-call': '检测到连续 6 次相同参数调用同一个工具，纠正提示未生效，触发死循环熔断保护',
+  'duplicate-tool-call':
+    '检测到连续 6 次相同参数调用同一个工具，纠正提示未生效，触发死循环熔断保护',
   'consecutive-tool-errors': '检测到连续工具执行失败，触发熔断保护',
 };
 
@@ -78,23 +86,23 @@ export function buildToolCallSignature(toolName: string, input: unknown): string
 /** 结果是否表示执行失败 */
 function isFailedOutput(output: unknown): boolean {
   return (
-    output !== null
-    && typeof output === 'object'
-    && (output as { success?: unknown }).success === false
+    output !== null &&
+    typeof output === 'object' &&
+    (output as { success?: unknown }).success === false
   );
 }
 
 /** 结果是否为重复调用软拦截的合成提示（不执行工具，不计入失败） */
 export function isDuplicateBlocked(output: unknown): boolean {
   return (
-    output !== null
-    && typeof output === 'object'
-    && (output as { duplicateBlocked?: unknown }).duplicateBlocked === true
+    output !== null &&
+    typeof output === 'object' &&
+    (output as { duplicateBlocked?: unknown }).duplicateBlocked === true
   );
 }
 
-/** 把熔断说明拼接到已有回复之后（无前置文本时单独成句） */
-export function formatInterruptionMessage(trip: CircuitBreakTrip, precedingText = ''): string {
+/** 把停止说明拼接到已有回复之后（无前置文本时单独成句） */
+export function formatInterruptionMessage(trip: { message: string }, precedingText = ''): string {
   return precedingText ? `${precedingText}\n\n${trip.message}` : trip.message;
 }
 
