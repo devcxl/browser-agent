@@ -1,0 +1,132 @@
+import { DEFAULT_ACCENT_COLOR } from '@/shared/accent-palette';
+import { PANEL_WIDTH_DEFAULT } from '@/shared/panel-width';
+import { BUTTON_SIZE } from './widget-geometry';
+
+/** 内联 Shadow DOM CSS（约 120 行），零外部依赖 */
+export const SHADOW_CSS = /* css */ `
+:host {
+  all: initial;
+  position: fixed;
+  z-index: 2147483646;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.float-btn {
+  all: unset;
+  /* 需严格高于 .panel-container，否则面板覆盖按钮区域时无法再点按钮关闭面板。 */
+  position: relative;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: ${BUTTON_SIZE}px;
+  height: ${BUTTON_SIZE}px;
+  border-radius: 50%;
+  /* 头像本体直接可见：按钮自身不加底色/描边，只用 drop-shadow 保留悬浮感 */
+  background: transparent;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.28));
+  cursor: pointer;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  transition: filter 0.2s ease, transform 0.15s ease;
+  position: fixed;
+}
+
+.float-btn:hover {
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
+  transform: scale(1.06);
+}
+
+.float-btn:active {
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.22));
+  transform: scale(0.96);
+}
+
+.float-btn canvas {
+  width: ${BUTTON_SIZE}px;
+  height: ${BUTTON_SIZE}px;
+  display: block;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.float-btn.dragging {
+  transition: none;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.32));
+}
+
+/* Canvas 不可用时的兜底：至少保留可见的圆形点击目标（与头像主体同色） */
+.float-btn.avatar-unavailable {
+  background: ${DEFAULT_ACCENT_COLOR};
+}
+
+.context-menu {
+  position: fixed;
+  min-width: 140px;
+  background: #ffffff;
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  padding: 4px;
+  display: none;
+  pointer-events: auto;
+  z-index: 2147483647;
+  animation: menu-fade-in 0.15s ease-out;
+}
+
+.context-menu.visible {
+  display: block;
+}
+
+.context-menu-item {
+  all: unset;
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  color: #1a1a1a;
+  box-sizing: border-box;
+  white-space: nowrap;
+}
+
+.context-menu-item:hover {
+  background: #f0f0f0;
+}
+
+.context-menu-item:active {
+  background: #e0e0e0;
+}
+
+.panel-container {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  width: ${PANEL_WIDTH_DEFAULT}px;
+  max-width: 100vw;
+  background: #ffffff;
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.15);
+  pointer-events: auto;
+  display: none;
+  /* 必须低于 .float-btn（2147483647）：两者同侧时面板覆盖按钮区域，
+     面板若同级或更高会使「再点按钮关闭面板」不可达（spec §7.3）。 */
+  z-index: 2147483646;
+}
+
+.panel-container iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+
+@keyframes menu-fade-in {
+  from { opacity: 0; transform: scale(0.95); }
+  to   { opacity: 1; transform: scale(1); }
+}
+`;
