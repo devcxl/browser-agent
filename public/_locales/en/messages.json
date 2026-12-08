@@ -1183,5 +1183,56 @@
   },
   "asr_errors_unknown": {
     "message": "Speech recognition failed."
+  },
+  "voice_mode_open": {
+    "message": "Voice mode"
+  },
+  "voice_mode_title": {
+    "message": "Voice mode"
+  },
+  "voice_mode_idle": {
+    "message": "Idle — start to listen"
+  },
+  "voice_mode_listening": {
+    "message": "Listening…"
+  },
+  "voice_mode_recognizing": {
+    "message": "Recognizing…"
+  },
+  "voice_mode_thinking": {
+    "message": "Thinking…"
+  },
+  "voice_mode_speaking": {
+    "message": "Speaking…"
+  },
+  "voice_mode_error": {
+    "message": "Voice mode error"
+  },
+  "voice_mode_muted": {
+    "message": "muted"
+  },
+  "voice_mode_interimPlaceholder": {
+    "message": "Interim transcript appears here"
+  },
+  "voice_mode_start": {
+    "message": "Start listening"
+  },
+  "voice_mode_stop": {
+    "message": "Stop"
+  },
+  "voice_mode_mute": {
+    "message": "Mute"
+  },
+  "voice_mode_unmute": {
+    "message": "Unmute"
+  },
+  "voice_mode_interrupt": {
+    "message": "Interrupt"
+  },
+  "voice_mode_readAloud": {
+    "message": "Read aloud"
+  },
+  "voice_mode_hint": {
+    "message": "Final transcripts only are sent to the agent. Approvals stay visible and cannot be confirmed by voice. Audio is not saved."
   }
 }

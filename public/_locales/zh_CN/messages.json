@@ -1183,5 +1183,56 @@
   },
   "asr_errors_unknown": {
     "message": "语音识别失败。"
+  },
+  "voice_mode_open": {
+    "message": "语音模式"
+  },
+  "voice_mode_title": {
+    "message": "语音模式"
+  },
+  "voice_mode_idle": {
+    "message": "空闲，点击开始监听"
+  },
+  "voice_mode_listening": {
+    "message": "正在监听…"
+  },
+  "voice_mode_recognizing": {
+    "message": "正在识别…"
+  },
+  "voice_mode_thinking": {
+    "message": "思考中…"
+  },
+  "voice_mode_speaking": {
+    "message": "正在朗读…"
+  },
+  "voice_mode_error": {
+    "message": "语音模式出错"
+  },
+  "voice_mode_muted": {
+    "message": "已静音"
+  },
+  "voice_mode_interimPlaceholder": {
+    "message": "中间转写会显示在这里"
+  },
+  "voice_mode_start": {
+    "message": "开始监听"
+  },
+  "voice_mode_stop": {
+    "message": "停止"
+  },
+  "voice_mode_mute": {
+    "message": "静音"
+  },
+  "voice_mode_unmute": {
+    "message": "取消静音"
+  },
+  "voice_mode_interrupt": {
+    "message": "打断朗读"
+  },
+  "voice_mode_readAloud": {
+    "message": "朗读"
+  },
+  "voice_mode_hint": {
+    "message": "只有最终转写会发送给 Agent；审批仍需在界面上确认，语音不能代替。默认不保存原始音频。"
   }
 }
