@@ -52,3 +52,15 @@ _Avoid_: automatic tool expansion.
 **运行上下文绑定**:
 The run-start snapshot of the active tab and window that supplies low-sensitivity context and the default target for page tools; mid-run tab switches do not change it.
 _Avoid_: live active-tab following.
+
+**ASR 形态**:
+The capability shape of a speech recognizer: browser-native, file-transcription, or streaming. Forms differ in interim results, authentication and cancellation, so they are not interchangeable.
+_Avoid_: a single compatibility switch.
+
+**默认识别引擎**:
+The recognizer used when the user presses the microphone without choosing a provider: browser recognition when available, with local processing preferred.
+_Avoid_: silently sending audio to a different provider.
+
+**自托管 ASR 桥接**:
+A user-run WebSocket proxy for providers whose handshake requires headers the browser cannot set; the extension connects to the configured bridge and treats it as the destination.
+_Avoid_: assuming direct connectivity to header-authenticated realtime ASR.
