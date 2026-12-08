@@ -29,3 +29,18 @@ The assignment of open tabs to candidate tab groups.
 **整理预览**:
 A review of proposed bookmark or tab assignments before those changes are applied.
 _Avoid_: automatic organization, when the user has not confirmed the proposed changes.
+
+**操作审批**:
+The decision that a specific tool invocation may execute, based on risk, target, permissions and Expert Mode. It is never implied by provider connection type or data authorization.
+_Avoid_: treating `isLocalTrusted` as an approval switch.
+
+**数据外发授权**:
+An explicit, per-conversation and per-provider permission for sensitive tool results to leave the browser toward a remote provider. Critical data is never sent to a remote provider.
+_Avoid_: provider-wide trust, global sensitive-data switch.
+
+**连接类型**:
+Whether a provider endpoint is local (loopback/private) or remote, used only by data rules.
+_Avoid_: local trusted, when it implies action approval or data authorization.
+
+**运行时策略**:
+The shared decision layer that evaluates action approval and data egress; the sidepanel and background enforce it at different boundaries.
