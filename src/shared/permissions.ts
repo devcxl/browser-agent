@@ -11,10 +11,10 @@ export function getRequiredPermissions(category: string): string[] {
 export async function checkPermissions(perms: string[]): Promise<boolean> {
   if (!perms.length) return true;
   try {
-    const request: chrome.permissions.Permissions = {
+    // Firefox 的 chrome.* 是回调式 API；browser.* 才是 Promise 语义。
+    return await browser.permissions.contains({
       permissions: perms as chrome.runtime.ManifestPermission[],
-    };
-    return await chrome.permissions.contains(request);
+    });
   } catch {
     return true;
   }
@@ -23,10 +23,9 @@ export async function checkPermissions(perms: string[]): Promise<boolean> {
 export async function requestPermissions(perms: string[]): Promise<boolean> {
   if (!perms.length) return true;
   try {
-    const request: chrome.permissions.Permissions = {
+    return await browser.permissions.request({
       permissions: perms as chrome.runtime.ManifestPermission[],
-    };
-    return await chrome.permissions.request(request);
+    });
   } catch {
     return false;
   }
@@ -35,7 +34,7 @@ export async function requestPermissions(perms: string[]): Promise<boolean> {
 /** 读取当前已授予的权限（含必需与可选），供 Guardrail 判断工具是否可执行。 */
 export async function getGrantedPermissions(): Promise<string[]> {
   try {
-    const all = await chrome.permissions.getAll();
+    const all = await browser.permissions.getAll();
     return [...(all.permissions ?? []), ...(all.origins ?? [])];
   } catch {
     return [];
