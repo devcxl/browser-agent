@@ -244,7 +244,7 @@ describe('ProviderCatalog', () => {
       const snapshot = ProviderCatalog.getInstance().createProviderSnapshot(template, {
         id: 'my-openai',
         apiKey: 'sk-1',
-        isLocalTrusted: false,
+        isLocal: false,
       });
 
       expect(snapshot.id).toBe('my-openai');
@@ -269,7 +269,7 @@ describe('ProviderCatalog', () => {
         providerId: 'openai',
         endpoint: 'https://api.openai.com/v1',
         apiKey: 'k',
-        isLocalTrusted: false,
+        isLocal: false,
         npm: '@ai-sdk/openai',
         api: 'https://api.openai.com/v1',
         models: { 'gpt-4o': { id: 'gpt-4o', name: 'GPT-4o' } },
@@ -292,7 +292,7 @@ describe('ProviderCatalog', () => {
         providerId: 'openai',
         endpoint: 'https://old.example.com/v1',
         apiKey: 'k',
-        isLocalTrusted: true,
+        isLocal: true,
       };
       const result = await catalog.migrateProviderConfig(legacy);
 
@@ -316,7 +316,7 @@ describe('ProviderCatalog', () => {
         name: 'P3',
         providerId: 'unknown',
         apiKey: 'k',
-        isLocalTrusted: false,
+        isLocal: false,
       };
       const result = await catalog.migrateProviderConfig(legacy);
 
@@ -335,7 +335,7 @@ describe('ProviderCatalog', () => {
         name: 'P4',
         providerId: 'openai',
         apiKey: 'k',
-        isLocalTrusted: false,
+        isLocal: false,
       };
       const result = await catalog.migrateProviderConfig(legacy);
 

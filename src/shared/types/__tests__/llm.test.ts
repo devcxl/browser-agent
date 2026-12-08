@@ -17,7 +17,7 @@ describe('LLM types', () => {
         providerId: 'openai',
         endpoint: 'https://api.openai.com/v1',
         apiKey: 'sk-xxx',
-        isLocalTrusted: false,
+        isLocal: false,
       };
       expect(config.id).toBe('openai');
     });

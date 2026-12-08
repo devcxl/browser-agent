@@ -52,7 +52,7 @@ const PROVIDER_NO_CONTEXT_LIMIT: ProviderConfig = {
   id: 'local',
   name: 'Local Gateway',
   apiKey: '',
-  isLocalTrusted: true,
+  isLocal: true,
   models: {
     chat: { id: 'chat', name: 'Chat' },
   },
@@ -64,7 +64,7 @@ const PROVIDER_CONTEXT_32768: ProviderConfig = {
   id: 'local',
   name: 'Local Gateway',
   apiKey: '',
-  isLocalTrusted: true,
+  isLocal: true,
   models: {
     qwen: {
       id: 'qwen',
@@ -464,7 +464,7 @@ describe('MessageInput', () => {
       id: 'local',
       name: 'Local Gateway',
       apiKey: '',
-      isLocalTrusted: true,
+      isLocal: true,
       models: {
         qwen: {
           id: 'qwen',
@@ -518,7 +518,7 @@ describe('MessageInput', () => {
       id: 'local',
       name: 'Local Gateway',
       apiKey: '',
-      isLocalTrusted: true,
+      isLocal: true,
       models: {
         chat: { id: 'chat', name: 'Chat', limit: { context: 32768, output: 8192 } },
       },

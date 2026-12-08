@@ -83,7 +83,7 @@ function makeProvider(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
     name: 'Test Provider',
     endpoint: 'https://api.test.com/v1',
     apiKey: 'sk-test',
-    isLocalTrusted: false,
+    isLocal: false,
     models: {
       'gpt-4o': {
         id: 'gpt-4o',
@@ -190,7 +190,7 @@ describe('ProviderWizard', () => {
       expect(screen.getByText('Provider 名称')).toBeTruthy();
       expect(screen.getByText('Base URL')).toBeTruthy();
       expect(screen.getByText('API Key（可选）')).toBeTruthy();
-      expect(screen.getByText('标记为本地可信连接')).toBeTruthy();
+      expect(screen.getByText('本地连接')).toBeTruthy();
       expect(screen.getByText('下一步')).toBeTruthy();
 
       // Navigate to models step
@@ -223,7 +223,7 @@ describe('ProviderWizard', () => {
       expect(screen.getByText('Provider name')).toBeTruthy();
       expect(screen.getByText('Base URL')).toBeTruthy();
       expect(screen.getByText('API Key (optional)')).toBeTruthy();
-      expect(screen.getByText('Local trusted connection')).toBeTruthy();
+      expect(screen.getByText('Local connection')).toBeTruthy();
       expect(screen.getByText('Continue')).toBeTruthy();
 
       // Navigate to models step

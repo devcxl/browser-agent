@@ -135,7 +135,7 @@ function makeCompleteProvider(overrides: Partial<ProviderConfig> = {}): Provider
     apiKey: 'sk-test',
     npm: '@ai-sdk/openai-compatible',
     env: [],
-    isLocalTrusted: false,
+    isLocal: false,
     models: {
       m1: {
         id: 'm1',
@@ -159,7 +159,7 @@ function makeIncompleteProvider(overrides: Partial<ProviderConfig> = {}): Provid
     apiKey: '',
     npm: '@ai-sdk/openai-compatible',
     env: [],
-    isLocalTrusted: false,
+    isLocal: false,
     models: {},
     ...overrides,
   };

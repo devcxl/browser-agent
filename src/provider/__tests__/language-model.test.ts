@@ -28,7 +28,7 @@ function makeConfig(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
     id: 'test-provider',
     name: 'Test',
     apiKey: 'sk-test-key',
-    isLocalTrusted: false,
+    isLocal: false,
     ...overrides,
   };
 }

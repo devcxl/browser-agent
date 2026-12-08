@@ -14,12 +14,14 @@ export function isProviderModelValid(model: ProviderModelConfig): boolean {
   const context = model.limit?.context ?? 0;
   const output = model.limit?.output ?? 0;
   const defaultOutput = model.defaults?.maxOutputTokens ?? output;
-  return Boolean(id && name && context > output && output > 0 && defaultOutput > 0 && defaultOutput <= output);
+  return Boolean(
+    id && name && context > output && output > 0 && defaultOutput > 0 && defaultOutput <= output,
+  );
 }
 
 /**
  * 判断 Provider 就绪度。
- * API Key 和 isLocalTrusted 不参与判断。
+ * API Key 和 isLocal 不参与判断。
  */
 export function getProviderReadiness(provider: ProviderConfig): {
   isComplete: boolean;

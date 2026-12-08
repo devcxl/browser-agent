@@ -1,21 +1,18 @@
 import { describe, it, expect } from 'vitest';
-import type {
-  GuardrailContext,
-  GuardrailCheck,
-  IGuardrail,
-} from '../guardrail';
+import type { GuardrailContext, GuardrailCheck, IGuardrail } from '../guardrail';
 
 describe('Guardrail types', () => {
   describe('GuardrailContext', () => {
     it('should accept a valid context', () => {
       const ctx: GuardrailContext = {
-        isLocalTrusted: false,
+        providerId: 'p1',
+        isLocal: false,
         expertModeEnabled: false,
         expertSwitches: {},
         grantedPermissions: [],
-        sessionGrants: { sensitiveDataAllowed: false },
+        sensitiveDataGrants: {},
       };
-      expect(ctx.isLocalTrusted).toBe(false);
+      expect(ctx.isLocal).toBe(false);
     });
   });
 

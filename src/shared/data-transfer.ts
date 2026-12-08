@@ -8,6 +8,7 @@
  *   不删除现有数据 —— 导入是「补充/恢复」，不是「替换」。
  */
 import type { Conversation, StoredMessage } from './types/conversation';
+import type { SensitiveDataGrants } from './policy';
 import type { BrowserAgentDB } from './db/schema';
 
 type DbConversation = BrowserAgentDB['conversations']['value'];
@@ -229,6 +230,27 @@ function optionalNumber(value: unknown, path: string): number | undefined {
   return value;
 }
 
+function optionalSensitiveDataGrants(
+  value: unknown,
+  path: string,
+): SensitiveDataGrants | undefined {
+  if (value === undefined) return undefined;
+  if (!isPlainObject(value)) {
+    throw new Error(`备份文件字段无效: ${path} 必须是对象`);
+  }
+  const grants: SensitiveDataGrants = {};
+  for (const [providerId, raw] of Object.entries(value)) {
+    if (!isPlainObject(raw)) {
+      throw new Error(`备份文件字段无效: ${path}.${providerId} 必须是对象`);
+    }
+    if (typeof raw.grantedAt !== 'number' || !Number.isFinite(raw.grantedAt)) {
+      throw new Error(`备份文件字段无效: ${path}.${providerId}.grantedAt 必须是有限数字`);
+    }
+    grants[providerId] = { grantedAt: raw.grantedAt };
+  }
+  return grants;
+}
+
 /** 解析并校验快照文件的基本结构与格式版本 */
 export function parseSnapshot(text: string): FullSnapshot {
   const data = JSON.parse(text) as FullSnapshot;
@@ -337,7 +359,6 @@ export function validateSnapshot(snapshot: FullSnapshot): {
                 throw new Error(`备份文件字段无效: ${path}.summary 必须是字符串或 null`);
               })(),
       summaryUpToIndex: requireNumber(raw.summaryUpToIndex, `${path}.summaryUpToIndex`, 0),
-      sensitiveDataGranted: optionalBoolean(raw.sensitiveDataGranted, false),
     };
     const summaryFormatVersion = optionalNumber(
       raw.summaryFormatVersion,
@@ -345,6 +366,13 @@ export function validateSnapshot(snapshot: FullSnapshot): {
     );
     if (summaryFormatVersion !== undefined) {
       conversation.summaryFormatVersion = summaryFormatVersion;
+    }
+    const sensitiveDataGrants = optionalSensitiveDataGrants(
+      raw.sensitiveDataGrants,
+      `${path}.sensitiveDataGrants`,
+    );
+    if (sensitiveDataGrants !== undefined) {
+      conversation.sensitiveDataGrants = sensitiveDataGrants;
     }
     conversations.push({ ...conversation, messages });
   });

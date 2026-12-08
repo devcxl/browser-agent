@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { ProviderConfig, ProviderModelConfig } from '@/shared/types';
 import { ProviderCatalog, type CatalogProvider } from '@/provider/provider-catalog';
+import { normalizeProviderConfig } from '@/provider/provider-config';
+import { isLocalEndpoint } from '@/shared/policy';
 import { useI18n } from '../i18n/useI18n';
 import { isProviderModelValid } from '../provider-readiness';
 import type { ProviderWizardStep } from '../provider-readiness';
@@ -26,7 +28,7 @@ function createCustomDraft(): ProviderConfig {
     env: [],
     models: {},
     apiKey: '',
-    isLocalTrusted: false,
+    isLocal: false,
     isCustom: true,
   };
 }
@@ -42,7 +44,7 @@ function createDraft(template: CatalogProvider): ProviderConfig {
     models: structuredClone(template.models),
     defaultModelId: Object.values(template.models)[0]?.id,
     apiKey: '',
-    isLocalTrusted: false,
+    isLocal: isLocalEndpoint(template.api),
   };
 }
 
@@ -62,7 +64,7 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep }: Props
   const defaultStep: Step = initialStep ?? (provider ? 'connection' : 'template');
   const [step, setStep] = useState<Step>(defaultStep);
   const [draft, setDraft] = useState<ProviderConfig>(
-    provider ? structuredClone(provider) : createCustomDraft(),
+    provider ? normalizeProviderConfig(structuredClone(provider)) : createCustomDraft(),
   );
   const [catalog, setCatalog] = useState<CatalogProvider[]>([]);
   const [search, setSearch] = useState('');
@@ -307,13 +309,18 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep }: Props
             />
             <span className="mt-1 block text-xs text-mute">{t('settings.provider.voiceHint')}</span>
           </label>
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-mute">
-            <SettingsCheckbox
-              checked={draft.isLocalTrusted}
-              onChange={(event) => updateDraft({ isLocalTrusted: event.target.checked })}
-            />
-            {t('settings.provider.wizard.connection.trustedLabel')}
-          </label>
+          <div className="space-y-1">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-mute">
+              <SettingsCheckbox
+                checked={draft.isLocal}
+                onChange={(event) => updateDraft({ isLocal: event.target.checked })}
+              />
+              {t('settings.provider.wizard.connection.localLabel')}
+            </label>
+            <span className="block text-xs text-mute">
+              {t('settings.provider.wizard.connection.localDescription')}
+            </span>
+          </div>
           <div className="flex justify-between pt-2">
             <button
               type="button"

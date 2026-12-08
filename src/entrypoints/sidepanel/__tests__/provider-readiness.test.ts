@@ -20,7 +20,7 @@ function makeProvider(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
     name: 'Test Provider',
     api: 'https://api.test.com/v1',
     apiKey: 'sk-test',
-    isLocalTrusted: false,
+    isLocal: false,
     models: {
       'gpt-4o': makeModel(),
     },
@@ -152,9 +152,9 @@ describe('getProviderReadiness', () => {
     expect(result.isComplete).toBe(true);
   });
 
-  it('isLocalTrusted 值不影响判断', () => {
-    const providerNoTrust = makeProvider({ isLocalTrusted: false });
-    const providerTrust = makeProvider({ isLocalTrusted: true });
+  it('isLocal 值不影响判断', () => {
+    const providerNoTrust = makeProvider({ isLocal: false });
+    const providerTrust = makeProvider({ isLocal: true });
     expect(getProviderReadiness(providerNoTrust).isComplete).toBe(true);
     expect(getProviderReadiness(providerTrust).isComplete).toBe(true);
   });

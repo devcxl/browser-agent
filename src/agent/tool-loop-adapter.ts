@@ -69,11 +69,12 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private readonly modelConfig: ProviderModelConfig | undefined;
   /** 缓存的 guardrail 上下文，由 run() 入口构建，executeTool/filterResult 复用 */
   private guardrailContext: GuardrailContext = {
-    isLocalTrusted: false,
+    providerId: '',
+    isLocal: false,
     expertModeEnabled: false,
     expertSwitches: {},
     grantedPermissions: [],
-    sessionGrants: { sensitiveDataAllowed: false },
+    sensitiveDataGrants: {},
   };
 
   constructor(
@@ -268,13 +269,16 @@ export class ToolLoopAdapter implements IAgentRuntime {
     if (this._agent) {
       this._agent = null;
     }
-    // 构建并缓存 guardrail 上下文，供 createToolApproval / executeTool / filterResult 共用
+    // 构建并缓存 guardrail 上下文，供 createToolApproval / executeTool / filterResult 共用。
+    // 数据授权按会话 + Provider 读取；会话不存在时视为未授权。
+    const conversation = await this.conversationManager.get(input.conversationId);
     this.guardrailContext = {
-      isLocalTrusted: this.providerConfig.isLocalTrusted,
+      providerId: this.providerConfig.id,
+      isLocal: this.providerConfig.isLocal,
       expertModeEnabled: input.expertModeSettings?.enabled ?? false,
       expertSwitches: input.expertModeSettings?.switches ?? ({} as Record<string, boolean>),
       grantedPermissions: input.grantedPermissions ?? ([] as string[]),
-      sessionGrants: { sensitiveDataAllowed: false },
+      sensitiveDataGrants: conversation?.sensitiveDataGrants ?? {},
     };
     const toolCalls: ToolCallRecord[] = [];
     this.abortController = new AbortController();

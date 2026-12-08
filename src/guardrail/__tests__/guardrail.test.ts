@@ -3,6 +3,9 @@ import type { IToolRegistry, ToolDefinition, ToolResult } from '../../registry/t
 import type { GuardrailContext } from '../../shared/types/guardrail';
 import { Guardrail } from '../guardrail';
 
+const PROVIDER_ID = 'test-provider';
+const GRANTED = { [PROVIDER_ID]: { grantedAt: 1 } };
+
 function createMockRegistry(getTool: (name: string) => ToolDefinition | undefined): IToolRegistry {
   return {
     getTool,
@@ -31,11 +34,12 @@ function makeTool(overrides: Partial<ToolDefinition> = {}): ToolDefinition {
 
 function makeContext(overrides: Partial<GuardrailContext> = {}): GuardrailContext {
   return {
-    isLocalTrusted: false,
+    providerId: PROVIDER_ID,
+    isLocal: false,
     expertModeEnabled: false,
     expertSwitches: {},
     grantedPermissions: [],
-    sessionGrants: { sensitiveDataAllowed: false },
+    sensitiveDataGrants: {},
     ...overrides,
   };
 }
@@ -65,26 +69,27 @@ describe('Guardrail', () => {
       expect(result.requiresPreflight).toBe(false);
     });
 
-    it('场景3: high + 非本地信任 → requiresPreflight', async () => {
+    it('场景3: high + 远程 → requiresPreflight', async () => {
       const tool = makeTool({ riskLevel: 'high' });
       const registry = createMockRegistry(() => tool);
       const guardrail = new Guardrail(registry);
 
-      const result = await guardrail.check('test_tool', {}, makeContext({ isLocalTrusted: false }));
+      const result = await guardrail.check('test_tool', {}, makeContext({ isLocal: false }));
 
       expect(result.allowed).toBe(true);
       expect(result.requiresPreflight).toBe(true);
     });
 
-    it('场景4: high + 本地信任 → requiresPreflight', async () => {
+    it('场景4: high + 本地连接 → 仍 requiresPreflight（连接类型不参与审批）', async () => {
       const tool = makeTool({ riskLevel: 'high' });
       const registry = createMockRegistry(() => tool);
       const guardrail = new Guardrail(registry);
 
-      const result = await guardrail.check('test_tool', {}, makeContext({ isLocalTrusted: true }));
+      const result = await guardrail.check('test_tool', {}, makeContext({ isLocal: true }));
 
       expect(result.allowed).toBe(true);
       expect(result.requiresPreflight).toBe(true);
+      expect(result.reason).toBe('高风险操作');
     });
 
     it('场景5: critical + Expert Mode → allowed true', async () => {
@@ -133,16 +138,17 @@ describe('Guardrail', () => {
       expect(result.reason).toContain('Critical 操作需要开启 Expert API: debugger');
     });
 
-    it('场景6c: 未识别 riskLevel 走 default 分支 → 原样放行', async () => {
+    it('场景6c: 未识别 riskLevel 按 critical 处理（fail closed）', async () => {
       const tool = makeTool({ riskLevel: 'unknown-level' as ToolDefinition['riskLevel'] });
       const registry = createMockRegistry(() => tool);
       const guardrail = new Guardrail(registry);
 
       const result = await guardrail.check('test_tool', {}, makeContext());
 
-      expect(result.allowed).toBe(true);
-      expect(result.riskLevel).toBe('unknown-level');
+      expect(result.allowed).toBe(false);
+      expect(result.riskLevel).toBe('critical');
       expect(result.requiresPreflight).toBe(false);
+      expect(result.reason).toContain('Expert Mode');
     });
 
     it('场景7: expertOnly + !Expert Mode → allowed false', async () => {
@@ -167,6 +173,7 @@ describe('Guardrail', () => {
       const result = await guardrail.check('nonexistent', {}, makeContext());
 
       expect(result.allowed).toBe(false);
+      expect(result.riskLevel).toBe('critical');
       expect(result.reason).toContain('未知工具');
     });
 
@@ -243,7 +250,21 @@ describe('Guardrail', () => {
       expect(result.error).toContain('敏感数据');
     });
 
-    it('场景11: sensitive + 有授权 → 按 sensitivityMap 过滤', () => {
+    it('场景10b: sensitive + 其他 Provider 的授权 → 仍拒绝', () => {
+      const tool = makeTool({ resultSensitivity: 'sensitive' });
+      const registry = createMockRegistry(() => tool);
+      const guardrail = new Guardrail(registry);
+      const context = makeContext({
+        sensitiveDataGrants: { 'another-provider': { grantedAt: 1 } },
+      });
+
+      const result = guardrail.filterResultForRemote(tool, defaultResult, context);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('敏感数据');
+    });
+
+    it('场景11: sensitive + 有授权 → 保留 sensitive 字段，只剥离 critical 字段', () => {
       const tool = makeTool({ resultSensitivity: 'sensitive' });
       const registry = createMockRegistry(() => tool);
       const guardrail = new Guardrail(registry);
@@ -254,24 +275,25 @@ describe('Guardrail', () => {
         sensitivityMap: { url: 'low', title: 'sensitive', secret: 'critical' },
       };
       const context = makeContext({
-        isLocalTrusted: false,
-        sessionGrants: { sensitiveDataAllowed: true },
+        isLocal: false,
+        sensitiveDataGrants: GRANTED,
       });
 
       const result = guardrail.filterResultForRemote(tool, resultWithMap, context);
 
       expect(result.success).toBe(true);
       expect((result.data as Record<string, unknown>).url).toBe('https://example.com');
-      expect((result.data as Record<string, unknown>).title).toBe('[sensitive data filtered]');
+      expect((result.data as Record<string, unknown>).title).toBe('hello');
       expect((result.data as Record<string, unknown>).secret).toBe('[critical data filtered]');
     });
 
-    it('场景12: critical + 远程 → 错误', () => {
+    it('场景12: critical + 远程 → 错误（即使有授权）', () => {
       const tool = makeTool({ resultSensitivity: 'critical' });
       const registry = createMockRegistry(() => tool);
       const guardrail = new Guardrail(registry);
+      const context = makeContext({ sensitiveDataGrants: GRANTED });
 
-      const result = guardrail.filterResultForRemote(tool, defaultResult, makeContext());
+      const result = guardrail.filterResultForRemote(tool, defaultResult, context);
 
       expect(result.success).toBe(false);
       expect(result.error).toContain('关键数据禁止发送');
@@ -285,7 +307,7 @@ describe('Guardrail', () => {
       const result = guardrail.filterResultForRemote(
         tool,
         defaultResult,
-        makeContext({ isLocalTrusted: true }),
+        makeContext({ isLocal: true }),
       );
 
       expect(result).toEqual(defaultResult);
@@ -322,13 +344,13 @@ describe('Guardrail', () => {
       const filtered = guardrail.filterResultForRemote(
         tool,
         result,
-        makeContext({ sessionGrants: { sensitiveDataAllowed: true } }),
+        makeContext({ sensitiveDataGrants: GRANTED }),
       );
 
       expect(filtered).toEqual(result);
     });
 
-    it('sensitivityMap 未列出的字段默认按 sensitive 过滤', () => {
+    it('sensitivityMap 未列出的字段按 sensitive 处理，授权后原样返回', () => {
       const tool = makeTool({ resultSensitivity: 'sensitive' });
       const registry = createMockRegistry(() => tool);
       const guardrail = new Guardrail(registry);
@@ -341,15 +363,31 @@ describe('Guardrail', () => {
       const filtered = guardrail.filterResultForRemote(
         tool,
         result,
-        makeContext({ sessionGrants: { sensitiveDataAllowed: true } }),
+        makeContext({ sensitiveDataGrants: GRANTED }),
       );
 
       const data = filtered.data as Record<string, unknown>;
       expect(data.visible).toBe('kept');
-      expect(data.hidden).toBe('[sensitive data filtered]');
+      expect(data.hidden).toBe('value');
     });
 
-    it('未知 resultSensitivity（非 low/sensitive/critical）原样返回', () => {
+    it('低敏感工具结果中的 critical 字段在远程下仍被剥离', () => {
+      const tool = makeTool({ resultSensitivity: 'low' });
+      const registry = createMockRegistry(() => tool);
+      const guardrail = new Guardrail(registry);
+      const result: ToolResult = {
+        success: true,
+        data: { url: 'https://example.com', secret: 'abc123' },
+        sensitivityMap: { url: 'low', secret: 'critical' },
+      };
+
+      const filtered = guardrail.filterResultForRemote(tool, result, makeContext());
+
+      expect((filtered.data as Record<string, unknown>).url).toBe('https://example.com');
+      expect((filtered.data as Record<string, unknown>).secret).toBe('[critical data filtered]');
+    });
+
+    it('未知 resultSensitivity 在远程按 critical 拒绝', () => {
       const tool = makeTool({ resultSensitivity: 'weird' as ToolDefinition['resultSensitivity'] });
       const registry = createMockRegistry(() => tool);
       const guardrail = new Guardrail(registry);
@@ -358,7 +396,23 @@ describe('Guardrail', () => {
       const filtered = guardrail.filterResultForRemote(
         tool,
         result,
-        makeContext({ sessionGrants: { sensitiveDataAllowed: true } }),
+        makeContext({ sensitiveDataGrants: GRANTED }),
+      );
+
+      expect(filtered.success).toBe(false);
+      expect(filtered.error).toContain('关键数据禁止发送');
+    });
+
+    it('未知 resultSensitivity 在本地原样返回', () => {
+      const tool = makeTool({ resultSensitivity: 'weird' as ToolDefinition['resultSensitivity'] });
+      const registry = createMockRegistry(() => tool);
+      const guardrail = new Guardrail(registry);
+      const result: ToolResult = { success: true, data: { url: 'https://example.com' } };
+
+      const filtered = guardrail.filterResultForRemote(
+        tool,
+        result,
+        makeContext({ isLocal: true }),
       );
 
       expect(filtered).toEqual(result);

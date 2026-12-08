@@ -56,7 +56,7 @@ function makeProvider(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
     providerId: 'openai',
     endpoint: 'https://api.test.com',
     apiKey: 'test-key',
-    isLocalTrusted: false,
+    isLocal: false,
     sttModel: 'whisper-1',
     ...overrides,
   };

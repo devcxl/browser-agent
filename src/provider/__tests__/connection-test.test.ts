@@ -11,7 +11,7 @@ function makeConfig(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
     npm: '@ai-sdk/openai-compatible',
     api: 'https://host/v1',
     apiKey: API_KEY,
-    isLocalTrusted: false,
+    isLocal: false,
     ...overrides,
   };
 }
