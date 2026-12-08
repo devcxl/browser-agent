@@ -29,6 +29,9 @@ export interface StoredMessage {
 
 // ==================== 会话 ====================
 
+/** 当前摘要格式版本；缺失该字段表示 #233 修复前生成的旧摘要（legacy）。 */
+export const SUMMARY_FORMAT_VERSION = 1;
+
 export interface Conversation {
   id: string;
   title: string;
@@ -41,6 +44,8 @@ export interface Conversation {
   summary?: string;
   /** 摘要生成时的消息截止索引 */
   summaryUpToIndex?: number;
+  /** 摘要格式版本；缺失表示旧摘要（legacy），不做历史重写 */
+  summaryFormatVersion?: number;
   /** 当前会话是否已授权发送敏感数据给远程 Provider */
   sensitiveDataGranted: boolean;
 }

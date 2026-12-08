@@ -221,6 +221,14 @@ function optionalBoolean(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
+function optionalNumber(value: unknown, path: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`备份文件字段无效: ${path} 必须是有限数字`);
+  }
+  return value;
+}
+
 /** 解析并校验快照文件的基本结构与格式版本 */
 export function parseSnapshot(text: string): FullSnapshot {
   const data = JSON.parse(text) as FullSnapshot;
@@ -314,7 +322,7 @@ export function validateSnapshot(snapshot: FullSnapshot): {
       return message;
     });
 
-    conversations.push({
+    const conversation: DbConversation = {
       id,
       title: typeof raw.title === 'string' ? raw.title : '未命名会话',
       titleGenerated: optionalBoolean(raw.titleGenerated, false),
@@ -330,8 +338,15 @@ export function validateSnapshot(snapshot: FullSnapshot): {
               })(),
       summaryUpToIndex: requireNumber(raw.summaryUpToIndex, `${path}.summaryUpToIndex`, 0),
       sensitiveDataGranted: optionalBoolean(raw.sensitiveDataGranted, false),
-      messages,
-    });
+    };
+    const summaryFormatVersion = optionalNumber(
+      raw.summaryFormatVersion,
+      `${path}.summaryFormatVersion`,
+    );
+    if (summaryFormatVersion !== undefined) {
+      conversation.summaryFormatVersion = summaryFormatVersion;
+    }
+    conversations.push({ ...conversation, messages });
   });
 
   const settingsEntries: Array<[SnapshotSettingsKey, unknown]> = [];
