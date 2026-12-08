@@ -95,7 +95,16 @@ export default defineConfig({
             id: 'browser-agent@devcxl.cn',
             strict_min_version: '140.0',
             data_collection_permissions: {
-              required: ['none'],
+              // 扩展会把用户消息、浏览器上下文、书签/页面内容发送到用户配置的 AI
+              // Provider；即使开发者不接收，也属于 Firefox 定义的「向外传输」。
+              // 依据 https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/
+              required: [
+                'authenticationInfo',
+                'bookmarksInfo',
+                'browsingActivity',
+                'personalCommunications',
+                'websiteContent',
+              ],
             },
           },
         };

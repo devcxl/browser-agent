@@ -92,22 +92,22 @@ const tabWorkspace: SkillDef = {
 
 ### 保存工作区
 1. 用 \`tab_search\` 获取当前窗口所有标签页
-2. 用 \`session_save\` 保存会话，命名格式"日期 + 用途"
-3. 用 \`bookmark_add\` 在"工作区"书签文件夹下创建子文件夹，把 URL 加入书签（双保险）
+2. 用 \`bookmark_add\` 在"工作区"书签文件夹下创建"日期 + 用途"子文件夹，把 URL 加入书签
+3. 汇报保存的标签页数量
 
 ### 恢复工作区
 1. 先问在当前窗口还是新窗口打开
-2. 用 \`session_restore\` 恢复会话
-3. 汇报恢复的标签页数
+2. 用 \`bookmark_search\` 找到对应的工作区书签文件夹
+3. 用 \`tab_open\` 逐个打开其中的 URL
+4. 汇报恢复的标签页数
 
 ### 列出工作区
-1. 用 \`session_list\` 列出已保存的会话
-2. 用 \`bookmark_search\` 搜索"工作区"书签文件夹
-3. 展示：名称—标签页数—保存时间
+1. 用 \`bookmark_search\` 搜索"工作区"书签文件夹
+2. 展示：名称—标签页数—保存时间
 
 ### 重要提醒
 - 工作区名称简短有意义
-- sessions 可能不完整，结合书签方案补充`,
+- 浏览器原生的最近关闭恢复（session_list / session_restore）只覆盖最近关闭的项目，不能替代书签快照`,
 };
 
 const tabRescue: SkillDef = {
@@ -174,7 +174,7 @@ const focusMode: SkillDef = {
 按类别分组展示将被关闭的标签页。
 
 ### 步骤 4：确认并关闭
-1. 先保存工作区：用 \`session_save\` 或 \`bookmark_add\` 创建"专注前快照"
+1. 先保存工作区：用 \`bookmark_add\` 把当前标签页 URL 加入"专注前快照"书签文件夹
 2. 用户审查清单后可手动排除
 3. 用 \`tab_close\` 分批关闭
 
@@ -182,7 +182,7 @@ const focusMode: SkillDef = {
 用 \`group_create({ tabIds })\` 按主题分组，按工作流排序（概览→文档→参考→工具）。
 
 ### 退出专注模式
-询问是否恢复之前标签页，用 \`session_restore\` 恢复。
+询问是否恢复之前标签页，用 \`bookmark_search\` 找到"专注前快照"并逐个 \`tab_open\`。
 
 ### 重要提醒
 - 关闭前一定创建快照
@@ -371,7 +371,7 @@ const researchMode: SkillDef = {
 
 ### 步骤 7：后续归档（用户主动触发）
 当用户说"归档这个研究"时：
-1. 用 \`session_save\` 保存窗口会话
+1. 确认步骤 5 创建的"研究 - {主题名}"书签文件夹仍完整
 2. 可选：用 \`page_read_markdown\` 抓取内容保存到 storage
 3. 用 \`page_view_markdown\` 生成汇总页面
 4. 询问是否关闭研究窗口
@@ -543,13 +543,16 @@ export async function registerBuiltinSkills(): Promise<void> {
   const skillStore = SkillStore.getInstance();
 
   const result = await browser.storage.local.get(BUILTIN_VERSION_KEY);
-  const storedVersion = (result as Record<string, unknown>)[BUILTIN_VERSION_KEY] as number | undefined;
+  const storedVersion = (result as Record<string, unknown>)[BUILTIN_VERSION_KEY] as
+    number | undefined;
   const needsUpdate = storedVersion !== CURRENT_VERSION;
 
   const existingSkills = await skillStore.getAll();
 
   for (const def of ALL_BUILTIN_SKILLS) {
-    const existing = existingSkills.find((s: Skill) => s.source === def.source && s.name === def.name);
+    const existing = existingSkills.find(
+      (s: Skill) => s.source === def.source && s.name === def.name,
+    );
 
     if (existing) {
       if (needsUpdate) {

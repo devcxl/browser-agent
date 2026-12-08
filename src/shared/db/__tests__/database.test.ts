@@ -18,10 +18,7 @@ function makeConv(overrides: Partial<DbConversation> = {}): DbConversation {
   };
 }
 
-function makeMsg(
-  conversationId: string,
-  overrides: Partial<DbMessage> = {},
-): DbMessage {
+function makeMsg(conversationId: string, overrides: Partial<DbMessage> = {}): DbMessage {
   const now = Date.now();
   return {
     id: `msg-${now}-${Math.random()}`,
@@ -116,18 +113,26 @@ describe('Database', () => {
 
   it('should update a pending title exactly once', async () => {
     const db = Database.getInstance();
-    await db.putConversation(makeConv({
-      id: 'pending-title',
-      title: '新对话 2026/7/18 08:00',
-      titleGenerated: false,
-    }));
+    await db.putConversation(
+      makeConv({
+        id: 'pending-title',
+        title: '新对话 2026/7/18 08:00',
+        titleGenerated: false,
+      }),
+    );
 
-    await expect(db.updateConversationTitleIfPending('pending-title', '自动标题')).resolves.toBe(true);
-    await expect(db.updateConversationTitleIfPending('pending-title', '重复标题')).resolves.toBe(false);
-    await expect(db.getConversation('pending-title')).resolves.toEqual(expect.objectContaining({
-      title: '自动标题',
-      titleGenerated: true,
-    }));
+    await expect(db.updateConversationTitleIfPending('pending-title', '自动标题')).resolves.toBe(
+      true,
+    );
+    await expect(db.updateConversationTitleIfPending('pending-title', '重复标题')).resolves.toBe(
+      false,
+    );
+    await expect(db.getConversation('pending-title')).resolves.toEqual(
+      expect.objectContaining({
+        title: '自动标题',
+        titleGenerated: true,
+      }),
+    );
   });
 
   // #4 getConversation
@@ -268,6 +273,28 @@ describe('Database', () => {
     await db.putMessagesBatch(msgs);
     const got = await db.getMessagesByConversation('conv-batch');
     expect(got).toHaveLength(3);
+  });
+
+  // #18b putSnapshotData / getMessagesByIds（导入事务）
+  it('should batch put snapshot conversations and messages in one transaction', async () => {
+    const db = Database.getInstance();
+    const conversations = [makeConv({ id: 'snap-c1' }), makeConv({ id: 'snap-c2' })];
+    const messages = [makeMsg('snap-c1', { id: 'snap-m1' }), makeMsg('snap-c2', { id: 'snap-m2' })];
+
+    await db.putSnapshotData(conversations, messages);
+
+    expect(await db.getConversation('snap-c1')).toBeDefined();
+    expect(await db.getConversation('snap-c2')).toBeDefined();
+    expect(await db.getMessagesByIds(['snap-m1', 'snap-m2'])).toHaveLength(2);
+  });
+
+  it('should return only existing messages by ids and handle empty input', async () => {
+    const db = Database.getInstance();
+    await db.putMessage(makeMsg('conv-by-id', { id: 'exists-1' }));
+
+    expect(await db.getMessagesByIds([])).toEqual([]);
+    const got = await db.getMessagesByIds(['exists-1', 'missing']);
+    expect(got.map((message) => message.id)).toEqual(['exists-1']);
   });
 
   // #19 deleteDatabase

@@ -1,11 +1,7 @@
 {
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-core.json",
   "packageManager": "npm",
-  "reporters": [
-    "clear-text",
-    "progress",
-    "html"
-  ],
+  "reporters": ["clear-text", "progress", "html"],
   "testRunner": "vitest",
   "coverageAnalysis": "perTest",
   "mutate": [
@@ -16,7 +12,6 @@
     "!src/**/types.ts",
     "!src/**/types/**",
     "!src/entrypoints/**",
-    "!src/test-setup.ts",
     "!vitest.setup.ts"
   ],
   "vitest": {

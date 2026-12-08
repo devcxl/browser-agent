@@ -3,19 +3,24 @@ import {
   getRequiredPermissions,
   checkPermissions,
   requestPermissions,
+  getGrantedPermissions,
 } from '../permissions';
 
 describe('permissions', () => {
   let containsMock: ReturnType<typeof vi.fn>;
   let requestMock: ReturnType<typeof vi.fn>;
+  let getAllMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     containsMock = vi.fn();
     requestMock = vi.fn();
-    vi.stubGlobal('chrome', {
+    getAllMock = vi.fn();
+    // Firefox 使用 browser.* 的 Promise 语义；Chrome 由 WXT 提供 browser 别名
+    vi.stubGlobal('browser', {
       permissions: {
         contains: containsMock,
         request: requestMock,
+        getAll: getAllMock,
       },
     });
   });
@@ -94,5 +99,25 @@ describe('permissions', () => {
   it('request 抛异常时兜底返回 false', async () => {
     requestMock.mockRejectedValue(new Error('permission request failed'));
     await expect(requestPermissions(['management'])).resolves.toBe(false);
+  });
+
+  // ── getGrantedPermissions ───────────────────────────
+
+  it('合并已授予的 permissions 与 origins', async () => {
+    getAllMock.mockResolvedValue({
+      permissions: ['management', 'tabs'],
+      origins: ['<all_urls>'],
+    });
+
+    await expect(getGrantedPermissions()).resolves.toEqual([
+      'management',
+      'tabs',
+      '<all_urls>',
+    ]);
+  });
+
+  it('getAll 失败时返回空数组，不阻塞工具执行', async () => {
+    getAllMock.mockRejectedValue(new Error('unavailable'));
+    await expect(getGrantedPermissions()).resolves.toEqual([]);
   });
 });

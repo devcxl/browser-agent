@@ -157,14 +157,19 @@ describe('useAgent', () => {
     result.current.setCallbacks({ onMessage });
 
     await act(async () => {
-      await result.current.run('conv-1', '你好', {
-        id: 'test',
-        name: 'Test',
-        endpoint: 'https://api.test.com',
-        apiKey: 'key',
-        models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-        isLocalTrusted: false,
-      }, 'gpt-4o');
+      await result.current.run(
+        'conv-1',
+        '你好',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocalTrusted: false,
+        },
+        'gpt-4o',
+      );
     });
 
     const { ToolLoopAdapter } = await import('@/agent/tool-loop-adapter');
@@ -176,19 +181,24 @@ describe('useAgent', () => {
 
   it('将持久化的 Jev 设置传给工具路由适配器', async () => {
     const jevSettings = { enabled: true, apiKey: 'ts-test-key' };
-    mockConfigStoreGet.mockImplementation((key: string) => Promise.resolve(
-      key === 'jevSettings' ? jevSettings : { maxToolRounds: 99 },
-    ));
+    mockConfigStoreGet.mockImplementation((key: string) =>
+      Promise.resolve(key === 'jevSettings' ? jevSettings : { maxToolRounds: 99 }),
+    );
     const { result } = renderHook(() => useAgent());
 
     await act(async () => {
-      await result.current.run('conv-1', 'Review my recent activity.', {
-        id: 'test',
-        name: 'Test',
-        endpoint: 'https://api.test.com',
-        apiKey: 'chat-key',
-        isLocalTrusted: false,
-      }, 'gpt-4o');
+      await result.current.run(
+        'conv-1',
+        'Review my recent activity.',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'chat-key',
+          isLocalTrusted: false,
+        },
+        'gpt-4o',
+      );
     });
 
     expect(state.capturedAdapterArgs[0]?.[7]).toEqual(jevSettings);
@@ -201,14 +211,19 @@ describe('useAgent', () => {
     result.current.setCallbacks({ onMessage });
 
     await act(async () => {
-      await result.current.run('conv-1', '测试消息', {
-        id: 'test',
-        name: 'Test',
-        endpoint: 'https://api.test.com',
-        apiKey: 'key',
-        models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-        isLocalTrusted: false,
-      }, 'gpt-4o');
+      await result.current.run(
+        'conv-1',
+        '测试消息',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocalTrusted: false,
+        },
+        'gpt-4o',
+      );
     });
 
     const userCalls = onMessage.mock.calls.filter(
@@ -231,14 +246,19 @@ describe('useAgent', () => {
     result.current.setCallbacks({ onMessage });
 
     await act(async () => {
-      await result.current.run('conv-42', '测试消息', {
-        id: 'test',
-        name: 'Test',
-        endpoint: 'https://api.test.com',
-        apiKey: 'key',
-        models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-        isLocalTrusted: false,
-      }, 'gpt-4o');
+      await result.current.run(
+        'conv-42',
+        '测试消息',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocalTrusted: false,
+        },
+        'gpt-4o',
+      );
     });
 
     expect(onMessage.mock.calls.length).toBeGreaterThanOrEqual(2);
@@ -275,19 +295,79 @@ describe('useAgent', () => {
     });
   });
 
+  it('abort 会拒绝待确认操作，确认后不再执行', async () => {
+    let capturedDecision: 'approve' | 'deny' | undefined;
+    mockRun.mockImplementation(async () => {
+      const decision = await state.capturedApprovalFn({
+        toolName: 'tabs_close',
+        params: { tabId: 1 },
+        affectedObjects: [],
+        reason: '关闭标签页可能导致未保存数据丢失',
+        riskLevel: 'high',
+      });
+      capturedDecision = decision;
+      return decision === 'deny'
+        ? { finalMessage: '用户取消', toolCalls: [] }
+        : { finalMessage: '执行成功', toolCalls: [] };
+    });
+
+    const { result } = renderHook(() => useAgent());
+    const onConfirm = vi.fn();
+    result.current.setCallbacks({ onConfirm, onMessage: vi.fn() });
+
+    let runPromise: Promise<void>;
+    act(() => {
+      runPromise = result.current.run(
+        'conv-1',
+        '关闭标签页',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocalTrusted: false,
+        },
+        'gpt-4o',
+      );
+    });
+
+    await waitFor(() => {
+      expect(onConfirm).toHaveBeenCalled();
+      expect(result.current.status).toBe('waitingConfirmation');
+    });
+
+    act(() => {
+      result.current.abort();
+    });
+
+    await act(async () => {
+      await runPromise!;
+    });
+
+    expect(capturedDecision).toBe('deny');
+    expect(mockAbort).toHaveBeenCalled();
+    expect(result.current.status).toBe('idle');
+  });
+
   it('abort 在运行后调用 ToolLoopAdapter.abort', async () => {
     const { result } = renderHook(() => useAgent());
     const onMessage = vi.fn();
     result.current.setCallbacks({ onMessage });
 
-    const runPromise = result.current.run('conv-1', '你好', {
-      id: 'test',
-      name: 'Test',
-      endpoint: 'https://api.test.com',
-      apiKey: 'key',
-      models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-      isLocalTrusted: false,
-    }, 'gpt-4o');
+    const runPromise = result.current.run(
+      'conv-1',
+      '你好',
+      {
+        id: 'test',
+        name: 'Test',
+        endpoint: 'https://api.test.com',
+        apiKey: 'key',
+        models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+        isLocalTrusted: false,
+      },
+      'gpt-4o',
+    );
 
     await new Promise((r) => setTimeout(r, 50));
 
@@ -311,14 +391,19 @@ describe('useAgent', () => {
     result.current.setCallbacks({ onMessage: vi.fn() });
 
     await act(async () => {
-      await result.current.run('conv-1', '你好', {
-        id: 'test',
-        name: 'Test',
-        endpoint: 'https://api.test.com',
-        apiKey: 'key',
-        models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-        isLocalTrusted: false,
-      }, 'gpt-4o');
+      await result.current.run(
+        'conv-1',
+        '你好',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocalTrusted: false,
+        },
+        'gpt-4o',
+      );
     });
 
     expect(result.current.status).toBe('idle');
@@ -342,14 +427,19 @@ describe('useAgent', () => {
     result.current.setCallbacks({ onMessage });
 
     await act(async () => {
-      await result.current.run('conv-1', '你好', {
-        id: 'test',
-        name: 'Test',
-        endpoint: 'https://api.test.com',
-        apiKey: 'key',
-        models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-        isLocalTrusted: false,
-      }, 'gpt-4o');
+      await result.current.run(
+        'conv-1',
+        '你好',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocalTrusted: false,
+        },
+        'gpt-4o',
+      );
     });
 
     expect(result.current.status).toBe('idle');
@@ -363,7 +453,9 @@ describe('useAgent', () => {
         const decision = await state.capturedApprovalFn({
           toolName: 'tabs_close',
           params: { tabId: 1 },
-          affectedObjects: [{ type: 'tab', id: '1', title: 'Test', url: 'https://test.com', reason: '关闭标签页' }],
+          affectedObjects: [
+            { type: 'tab', id: '1', title: 'Test', url: 'https://test.com', reason: '关闭标签页' },
+          ],
           reason: '关闭标签页可能导致未保存数据丢失',
           riskLevel: 'high',
         });
@@ -381,14 +473,19 @@ describe('useAgent', () => {
 
     let runPromise: Promise<void>;
     act(() => {
-      runPromise = result.current.run('conv-1', '关闭标签页', {
-        id: 'test',
-        name: 'Test',
-        endpoint: 'https://api.test.com',
-        apiKey: 'key',
-        models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-        isLocalTrusted: false,
-      }, 'gpt-4o');
+      runPromise = result.current.run(
+        'conv-1',
+        '关闭标签页',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocalTrusted: false,
+        },
+        'gpt-4o',
+      );
     });
 
     await waitFor(() => {
@@ -436,14 +533,19 @@ describe('useAgent', () => {
 
     let runPromise: Promise<void>;
     act(() => {
-      runPromise = result.current.run('conv-1', '关闭标签页', {
-        id: 'test',
-        name: 'Test',
-        endpoint: 'https://api.test.com',
-        apiKey: 'key',
-        models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-        isLocalTrusted: false,
-      }, 'gpt-4o');
+      runPromise = result.current.run(
+        'conv-1',
+        '关闭标签页',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocalTrusted: false,
+        },
+        'gpt-4o',
+      );
     });
 
     await waitFor(() => {
@@ -475,14 +577,19 @@ describe('useAgent', () => {
     const { result } = renderHook(() => useAgent());
 
     await act(async () => {
-      await result.current.run('conv-1', '你好', {
-        id: 'test',
-        name: 'Test',
-        endpoint: 'https://api.test.com',
-        apiKey: 'key',
-        models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-        isLocalTrusted: false,
-      }, 'gpt-4o');
+      await result.current.run(
+        'conv-1',
+        '你好',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocalTrusted: false,
+        },
+        'gpt-4o',
+      );
     });
 
     expect(state.capturedAdapterArgs[0]?.[5]).toEqual(
@@ -513,14 +620,19 @@ describe('useAgent', () => {
     result.current.setCallbacks({ onMessage, onTokenUsage });
 
     await act(async () => {
-      await result.current.run('conv-1', '你好', {
-        id: 'test',
-        name: 'Test',
-        endpoint: 'https://api.test.com',
-        apiKey: 'key',
-        models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-        isLocalTrusted: false,
-      }, 'gpt-4o');
+      await result.current.run(
+        'conv-1',
+        '你好',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocalTrusted: false,
+        },
+        'gpt-4o',
+      );
     });
 
     const toolCalls = onMessage.mock.calls.filter(
@@ -553,25 +665,32 @@ describe('useAgent', () => {
     result.current.setCallbacks({ onMessage });
 
     await act(async () => {
-      await result.current.run('conv-1', '删除这个标签页', {
-        id: 'test',
-        name: 'Test',
-        endpoint: 'https://api.test.com',
-        apiKey: 'key',
-        models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-        isLocalTrusted: false,
-      }, 'gpt-4o');
+      await result.current.run(
+        'conv-1',
+        '删除这个标签页',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocalTrusted: false,
+        },
+        'gpt-4o',
+      );
     });
 
     const toolMessages = onMessage.mock.calls.filter(
       (c: unknown[]) => (c[0] as UIMessage).role === 'tool',
     );
     expect(toolMessages).toHaveLength(1);
-    expect(toolMessages[0]![0].toolCallDisplay).toEqual(expect.objectContaining({
-      name: 'tabs_remove',
-      status: 'unknown',
-      result: undefined,
-    }));
+    expect(toolMessages[0]![0].toolCallDisplay).toEqual(
+      expect.objectContaining({
+        name: 'tabs_remove',
+        status: 'unknown',
+        result: undefined,
+      }),
+    );
   });
 
   it('页面工具在 content.execute 失败时返回结构化错误而不抛出', async () => {

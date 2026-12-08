@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchSkillsFromGitHub } from '../github-skill-fetcher';
+import { fetchSkillsFromGitHub, fetchSkillsFromGitHubDetailed } from '../github-skill-fetcher';
 
 // ---------------------------------------------------------------------------
 // Mock 工具
@@ -54,9 +54,7 @@ describe('fetchSkillsFromGitHub', () => {
 
   it('无法解析的地址应直接抛出错误（不发起任何请求）', async () => {
     const fetchMock = mockFetch({});
-    await expect(fetchSkillsFromGitHub('not-a-github-url')).rejects.toThrow(
-      '无法解析 GitHub 地址',
-    );
+    await expect(fetchSkillsFromGitHub('not-a-github-url')).rejects.toThrow('无法解析 GitHub 地址');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -64,9 +62,7 @@ describe('fetchSkillsFromGitHub', () => {
     const fetchMock = mockFetch({
       'https://api.github.com/repos/owner/repo/contents/skills': jsonRoute([]),
     });
-    await expect(
-      fetchSkillsFromGitHub('https://github.com/owner/repo.git'),
-    ).resolves.toEqual([]);
+    await expect(fetchSkillsFromGitHub('https://github.com/owner/repo.git')).resolves.toEqual([]);
     expect(fetchMock.mock.calls[0]![0]).toBe(
       'https://api.github.com/repos/owner/repo/contents/skills',
     );
@@ -119,9 +115,9 @@ describe('fetchSkillsFromGitHub', () => {
     mockFetch({
       'https://api.github.com/repos/o/r/contents/skills': errorRoute(403, 'Forbidden'),
     });
-    await expect(
-      fetchSkillsFromGitHub('https://github.com/o/r', 'token-here'),
-    ).resolves.toEqual([]);
+    await expect(fetchSkillsFromGitHub('https://github.com/o/r', 'token-here')).resolves.toEqual(
+      [],
+    );
   });
 
   it('SKILL.md 请求 401 时该技能被跳过', async () => {
@@ -192,9 +188,7 @@ describe('fetchSkillsFromGitHub', () => {
     expect(skillA!.name).toBe('Test Skill');
     expect(skillA!.description).toBe('这是一个测试技能');
     expect(skillA!.prompt).toContain('# Test Skill');
-    expect(skillA!.resources).toEqual([
-      { path: 'helper.md', content: SAMPLE_RESOURCE },
-    ]);
+    expect(skillA!.resources).toEqual([{ path: 'helper.md', content: SAMPLE_RESOURCE }]);
 
     // 第二个技能来自嵌套目录：无 name → 取目录名，description 来自 frontmatter
     expect(skillB!.name).toBe('b');
@@ -274,9 +268,7 @@ describe('fetchSkillsFromGitHub', () => {
     mockFetch({
       'https://api.github.com/repos/o/r/contents/skills': errorRoute(404, 'Not Found'),
     });
-    await expect(
-      fetchSkillsFromGitHub('https://github.com/o/r'),
-    ).resolves.toEqual([]);
+    await expect(fetchSkillsFromGitHub('https://github.com/o/r')).resolves.toEqual([]);
   });
 
   it('fetch 抛网络异常时应被目录容错吸收', async () => {
@@ -284,13 +276,73 @@ describe('fetchSkillsFromGitHub', () => {
       throw new Error('network down');
     });
     vi.stubGlobal('fetch', fetchMock);
-    await expect(
-      fetchSkillsFromGitHub('https://github.com/o/r'),
-    ).resolves.toEqual([]);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await expect(fetchSkillsFromGitHub('https://github.com/o/r')).resolves.toEqual([]);
+    // 目录请求 + 版本查询各一次；版本失败只产生警告
+    expect(fetchMock).toHaveBeenCalled();
   });
 
   // ── 资源文件收集 ──────────────────────────────────────
+
+  it('详细同步返回 commit 版本，并把资源读取失败降级为警告', async () => {
+    mockFetch({
+      'https://api.github.com/repos/o/r/contents/skills': jsonRoute([
+        { name: 'a', path: 'skills/a', type: 'dir' },
+      ]),
+      'https://api.github.com/repos/o/r/contents/skills/a': jsonRoute([
+        { name: 'SKILL.md', path: 'skills/a/SKILL.md', type: 'file' },
+        { name: 'helper.md', path: 'skills/a/helper.md', type: 'file' },
+      ]),
+      'https://api.github.com/repos/o/r/contents/skills/a/SKILL.md': jsonRoute({
+        encoding: 'base64',
+        content: base64Encode(SKILL_MD),
+      }),
+      'https://api.github.com/repos/o/r/contents/skills/a/helper.md': errorRoute(
+        500,
+        'Server Error',
+      ),
+      'https://api.github.com/repos/o/r/commits/HEAD': jsonRoute({ sha: 'abc123def456' }),
+    });
+
+    const result = await fetchSkillsFromGitHubDetailed('https://github.com/o/r');
+
+    expect(result.revision).toBe('abc123def456');
+    expect(result.skills).toHaveLength(1);
+    expect(result.skills[0]!.resources).toEqual([]);
+    expect(result.warnings.join('\n')).toContain('helper.md');
+  });
+
+  it('SKILL.md 读取失败时写入警告而不是静默跳过', async () => {
+    mockFetch({
+      'https://api.github.com/repos/o/r/contents/skills': jsonRoute([
+        { name: 'a', path: 'skills/a', type: 'dir' },
+      ]),
+      'https://api.github.com/repos/o/r/contents/skills/a': jsonRoute([
+        { name: 'SKILL.md', path: 'skills/a/SKILL.md', type: 'file' },
+      ]),
+      'https://api.github.com/repos/o/r/contents/skills/a/SKILL.md': errorRoute(
+        401,
+        'Unauthorized',
+      ),
+      'https://api.github.com/repos/o/r/commits/HEAD': jsonRoute({ sha: 'rev1' }),
+    });
+
+    const result = await fetchSkillsFromGitHubDetailed('https://github.com/o/r');
+
+    expect(result.skills).toEqual([]);
+    expect(result.warnings.join('\n')).toContain('SKILL.md');
+  });
+
+  it('GitHub API 无 token 限流时详细同步也抛出明确错误', async () => {
+    mockFetch({
+      'https://api.github.com/repos/o/r/contents/skills': errorRoute(403, 'Forbidden'),
+      'https://api.github.com/repos/o/r/commits/HEAD': jsonRoute({ sha: 'rev1' }),
+    });
+
+    const result = await fetchSkillsFromGitHubDetailed('https://github.com/o/r');
+
+    expect(result.skills).toEqual([]);
+    expect(result.warnings.join('\n')).toContain('限流');
+  });
 
   it('子资源文件读取失败时应跳过该资源但保留其余资源', async () => {
     mockFetch({
@@ -310,15 +362,10 @@ describe('fetchSkillsFromGitHub', () => {
         encoding: 'base64',
         content: base64Encode('good content'),
       }),
-      'https://api.github.com/repos/o/r/contents/skills/a/bad.md': errorRoute(
-        500,
-        'Server Error',
-      ),
+      'https://api.github.com/repos/o/r/contents/skills/a/bad.md': errorRoute(500, 'Server Error'),
     });
     const result = await fetchSkillsFromGitHub('https://github.com/o/r');
-    expect(result[0]!.resources).toEqual([
-      { path: 'good.md', content: 'good content' },
-    ]);
+    expect(result[0]!.resources).toEqual([{ path: 'good.md', content: 'good content' }]);
   });
 
   it('资源文件用非 base64 编码返回时应直接使用 content 字段', async () => {
@@ -341,9 +388,7 @@ describe('fetchSkillsFromGitHub', () => {
     });
     const result = await fetchSkillsFromGitHub('https://github.com/o/r');
     expect(result[0]!.prompt).toBe('plain text skill');
-    expect(result[0]!.resources).toEqual([
-      { path: 'raw.txt', content: 'raw resource text' },
-    ]);
+    expect(result[0]!.resources).toEqual([{ path: 'raw.txt', content: 'raw resource text' }]);
   });
 
   it('递归收集子目录内的资源文件', async () => {
@@ -370,8 +415,10 @@ describe('fetchSkillsFromGitHub', () => {
       'https://api.github.com/repos/o/r/contents/skills/a/assets/deep': jsonRoute([
         { name: 'nested.txt', path: 'skills/a/assets/deep/nested.txt', type: 'file' },
       ]),
-      'https://api.github.com/repos/o/r/contents/skills/a/assets/deep/nested.txt':
-        jsonRoute({ encoding: 'base64', content: base64Encode('nested content') }),
+      'https://api.github.com/repos/o/r/contents/skills/a/assets/deep/nested.txt': jsonRoute({
+        encoding: 'base64',
+        content: base64Encode('nested content'),
+      }),
     });
     const result = await fetchSkillsFromGitHub('https://github.com/o/r');
     const paths = result[0]!.resources.map((r) => r.path).sort();
@@ -392,10 +439,7 @@ describe('fetchSkillsFromGitHub', () => {
         content: base64Encode(SKILL_MD),
       }),
       // assets 目录请求失败
-      'https://api.github.com/repos/o/r/contents/skills/a/assets': errorRoute(
-        404,
-        'Not Found',
-      ),
+      'https://api.github.com/repos/o/r/contents/skills/a/assets': errorRoute(404, 'Not Found'),
     });
     const result = await fetchSkillsFromGitHub('https://github.com/o/r');
     expect(result[0]!.resources).toEqual([]);

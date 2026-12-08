@@ -12,6 +12,8 @@ export interface AgentConfig {
   contextWindowTokens: number;
   /** 预算截断安全边际（保留给 system prompt + 输出），默认 4096 */
   tokenBudgetMargin: number;
+  /** 单次运行总耗时上限（ms），默认 10 分钟；达到后停止继续调用工具 */
+  maxRunDurationMs?: number;
   reasoningEffort?: ReasoningEffort;
   /** 自定义系统提示词；空/缺省时使用 DEFAULT_SYSTEM_PROMPT */
   systemPrompt?: string;

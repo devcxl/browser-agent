@@ -49,24 +49,36 @@ Jev is **disabled by default**. It is used only after you save your own TypeSafe
 
 You are responsible for reviewing TypeSafe's privacy policy, just as for your AI provider.
 
+## Firefox Data Collection Declaration
+
+Firefox 140+ requires extensions to declare the categories of data they transmit outside the browser, even when the developer never receives it. Browser Agent declares these **required** categories in `browser_specific_settings.gecko.data_collection_permissions`:
+
+- `authenticationInfo` — the API key you configure is sent to that provider's endpoint
+- `bookmarksInfo` — bookmark titles/URLs can be included when you ask the assistant to work with bookmarks
+- `browsingActivity` — tab titles/URLs and history entries can be included in chat context or tool results
+- `personalCommunications` — your chat messages and assistant replies are sent to your configured provider
+- `websiteContent` — page text, Markdown, metadata, or screenshots you ask the assistant to read
+
+These transmissions happen only when you use the corresponding features and go to the provider (or optional Jev service) described above. The developer operates no server and receives none of this data. The declaration is intentionally not `none`: Firefox defines transmission as any data handled outside the add-on, including data sent directly to a service you configured.
+
 ## Permissions and Their Purposes
 
-| Permission | Purpose |
-|---|---|
-| `tabs` | Query, create, update, close browser tabs |
-| `tabGroups` | Create and manage tab groups |
-| `storage` | Store settings, session data, API key (local only) |
-| `sessions` | Backup and restore browser sessions |
-| `bookmarks` | Search, create, delete bookmarks |
-| `downloads` | Search, pause, cancel, resume downloads |
-| `cookies` | Read, set, delete cookies (requires user confirmation) |
-| `history` | Search and delete browsing history |
-| `windows` | Create, update, close browser windows |
-| `privacy` | Query browser privacy settings (Expert Mode, opt-in) |
-| `proxy` | Configure proxy settings (Expert Mode, opt-in) |
-| `notifications` | Display desktop notifications |
+| Permission              | Purpose                                                 |
+| ----------------------- | ------------------------------------------------------- |
+| `tabs`                  | Query, create, update, close browser tabs               |
+| `tabGroups`             | Create and manage tab groups                            |
+| `storage`               | Store settings, session data, API key (local only)      |
+| `sessions`              | Backup and restore browser sessions                     |
+| `bookmarks`             | Search, create, delete bookmarks                        |
+| `downloads`             | Search, pause, cancel, resume downloads                 |
+| `cookies`               | Read, set, delete cookies (requires user confirmation)  |
+| `history`               | Search and delete browsing history                      |
+| `windows`               | Create, update, close browser windows                   |
+| `privacy`               | Query browser privacy settings (Expert Mode, opt-in)    |
+| `proxy`                 | Configure proxy settings (Expert Mode, opt-in)          |
+| `notifications`         | Display desktop notifications                           |
 | `declarativeNetRequest` | Declarative network request rules (Expert Mode, opt-in) |
-| `sidePanel` | Provide the sidebar chat interface |
+| `sidePanel`             | Provide the sidebar chat interface                      |
 
 ## Optional Permissions (Expert Mode)
 

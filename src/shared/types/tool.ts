@@ -3,7 +3,7 @@
 /** 风险等级 */
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
 
-/** 工具类别（17 个） */
+/** 工具类别（22 个） */
 export type ToolCategory =
   | 'tabs'
   | 'windows'

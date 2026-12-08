@@ -44,8 +44,7 @@ export class ChromeAdapter implements IBrowserAdapter {
     query: (queryInfo: TabQueryInfo): Promise<Tab[]> =>
       chrome.tabs.query(queryInfo) as Promise<Tab[]>,
 
-    get: (tabId: number): Promise<Tab> =>
-      chrome.tabs.get(tabId) as Promise<Tab>,
+    get: (tabId: number): Promise<Tab> => chrome.tabs.get(tabId) as Promise<Tab>,
 
     create: (createProperties: TabCreateProperties): Promise<Tab> =>
       chrome.tabs.create(createProperties) as Promise<Tab>,
@@ -53,8 +52,7 @@ export class ChromeAdapter implements IBrowserAdapter {
     update: (tabId: number, updateProperties: TabUpdateProperties): Promise<Tab> =>
       chrome.tabs.update(tabId, updateProperties) as Promise<Tab>,
 
-    remove: (tabIds: number | number[]): Promise<void> =>
-      (chrome.tabs.remove as any)(tabIds),
+    remove: (tabIds: number | number[]): Promise<void> => (chrome.tabs.remove as any)(tabIds),
 
     move: (
       tabIds: number | number[],
@@ -66,20 +64,28 @@ export class ChromeAdapter implements IBrowserAdapter {
       tabIds: number | number[];
       groupId?: number;
       createProperties?: { windowId?: number };
-    }): Promise<number> =>
-      chrome.tabs.group(options),
+    }): Promise<number> => {
+      if (Array.isArray(options.tabIds) && options.tabIds.length === 0) {
+        return Promise.reject(new Error('tabIds 不能为空'));
+      }
+      return chrome.tabs.group({
+        ...options,
+        tabIds: options.tabIds as number | [number, ...number[]],
+      });
+    },
 
-    ungroup: (tabIds: number | number[]): Promise<void> =>
-      chrome.tabs.ungroup(tabIds),
+    ungroup: (tabIds: number | number[]): Promise<void> => {
+      if (Array.isArray(tabIds) && tabIds.length === 0) {
+        return Promise.reject(new Error('tabIds 不能为空'));
+      }
+      return chrome.tabs.ungroup(tabIds as number | [number, ...number[]]);
+    },
 
-    getCurrent: (): Promise<Tab> =>
-      chrome.tabs.getCurrent() as Promise<Tab>,
+    getCurrent: (): Promise<Tab> => chrome.tabs.getCurrent() as Promise<Tab>,
 
-    reload: (tabId: number): Promise<void> =>
-      chrome.tabs.reload(tabId),
+    reload: (tabId: number): Promise<void> => chrome.tabs.reload(tabId),
 
-    duplicate: (tabId: number): Promise<Tab> =>
-      chrome.tabs.duplicate(tabId) as Promise<Tab>,
+    duplicate: (tabId: number): Promise<Tab> => chrome.tabs.duplicate(tabId) as Promise<Tab>,
 
     highlight: (highlightInfo: { tabs: number[] | number; windowId?: number }): Promise<Window> =>
       chrome.tabs.highlight(highlightInfo) as Promise<Window>,
@@ -100,8 +106,7 @@ export class ChromeAdapter implements IBrowserAdapter {
     update: (windowId: number, updateInfo: WindowUpdateInfo): Promise<Window> =>
       chrome.windows.update(windowId, updateInfo) as Promise<Window>,
 
-    remove: (windowId: number): Promise<void> =>
-      chrome.windows.remove(windowId),
+    remove: (windowId: number): Promise<void> => chrome.windows.remove(windowId),
 
     getCurrent: (getInfo?: WindowGetInfo): Promise<Window> =>
       (chrome.windows.getCurrent as any)(getInfo) as Promise<Window>,
@@ -116,8 +121,7 @@ export class ChromeAdapter implements IBrowserAdapter {
     query: (queryInfo: TabGroupQueryInfo): Promise<TabGroup[]> =>
       chrome.tabGroups.query(queryInfo) as Promise<TabGroup[]>,
 
-    get: (groupId: number): Promise<TabGroup> =>
-      chrome.tabGroups.get(groupId) as Promise<TabGroup>,
+    get: (groupId: number): Promise<TabGroup> => chrome.tabGroups.get(groupId) as Promise<TabGroup>,
 
     update: (groupId: number, updateProperties: TabGroupUpdateProperties): Promise<TabGroup> =>
       chrome.tabGroups.update(groupId, updateProperties) as Promise<TabGroup>,
@@ -125,8 +129,7 @@ export class ChromeAdapter implements IBrowserAdapter {
     move: (
       groupId: number,
       moveProperties: { windowId?: number; index: number },
-    ): Promise<TabGroup> =>
-      chrome.tabGroups.move(groupId, moveProperties) as Promise<TabGroup>,
+    ): Promise<TabGroup> => chrome.tabGroups.move(groupId, moveProperties) as Promise<TabGroup>,
   };
 
   // ── Notifications ──────────────────────────────────
@@ -145,14 +148,12 @@ export class ChromeAdapter implements IBrowserAdapter {
     search: (params: HistorySearchParams): Promise<HistoryItem[]> =>
       chrome.history.search(params as chrome.history.HistoryQuery) as Promise<HistoryItem[]>,
 
-    deleteUrl: (url: string): Promise<void> =>
-      chrome.history.deleteUrl({ url }),
+    deleteUrl: (url: string): Promise<void> => chrome.history.deleteUrl({ url }),
 
     deleteRange: (range: { startTime: number; endTime: number }): Promise<void> =>
       chrome.history.deleteRange(range),
 
-    deleteAll: (): Promise<void> =>
-      chrome.history.deleteAll(),
+    deleteAll: (): Promise<void> => chrome.history.deleteAll(),
   };
 
   // ── Bookmarks ──────────────────────────────────────
@@ -171,11 +172,13 @@ export class ChromeAdapter implements IBrowserAdapter {
       // chrome.bookmarks.get 类型签名为数组，运行时对单个 id 也返回数组
       chrome.bookmarks.get(id).then((nodes) => nodes[0]!) as Promise<BookmarkTreeNode>,
 
-    move: (id: string, destination: { parentId?: string; index?: number }): Promise<BookmarkTreeNode> =>
+    move: (
+      id: string,
+      destination: { parentId?: string; index?: number },
+    ): Promise<BookmarkTreeNode> =>
       chrome.bookmarks.move(id, destination) as Promise<BookmarkTreeNode>,
 
-    remove: (id: string): Promise<void> =>
-      chrome.bookmarks.remove(id),
+    remove: (id: string): Promise<void> => chrome.bookmarks.remove(id),
 
     getTree: (): Promise<BookmarkTreeNode[]> =>
       chrome.bookmarks.getTree() as Promise<BookmarkTreeNode[]>,
@@ -199,14 +202,11 @@ export class ChromeAdapter implements IBrowserAdapter {
         resolve();
       }),
 
-    cancel: (downloadId: number): Promise<void> =>
-      chrome.downloads.cancel(downloadId),
+    cancel: (downloadId: number): Promise<void> => chrome.downloads.cancel(downloadId),
 
-    pause: (downloadId: number): Promise<void> =>
-      chrome.downloads.pause(downloadId),
+    pause: (downloadId: number): Promise<void> => chrome.downloads.pause(downloadId),
 
-    resume: (downloadId: number): Promise<void> =>
-      chrome.downloads.resume(downloadId),
+    resume: (downloadId: number): Promise<void> => chrome.downloads.resume(downloadId),
   };
 
   // ── Cookies ────────────────────────────────────────
@@ -245,11 +245,9 @@ export class ChromeAdapter implements IBrowserAdapter {
       get: (keys?: string | string[]): Promise<Record<string, unknown>> =>
         chrome.storage.local.get(keys) as Promise<Record<string, unknown>>,
 
-      set: (items: Record<string, unknown>): Promise<void> =>
-        chrome.storage.local.set(items),
+      set: (items: Record<string, unknown>): Promise<void> => chrome.storage.local.set(items),
 
-      remove: (keys: string | string[]): Promise<void> =>
-        chrome.storage.local.remove(keys),
+      remove: (keys: string | string[]): Promise<void> => chrome.storage.local.remove(keys),
     },
   };
 
@@ -276,9 +274,12 @@ export class ChromeAdapter implements IBrowserAdapter {
   private resolveEventApi(event: BrowserEvent): chrome.events.Event<any> {
     const [namespace, eventName] = event.split('.') as [string, string];
     switch (namespace) {
-      case 'tabs': return (chrome.tabs as any)[eventName];
-      case 'windows': return (chrome.windows as any)[eventName];
-      case 'tabGroups': return (chrome.tabGroups as any)[eventName];
+      case 'tabs':
+        return (chrome.tabs as any)[eventName];
+      case 'windows':
+        return (chrome.windows as any)[eventName];
+      case 'tabGroups':
+        return (chrome.tabGroups as any)[eventName];
       default:
         throw new Error(`Unknown event namespace: ${namespace}`);
     }
@@ -289,11 +290,15 @@ export class ChromeAdapter implements IBrowserAdapter {
   management = {
     getAll: async (): Promise<ExtensionInfo[]> => {
       const infos = await chrome.management.getAll();
-      return infos.map(i => ({
-        id: i.id, name: i.name, version: i.version,
-        enabled: i.enabled, type: i.type, description: i.description,
+      return infos.map((i) => ({
+        id: i.id,
+        name: i.name,
+        version: i.version,
+        enabled: i.enabled,
+        type: i.type,
+        description: i.description,
         mayDisable: i.mayDisable,
-        icons: i.icons?.map(ic => ({ size: ic.size, url: ic.url })),
+        icons: i.icons?.map((ic) => ({ size: ic.size, url: ic.url })),
         optionsUrl: i.optionsUrl,
         hostPermissions: i.hostPermissions,
         permissions: i.permissions,
@@ -303,10 +308,14 @@ export class ChromeAdapter implements IBrowserAdapter {
     get: async (id: string): Promise<ExtensionInfo> => {
       const i = await chrome.management.get(id);
       return {
-        id: i.id, name: i.name, version: i.version,
-        enabled: i.enabled, type: i.type, description: i.description,
+        id: i.id,
+        name: i.name,
+        version: i.version,
+        enabled: i.enabled,
+        type: i.type,
+        description: i.description,
         mayDisable: i.mayDisable,
-        icons: i.icons?.map(ic => ({ size: ic.size, url: ic.url })),
+        icons: i.icons?.map((ic) => ({ size: ic.size, url: ic.url })),
         optionsUrl: i.optionsUrl,
         hostPermissions: i.hostPermissions,
         permissions: i.permissions,
@@ -322,20 +331,24 @@ export class ChromeAdapter implements IBrowserAdapter {
 
   privacy = {
     getNetworkSettings: async (): Promise<Record<string, unknown>> => {
-      const ipPolicy = await (chrome.privacy.network.webRTCIPHandlingPolicy.get as any)({});
-      const saltedRemote = await (chrome.privacy.network.webRTCNonProxiedUdpEnabled.get as any)({});
+      // webRTCNonProxiedUdpEnabled 已从较新 @types/chrome 的 network 类型移除，
+      // 但运行时旧版 Chrome 仍可能暴露；用 any 访问以保持向后兼容。
+      const network = chrome.privacy.network as any;
+      const ipPolicy = await network.webRTCIPHandlingPolicy.get({});
+      const saltedRemote = await network.webRTCNonProxiedUdpEnabled.get({});
       return {
-        webRTCIPHandlingPolicy: (ipPolicy as any).value,
-        webRTCNonProxiedUdpEnabled: (saltedRemote as any).value,
+        webRTCIPHandlingPolicy: ipPolicy.value,
+        webRTCNonProxiedUdpEnabled: saltedRemote.value,
       };
     },
 
     setNetworkSetting: async (key: string, value: unknown): Promise<void> => {
       const scope = 'CONTROLLABLE_BY_THIS_EXTENSION';
+      const network = chrome.privacy.network as any;
       if (key === 'webRTCIPHandlingPolicy') {
-        await (chrome.privacy.network.webRTCIPHandlingPolicy.set as any)({ value, scope });
+        await network.webRTCIPHandlingPolicy.set({ value, scope });
       } else if (key === 'webRTCNonProxiedUdpEnabled') {
-        await (chrome.privacy.network.webRTCNonProxiedUdpEnabled.set as any)({ value, scope });
+        await network.webRTCNonProxiedUdpEnabled.set({ value, scope });
       }
     },
   };
@@ -360,9 +373,11 @@ export class ChromeAdapter implements IBrowserAdapter {
   // ── Debugger ─────────────────────────────────────────
 
   debugger = {
-    getTargets: async (): Promise<{ id: string; tabId?: number; title: string; url: string; attached: boolean }[]> => {
+    getTargets: async (): Promise<
+      { id: string; tabId?: number; title: string; url: string; attached: boolean }[]
+    > => {
       const targets = await chrome.debugger.getTargets();
-      return targets.map(t => ({
+      return targets.map((t) => ({
         id: t.id,
         tabId: t.tabId,
         title: t.title ?? '',
@@ -392,7 +407,10 @@ export class ChromeAdapter implements IBrowserAdapter {
     },
 
     removeDynamicRules: async (ruleIds: number[]): Promise<void> => {
-      await chrome.declarativeNetRequest.updateDynamicRules({ addRules: [], removeRuleIds: ruleIds });
+      await chrome.declarativeNetRequest.updateDynamicRules({
+        addRules: [],
+        removeRuleIds: ruleIds,
+      });
     },
   };
 }

@@ -1,29 +1,17 @@
-import type { IJsonRpcClient, ToolDefinition, PreflightResult } from '@/shared/types';
+import type { IJsonRpcClient, ToolDefinition, ToolResult } from '@/shared/types';
 
-export function createSessionSaveTool(rpc: IJsonRpcClient): ToolDefinition {
+/** 将 RPC/浏览器异常转成明确的工具失败，避免抛出未处理拒绝或把失败当成功。 */
+function toToolFailure(err: unknown): ToolResult {
   return {
-    name: 'session_save',
-    description: '保存当前浏览器会话快照，包含打开的标签页和窗口信息',
-    category: 'sessions',
-    riskLevel: 'low',
-    confirmationRequired: false,
-    resultSensitivity: 'low',
-    schema: {
-      type: 'object',
-      properties: {},
-    },
-    requireBackground: true,
-    execute: async () => {
-      const data = await rpc.request('sessions.save', {});
-      return { success: true, data };
-    },
+    success: false,
+    error: err instanceof Error ? err.message : '会话操作失败',
   };
 }
 
 export function createSessionRestoreTool(rpc: IJsonRpcClient): ToolDefinition {
   return {
     name: 'session_restore',
-    description: '恢复指定的会话快照',
+    description: '恢复浏览器最近关闭的标签页或窗口；sessionId 来自 session_list',
     category: 'sessions',
     riskLevel: 'medium',
     confirmationRequired: true,
@@ -31,14 +19,18 @@ export function createSessionRestoreTool(rpc: IJsonRpcClient): ToolDefinition {
     schema: {
       type: 'object',
       properties: {
-        sessionId: { type: 'string', description: '要恢复的会话快照 ID' },
+        sessionId: { type: 'string', description: 'session_list 返回的最近关闭会话 ID' },
       },
       required: ['sessionId'],
     },
     requireBackground: true,
     execute: async (params) => {
-      const data = await rpc.request('sessions.restore', params);
-      return { success: true, data };
+      try {
+        const data = await rpc.request('sessions.restore', params);
+        return { success: true, data };
+      } catch (err) {
+        return toToolFailure(err);
+      }
     },
   };
 }
@@ -46,56 +38,28 @@ export function createSessionRestoreTool(rpc: IJsonRpcClient): ToolDefinition {
 export function createSessionListTool(rpc: IJsonRpcClient): ToolDefinition {
   return {
     name: 'session_list',
-    description: '列出所有保存的会话快照',
+    description: '列出浏览器最近关闭的标签页和窗口（浏览器原生最近关闭记录，不是持久化快照）',
     category: 'sessions',
     riskLevel: 'low',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
       type: 'object',
-      properties: {},
-    },
-    requireBackground: true,
-    execute: async () => {
-      const data = await rpc.request('sessions.list', {});
-      return { success: true, data };
-    },
-  };
-}
-
-export function createSessionRemoveTool(rpc: IJsonRpcClient): ToolDefinition {
-  const preflight = async (params: Record<string, unknown>): Promise<PreflightResult> => {
-    return {
-      affectedObjects: [
-        {
-          type: 'tab',
-          id: params.sessionId as string,
-          reason: `即将删除会话快照: ${params.sessionId}`,
-        },
-      ],
-      warnings: [],
-    };
-  };
-
-  return {
-    name: 'session_remove',
-    description: '删除指定的会话快照',
-    category: 'sessions',
-    riskLevel: 'medium',
-    confirmationRequired: false,
-    resultSensitivity: 'low',
-    schema: {
-      type: 'object',
       properties: {
-        sessionId: { type: 'string', description: '要删除的会话快照 ID' },
+        maxResults: {
+          type: 'number',
+          description: '最多返回的最近关闭条目数量，默认 25',
+        },
       },
-      required: ['sessionId'],
     },
     requireBackground: true,
-    preflight,
     execute: async (params) => {
-      await rpc.request('sessions.delete', params);
-      return { success: true };
+      try {
+        const data = await rpc.request('sessions.list', params);
+        return { success: true, data };
+      } catch (err) {
+        return toToolFailure(err);
+      }
     },
   };
 }

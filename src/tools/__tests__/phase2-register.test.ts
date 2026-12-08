@@ -37,10 +37,18 @@ describe('registerPhase2Tools', () => {
     registry = createMockRegistry();
   });
 
-  it('注册 45 个工具', () => {
-    registerPhase2Tools(registry, rpc);
+  it('Chrome 注册 43 个工具（会话只保留查看/恢复）', () => {
+    registerPhase2Tools(registry, rpc, 'chrome');
     const allTools = registry.getAllTools();
-    expect(allTools).toHaveLength(45);
+    expect(allTools).toHaveLength(43);
+  });
+
+  it('Firefox 不注册 debugger / dnr，工具少 6 个', () => {
+    registerPhase2Tools(registry, rpc, 'firefox');
+    const allTools = registry.getAllTools();
+    expect(allTools).toHaveLength(37);
+    expect(allTools.some((t) => t.category === 'debugger')).toBe(false);
+    expect(allTools.some((t) => t.category === 'declarativeNetRequest')).toBe(false);
   });
 
   it('覆盖所有 10 个 category', () => {

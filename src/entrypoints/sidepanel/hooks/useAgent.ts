@@ -23,6 +23,8 @@ import type { IJsonRpcClient } from '@/shared/types';
 import { uid } from '../utils';
 import { ConfigStore } from '@/shared/storage';
 import { collectBrowserEnv } from '@/shared/browser-env';
+import { getAdapter } from '@/adapters';
+import { getGrantedPermissions } from '@/shared/permissions';
 
 import type { ISkillStore } from '@/shared/types/skill';
 
@@ -92,33 +94,44 @@ async function getDeps(): Promise<AgentDeps> {
     registry.registerAll(createTabsTools(rpc));
     registry.registerAll(createWindowsTools(rpc));
     registry.registerAll(createTabGroupsTools(rpc));
-    registerPhase2Tools(registry, rpc);
+    registerPhase2Tools(registry, rpc, getAdapter().browserType);
     registry.registerAll(
-      createPageTools(
-        async (params) => {
-          try {
-            const result = await rpc.request('content.execute', params as Record<string, unknown>);
-            return { success: true, data: result };
-          } catch (err) {
-            // 内容脚本缺失、受限页面（about:blank / chrome:// 设置页）、端口断开等都会在此抛出，
-            // 统一转成结构化失败结果，避免未捕获拒绝导致整轮工具执行崩溃。
-            return {
-              success: false,
-              error: err instanceof Error ? err.message : '页面脚本不可达或通信失败',
-            };
-          }
-        },
-        rpc,
-      ),
+      createPageTools(async (params) => {
+        try {
+          const result = await rpc.request('content.execute', params as Record<string, unknown>);
+          return { success: true, data: result };
+        } catch (err) {
+          // 内容脚本缺失、受限页面（about:blank / chrome:// 设置页）、端口断开等都会在此抛出，
+          // 统一转成结构化失败结果，避免未捕获拒绝导致整轮工具执行崩溃。
+          return {
+            success: false,
+            error: err instanceof Error ? err.message : '页面脚本不可达或通信失败',
+          };
+        }
+      }, rpc),
     );
 
-    // Skill 伪 tool：注册到 ToolRegistry 使 LLM 可通过 function calling 调用
-    registry.register(createSkillTool());
-
-    const guardrail = new Guardrail(registry);
     const skillStore = SkillStore.getInstance();
 
-    return { ToolLoopAdapter, ToolRegistry, Guardrail, ConversationManager, JsonRpcClient, LlmClient, registry, guardrail, convManager, rpc, skillStore };
+    // Skill 伪 tool：注册到 ToolRegistry 使 LLM 可通过 function calling 调用。
+    // 每次执行都会从 SkillStore 读取最新启用列表，设置变更无需重开面板。
+    registry.register(createSkillTool(skillStore));
+
+    const guardrail = new Guardrail(registry);
+
+    return {
+      ToolLoopAdapter,
+      ToolRegistry,
+      Guardrail,
+      ConversationManager,
+      JsonRpcClient,
+      LlmClient,
+      registry,
+      guardrail,
+      convManager,
+      rpc,
+      skillStore,
+    };
   })();
   return _deps;
 }
@@ -202,9 +215,11 @@ export function useAgent() {
         setStatus('streaming');
 
         const { ToolLoopAdapter, registry, guardrail, convManager, LlmClient } = await getDeps();
-        const savedAgentSettings = await ConfigStore.getInstance().get<AgentSettings>('agentSettings');
+        const savedAgentSettings =
+          await ConfigStore.getInstance().get<AgentSettings>('agentSettings');
         const savedJevSettings = await ConfigStore.getInstance().get<JevSettings>('jevSettings');
-        const savedExpertModeSettings = await ConfigStore.getInstance().get<ExpertModeSettings>('expertModeSettings');
+        const savedExpertModeSettings =
+          await ConfigStore.getInstance().get<ExpertModeSettings>('expertModeSettings');
         const agentConfig: AgentConfig = {
           maxToolRounds: savedAgentSettings?.maxToolRounds ?? 99,
           contextWindowTokens: modelConfig?.limit?.context ?? 128000,
@@ -221,10 +236,14 @@ export function useAgent() {
                 console.debug('[Title] 生成成功, 通知 UI', { conversationId, title });
                 cbRef.current.onConversationTitle?.(conversationId, title);
               } else {
-                console.debug('[Title] 生成返回空, 可能是非默认标题或条件不满足', { conversationId });
+                console.debug('[Title] 生成返回空, 可能是非默认标题或条件不满足', {
+                  conversationId,
+                });
               }
             })
-            .catch((titleError) => console.warn('[Conversation] Failed to generate title', titleError));
+            .catch((titleError) =>
+              console.warn('[Conversation] Failed to generate title', titleError),
+            );
         };
 
         // ── AI SDK ToolLoopAgent 路径 ──
@@ -267,6 +286,7 @@ export function useAgent() {
           modelConfig,
           reasoningEffort,
           expertModeSettings: savedExpertModeSettings ?? { enabled: false, switches: {} },
+          grantedPermissions: await getGrantedPermissions(),
           browserContext: {
             currentWindow: { tabs: [] },
             allWindows: [],
@@ -276,7 +296,9 @@ export function useAgent() {
           callbacks: {
             onStreamChunk: (chunk: string) => {
               // 工具执行结束、文本恢复输出：从 running 回到 streaming（思考/生成中）
-              setStatus((current) => (current === 'streaming' || current === 'idle' ? current : 'streaming'));
+              setStatus((current) =>
+                current === 'streaming' || current === 'idle' ? current : 'streaming',
+              );
               // 工具调用后开启新的文本气泡
               if (assistantMsg.status === 'complete') {
                 cbRef.current.onMessage?.({ ...assistantMsg }, conversationId);
@@ -300,7 +322,10 @@ export function useAgent() {
               setStatus('running');
               // 当前 assistant 消息如有内容则先终结，保证思考/文本/工具按时间顺序分格
               if (assistantMsg.content || assistantMsg.reasoningContent) {
-                cbRef.current.onMessage?.({ ...assistantMsg, status: 'complete', toolCallDisplay: undefined }, conversationId);
+                cbRef.current.onMessage?.(
+                  { ...assistantMsg, status: 'complete', toolCallDisplay: undefined },
+                  conversationId,
+                );
               }
               const display = recordToDisplay(record);
               // toolCallId 可选：缺 id 时不登记（否则多条无 id 的调用会互相顶掉，
@@ -361,6 +386,9 @@ export function useAgent() {
   );
 
   const abort = useCallback(() => {
+    // 停止时把待确认请求结算为拒绝，避免工具在用户确认后继续执行
+    confirmResolveRef.current?.(false);
+    confirmResolveRef.current = null;
     loopRef.current?.abort();
   }, []);
 
@@ -369,5 +397,14 @@ export function useAgent() {
     confirmResolveRef.current = null;
   }, []);
 
-  return { status, error, lastRunOutcome, run, abort, setCallbacks, resolveConfirm, runningConversationId };
+  return {
+    status,
+    error,
+    lastRunOutcome,
+    run,
+    abort,
+    setCallbacks,
+    resolveConfirm,
+    runningConversationId,
+  };
 }

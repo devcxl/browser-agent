@@ -16,7 +16,9 @@ npm run lint                # eslint src/（当前基线：0 error，48 条 no-c
 npm run lint:fix
 npm run format              # prettier，仅 src/**/*.{ts,tsx,css,json}
 npm run typecheck           # 会自动先跑 pretypecheck = wxt prepare
-npm run test:run            # 全量 vitest，约 20s，127 文件 / 1743 用例
+npm run test:run            # 全量 vitest，约 20s，128+ 文件 / 1760+ 用例
+npm run test:manifest       # verify-manifest.sh 的 shell 回归测试
+npm run test:firefox-smoke  # web-ext + headless Firefox 最小加载 smoke（需 Firefox）
 npm run test                # vitest watch
 npm run test:e2e            # playwright（需前置构建，见下）
 ```
@@ -29,14 +31,15 @@ npx vitest run src/agent/__tests__/circuit-breaker.test.ts
 npx vitest run -t "将点号 key 映射为下划线 message name"
 ```
 
-发布前本地等价门禁：`npm run pre-release`（= `test:run` → `build:all` → `check:size` → `verify:manifest`）。
+发布前本地等价门禁：`npm run pre-release`（= `test:run` → `test:manifest` → `build:all` → `check:size` → `verify:manifest`）。
+Node 版本要求 >= 22（WXT 0.21 的 engines）；CI 使用 Node 24。
 
 ## 强制顺序与前置条件
 
 - `npm run typecheck` 依赖 `.wxt/types`（gitignored 的生成产物）。干净 clone 直接跑 `npx tsc --noEmit` 会报大量 `Cannot find name 'browser'`；必须走 `npm run typecheck`，由 `pretypecheck` 钩子执行 `wxt prepare` 重建。
 - e2e 必须先在 `dist/chrome-mv3/` 有构建产物（`npm run build:chrome`），且需要完整 Chromium（`npx playwright install --with-deps chromium`）；`playwright.config.ts` 固定 `channel: 'chromium'`，headless shell 不支持 `--load-extension`。
 - e2e 串行执行（`fullyParallel: false, workers: 1`）：扩展共享持久化 context 与 `chrome.storage`，并行 worker 会互相污染。
-- CI（`.github/workflows/ci.yml`）的必过聚合 job 是 `ci`，它只聚合 `lint` / `typecheck` / `test` / `action-contract`；`e2e` 不在其中。`test` 先跑 `test:run` 再跑 `npx vitest run --coverage`。
+- CI（`.github/workflows/ci.yml`）的必过聚合 job 是 `ci`，它聚合 `lint` / `typecheck` / `test` / `firefox-smoke` / `action-contract`；`e2e` 仍不在其中。`test` 先跑 `test:run`、`test:manifest`，再跑 `npx vitest run --coverage`。
 
 ## 覆盖率陷阱
 
@@ -72,11 +75,10 @@ sidepanel (React, 扩展页面)          background (service worker)        cont
 ## 仓库陷阱（会让人改错文件）
 
 - `src/content/floating-widget/grokbot/` 是 vendored 第三方源码（BSD-3-Clause，上游 `616c1dd`，见 `THIRD_PARTY_NOTICES.md`），**已被 tsconfig 与覆盖率排除，文件带 `@ts-nocheck`**。不要为「修类型」改动它，也不要把新逻辑塞进去。
-- `src/tools/tabGroups/` 只有一个 `.gitkeep` 空占位；真实代码在 `src/tools/tabgroups/`。在错误的大小写目录里新建文件等于没写。
 - 根目录 `skills/`（tabs/bookmarks/...）是历史上「内置技能设计草案」，**没有任何代码 import 它**，其中工具名（`tabs_query`）已过时。真正生效的内置技能是 `src/shared/skills/builtin-skills.ts` 里的 prompt 定义。改技能行为请改后者。
-- `src/chat/components/`、`src/chat/hooks/` 是空目录（README 的结构图已过时，那里并没有「chat 逻辑」）。
-- 全局测试前置是 `vitest.setup.ts`（`fake-indexeddb/auto` + jest-dom + `browser.i18n` 兜底 stub）；`src/test-setup.ts` 是没人引用的遗留文件（只在 `stryker.conf.json` 的 exclude 里出现），加全局 stub 请加到 `vitest.setup.ts`。
-- `scripts/verify-manifest.sh` 对 Firefox 会打印 `❌ tabGroups should NOT be present`，但**退出码仍是 0**，而 `wxt.config.ts` 明确为 Firefox 140+ 添加 `tabGroups` 权限。看到这条 ❌ 不要顺手删 firefox 的 `tabGroups`；脚本判定与配置意图不一致，改动前先确认哪一边才是期望。
+- `src/chat/components/`、`src/chat/hooks/`、`src/tools/tabGroups/` 等空占位目录已移除；不要重新创建大小写不同的 `tabGroups` 目录，真实代码在 `src/tools/tabgroups/`。
+- 全局测试前置是 `vitest.setup.ts`（`fake-indexeddb/auto` + jest-dom + `browser.i18n` 兜底 stub）；加全局 stub 请加到 `vitest.setup.ts`。
+- `scripts/verify-manifest.sh` 现在按平台核对预期字段并以非零退出：Chrome 要求 `tabGroups`/`windows`/side panel，Firefox 要求 `tabGroups`、禁止 `windows`、`strict_min_version >= 140`，并校验 `data_collection_permissions` 不为 `none`。不要为了通过校验而删掉 Firefox 的 `tabGroups` 或退回 `none`；两者都是 `wxt.config.ts` 的有意声明。
 - `e2e/` 不在 `tsconfig` 的 include 内（`include` 只有 `src/**` 与 `.wxt/types`），e2e 代码不参与 typecheck。
 
 ## 测试约定

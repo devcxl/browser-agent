@@ -67,18 +67,16 @@ export interface JevSettings {
   apiKey: string;
 }
 
-/** Expert Mode 支持的 API 域列表 */
+/** Expert Mode 支持的 API 域列表（只包含已提供工具与 manifest 权限的域） */
 export const EXPERT_API_DOMAINS = [
   'proxy',
   'debugger',
   'management',
   'privacy',
-  'webRequest',
   'declarativeNetRequest',
-  'nativeMessaging',
 ] as const;
 
-export type ExpertApiDomain = typeof EXPERT_API_DOMAINS[number];
+export type ExpertApiDomain = (typeof EXPERT_API_DOMAINS)[number];
 
 export interface UserPreferences {
   /** UI 主题 */
@@ -117,7 +115,7 @@ export interface DbMessage {
   role: 'user' | 'assistant' | 'tool';
   content: string;
   /** 工具调用信息 JSON 数组（仅 assistant 消息可能包含） */
-  toolCalls?: string;  // JSON string: Array<{id: string, name: string, arguments: string, result?: string}>
+  toolCalls?: string; // JSON string: Array<{id: string, name: string, arguments: string, result?: string}>
   /** 工具调用 ID（仅 tool 消息包含） */
   toolCallId?: string;
   /**

@@ -108,10 +108,8 @@ export function initBackground(): {
   router.register('cookies.getAllCookieStores', () => cookiesProxy.getAllCookieStores());
 
   // ── Sessions ────────────────────────────────────────
-  router.register('sessions.save', () => sessionsProxy.save());
   router.register('sessions.restore', (p) => sessionsProxy.restore(p as any));
   router.register('sessions.list', (p) => sessionsProxy.list(p as any));
-  router.register('sessions.delete', (p) => sessionsProxy.delete(p as any));
 
   // ── Storage ─────────────────────────────────────────
   router.register('storage.local.get', (p) => storageProxy.get(p as any));
@@ -141,7 +139,10 @@ export function initBackground(): {
       return { success: false, error: '未找到当前活动标签页' };
     }
 
-    const dataUrl = await (browser.tabs as any).captureVisibleTab(tab.windowId, { format, quality });
+    const dataUrl = await (browser.tabs as any).captureVisibleTab(tab.windowId, {
+      format,
+      quality,
+    });
     return { success: true, data: dataUrl };
   });
 
@@ -187,7 +188,12 @@ export function initBackground(): {
   const connectedPorts = new Set<ReturnType<typeof browser.runtime.connect>>();
 
   // 监听 Chat Page 连接
-  const onConnectHandler = (port: { onMessage: { addListener: (fn: any) => void }; onDisconnect: { addListener: (fn: any) => void }; postMessage: (msg: unknown) => void; name: string }) => {
+  const onConnectHandler = (port: {
+    onMessage: { addListener: (fn: any) => void };
+    onDisconnect: { addListener: (fn: any) => void };
+    postMessage: (msg: unknown) => void;
+    name: string;
+  }) => {
     // 只处理 Chat Agent 的连接
     if (port.name !== 'chat-agent') return;
 

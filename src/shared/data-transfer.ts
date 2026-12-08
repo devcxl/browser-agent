@@ -178,9 +178,50 @@ export interface ImportResult {
   conversations: number;
   messages: number;
   settingsKeys: string[];
+  /** 与现有数据同 ID、将被覆盖的条目（导入是 upsert，不删除其他数据） */
+  conflicts?: {
+    conversations: string[];
+    messages: string[];
+  };
+  /**
+   * 会话已经成功导入，但配置写入失败时的说明。
+   * 已写入的配置会尽量恢复为导入前的值；现有数据保持可用。
+   */
+  settingsError?: string;
 }
 
-/** 解析并校验快照文件内容 */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function requireString(value: unknown, path: string): string {
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error(`备份文件字段无效: ${path} 必须是非空字符串`);
+  }
+  return value;
+}
+
+function optionalString(value: unknown, path: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string') {
+    throw new Error(`备份文件字段无效: ${path} 必须是字符串`);
+  }
+  return value;
+}
+
+function requireNumber(value: unknown, path: string, fallback?: number): number {
+  if (value === undefined && fallback !== undefined) return fallback;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`备份文件字段无效: ${path} 必须是有限数字`);
+  }
+  return value;
+}
+
+function optionalBoolean(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+/** 解析并校验快照文件的基本结构与格式版本 */
 export function parseSnapshot(text: string): FullSnapshot {
   const data = JSON.parse(text) as FullSnapshot;
   if (data.format !== 'browser-agent-snapshot' || data.version !== 1) {
@@ -189,6 +230,9 @@ export function parseSnapshot(text: string): FullSnapshot {
   if (!Array.isArray(data.conversations)) {
     throw new Error('备份文件缺少会话数据');
   }
+  if (typeof data.exportedAt !== 'number' || !Number.isFinite(data.exportedAt)) {
+    throw new Error('备份文件字段无效: exportedAt 必须是有限数字');
+  }
   // settings 缺失或非普通对象时安全归一化为 {}，使缺失 settings 的旧/残缺备份退化为“仅导入会话”而不是抛类型错误
   if (!data.settings || typeof data.settings !== 'object' || Array.isArray(data.settings)) {
     data.settings = {};
@@ -196,29 +240,188 @@ export function parseSnapshot(text: string): FullSnapshot {
   return data;
 }
 
-/** 从快照导入：会话按 id upsert，配置按键合并（不删除现有数据） */
+/** 在写入前完整校验并归一化快照；任何一条无效都会在打开数据库事务之前失败 */
+export function validateSnapshot(snapshot: FullSnapshot): {
+  conversations: Array<DbConversation & { messages: DbMessage[] }>;
+  settingsEntries: Array<[SnapshotSettingsKey, unknown]>;
+} {
+  if (!Array.isArray(snapshot.conversations)) {
+    throw new Error('备份文件缺少会话数据');
+  }
+
+  const conversationIds = new Set<string>();
+  const messageIds = new Set<string>();
+  const conversations: Array<DbConversation & { messages: DbMessage[] }> = [];
+
+  snapshot.conversations.forEach((raw, index) => {
+    const path = `conversations[${index}]`;
+    if (!isPlainObject(raw)) {
+      throw new Error(`备份文件字段无效: ${path} 必须是对象`);
+    }
+    const id = requireString(raw.id, `${path}.id`);
+    if (conversationIds.has(id)) {
+      throw new Error(`备份文件包含重复的会话 ID: ${id}`);
+    }
+    conversationIds.add(id);
+
+    if (!Array.isArray(raw.messages)) {
+      throw new Error(`备份文件字段无效: ${path}.messages 必须是数组`);
+    }
+
+    const messages: DbMessage[] = raw.messages.map((rawMessage, messageIndex) => {
+      const messagePath = `${path}.messages[${messageIndex}]`;
+      if (!isPlainObject(rawMessage)) {
+        throw new Error(`备份文件字段无效: ${messagePath} 必须是对象`);
+      }
+      const messageId = requireString(rawMessage.id, `${messagePath}.id`);
+      if (messageIds.has(messageId)) {
+        throw new Error(`备份文件包含重复的消息 ID: ${messageId}`);
+      }
+      messageIds.add(messageId);
+
+      const conversationId = requireString(
+        rawMessage.conversationId,
+        `${messagePath}.conversationId`,
+      );
+      if (conversationId !== id) {
+        throw new Error(`备份文件字段无效: ${messagePath}.conversationId 与所属会话不一致`);
+      }
+
+      const role = rawMessage.role;
+      if (role !== 'user' && role !== 'assistant' && role !== 'tool') {
+        throw new Error(`备份文件字段无效: ${messagePath}.role 必须是 user/assistant/tool`);
+      }
+      if (typeof rawMessage.content !== 'string') {
+        throw new Error(`备份文件字段无效: ${messagePath}.content 必须是字符串`);
+      }
+
+      const message: DbMessage = {
+        id: messageId,
+        conversationId,
+        role,
+        content: rawMessage.content,
+        timestamp: requireNumber(rawMessage.timestamp, `${messagePath}.timestamp`, messageIndex),
+      };
+      const toolCalls = optionalString(rawMessage.toolCalls, `${messagePath}.toolCalls`);
+      if (toolCalls !== undefined) message.toolCalls = toolCalls;
+      const toolCallId = optionalString(rawMessage.toolCallId, `${messagePath}.toolCallId`);
+      if (toolCallId !== undefined) message.toolCallId = toolCallId;
+      const parentMessageId = optionalString(
+        rawMessage.parentMessageId,
+        `${messagePath}.parentMessageId`,
+      );
+      if (parentMessageId !== undefined) message.parentMessageId = parentMessageId;
+      return message;
+    });
+
+    conversations.push({
+      id,
+      title: typeof raw.title === 'string' ? raw.title : '未命名会话',
+      titleGenerated: optionalBoolean(raw.titleGenerated, false),
+      createdAt: requireNumber(raw.createdAt, `${path}.createdAt`, snapshot.exportedAt),
+      updatedAt: requireNumber(raw.updatedAt, `${path}.updatedAt`, snapshot.exportedAt),
+      summary:
+        raw.summary === null || raw.summary === undefined
+          ? null
+          : typeof raw.summary === 'string'
+            ? raw.summary
+            : (() => {
+                throw new Error(`备份文件字段无效: ${path}.summary 必须是字符串或 null`);
+              })(),
+      summaryUpToIndex: requireNumber(raw.summaryUpToIndex, `${path}.summaryUpToIndex`, 0),
+      sensitiveDataGranted: optionalBoolean(raw.sensitiveDataGranted, false),
+      messages,
+    });
+  });
+
+  const settingsEntries: Array<[SnapshotSettingsKey, unknown]> = [];
+  for (const [key, value] of Object.entries(snapshot.settings ?? {})) {
+    if (!IMPORTABLE_SETTINGS_KEYS.has(key) || value === undefined) continue;
+    if (value === null) {
+      throw new Error(`备份文件配置项无效: settings.${key} 不能为 null`);
+    }
+    if (key === 'skills' || key === 'skillSubscriptions') {
+      if (!Array.isArray(value)) {
+        throw new Error(`备份文件配置项无效: settings.${key} 必须是数组`);
+      }
+    } else if (!isPlainObject(value)) {
+      throw new Error(`备份文件配置项无效: settings.${key} 必须是对象`);
+    }
+    settingsEntries.push([key as SnapshotSettingsKey, value]);
+  }
+
+  return { conversations, settingsEntries };
+}
+
+/** 查询快照中会被覆盖的现有记录（不修改任何数据） */
+async function collectConflicts(
+  db: ReturnType<typeof Database.getInstance>,
+  conversations: Array<DbConversation & { messages: DbMessage[] }>,
+): Promise<NonNullable<ImportResult['conflicts']>> {
+  const conversationIds = conversations.map((conversation) => conversation.id);
+  const messageIds = conversations.flatMap((conversation) =>
+    conversation.messages.map((message) => message.id),
+  );
+
+  const existingConversationIds = new Set(
+    (await db.listConversationsByUpdatedAt()).map((conversation) => conversation.id),
+  );
+  const existingMessageIds = new Set(
+    (await db.getMessagesByIds(messageIds)).map((message) => message.id),
+  );
+
+  return {
+    conversations: conversationIds.filter((id) => existingConversationIds.has(id)),
+    messages: messageIds.filter((id) => existingMessageIds.has(id)),
+  };
+}
+
+/** 从快照导入：先完整校验并列出冲突，再以单事务写入；配置按键合并（不删除现有数据） */
 export async function importFullSnapshot(text: string): Promise<ImportResult> {
   const snapshot = parseSnapshot(text);
+  const { conversations, settingsEntries } = validateSnapshot(snapshot);
   const db = Database.getInstance();
   const store = ConfigStore.getInstance();
 
-  let messageCount = 0;
-  for (const conv of snapshot.conversations) {
-    const { messages, ...conversation } = conv;
-    await db.putConversation(conversation as never);
-    if (messages.length > 0) {
-      await db.putMessagesBatch(messages as never[]);
-      messageCount += messages.length;
+  // 冲突检测与旧配置读取都在写入之前完成：任何一步失败都不会留下半导入状态
+  const conflicts = await collectConflicts(db, conversations);
+  const previousSettings = new Map<SnapshotSettingsKey, unknown>();
+  for (const [key] of settingsEntries) {
+    previousSettings.set(key, await store.get(key));
+  }
+
+  const messages = conversations.flatMap((conversation) => conversation.messages);
+  await db.putSnapshotData(
+    conversations.map(({ messages: _messages, ...conversation }) => conversation),
+    messages,
+  );
+
+  const settingsKeys: SnapshotSettingsKey[] = [];
+  let settingsError: string | undefined;
+  try {
+    for (const [key, value] of settingsEntries) {
+      await store.set(key, value);
+      settingsKeys.push(key);
     }
+  } catch (err) {
+    // 配置写入失败时尽量恢复已写入项；会话事务已提交，现有可能数据仍可用
+    for (const key of [...settingsKeys].reverse()) {
+      try {
+        await store.set(key, previousSettings.get(key));
+      } catch {
+        // 恢复失败不掩盖原始错误；结果里会明确说明配置可能不一致
+      }
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    settingsError = `配置写入失败，已尝试恢复导入前的配置: ${message}`;
+    settingsKeys.length = 0;
   }
 
-  const settingsKeys: string[] = [];
-  const settingsEntries = Object.entries(snapshot.settings ?? {});
-  for (const [key, value] of settingsEntries) {
-    if (value === undefined || !IMPORTABLE_SETTINGS_KEYS.has(key)) continue;
-    await store.set(key as keyof StorageSchema, value);
-    settingsKeys.push(key);
-  }
-
-  return { conversations: snapshot.conversations.length, messages: messageCount, settingsKeys };
+  return {
+    conversations: conversations.length,
+    messages: messages.length,
+    settingsKeys,
+    conflicts,
+    ...(settingsError ? { settingsError } : {}),
+  };
 }
