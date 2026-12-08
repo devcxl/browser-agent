@@ -143,6 +143,96 @@ describe('useAgent', () => {
     mockRpcRequest.mockReset();
   });
 
+  it('run 起点采集浏览器上下文并传给 adapter', async () => {
+    const { result } = renderHook(() => useAgent());
+    mockRpcRequest.mockResolvedValueOnce({
+      windows: [
+        { id: 1, focused: true, incognito: false, alwaysOnTop: false, title: 'Main' },
+      ],
+      tabs: [
+        {
+          id: 10,
+          index: 0,
+          windowId: 1,
+          groupId: -1,
+          title: 'A',
+          url: 'https://a.test',
+          active: true,
+          pinned: false,
+          discarded: false,
+          incognito: false,
+        },
+      ],
+      tabGroups: [],
+      capturedAt: 1,
+    });
+
+    await act(async () => {
+      await result.current.run(
+        'conv-1',
+        '你好',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocal: false,
+        },
+        'gpt-4o',
+      );
+    });
+
+    expect(mockRpcRequest).toHaveBeenCalledWith('browser.getState');
+    const input = mockRun.mock.calls[0]![0] as {
+      browserContext: {
+        activeTab?: { id?: number; title: string; url: string; windowId: number };
+        currentWindow: { id?: number };
+      };
+    };
+    expect(input.browserContext.activeTab).toEqual({
+      id: 10,
+      title: 'A',
+      url: 'https://a.test',
+      windowId: 1,
+    });
+    expect(input.browserContext.currentWindow.id).toBe(1);
+  });
+
+  it('浏览器上下文采集失败时使用空快照', async () => {
+    const { result } = renderHook(() => useAgent());
+    mockRpcRequest.mockRejectedValueOnce(new Error('browser state unavailable'));
+
+    await act(async () => {
+      await result.current.run(
+        'conv-1',
+        '你好',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocal: false,
+        },
+        'gpt-4o',
+      );
+    });
+
+    const input = mockRun.mock.calls[0]![0] as {
+      browserContext: {
+        currentWindow: { tabs: unknown[] };
+        allWindows: unknown[];
+        tabGroups: unknown[];
+      };
+    };
+    expect(input.browserContext).toEqual({
+      currentWindow: { tabs: [] },
+      allWindows: [],
+      tabGroups: [],
+    });
+  });
+
   it('初始状态为 idle', () => {
     const { result } = renderHook(() => useAgent());
     expect(result.current.status).toBe('idle');

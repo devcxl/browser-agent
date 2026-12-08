@@ -25,8 +25,21 @@ import { ConfigStore } from '@/shared/storage';
 import { collectBrowserEnv } from '@/shared/browser-env';
 import { getAdapter } from '@/adapters';
 import { getGrantedPermissions } from '@/shared/permissions';
+import { buildLowSensitivityContext } from '@/shared/browser-context';
+import type { BrowserState, LowSensitivityContext } from '@/shared/types/browser';
 
 import type { ISkillStore } from '@/shared/types/skill';
+
+/** 运行起点采集一次低敏浏览器上下文；失败时回退空快照。 */
+async function collectRunBrowserContext(rpc: IJsonRpcClient): Promise<LowSensitivityContext> {
+  try {
+    const state = (await rpc.request('browser.getState')) as BrowserState;
+    return buildLowSensitivityContext(state);
+  } catch (err) {
+    console.warn('[BrowserContext] 采集浏览器状态失败，使用空快照', err);
+    return { currentWindow: { tabs: [] }, allWindows: [], tabGroups: [] };
+  }
+}
 
 /** 从工具参数/影响对象提取可绑定到审批票据的目标 ID。 */
 function collectApprovalTargetIds(
@@ -317,6 +330,7 @@ export function useAgent() {
         );
         loopRef.current = adapter;
         const displayedToolCallIds = new Set<string>();
+        const browserContext = await collectRunBrowserContext(rpc);
 
         const output = await adapter.run({
           conversationId,
@@ -328,11 +342,7 @@ export function useAgent() {
           reasoningEffort,
           expertModeSettings: savedExpertModeSettings ?? { enabled: false, switches: {} },
           grantedPermissions: await getGrantedPermissions(),
-          browserContext: {
-            currentWindow: { tabs: [] },
-            allWindows: [],
-            tabGroups: [],
-          },
+          browserContext,
           browserEnv: await collectBrowserEnv(),
           callbacks: {
             onRequestDataGrant: (request) =>
