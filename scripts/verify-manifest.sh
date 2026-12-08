@@ -78,6 +78,14 @@ check_platform() {
       fi
 
       require_jq "$file" '.browser_specific_settings.gecko.data_collection_permissions.required | type == "array"' 'data_collection_permissions declared'
+      if jq -e '.browser_specific_settings.gecko.data_collection_permissions.required | index("none")' "$file" > /dev/null 2>&1; then
+        fail 'data_collection_permissions must NOT be none (extension transmits data to configured providers)'
+      else
+        ok 'data_collection_permissions is not none'
+      fi
+      for category in authenticationInfo bookmarksInfo browsingActivity personalCommunications websiteContent; do
+        require_jq "$file" ".browser_specific_settings.gecko.data_collection_permissions.required | index(\"$category\")" "data collection category $category"
+      done
       ;;
     *)
       fail "unknown expected platform: $platform"

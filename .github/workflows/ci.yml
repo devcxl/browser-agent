@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
       - run: npm ci
       - run: npm run lint
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
       - run: npm ci
       # pretypecheck 跑 wxt prepare 生成 .wxt/types（gitignore，干净环境需重建）
@@ -51,10 +51,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
       - run: npm ci
       - run: npm run test:run
+      - run: npm run test:manifest
       - run: npx vitest run --coverage
 
   e2e:
@@ -65,7 +66,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
       - run: npm ci
       # 扩展 e2e 使用 channel: 'chromium'（新 headless 模式支持 --load-extension；
@@ -79,6 +80,22 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  firefox-smoke:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      # Playwright 的 Firefox 构建可被 web-ext 用作临时 add-on 宿主
+      - run: npx playwright install --with-deps firefox
+      - run: npm run build:firefox
+      - run: npm run test:firefox-smoke
 
   action-contract:
     runs-on: ubuntu-latest
@@ -204,7 +221,7 @@ jobs:
           echo "safety semantics verified"
 
   ci:
-    needs: [lint, typecheck, test, action-contract]
+    needs: [lint, typecheck, test, firefox-smoke, action-contract]
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -214,9 +231,11 @@ jobs:
           LINT_RESULT: ${{ needs.lint.result }}
           TYPE_CHECK_RESULT: ${{ needs.typecheck.result }}
           TEST_RESULT: ${{ needs.test.result }}
+          FIREFOX_SMOKE_RESULT: ${{ needs.firefox-smoke.result }}
           CONTRACT_RESULT: ${{ needs.action-contract.result }}
         run: |
           test "$LINT_RESULT" = success && \
           test "$TYPE_CHECK_RESULT" = success && \
           test "$TEST_RESULT" = success && \
+          test "$FIREFOX_SMOKE_RESULT" = success && \
           test "$CONTRACT_RESULT" = success
