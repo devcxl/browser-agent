@@ -86,6 +86,7 @@ export const RPC_METHOD_POLICIES: Record<string, RpcMethodPolicy> = {
   'notifications.create': { riskLevel: 'low' },
   'capability.detect': { riskLevel: 'low' },
   'content.execute': { riskLevel: 'medium' },
+  'asr.openaiClientSecret': { riskLevel: 'medium' },
   'tabs.captureScreenshot': { riskLevel: 'high' },
   'page.viewMarkdown': { riskLevel: 'low' },
 
