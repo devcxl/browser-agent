@@ -27,7 +27,7 @@
 - 🔒 **Safety Guardrails** — Sensitive operations require user confirmation to prevent accidents
 - 🎯 **Cross-Browser** — Supports both Chrome (MV3) and Firefox
 - 🧩 **Extensible Tool System** — Phased registration with Expert Mode support
-- 🎤 **Voice Input** — Voice interaction support (in development)
+- 🎤 **Voice Input** — Transcribes through an OpenAI-compatible `/audio/transcriptions` model configured on a provider (optional; hidden when not configured)
 
 ## Quick Start
 
@@ -59,14 +59,14 @@ npm run typecheck
 
 ## Tech Stack
 
-| Category | Technology |
-|----------|-----------|
+| Category  | Technology                                                |
+| --------- | --------------------------------------------------------- |
 | Framework | [WXT](https://wxt.dev) — Next-gen Web Extension Framework |
-| UI | React 19 + TypeScript |
-| Styling | TailwindCSS v4 |
-| Build | Vite |
-| Testing | Vitest + Playwright + Testing Library |
-| Lint | ESLint + Prettier |
+| UI        | React 19 + TypeScript                                     |
+| Styling   | TailwindCSS v4                                            |
+| Build     | Vite                                                      |
+| Testing   | Vitest + Playwright + Testing Library                     |
+| Lint      | ESLint + Prettier                                         |
 
 ## Project Structure
 
@@ -91,7 +91,7 @@ src/
 │   ├── cookies/     # Cookie operations
 │   ├── downloads/   # Download management
 │   ├── history/     # History
-│   ├── sessions/    # Session snapshots
+│   ├── sessions/    # Recently closed tabs/windows
 │   ├── windows/     # Window management
 │   ├── tabgroups/   # Tab groups
 │   ├── page/        # Page content reading
@@ -102,10 +102,10 @@ src/
 
 ## Build Outputs
 
-| Browser | Manifest | Output |
-|---------|----------|--------|
-| Chrome | MV3 | `dist/chrome-mv3/` |
-| Firefox | MV3 | `dist/firefox-mv3/` |
+| Browser | Manifest | Output              |
+| ------- | -------- | ------------------- |
+| Chrome  | MV3      | `dist/chrome-mv3/`  |
+| Firefox | MV3      | `dist/firefox-mv3/` |
 
 To test the latest Firefox build locally, run `npm run build:firefox`, then use
 `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** and select
@@ -122,9 +122,9 @@ npm run pre-release
 
 ## Capabilities
 
-**Default:** tabs, windows, tabGroups, bookmarks, history, downloads, sessions, page content, cookies, storage, clipboard, notifications, contextMenus, sidePanel (Chrome), alarms
+**Default:** tabs, windows, tabGroups, bookmarks, history, downloads, cookies, sessions (recently closed), page content, storage, clipboard, notifications, system time, skills
 
-**Expert Mode (manual enable):** proxy, privacy, management, debugger, webRequest, declarativeNetRequest, nativeMessaging, identity
+**Expert Mode (manual enable):** proxy, privacy, management, declarativeNetRequest (Chrome), debugger (Chrome)
 
 ## Development Guide
 

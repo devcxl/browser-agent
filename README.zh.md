@@ -27,7 +27,7 @@
 - 🔒 **Guardrail 安全机制** — 敏感操作需用户确认，防止误操作
 - 🎯 **双浏览器支持** — Chrome (MV3) + Firefox 同时支持
 - 🧩 **可扩展工具系统** — 分阶段注册，支持 Expert Mode
-- 🎤 **语音输入** — 支持语音交互（开发中）
+- 🎤 **语音输入** — 通过 Provider 配置的 OpenAI 兼容 `/audio/transcriptions` 模型转写（可选，未配置时隐藏麦克风）
 
 ## 快速开始
 
@@ -59,14 +59,14 @@ npm run typecheck
 
 ## 技术栈
 
-| 类别 | 技术 |
-|------|------|
+| 类别 | 技术                                                      |
+| ---- | --------------------------------------------------------- |
 | 框架 | [WXT](https://wxt.dev) — Next-gen Web Extension Framework |
-| UI | React 19 + TypeScript |
-| 样式 | TailwindCSS v4 |
-| 构建 | Vite |
-| 测试 | Vitest + Playwright + Testing Library |
-| Lint | ESLint + Prettier |
+| UI   | React 19 + TypeScript                                     |
+| 样式 | TailwindCSS v4                                            |
+| 构建 | Vite                                                      |
+| 测试 | Vitest + Playwright + Testing Library                     |
+| Lint | ESLint + Prettier                                         |
 
 ## 项目结构
 
@@ -91,7 +91,7 @@ src/
 │   ├── cookies/     # Cookie 操作
 │   ├── downloads/   # 下载管理
 │   ├── history/     # 历史记录
-│   ├── sessions/    # 会话快照
+│   ├── sessions/    # 最近关闭的标签页/窗口（浏览器原生恢复）
 │   ├── windows/     # 窗口管理
 │   ├── tabgroups/   # 标签组
 │   ├── page/        # 页面内容读取
@@ -102,10 +102,10 @@ src/
 
 ## 构建产物
 
-| 浏览器 | Manifest | 输出目录 |
-|--------|----------|----------|
-| Chrome | MV3 | `dist/chrome-mv3/` |
-| Firefox | MV3 | `dist/firefox-mv3/` |
+| 浏览器  | Manifest | 输出目录            |
+| ------- | -------- | ------------------- |
+| Chrome  | MV3      | `dist/chrome-mv3/`  |
+| Firefox | MV3      | `dist/firefox-mv3/` |
 
 要在 Firefox 本地测试最新构建，先运行 `npm run build:firefox`，再打开
 `about:debugging#/runtime/this-firefox`，点击「临时载入附加组件」，选择
@@ -122,9 +122,9 @@ npm run pre-release
 
 ## 能力覆盖
 
-**默认能力：** tabs, windows, tabGroups, bookmarks, history, downloads, sessions, page content, cookies, storage, clipboard, notifications, contextMenus, sidePanel (Chrome), alarms
+**默认能力：** tabs, windows, tabGroups, bookmarks, history, downloads, cookies, sessions（最近关闭）、page content、storage、clipboard、notifications、系统时间、skills
 
-**Expert Mode（手动开启）：** proxy, privacy, management, debugger, webRequest, declarativeNetRequest, nativeMessaging, identity
+**Expert Mode（手动开启）：** proxy, privacy, management, declarativeNetRequest（Chrome）、debugger（Chrome）
 
 ## 开发指南
 

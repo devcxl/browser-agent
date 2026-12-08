@@ -4,7 +4,7 @@ export interface Tab {
   id?: number;
   index: number;
   windowId: number;
-  groupId: number;        // -1 表示未分组（chrome.tabGroups.TAB_GROUP_ID_NONE）
+  groupId: number; // -1 表示未分组（chrome.tabGroups.TAB_GROUP_ID_NONE）
   openerTabId?: number;
   title?: string;
   url?: string;
@@ -42,8 +42,7 @@ export interface Window {
 // ==================== TabGroup ====================
 
 export type TabGroupColor =
-  | 'grey' | 'blue' | 'red' | 'yellow'
-  | 'green' | 'pink' | 'purple' | 'cyan' | 'orange';
+  'grey' | 'blue' | 'red' | 'yellow' | 'green' | 'pink' | 'purple' | 'cyan' | 'orange';
 
 export interface TabGroup {
   id: number;
@@ -125,7 +124,7 @@ export interface BrowserEnv {
 
 // ==================== Capabilities ====================
 
-/** 浏览器能力检测结果，覆盖 17 个能力域 */
+/** 浏览器能力检测结果，覆盖 21 个能力域 */
 export interface Capabilities {
   // 基础
   tabs: boolean;
