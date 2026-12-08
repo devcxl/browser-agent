@@ -16,6 +16,8 @@ interface Deps {
   duplicateGuard: DuplicateCallGuard;
   /** 工具结果需要敏感数据授权时调用；返回 true 表示已授权，可重新过滤 */
   onSensitiveResult?: (sensitivity: SensitivityLevel) => Promise<boolean>;
+  /** 运行起点绑定的标签页；工具缺省 tabId 时注入 */
+  getBoundTabId?: () => number | undefined;
 }
 
 /** 把 ToolDefinition 转成 AI SDK 工具，并负责 guardrail → preflight → execute → 过滤/截断。 */
@@ -54,18 +56,19 @@ export class ToolExecutor {
     tool: ToolDefinition,
     params: Record<string, unknown>,
   ): Promise<ToolResult> {
+    const effectiveParams = this.applyBoundTab(tool, params);
     const context = this.deps.getGuardrailContext();
-    const check = await this.deps.guardrail.check(tool.name, params, context);
+    const check = await this.deps.guardrail.check(tool.name, effectiveParams, context);
 
     if (!check.allowed) {
       return { success: false, error: check.reason };
     }
 
     if (check.requiresPreflight && tool.preflight) {
-      await tool.preflight(params);
+      await tool.preflight(effectiveParams);
     }
 
-    const result = await tool.execute(params);
+    const result = await tool.execute(effectiveParams);
     let filtered = this.deps.guardrail.filterResultForRemote(tool, result, context);
 
     // 远程 Provider 下敏感结果需要授权：先触发一次授权流程，批准后用新上下文重试。
@@ -83,5 +86,18 @@ export class ToolExecutor {
 
     const sensitivity = computeResultSensitivity(tool.resultSensitivity, result);
     return truncateToolResult({ ...filtered, sensitivity });
+  }
+
+  /** 页面工具未显式传 tabId 时，落到运行起点绑定的标签页。 */
+  private applyBoundTab(
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ): Record<string, unknown> {
+    if (params.tabId !== undefined) return params;
+    const boundTabId = this.deps.getBoundTabId?.();
+    if (boundTabId === undefined) return params;
+    const properties = tool.schema?.properties ?? {};
+    if (!Object.prototype.hasOwnProperty.call(properties, 'tabId')) return params;
+    return { ...params, tabId: boundTabId };
   }
 }

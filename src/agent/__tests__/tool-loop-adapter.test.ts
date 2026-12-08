@@ -2592,6 +2592,68 @@ describe('ToolLoopAdapter 工具执行与结果截断', () => {
     providerConfig = createMockProviderConfig();
   });
 
+  it('页面工具缺省 tabId 时使用运行起点绑定，显式 tabId 优先', async () => {
+    const pageTool: ToolDefinition = {
+      ...createMockTool('page_read_content'),
+      category: 'page',
+      riskLevel: 'high',
+      confirmationRequired: true,
+      schema: { type: 'object', properties: { tabId: { type: 'number' } } },
+    };
+    const plainTool = createMockTool('tabs_query');
+    const registry = createMockToolRegistry([pageTool, plainTool]);
+    const boundAdapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await boundAdapter.run({
+      ...basicInput,
+      browserContext: {
+        ...basicInput.browserContext,
+        activeTab: { id: 42, title: 'T', url: 'https://t.test', windowId: 1 },
+      },
+    });
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: Record<string, unknown>, options: unknown) => Promise<ToolResult> }
+    >;
+
+    await tools['page_read_content']!.execute({}, {});
+    expect(pageTool.execute).toHaveBeenCalledWith({ tabId: 42 });
+
+    await tools['page_read_content']!.execute({ tabId: 7 }, {});
+    expect(pageTool.execute).toHaveBeenLastCalledWith({ tabId: 7 });
+
+    // 没有 tabId 参数的工具不注入绑定标签页
+    await tools['tabs_query']!.execute({}, {});
+    expect(plainTool.execute).toHaveBeenCalledWith({});
+  });
+
+  it('没有绑定标签页时不注入 tabId', async () => {
+    const pageTool: ToolDefinition = {
+      ...createMockTool('page_read_content'),
+      schema: { type: 'object', properties: { tabId: { type: 'number' } } },
+    };
+    const registry = createMockToolRegistry([pageTool]);
+    const noBoundAdapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await noBoundAdapter.run(basicInput);
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: Record<string, unknown>, options: unknown) => Promise<ToolResult> }
+    >;
+    await tools['page_read_content']!.execute({}, {});
+    expect(pageTool.execute).toHaveBeenCalledWith({});
+  });
+
   it('tools getter 通过 execute 代理调用 guardrail→preflight→execute→filter→截断', async () => {
     const tool = createMockTool('tabs_query', {
       success: true,

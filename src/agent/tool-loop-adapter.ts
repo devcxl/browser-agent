@@ -75,9 +75,10 @@ export class ToolLoopAdapter implements IAgentRuntime {
   /** 重复调用软拦截状态：第 3 次相同调用起注入提示而非执行工具；每次 run 前重置 */
   private duplicateGuard = new DuplicateCallGuard();
   private onRequestApproval?: OnRequestApproval;
-  /** 本次运行的会话与数据授权回调 */
+  /** 本次运行的会话、数据授权回调与绑定的标签页 */
   private currentConversationId = '';
   private dataGrantCallback?: OnRequestDataGrant;
+  private boundTabId?: number;
   /** 缓存的 LanguageModel；provider 或模型变化时由调用方重建 adapter */
   private _model: Promise<LanguageModelV4> | null = null;
   private readonly modelConfig: ProviderModelConfig | undefined;
@@ -109,6 +110,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       guardrail,
       getGuardrailContext: () => this.guardrailContext,
       duplicateGuard: this.duplicateGuard,
+      getBoundTabId: () => this.boundTabId,
       onSensitiveResult: async (sensitivity) => {
         try {
           await this.ensureDataEgressAllowed(sensitivity, 'tool');
@@ -171,6 +173,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.abortController = new AbortController();
     this.currentConversationId = input.conversationId;
     this.dataGrantCallback = input.callbacks?.onRequestDataGrant;
+    this.boundTabId = input.browserContext.activeTab?.id;
     this.circuitBreaker.reset();
     this.duplicateGuard.reset();
     this.toolSelector.reset();

@@ -127,6 +127,16 @@ export function initBackground(): {
   // ── Notifications ───────────────────────────────────
   router.register('notifications.create', (p) => adapter.notifications.create(p as any));
 
+  // ── 运行起点上下文快照 ────────────────────────────
+  router.register('browser.getState', async () => {
+    const [tabs, windows, tabGroups] = await Promise.all([
+      adapter.tabs.query({}),
+      adapter.windows.getAll(),
+      adapter.tabGroups.query({}),
+    ]);
+    return { windows, tabs, tabGroups, capturedAt: Date.now() };
+  });
+
   // ── Capability & Content ────────────────────────────
   router.register('capability.detect', async () => capabilityDetector.detect());
   router.register('content.execute', async (p) => {

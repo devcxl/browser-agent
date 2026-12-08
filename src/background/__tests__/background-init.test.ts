@@ -190,6 +190,22 @@ describe('Background initialization', () => {
     destroy();
   });
 
+  it('browser.getState 返回低敏快照', async () => {
+    const { router, destroy } = initBackground();
+    const response = await router.handle({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'browser.getState',
+    });
+    expect(response.result).toMatchObject({
+      windows: [],
+      tabs: [],
+      tabGroups: [],
+      capturedAt: expect.any(Number),
+    });
+    destroy();
+  });
+
   it('should handle notifications.create RPC method', async () => {
     const { router, destroy } = initBackground();
 
