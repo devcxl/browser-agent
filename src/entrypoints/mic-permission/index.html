@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Microphone Permission</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #f6f6f7;
+        color: #1f2328;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #1f2328;
+          color: #f0f2f5;
+        }
+        .card {
+          background: #2b3038 !important;
+          border-color: #3a4049 !important;
+        }
+        .hint {
+          color: #a8b0ba !important;
+        }
+        button {
+          background: #3a4049 !important;
+          color: #f0f2f5 !important;
+          border-color: #4a515b !important;
+        }
+      }
+      .card {
+        width: min(440px, calc(100vw - 48px));
+        background: #ffffff;
+        border: 1px solid #e4e6eb;
+        border-radius: 16px;
+        padding: 28px;
+        box-shadow: 0 12px 32px rgb(0 0 0 / 8%);
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 20px;
+      }
+      p {
+        margin: 0 0 16px;
+        line-height: 1.6;
+        font-size: 14px;
+      }
+      .hint {
+        color: #656d76;
+        font-size: 13px;
+      }
+      .status {
+        margin: 16px 0;
+        padding: 12px 14px;
+        border-radius: 10px;
+        font-size: 14px;
+        background: #f2f4f7;
+      }
+      .status[data-state='granted'] {
+        background: #e7f6ec;
+        color: #116329;
+      }
+      .status[data-state='denied'],
+      .status[data-state='error'] {
+        background: #fdeceb;
+        color: #a40e26;
+      }
+      button {
+        border: 1px solid #d0d7de;
+        background: #ffffff;
+        color: #1f2328;
+        border-radius: 8px;
+        padding: 8px 14px;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      button:hover {
+        filter: brightness(0.95);
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1 id="title">Microphone permission</h1>
+      <p id="description"></p>
+      <div id="status" class="status" data-state="pending">…</div>
+      <div class="actions">
+        <button id="retry" type="button">Retry</button>
+        <button id="close" type="button">Close</button>
+      </div>
+      <p id="hint" class="hint"></p>
+    </main>
+    <script src="./index.ts" type="module"></script>
+  </body>
+</html>

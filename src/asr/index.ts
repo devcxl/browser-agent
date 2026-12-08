@@ -3,6 +3,23 @@ import { OpenAiCompatibleFileAdapter } from './adapters/openai-compatible-file';
 import type { AsrAdapter } from './types';
 
 export { OpenAiCompatibleFileAdapter } from './adapters/openai-compatible-file';
+export {
+  BrowserSpeechAdapter,
+  BrowserSpeechError,
+  mapBrowserSpeechError,
+} from './adapters/browser-native';
+export type {
+  BrowserSpeechAdapterOptions,
+  BrowserSpeechAvailability,
+  BrowserSpeechErrorCode,
+  BrowserSpeechRecognition,
+  BrowserSpeechRecognitionConstructor,
+  BrowserSpeechResultEvent,
+  BrowserSpeechSession,
+  BrowserSpeechSessionHandlers,
+} from './adapters/browser-native';
+export { planVoiceInput } from './engine-selection';
+export type { ResolveVoiceInputOptions, VoiceInputPlan } from './engine-selection';
 export type {
   AsrAdapter,
   AsrAdapterFactory,

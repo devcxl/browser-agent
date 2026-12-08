@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { cn } from '../utils';
 import type { ProviderConfig, ReasoningEffort } from '@/shared/types';
 import { useVoiceInput } from '../hooks/useVoiceInput';
+import { openMicPermissionPage } from '@/shared/mic-permission';
 import { useI18n } from '../i18n/useI18n';
 import { AnimatePresence, motion } from 'motion/react';
 import { heightCollapse } from '../motion';
@@ -88,6 +89,7 @@ export function MessageInput({
   const {
     voiceState,
     errorMessage,
+    micPermissionRequired,
     voiceAvailable,
     transcriptionProvider,
     startRecording,
@@ -303,11 +305,21 @@ export function MessageInput({
           className="mb-1.5 flex items-center gap-1.5 rounded-md bg-danger/10 px-2 py-1 text-xs text-danger overflow-hidden"
         >
           <span className="truncate">{errorMessage}</span>
+          {micPermissionRequired && (
+            <button
+              type="button"
+              data-testid="voice-permission-guide"
+              onClick={() => void openMicPermissionPage()}
+              className="ml-auto shrink-0 rounded px-1 underline hover:text-ink"
+            >
+              {t('chat.input.voicePermissionGuide')}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => clearError()}
             aria-label={t('common.close')}
-            className="ml-auto shrink-0 rounded px-1 hover:text-ink"
+            className={cn('shrink-0 rounded px-1 hover:text-ink', !micPermissionRequired && 'ml-auto')}
           >
             ×
           </button>

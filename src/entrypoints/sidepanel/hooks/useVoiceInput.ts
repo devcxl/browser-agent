@@ -22,6 +22,8 @@ export interface UseVoiceInputOptions {
 export interface UseVoiceInputReturn {
   voiceState: VoiceState;
   errorMessage: string | null;
+  /** 最近一次失败是否由麦克风权限被拒引起（用于展示权限引导入口）。 */
+  micPermissionRequired?: boolean;
   voiceAvailable: boolean;
   transcriptionProvider: VoiceTranscriptionProvider | null;
   startRecording: () => Promise<void>;
@@ -81,6 +83,7 @@ export function useVoiceInput({
 }: UseVoiceInputOptions): UseVoiceInputReturn {
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [micPermissionRequired, setMicPermissionRequired] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -159,6 +162,7 @@ export function useVoiceInput({
     transcribeAbortRef.current = null;
     releaseStream(streamRef, recorderRef, chunksRef);
     setErrorMessage(null);
+    setMicPermissionRequired(false);
 
     const provider = selectProvider(providers, preferredProviderId);
     if (!provider) {
@@ -213,6 +217,7 @@ export function useVoiceInput({
       releaseStream(streamRef, recorderRef, chunksRef);
       const error = err as DOMException;
       if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
+        setMicPermissionRequired(true);
         setErrorMessage(
           t?.('voice.micDenied') ?? '麦克风权限被拒绝，请在浏览器设置中允许访问麦克风',
         );
@@ -278,6 +283,7 @@ export function useVoiceInput({
 
   const clearError = useCallback(() => {
     setErrorMessage(null);
+    setMicPermissionRequired(false);
     setVoiceStateSync('idle');
   }, [setVoiceStateSync]);
 
@@ -307,6 +313,7 @@ export function useVoiceInput({
   return {
     voiceState,
     errorMessage,
+    micPermissionRequired,
     voiceAvailable,
     transcriptionProvider,
     startRecording,
