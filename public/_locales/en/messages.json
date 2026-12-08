@@ -964,5 +964,224 @@
   },
   "chat_input_voicePermissionGuide": {
     "message": "Grant microphone"
+  },
+  "settings_tabs_asr": {
+    "message": "Speech"
+  },
+  "asr_title": {
+    "message": "Speech recognition"
+  },
+  "asr_description": {
+    "message": "Choose the default recognizer. Browser recognition stays on-device when possible; manual providers keep their own keys."
+  },
+  "asr_defaultEngine": {
+    "message": "Default recognizer"
+  },
+  "asr_engine_browser": {
+    "message": "Browser recognition (local first)"
+  },
+  "asr_engine_provider": {
+    "message": "Manual ASR provider"
+  },
+  "asr_browserStatus": {
+    "message": "Browser status"
+  },
+  "asr_browserChecking": {
+    "message": "Checking…"
+  },
+  "asr_browserAvailable": {
+    "message": "available (on-device language pack ready)"
+  },
+  "asr_browserDownloadable": {
+    "message": "language pack needs installation"
+  },
+  "asr_browserDownloading": {
+    "message": "language pack downloading"
+  },
+  "asr_browserUnavailable": {
+    "message": "local recognition unavailable"
+  },
+  "asr_browserUnsupported": {
+    "message": "not supported in this browser"
+  },
+  "asr_browserLocalHint": {
+    "message": "Local-only recognition is the default. Online browser recognition is used only after you explicitly allow it."
+  },
+  "asr_installLanguage": {
+    "message": "Install language pack"
+  },
+  "asr_installing": {
+    "message": "Installing…"
+  },
+  "asr_refresh": {
+    "message": "Check again"
+  },
+  "asr_onlineConsent": {
+    "message": "I understand that online browser recognition may send audio to the browser vendor, and allow it as an explicit fallback."
+  },
+  "asr_providers": {
+    "message": "ASR providers"
+  },
+  "asr_providersHint": {
+    "message": "Keys are stored locally and are never exported in snapshots. Doubao/Qwen require a self-hosted WebSocket bridge that sees plaintext audio."
+  },
+  "asr_addProvider": {
+    "message": "Add provider"
+  },
+  "asr_providerEmpty": {
+    "message": "No manual providers configured."
+  },
+  "asr_keyConfigured": {
+    "message": "key configured"
+  },
+  "asr_test": {
+    "message": "Test"
+  },
+  "asr_edit": {
+    "message": "Edit"
+  },
+  "asr_remove": {
+    "message": "Remove"
+  },
+  "asr_bridgeWarning": {
+    "message": "Requires a self-hosted bridge; the bridge sees plaintext audio."
+  },
+  "asr_configValid": {
+    "message": "Configuration looks complete."
+  },
+  "asr_configMissing": {
+    "message": "Missing or invalid"
+  },
+  "asr_editProvider": {
+    "message": "Edit ASR provider"
+  },
+  "asr_newProvider": {
+    "message": "New ASR provider"
+  },
+  "asr_field_name": {
+    "message": "Name"
+  },
+  "asr_field_type": {
+    "message": "Type"
+  },
+  "asr_field_endpoint": {
+    "message": "Endpoint (base incl. /v1)"
+  },
+  "asr_field_model": {
+    "message": "Model"
+  },
+  "asr_field_apiKey": {
+    "message": "API key"
+  },
+  "asr_field_bridgeUrl": {
+    "message": "Bridge WebSocket URL"
+  },
+  "asr_field_language": {
+    "message": "Language (optional, e.g. zh-CN)"
+  },
+  "asr_keyKeepPlaceholder": {
+    "message": "Key configured — leave blank to keep"
+  },
+  "asr_save": {
+    "message": "Save"
+  },
+  "asr_footerHint": {
+    "message": "Browser recognition needs Chrome 139+ / Firefox 160+ and may need a language pack. No raw audio is saved by default."
+  },
+  "asr_types_openaiCompatible": {
+    "message": "OpenAI-compatible file transcription"
+  },
+  "asr_types_deepseek": {
+    "message": "DeepSeek file transcription"
+  },
+  "asr_types_openaiRealtime": {
+    "message": "OpenAI Realtime (WebRTC)"
+  },
+  "asr_types_doubaoRealtime": {
+    "message": "Doubao Realtime (bridge)"
+  },
+  "asr_types_qwenRealtime": {
+    "message": "Qwen Realtime (bridge)"
+  },
+  "asr_issue_name": {
+    "message": "name"
+  },
+  "asr_issue_endpoint": {
+    "message": "endpoint"
+  },
+  "asr_issue_model": {
+    "message": "model"
+  },
+  "asr_issue_apiKey": {
+    "message": "API key"
+  },
+  "asr_issue_bridgeUrl": {
+    "message": "bridge WebSocket URL"
+  },
+  "asr_errors_notAllowed": {
+    "message": "Microphone permission was denied."
+  },
+  "asr_errors_serviceNotAllowed": {
+    "message": "Speech recognition is disabled or unavailable."
+  },
+  "asr_errors_network": {
+    "message": "Speech recognition network error."
+  },
+  "asr_errors_noSpeech": {
+    "message": "No speech detected."
+  },
+  "asr_errors_audioCapture": {
+    "message": "Microphone capture failed."
+  },
+  "asr_errors_languageNotSupported": {
+    "message": "The requested language is not supported."
+  },
+  "asr_errors_languagePackRequired": {
+    "message": "The on-device language pack needs to be installed."
+  },
+  "asr_errors_canceled": {
+    "message": "Speech recognition was canceled."
+  },
+  "asr_errors_unsupported": {
+    "message": "Speech recognition is not supported in this environment."
+  },
+  "asr_errors_missingKey": {
+    "message": "API key is missing."
+  },
+  "asr_errors_audioTooLarge": {
+    "message": "Audio exceeds the size limit."
+  },
+  "asr_errors_audioTooLong": {
+    "message": "Audio exceeds the duration limit."
+  },
+  "asr_errors_format": {
+    "message": "Audio format is not supported."
+  },
+  "asr_errors_uploadTimeout": {
+    "message": "Audio upload timed out."
+  },
+  "asr_errors_rateLimit": {
+    "message": "Rate limit exceeded; try again later."
+  },
+  "asr_errors_unavailable": {
+    "message": "The ASR service is temporarily unavailable."
+  },
+  "asr_errors_invalidResponse": {
+    "message": "The ASR service returned an invalid response."
+  },
+  "asr_errors_missingBridge": {
+    "message": "Configure a self-hosted bridge URL first."
+  },
+  "asr_errors_invalidBridge": {
+    "message": "The bridge URL must be a valid ws:// or wss:// URL."
+  },
+  "asr_errors_connectionFailed": {
+    "message": "Could not connect to the speech service."
+  },
+  "asr_errors_unauthorized": {
+    "message": "The API key is invalid or unauthorized."
+  },
+  "asr_errors_unknown": {
+    "message": "Speech recognition failed."
   }
 }

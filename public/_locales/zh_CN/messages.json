@@ -964,5 +964,224 @@
   },
   "chat_input_voicePermissionGuide": {
     "message": "去授权麦克风"
+  },
+  "settings_tabs_asr": {
+    "message": "语音识别"
+  },
+  "asr_title": {
+    "message": "语音识别"
+  },
+  "asr_description": {
+    "message": "选择默认识别器。浏览器识别优先在本机完成；手动 Provider 使用各自的密钥。"
+  },
+  "asr_defaultEngine": {
+    "message": "默认识别器"
+  },
+  "asr_engine_browser": {
+    "message": "浏览器识别（本机优先）"
+  },
+  "asr_engine_provider": {
+    "message": "手动 ASR Provider"
+  },
+  "asr_browserStatus": {
+    "message": "浏览器状态"
+  },
+  "asr_browserChecking": {
+    "message": "检测中…"
+  },
+  "asr_browserAvailable": {
+    "message": "可用（本机语言包就绪）"
+  },
+  "asr_browserDownloadable": {
+    "message": "需要安装语言包"
+  },
+  "asr_browserDownloading": {
+    "message": "语言包下载中"
+  },
+  "asr_browserUnavailable": {
+    "message": "本机识别不可用"
+  },
+  "asr_browserUnsupported": {
+    "message": "当前浏览器不支持"
+  },
+  "asr_browserLocalHint": {
+    "message": "默认只在本机识别；只有你明确允许后才会使用浏览器在线识别。"
+  },
+  "asr_installLanguage": {
+    "message": "安装语言包"
+  },
+  "asr_installing": {
+    "message": "安装中…"
+  },
+  "asr_refresh": {
+    "message": "重新检测"
+  },
+  "asr_onlineConsent": {
+    "message": "我了解浏览器在线识别可能把音频发送给浏览器厂商，并允许在需要时显式降级使用。"
+  },
+  "asr_providers": {
+    "message": "ASR Provider"
+  },
+  "asr_providersHint": {
+    "message": "密钥仅存储在本机，不会进入全量快照。豆包/Qwen 需要自托管 WebSocket 桥接，桥接会看到明文音频。"
+  },
+  "asr_addProvider": {
+    "message": "添加 Provider"
+  },
+  "asr_providerEmpty": {
+    "message": "尚未配置手动 Provider。"
+  },
+  "asr_keyConfigured": {
+    "message": "已配置密钥"
+  },
+  "asr_test": {
+    "message": "检测"
+  },
+  "asr_edit": {
+    "message": "编辑"
+  },
+  "asr_remove": {
+    "message": "删除"
+  },
+  "asr_bridgeWarning": {
+    "message": "需要自托管桥接；桥接会看到明文音频。"
+  },
+  "asr_configValid": {
+    "message": "配置完整。"
+  },
+  "asr_configMissing": {
+    "message": "缺失或非法"
+  },
+  "asr_editProvider": {
+    "message": "编辑 ASR Provider"
+  },
+  "asr_newProvider": {
+    "message": "新增 ASR Provider"
+  },
+  "asr_field_name": {
+    "message": "名称"
+  },
+  "asr_field_type": {
+    "message": "类型"
+  },
+  "asr_field_endpoint": {
+    "message": "Endpoint（含 /v1 的 base）"
+  },
+  "asr_field_model": {
+    "message": "模型"
+  },
+  "asr_field_apiKey": {
+    "message": "API Key"
+  },
+  "asr_field_bridgeUrl": {
+    "message": "桥接 WebSocket 地址"
+  },
+  "asr_field_language": {
+    "message": "语言（可选，如 zh-CN）"
+  },
+  "asr_keyKeepPlaceholder": {
+    "message": "已配置密钥，留空保持不变"
+  },
+  "asr_save": {
+    "message": "保存"
+  },
+  "asr_footerHint": {
+    "message": "浏览器识别需要 Chrome 139+ / Firefox 160+，可能需要安装语言包；默认不保存原始音频。"
+  },
+  "asr_types_openaiCompatible": {
+    "message": "OpenAI-compatible 文件转写"
+  },
+  "asr_types_deepseek": {
+    "message": "DeepSeek 文件转写"
+  },
+  "asr_types_openaiRealtime": {
+    "message": "OpenAI Realtime（WebRTC）"
+  },
+  "asr_types_doubaoRealtime": {
+    "message": "豆包实时（桥接）"
+  },
+  "asr_types_qwenRealtime": {
+    "message": "Qwen 实时（桥接）"
+  },
+  "asr_issue_name": {
+    "message": "名称"
+  },
+  "asr_issue_endpoint": {
+    "message": "endpoint"
+  },
+  "asr_issue_model": {
+    "message": "模型"
+  },
+  "asr_issue_apiKey": {
+    "message": "API Key"
+  },
+  "asr_issue_bridgeUrl": {
+    "message": "桥接 WebSocket 地址"
+  },
+  "asr_errors_notAllowed": {
+    "message": "麦克风权限被拒绝。"
+  },
+  "asr_errors_serviceNotAllowed": {
+    "message": "语音识别被禁用或不可用。"
+  },
+  "asr_errors_network": {
+    "message": "语音识别网络错误。"
+  },
+  "asr_errors_noSpeech": {
+    "message": "没有检测到语音。"
+  },
+  "asr_errors_audioCapture": {
+    "message": "麦克风采集失败。"
+  },
+  "asr_errors_languageNotSupported": {
+    "message": "不支持所选语言。"
+  },
+  "asr_errors_languagePackRequired": {
+    "message": "需要先安装本机语言包。"
+  },
+  "asr_errors_canceled": {
+    "message": "语音识别已取消。"
+  },
+  "asr_errors_unsupported": {
+    "message": "当前环境不支持语音识别。"
+  },
+  "asr_errors_missingKey": {
+    "message": "缺少 API Key。"
+  },
+  "asr_errors_audioTooLarge": {
+    "message": "音频超过大小限制。"
+  },
+  "asr_errors_audioTooLong": {
+    "message": "音频超过时长限制。"
+  },
+  "asr_errors_format": {
+    "message": "音频格式不受支持。"
+  },
+  "asr_errors_uploadTimeout": {
+    "message": "音频上传超时。"
+  },
+  "asr_errors_rateLimit": {
+    "message": "请求过于频繁，请稍后重试。"
+  },
+  "asr_errors_unavailable": {
+    "message": "ASR 服务暂时不可用。"
+  },
+  "asr_errors_invalidResponse": {
+    "message": "ASR 服务返回了无效响应。"
+  },
+  "asr_errors_missingBridge": {
+    "message": "请先配置自托管桥接地址。"
+  },
+  "asr_errors_invalidBridge": {
+    "message": "桥接地址必须是合法的 ws:// 或 wss://。"
+  },
+  "asr_errors_connectionFailed": {
+    "message": "无法连接语音服务。"
+  },
+  "asr_errors_unauthorized": {
+    "message": "API Key 无效或无权使用。"
+  },
+  "asr_errors_unknown": {
+    "message": "语音识别失败。"
   }
 }

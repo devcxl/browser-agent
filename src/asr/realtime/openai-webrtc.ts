@@ -68,10 +68,16 @@ export const connectOpenAiRealtime: RealtimeConnector = async ({
   const peer = factory();
   let closed = false;
   let channel: RTCDataChannel | null = null;
+  let openTimer: ReturnType<typeof setTimeout> | null = null;
+  let rejectOpenedRef: ((error: Error) => void) | null = null;
 
   const close = () => {
     if (closed) return;
     closed = true;
+    if (openTimer) {
+      clearTimeout(openTimer);
+      openTimer = null;
+    }
     try {
       channel?.close();
     } catch {
@@ -85,6 +91,11 @@ export const connectOpenAiRealtime: RealtimeConnector = async ({
   };
 
   const handleClose = () => {
+    if (!closed && rejectOpenedRef) {
+      (rejectOpenedRef as (error: Error) => void)(
+        new OpenAiRealtimeError('connection-failed', 'Realtime 连接已关闭'),
+      );
+    }
     close();
     onClose();
   };
@@ -127,23 +138,33 @@ export const connectOpenAiRealtime: RealtimeConnector = async ({
     };
 
     const opened = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      rejectOpenedRef = reject;
+      openTimer = setTimeout(() => {
+        openTimer = null;
         reject(new OpenAiRealtimeError('connection-failed', 'Realtime DataChannel 连接超时'));
       }, openTimeoutMs);
       dataChannel.onopen = () => {
-        clearTimeout(timer);
+        if (openTimer) {
+          clearTimeout(openTimer);
+          openTimer = null;
+        }
         resolve();
       };
       peer.onconnectionstatechange = () => {
         const state = peer.connectionState;
         if (state === 'failed' || state === 'closed') {
-          clearTimeout(timer);
+          if (openTimer) {
+            clearTimeout(openTimer);
+            openTimer = null;
+          }
           reject(new OpenAiRealtimeError('connection-failed', `Realtime 连接失败 (${state})`));
         } else if (state === 'disconnected' && !closed) {
           handleClose();
         }
       };
     });
+    // fetch 失败时 opened 可能永远不会被 await，提前挂处理器避免未处理拒绝
+    void opened.catch(() => {});
 
     const offer = await peer.createOffer();
     await peer.setLocalDescription(offer);

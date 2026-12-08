@@ -1,6 +1,6 @@
 # Privacy Policy for Browser Agent
 
-**Last updated: 2026-11-06**
+**Last updated: 2026-12-09**
 
 ## Overview
 
@@ -35,6 +35,15 @@ Tool results pass through local filters before they can reach a remote provider.
 - You must provide your own API key, which is stored **locally** in your browser's extension storage
 - The API key is only sent to the API endpoint you configure — never to the developer
 - You are responsible for reviewing the privacy policy of your chosen AI service provider
+
+## Voice and Speech Recognition
+
+Voice input is optional and off unless you start it. The extension does **not** save raw audio by default.
+
+- **Browser recognition** — the default path requests on-device recognition (`processLocally`) so audio stays on your device when the browser and language pack support it. If on-device recognition is unavailable, the extension asks you to explicitly choose: install the language pack, allow browser online recognition (audio may be sent to the browser vendor), use a configured ASR provider, or cancel. It never silently switches to an online recognizer.
+- **Configured ASR providers** — if you select a file or realtime provider, the recorded audio is sent to the endpoint you configured (DeepSeek, an OpenAI-compatible endpoint, or OpenAI Realtime) for transcription. OpenAI Realtime uses a short-lived client secret obtained in the background; your long-lived API key is not exposed to the page.
+- **Self-hosted bridges** — Doubao and Qwen realtime transcription require a WebSocket bridge that you host. The bridge receives plaintext audio and injects the provider credentials; the extension only connects to the bridge URL you configure.
+- **Storage** — ASR API keys are stored locally in the extension's browser storage, are not included in exported snapshots, and are never written to logs, tool results, or LLM context. Microphone permission belongs to the extension origin and can be revoked in the browser's site settings at any time.
 
 ## Optional Tool-Routing Service (Jev)
 

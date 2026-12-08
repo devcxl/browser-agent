@@ -13,6 +13,41 @@ const STREAMING_TYPES = new Set<AsrProviderType>([
   'qwen-realtime',
 ]);
 
+/** 配置完整性检查；返回缺失/非法字段，供设置页即时提示。 */
+export type AsrConfigIssue = 'name' | 'endpoint' | 'model' | 'apiKey' | 'bridgeUrl';
+
+function isWebSocketUrl(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'ws:' || url.protocol === 'wss:';
+  } catch {
+    return false;
+  }
+}
+
+export function validateAsrProvider(provider: AsrProviderConfig): AsrConfigIssue[] {
+  const issues: AsrConfigIssue[] = [];
+  if (!provider.name.trim()) issues.push('name');
+
+  if (provider.type === 'doubao-realtime' || provider.type === 'qwen-realtime') {
+    if (!isWebSocketUrl(provider.bridgeUrl)) issues.push('bridgeUrl');
+    return issues;
+  }
+  if (provider.type === 'deepseek') {
+    if (!provider.apiKey) issues.push('apiKey');
+    return issues;
+  }
+  if (provider.type === 'openai-realtime') {
+    if (!provider.apiKey) issues.push('apiKey');
+    return issues;
+  }
+  // OpenAI-compatible：endpoint 与 model 必填；本地服务可以不填 key
+  if (!provider.endpoint) issues.push('endpoint');
+  if (!provider.model) issues.push('model');
+  return issues;
+}
+
 export function asrProviderKind(type: AsrProviderType): 'file' | 'streaming' {
   return FILE_TYPES.has(type) ? 'file' : 'streaming';
 }
