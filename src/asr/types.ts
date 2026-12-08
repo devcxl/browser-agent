@@ -24,8 +24,12 @@ export interface AsrStreamingHandlers {
 }
 
 export interface AsrStreamingSession {
+  /** 追加单声道 PCM16 音频（WebSocket 流式 Provider）。 */
+  sendAudio?(audio: ArrayBuffer | Uint8Array): void;
   /** 客户端判断句尾后提交缓冲区（Manual turn detection 的流式 Provider）。 */
   commit?(): void;
+  /** 优雅结束并等待最终结果（WebSocket 流式 Provider）。 */
+  finish?(): void;
   cancel(): void;
 }
 
