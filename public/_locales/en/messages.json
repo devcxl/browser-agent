@@ -895,5 +895,38 @@
   },
   "data_revokeGrantsNone": {
     "message": "No sensitive-data grants found."
+  },
+  "data_webmcpTitle": {
+    "message": "WebMCP experimental"
+  },
+  "data_webmcpDesc": {
+    "message": "Consume read-only tools registered by the current page. Page-provided descriptions and results are untrusted; only sites you allow can be used."
+  },
+  "data_webmcpEnable": {
+    "message": "Enable WebMCP (Chrome 150+ experimental)"
+  },
+  "data_webmcpAllowedOrigins": {
+    "message": "Allowed sites"
+  },
+  "data_webmcpOriginPlaceholder": {
+    "message": "https://example.com"
+  },
+  "data_webmcpAdd": {
+    "message": "Add site"
+  },
+  "data_webmcpRemove": {
+    "message": "Remove"
+  },
+  "data_webmcpEmpty": {
+    "message": "No sites allowed yet."
+  },
+  "data_webmcpInvalidOrigin": {
+    "message": "Enter a valid http/https origin."
+  },
+  "data_webmcpDuplicate": {
+    "message": "This site is already allowed."
+  },
+  "data_webmcpHint": {
+    "message": "Only read-only tools are supported in v1. Page-provided descriptions, parameters and results are untrusted external data and never count as user approval."
   }
 }

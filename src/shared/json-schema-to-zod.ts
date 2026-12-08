@@ -10,6 +10,7 @@ interface JsonSchemaProperty {
   items?: JsonSchemaProperty;
   properties?: Record<string, JsonSchemaProperty>;
   required?: string[];
+  additionalProperties?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -34,6 +35,7 @@ function buildBaseSchema(prop: JsonSchemaProperty): z.ZodTypeAny {
     case 'boolean':
       return z.boolean();
     case 'object':
+      if (prop.additionalProperties === true) return z.record(z.string(), z.unknown());
       return convertObject(prop);
     case 'array':
       return convertArray(prop);

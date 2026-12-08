@@ -4,7 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Conversation } from '@/shared/types/conversation';
 
-const hoisted = vi.hoisted(() => ({ list: vi.fn(), update: vi.fn() }));
+const hoisted = vi.hoisted(() => ({
+  list: vi.fn(),
+  update: vi.fn(),
+  configGet: vi.fn(),
+  configSet: vi.fn(),
+}));
 
 vi.mock('@/shared/db/database', () => ({
   Database: { getInstance: vi.fn(() => ({})) },
@@ -18,6 +23,14 @@ vi.mock('@/conversation', () => ({
 vi.mock('@/shared/data-transfer', () => ({
   exportFullSnapshot: vi.fn(),
   importFullSnapshot: vi.fn(),
+}));
+vi.mock('@/shared/storage', () => ({
+  ConfigStore: {
+    getInstance: vi.fn(() => ({
+      get: hoisted.configGet,
+      set: hoisted.configSet,
+    })),
+  },
 }));
 
 import { DataSettingsSection } from '../components/settings/DataSettingsSection';
@@ -42,6 +55,10 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
   beforeEach(() => {
     hoisted.list.mockReset();
     hoisted.update.mockReset();
+    hoisted.configGet.mockReset();
+    hoisted.configSet.mockReset();
+    hoisted.configGet.mockResolvedValue({ enabled: false, allowedOrigins: [] });
+    hoisted.configSet.mockResolvedValue(undefined);
   });
 
   it('只清除有授权的会话并显示数量', async () => {
@@ -68,5 +85,91 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
 
     await waitFor(() => expect(screen.getByTestId('revoke-grants-result')).toBeDefined());
     expect(hoisted.update).not.toHaveBeenCalled();
+  });
+
+  it('开启 WebMCP 并持久化设置', async () => {
+    hoisted.list.mockResolvedValue([]);
+    render(<DataSettingsSection />);
+    const toggle = await screen.findByTestId('webmcp-enabled');
+    await userEvent.click(toggle);
+
+    await waitFor(() =>
+      expect(hoisted.configSet).toHaveBeenCalledWith('webmcpSettings', {
+        enabled: true,
+        allowedOrigins: [],
+      }),
+    );
+  });
+
+  it('添加站点时归一化为 origin', async () => {
+    hoisted.list.mockResolvedValue([]);
+    render(<DataSettingsSection />);
+
+    await userEvent.type(
+      await screen.findByTestId('webmcp-origin-input'),
+      'https://example.com/path',
+    );
+    await userEvent.click(screen.getByTestId('webmcp-origin-add'));
+
+    await waitFor(() =>
+      expect(hoisted.configSet).toHaveBeenCalledWith('webmcpSettings', {
+        enabled: false,
+        allowedOrigins: ['https://example.com'],
+      }),
+    );
+  });
+
+  it('重复添加已授权站点给出提示且不写入', async () => {
+    hoisted.list.mockResolvedValue([]);
+    hoisted.configGet.mockResolvedValue({
+      enabled: true,
+      allowedOrigins: ['https://example.com'],
+    });
+    render(<DataSettingsSection />);
+
+    await userEvent.type(
+      await screen.findByTestId('webmcp-origin-input'),
+      'https://example.com',
+    );
+    await userEvent.click(screen.getByTestId('webmcp-origin-add'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('webmcp-error').textContent).toContain('已授权'),
+    );
+    expect(hoisted.configSet).not.toHaveBeenCalled();
+  });
+
+  it('撤销站点授权', async () => {
+    hoisted.list.mockResolvedValue([]);
+    hoisted.configGet.mockResolvedValue({
+      enabled: true,
+      allowedOrigins: ['https://example.com'],
+    });
+    render(<DataSettingsSection />);
+
+    await userEvent.click(await screen.findByTestId('webmcp-remove-0'));
+
+    await waitFor(() =>
+      expect(hoisted.configSet).toHaveBeenCalledWith('webmcpSettings', {
+        enabled: true,
+        allowedOrigins: [],
+      }),
+    );
+  });
+
+  it('非法 origin 给出错误且不写入', async () => {
+    hoisted.list.mockResolvedValue([]);
+    render(<DataSettingsSection />);
+
+    await userEvent.type(await screen.findByTestId('webmcp-origin-input'), 'not-a-url');
+    await userEvent.click(screen.getByTestId('webmcp-origin-add'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('webmcp-error').textContent).toContain('http'),
+    );
+    expect(hoisted.configSet).not.toHaveBeenCalledWith(
+      'webmcpSettings',
+      expect.objectContaining({ allowedOrigins: ['not-a-url'] }),
+    );
   });
 });

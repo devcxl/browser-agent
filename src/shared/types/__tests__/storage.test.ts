@@ -26,6 +26,7 @@ describe('Storage types', () => {
         skillSubscriptions: [],
         jevSettings: { enabled: false, apiKey: '' },
         asrSettings: { defaultEngine: 'browser', providers: [] },
+        webmcpSettings: { enabled: false, allowedOrigins: [] },
         floatingButtonSettings: { enabled: true, position: null, blacklist: [] },
       };
       expect(schema.agentSettings.maxToolRounds).toBe(99);
@@ -115,6 +116,7 @@ describe('Storage types', () => {
           skillSubscriptions: [],
           jevSettings: { enabled: false, apiKey: '' },
           asrSettings: { defaultEngine: 'browser', providers: [] },
+          webmcpSettings: { enabled: false, allowedOrigins: [] },
           floatingButtonSettings: { enabled: true, position: null, blacklist: [] },
         }),
         patch: async () => {},

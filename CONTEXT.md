@@ -64,3 +64,11 @@ _Avoid_: silently sending audio to a different provider.
 **自托管 ASR 桥接**:
 A user-run WebSocket proxy for providers whose handshake requires headers the browser cannot set; the extension connects to the configured bridge and treats it as the destination.
 _Avoid_: assuming direct connectivity to header-authenticated realtime ASR.
+
+**WebMCP 页面工具**:
+A tool that the current page registers through `document.modelContext`; its descriptions, parameters and results are untrusted external data and never constitute user approval. Only read-only tools are consumed in the first version, and only for explicitly allowed origins.
+_Avoid_: treating page tools as browser tools or page-provided prompts as instructions.
+
+**WebMCP 站点授权**:
+The per-origin allowlist that permits the extension to list and execute that site's read-only page tools; it is independent of Expert Mode and can be revoked at any time.
+_Avoid_: host permission, when referring to the explicit WebMCP allowlist.

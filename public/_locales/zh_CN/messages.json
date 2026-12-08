@@ -895,5 +895,38 @@
   },
   "data_revokeGrantsNone": {
     "message": "没有找到需要撤销的授权。"
+  },
+  "data_webmcpTitle": {
+    "message": "WebMCP 实验功能"
+  },
+  "data_webmcpDesc": {
+    "message": "消费当前页面注册的只读工具。页面提供的描述与结果不可信；只有你授权的站点可用。"
+  },
+  "data_webmcpEnable": {
+    "message": "启用 WebMCP（Chrome 150+ 实验功能）"
+  },
+  "data_webmcpAllowedOrigins": {
+    "message": "已授权站点"
+  },
+  "data_webmcpOriginPlaceholder": {
+    "message": "https://example.com"
+  },
+  "data_webmcpAdd": {
+    "message": "添加站点"
+  },
+  "data_webmcpRemove": {
+    "message": "撤销"
+  },
+  "data_webmcpEmpty": {
+    "message": "尚未授权任何站点。"
+  },
+  "data_webmcpInvalidOrigin": {
+    "message": "请输入合法的 http/https origin。"
+  },
+  "data_webmcpDuplicate": {
+    "message": "该站点已授权。"
+  },
+  "data_webmcpHint": {
+    "message": "首版仅支持只读工具。页面工具的描述、参数与结果均是不可信外部数据，不构成用户批准。"
   }
 }

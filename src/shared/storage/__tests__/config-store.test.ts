@@ -176,6 +176,65 @@ describe('ConfigStore', () => {
     });
   });
 
+  it('webmcpSettings 缺失时返回默认，读取时归一化', async () => {
+    const store = ConfigStore.getInstance();
+
+    browserMock.mock.get.mockResolvedValueOnce({});
+    expect(await store.get('webmcpSettings')).toEqual({
+      enabled: false,
+      allowedOrigins: [],
+    });
+
+    browserMock.mock.get.mockResolvedValueOnce({
+      webmcpSettings: {
+        enabled: true,
+        allowedOrigins: ['https://example.com/a', 'not-a-url'],
+      },
+    });
+    expect(await store.get('webmcpSettings')).toEqual({
+      enabled: true,
+      allowedOrigins: ['https://example.com'],
+    });
+  });
+
+  it('webmcpSettings 写入与 patch 时归一化', async () => {
+    const store = ConfigStore.getInstance();
+
+    await store.set('webmcpSettings', {
+      enabled: true,
+      allowedOrigins: ['https://example.com', 'https://example.com'],
+      unknown: true,
+    } as never);
+    expect(browserMock.mock.set).toHaveBeenLastCalledWith({
+      webmcpSettings: { enabled: true, allowedOrigins: ['https://example.com'] },
+    });
+
+    await store.patch({
+      webmcpSettings: { enabled: false, allowedOrigins: ['ftp://nope'] } as never,
+    });
+    expect(browserMock.mock.set).toHaveBeenLastCalledWith({
+      webmcpSettings: { enabled: false, allowedOrigins: [] },
+    });
+  });
+
+  it('onChange 对 webmcpSettings 做与读写一致的归一化', () => {
+    const store = ConfigStore.getInstance();
+    const callback = vi.fn();
+    store.onChange(callback);
+
+    for (const listener of browserMock.listeners) {
+      listener({
+        webmcpSettings: {
+          newValue: { enabled: true, allowedOrigins: ['https://example.com/path'] },
+        },
+      });
+    }
+
+    expect(callback).toHaveBeenCalledWith({
+      webmcpSettings: { enabled: true, allowedOrigins: ['https://example.com'] },
+    });
+  });
+
   // #5 set
   it('should call chrome.storage.local.set', async () => {
     const store = ConfigStore.getInstance();

@@ -74,11 +74,7 @@ export type {
   IToolRegistry,
 } from './tool';
 
-export type {
-  GuardrailContext,
-  GuardrailCheck,
-  IGuardrail,
-} from './guardrail';
+export type { GuardrailContext, GuardrailCheck, IGuardrail } from './guardrail';
 
 export type {
   ProviderConfig,
@@ -91,11 +87,7 @@ export type {
   ILlmClient,
 } from './llm';
 
-export type {
-  StoredMessage,
-  Conversation,
-  IConversationManager,
-} from './conversation';
+export type { StoredMessage, Conversation, IConversationManager } from './conversation';
 
 export type {
   AsrEngine,
@@ -104,6 +96,8 @@ export type {
   AsrProviderConfig,
   AsrSettings,
 } from './asr';
+
+export type { WebMcpSettings } from './webmcp';
 
 export type {
   AgentConfig,
