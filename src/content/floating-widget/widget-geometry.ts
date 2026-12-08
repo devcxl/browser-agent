@@ -35,4 +35,3 @@ export interface ButtonPosition {
   side: 'left' | 'right';
   top: number;
 }
-
