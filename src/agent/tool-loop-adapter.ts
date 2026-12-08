@@ -7,7 +7,7 @@ import type {
 } from '@/shared/types/agent';
 import type { IToolRegistry } from '@/registry/types';
 import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
-import type { IConversationManager } from '@/shared/types/conversation';
+import { SUMMARY_FORMAT_VERSION, type IConversationManager } from '@/shared/types/conversation';
 import type { ProviderConfig, ProviderModelConfig } from '@/shared/types/llm';
 import type { JevSettings } from '@/shared/types/storage';
 import { ToolLoopAgent, generateText } from 'ai';
@@ -474,6 +474,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       await this.conversationManager.update(input.conversationId, {
         summary,
         summaryUpToIndex: cutoff,
+        summaryFormatVersion: SUMMARY_FORMAT_VERSION,
       });
       return true;
     } catch (error) {

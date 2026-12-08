@@ -126,6 +126,10 @@ npm run pre-release
 
 **Expert Mode（手动开启）：** proxy, privacy, management, declarativeNetRequest（Chrome）、debugger（Chrome）
 
+## 已知限制
+
+- 在上下文压缩修复前生成的旧会话摘要，可能缺少正好跨在摘要边界上的工具调用结果；继续对话时以当前工具结果为准，扩展不会重写旧摘要。
+
 ## 开发指南
 
 ```bash

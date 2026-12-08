@@ -126,6 +126,10 @@ npm run pre-release
 
 **Expert Mode (manual enable):** proxy, privacy, management, declarativeNetRequest (Chrome), debugger (Chrome)
 
+## Known Limitations
+
+- Conversation summaries generated before the context-compaction fix may omit tool results that straddled the summary boundary. Continued conversations rely on current tool results; existing summaries are not rewritten.
+
 ## Development Guide
 
 ```bash

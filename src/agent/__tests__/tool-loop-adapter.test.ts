@@ -3,10 +3,11 @@ import { ToolLoopAdapter } from '../tool-loop-adapter';
 import type { AgentConfig, AgentRunInput } from '@/shared/types/agent';
 import type { IToolRegistry, ToolDefinition, ToolResult } from '@/registry/types';
 import type { IGuardrail, GuardrailCheck } from '@/shared/types/guardrail';
-import type {
-  Conversation,
-  IConversationManager,
-  StoredMessage,
+import {
+  SUMMARY_FORMAT_VERSION,
+  type Conversation,
+  type IConversationManager,
+  type StoredMessage,
 } from '@/shared/types/conversation';
 import type { ProviderConfig } from '@/shared/types/llm';
 import { estimateTokens } from '@/shared/token-estimate';
@@ -695,6 +696,7 @@ describe('ToolLoopAdapter', () => {
       messages: [...oldTurns, ...recentTurns] as StoredMessage[],
       summary: undefined as string | undefined,
       summaryUpToIndex: 0,
+      summaryFormatVersion: undefined as number | undefined,
       sensitiveDataGranted: false,
     };
     const manager = createMockConversationManager();
@@ -731,6 +733,7 @@ describe('ToolLoopAdapter', () => {
     expect(mockGenerateText).toHaveBeenCalledTimes(1);
     expect(conversation.summary).toBe('压缩后的会话摘要');
     expect(conversation.summaryUpToIndex).toBe(8);
+    expect(conversation.summaryFormatVersion).toBe(SUMMARY_FORMAT_VERSION);
     const sentMessages = mockToolLoopAgentStream.mock.calls[0]?.[0].messages as Array<{
       role: string;
       content: unknown;

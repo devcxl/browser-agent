@@ -81,6 +81,7 @@ export class ConversationManager implements IConversationManager {
       messages: messages.map(dbMsgToStored),
       summary: conv.summary ?? undefined,
       summaryUpToIndex: conv.summaryUpToIndex,
+      summaryFormatVersion: conv.summaryFormatVersion,
       sensitiveDataGranted: conv.sensitiveDataGranted,
     };
   }
@@ -96,6 +97,7 @@ export class ConversationManager implements IConversationManager {
       messages: [],
       summary: c.summary ?? undefined,
       summaryUpToIndex: c.summaryUpToIndex,
+      summaryFormatVersion: c.summaryFormatVersion,
       sensitiveDataGranted: c.sensitiveDataGranted,
     }));
   }
@@ -114,6 +116,7 @@ export class ConversationManager implements IConversationManager {
         : (patch.titleGenerated ?? existing.titleGenerated),
       summary: patch.summary ?? existing.summary,
       summaryUpToIndex: patch.summaryUpToIndex ?? existing.summaryUpToIndex,
+      summaryFormatVersion: patch.summaryFormatVersion ?? existing.summaryFormatVersion,
       sensitiveDataGranted:
         patch.sensitiveDataGranted ?? existing.sensitiveDataGranted,
       updatedAt: Date.now(),

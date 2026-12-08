@@ -105,6 +105,8 @@ export interface DbConversation {
   updatedAt: number;
   summary: string | null;
   summaryUpToIndex: number;
+  /** 摘要格式版本；缺失表示旧摘要（legacy）。可选字段，无需 DB 版本迁移。 */
+  summaryFormatVersion?: number;
   sensitiveDataGranted: boolean;
 }
 

@@ -122,6 +122,30 @@ describe('ConversationManager', () => {
     expect(result!.messages[0]!.role).toBe('user');
   });
 
+  // #3b
+  it('get() 映射摘要格式版本', async () => {
+    const conv = mockConv({
+      id: 'c1',
+      summary: '摘要',
+      summaryUpToIndex: 3,
+      summaryFormatVersion: 1,
+    });
+    vi.mocked(db.getConversation).mockResolvedValue(conv);
+    vi.mocked(db.getMessagesByConversation).mockResolvedValue([]);
+
+    const result = await mgr.get('c1');
+    expect(result!.summaryFormatVersion).toBe(1);
+  });
+
+  it('旧会话缺少摘要格式版本时保持 undefined', async () => {
+    const conv = mockConv({ id: 'c1' });
+    vi.mocked(db.getConversation).mockResolvedValue(conv);
+    vi.mocked(db.getMessagesByConversation).mockResolvedValue([]);
+
+    const result = await mgr.get('c1');
+    expect(result!.summaryFormatVersion).toBeUndefined();
+  });
+
   // #4
   it('get() 不存在的 id 返回 undefined', async () => {
     vi.mocked(db.getConversation).mockResolvedValue(undefined);
@@ -150,6 +174,26 @@ describe('ConversationManager', () => {
     await mgr.update('c1', { title: '新标题' });
     expect(db.putConversation).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'c1', title: '新标题', titleGenerated: true }),
+    );
+  });
+
+  it('update() 写入摘要格式版本并保留未提供时的旧值', async () => {
+    const conv = mockConv({ id: 'c1', summaryFormatVersion: 2 });
+    vi.mocked(db.getConversation).mockResolvedValue(conv);
+
+    await mgr.update('c1', {
+      summary: '新摘要',
+      summaryUpToIndex: 5,
+      summaryFormatVersion: 1,
+    });
+    expect(db.putConversation).toHaveBeenCalledWith(
+      expect.objectContaining({ summaryFormatVersion: 1 }),
+    );
+
+    vi.mocked(db.putConversation).mockClear();
+    await mgr.update('c1', { title: '只改标题' });
+    expect(db.putConversation).toHaveBeenCalledWith(
+      expect.objectContaining({ summaryFormatVersion: 2 }),
     );
   });
 

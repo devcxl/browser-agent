@@ -109,6 +109,26 @@ describe('全量快照：providers 与 Jev 设置不进备份、导入忽略旧�
     expect(getMock.mock.calls.some(([key]) => key === 'jevSettings')).toBe(false);
   });
 
+  it('导出快照保留会话摘要格式版本', async () => {
+    dbMock.listConversationsByUpdatedAt.mockResolvedValue([
+      {
+        id: 'c-versioned',
+        title: '会话',
+        titleGenerated: true,
+        createdAt: 1,
+        updatedAt: 2,
+        summary: '摘要',
+        summaryUpToIndex: 3,
+        summaryFormatVersion: 1,
+        sensitiveDataGranted: false,
+      },
+    ] as never);
+
+    const text = await captureExport();
+    const snapshot = JSON.parse(text);
+    expect(snapshot.conversations[0].summaryFormatVersion).toBe(1);
+  });
+
   it('导入旧备份时忽略 providers，保留本机配置', async () => {
     const snapshot = JSON.stringify({
       format: 'browser-agent-snapshot',
@@ -186,6 +206,32 @@ describe('全量快照：providers 与 Jev 设置不进备份、导入忽略旧�
     expect(parsedNull.settings).toEqual({});
     const resultNull = await importFullSnapshot(rawNullSettings);
     expect(resultNull.settingsKeys).toEqual([]);
+  });
+
+  it('导入时保留会话摘要格式版本', async () => {
+    const snapshot = JSON.stringify({
+      format: 'browser-agent-snapshot',
+      version: 1,
+      exportedAt: 0,
+      conversations: [
+        {
+          id: 'c-versioned',
+          title: '会话',
+          summary: '摘要',
+          summaryUpToIndex: 3,
+          summaryFormatVersion: 2,
+          messages: [],
+        },
+      ],
+      settings: {},
+    });
+
+    const result = await importFullSnapshot(snapshot);
+    expect(result.conversations).toBe(1);
+    expect(dbMock.putSnapshotData).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'c-versioned', summaryFormatVersion: 2 })],
+      [],
+    );
   });
 
   it('SNAPSHOT_SETTINGS_KEYS 作为唯一事实来源，导出覆盖全部合法可配置键且不含敏感键', async () => {
@@ -409,12 +455,29 @@ describe('全量快照：providers 与 Jev 设置不进备份、导入忽略旧�
         { conversations: [conversation({ summary: 42 })] },
         /summary 必须是字符串或 null/,
       ],
+      [
+        'summaryFormatVersion 类型非法',
+        { conversations: [conversation({ summaryFormatVersion: '1' })] },
+        /summaryFormatVersion 必须是有限数字/,
+      ],
       ['配置为 null', { settings: { agentSettings: null } }, /不能为 null/],
       ['skills 不是数组', { settings: { skills: {} } }, /skills 必须是数组/],
       ['普通配置不是对象', { settings: { preferences: [] } }, /preferences 必须是对象/],
     ])('validateSnapshot 拒绝%s', (_name, patch, message) => {
       const snapshot = baseSnapshot(patch as Record<string, unknown>);
       expect(() => validateSnapshot(snapshot as never)).toThrow(message as RegExp);
+    });
+
+    it('摘要格式版本缺省时保持缺失，未知版本原样保留', () => {
+      const legacy = validateSnapshot(baseSnapshot({ conversations: [conversation()] }) as never);
+      expect(legacy.conversations[0]).not.toHaveProperty('summaryFormatVersion');
+
+      const future = validateSnapshot(
+        baseSnapshot({
+          conversations: [conversation({ summaryFormatVersion: 99 })],
+        }) as never,
+      );
+      expect(future.conversations[0]!.summaryFormatVersion).toBe(99);
     });
 
     it('可选字段缺省时归一化，不要求旧备份补齐全部列', () => {
