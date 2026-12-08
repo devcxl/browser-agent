@@ -311,7 +311,11 @@ export class ToolLoopAdapter implements IAgentRuntime {
           messages,
           agentConfig: this.agentConfig,
           toolRegistry: this.toolRegistry,
-          maxOutputTokens: input.modelConfig?.defaults?.maxOutputTokens,
+          maxOutputTokens:
+            input.modelConfig?.defaults?.maxOutputTokens ??
+            this.modelConfig?.defaults?.maxOutputTokens ??
+            this.modelConfig?.limit?.output ??
+            0,
         });
         const result = { ...(prunedMessages ? { messages: prunedMessages } : {}), ...toolFilter };
         console.debug('[ToolLoopAdapter] prepareStep result:', {
