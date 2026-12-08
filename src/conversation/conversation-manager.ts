@@ -53,7 +53,7 @@ export class ConversationManager implements IConversationManager {
       updatedAt: now,
       summary: null,
       summaryUpToIndex: 0,
-      sensitiveDataGranted: false,
+      sensitiveDataGrants: {},
     });
 
     return {
@@ -63,7 +63,7 @@ export class ConversationManager implements IConversationManager {
       createdAt: now,
       updatedAt: now,
       messages: [],
-      sensitiveDataGranted: false,
+      sensitiveDataGrants: {},
     };
   }
 
@@ -82,7 +82,7 @@ export class ConversationManager implements IConversationManager {
       summary: conv.summary ?? undefined,
       summaryUpToIndex: conv.summaryUpToIndex,
       summaryFormatVersion: conv.summaryFormatVersion,
-      sensitiveDataGranted: conv.sensitiveDataGranted,
+      sensitiveDataGrants: conv.sensitiveDataGrants,
     };
   }
 
@@ -98,7 +98,7 @@ export class ConversationManager implements IConversationManager {
       summary: c.summary ?? undefined,
       summaryUpToIndex: c.summaryUpToIndex,
       summaryFormatVersion: c.summaryFormatVersion,
-      sensitiveDataGranted: c.sensitiveDataGranted,
+      sensitiveDataGrants: c.sensitiveDataGrants,
     }));
   }
 
@@ -117,8 +117,7 @@ export class ConversationManager implements IConversationManager {
       summary: patch.summary ?? existing.summary,
       summaryUpToIndex: patch.summaryUpToIndex ?? existing.summaryUpToIndex,
       summaryFormatVersion: patch.summaryFormatVersion ?? existing.summaryFormatVersion,
-      sensitiveDataGranted:
-        patch.sensitiveDataGranted ?? existing.sensitiveDataGranted,
+      sensitiveDataGrants: patch.sensitiveDataGrants ?? existing.sensitiveDataGrants,
       updatedAt: Date.now(),
     });
   }

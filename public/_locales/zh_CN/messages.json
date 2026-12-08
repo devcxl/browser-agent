@@ -293,8 +293,8 @@
   "settings_provider_testReasonRequestFailed": {
     "message": "请求失败（请检查 Base URL 或版本路径如 /v1）"
   },
-  "settings_provider_trusted": {
-    "message": "Trusted"
+  "settings_provider_local": {
+    "message": "本地"
   },
   "settings_provider_voiceModel": {
     "message": "语音模型"
@@ -308,8 +308,8 @@
   "settings_provider_audioFormatHint": {
     "message": "录音后统一转为指定格式再发送，留空则自动转 WAV"
   },
-  "settings_provider_trustedLabel": {
-    "message": "Local Trusted Provider（标记为本地可信，可发送敏感数据）"
+  "settings_provider_localLabel": {
+    "message": "本地连接（仅影响数据规则）"
   },
   "settings_provider_save": {
     "message": "保存"
@@ -416,11 +416,11 @@
   "settings_provider_wizard_connection_apiKeyPlaceholder": {
     "message": "输入 API Key"
   },
-  "settings_provider_wizard_connection_trustedLabel": {
-    "message": "标记为本地可信连接"
+  "settings_provider_wizard_connection_localLabel": {
+    "message": "本地连接"
   },
-  "settings_provider_wizard_connection_trustedDescription": {
-    "message": "标记为本地可信后，可发送敏感数据。"
+  "settings_provider_wizard_connection_localDescription": {
+    "message": "仅影响数据是否被视为离开设备，不会自动批准高风险操作。"
   },
   "settings_provider_wizard_connection_back": {
     "message": "上一步"

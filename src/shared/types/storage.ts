@@ -1,3 +1,4 @@
+import type { SensitiveDataGrants } from '../policy';
 import type { ProviderConfig } from './llm';
 import type { Skill, SkillSubscription } from './skill';
 
@@ -107,7 +108,10 @@ export interface DbConversation {
   summaryUpToIndex: number;
   /** 摘要格式版本；缺失表示旧摘要（legacy）。可选字段，无需 DB 版本迁移。 */
   summaryFormatVersion?: number;
-  sensitiveDataGranted: boolean;
+  /** @deprecated 旧字段，从未被运行时读取；仅为旧数据兼容保留。 */
+  sensitiveDataGranted?: boolean;
+  /** 按 Provider 记录的敏感数据外发授权 */
+  sensitiveDataGrants?: SensitiveDataGrants;
 }
 
 /** messages 表 */

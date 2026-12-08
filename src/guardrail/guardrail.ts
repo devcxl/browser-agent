@@ -2,6 +2,12 @@ import type { ToolDefinition, ToolResult } from '../registry/types';
 import type { GuardrailCheck, GuardrailContext, IGuardrail } from '../shared/types/guardrail';
 import type { IToolRegistry } from '../registry/types';
 import { getRequiredPermissions } from '../shared/permissions';
+import {
+  evaluateDataEgress,
+  filterCriticalFields,
+  normalizeRiskLevel,
+  normalizeSensitivity,
+} from '../shared/policy';
 
 export class Guardrail implements IGuardrail {
   constructor(private toolRegistry: IToolRegistry) {}
@@ -15,10 +21,10 @@ export class Guardrail implements IGuardrail {
     if (!tool) {
       return {
         allowed: false,
-        riskLevel: 'high',
+        riskLevel: 'critical',
         requiresPreflight: false,
         reason: `未知工具: ${toolName}`,
-        dataSensitivity: 'low',
+        dataSensitivity: 'critical',
       };
     }
 
@@ -28,7 +34,7 @@ export class Guardrail implements IGuardrail {
         riskLevel: 'critical',
         requiresPreflight: false,
         reason: `工具 ${toolName} 需要 Expert Mode`,
-        dataSensitivity: tool.resultSensitivity,
+        dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
       };
     }
 
@@ -38,7 +44,7 @@ export class Guardrail implements IGuardrail {
         riskLevel: 'critical',
         requiresPreflight: false,
         reason: `工具 ${toolName} 需要开启 Expert API: ${tool.expertSwitch}`,
-        dataSensitivity: tool.resultSensitivity,
+        dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
       };
     }
 
@@ -47,10 +53,10 @@ export class Guardrail implements IGuardrail {
     if (missing.length > 0) {
       return {
         allowed: false,
-        riskLevel: tool.riskLevel,
+        riskLevel: normalizeRiskLevel(tool.riskLevel),
         requiresPreflight: false,
         reason: `需要额外权限: ${missing.join(', ')}。请在扩展设置中启用对应权限以使用此工具`,
-        dataSensitivity: tool.resultSensitivity,
+        dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
       };
     }
 
@@ -58,15 +64,16 @@ export class Guardrail implements IGuardrail {
   }
 
   private evaluateRisk(tool: ToolDefinition, context: GuardrailContext): GuardrailCheck {
+    const riskLevel = normalizeRiskLevel(tool.riskLevel);
     const base: GuardrailCheck = {
       allowed: true,
-      riskLevel: tool.riskLevel,
+      riskLevel,
       requiresPreflight: false,
       reason: '允许执行',
-      dataSensitivity: tool.resultSensitivity,
+      dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
     };
 
-    switch (tool.riskLevel) {
+    switch (riskLevel) {
       case 'low':
         return base;
       case 'medium':
@@ -74,58 +81,47 @@ export class Guardrail implements IGuardrail {
         return base;
       case 'high':
         base.requiresPreflight = true;
-        base.reason = context.isLocalTrusted
-          ? '高风险操作，本地信任 Provider'
-          : '高风险操作';
+        base.reason = '高风险操作';
         return base;
       case 'critical':
         if (!context.expertModeEnabled) {
           return { ...base, allowed: false, reason: 'Critical 操作需要 Expert Mode' };
         }
         if (tool.expertSwitch && !context.expertSwitches[tool.expertSwitch]) {
-          return { ...base, allowed: false, reason: `Critical 操作需要开启 Expert API: ${tool.expertSwitch}` };
+          return {
+            ...base,
+            allowed: false,
+            reason: `Critical 操作需要开启 Expert API: ${tool.expertSwitch}`,
+          };
         }
         base.requiresPreflight = true;
         base.reason = 'Critical 操作，需要 Expert Mode';
         return base;
       default:
-        return base;
+        // normalizeRiskLevel 已把未知值归为 critical；此分支仅作类型兜底。
+        return { ...base, allowed: false, reason: '未知风险等级' };
     }
   }
 
   filterResultForRemote(
-    tool: ToolDefinition,
+    tool: { resultSensitivity: ToolDefinition['resultSensitivity'] },
     result: ToolResult,
     context: GuardrailContext,
   ): ToolResult {
     if (!result.success || !result.data) return result;
-    if (context.isLocalTrusted) return result;
 
-    const sensitivity = tool.resultSensitivity;
-    if (sensitivity === 'low') return result;
-
-    if (sensitivity === 'sensitive') {
-      if (!context.sessionGrants.sensitiveDataAllowed) {
-        return { success: false, error: '敏感数据需会话授权才能发送给远程 Provider' };
-      }
-      return this.applySensitivityFilter(result);
+    const sensitivity = normalizeSensitivity(tool.resultSensitivity);
+    const decision = evaluateDataEgress({
+      sensitivity,
+      connection: { providerId: context.providerId, isLocal: context.isLocal },
+      grants: context.sensitiveDataGrants,
+    });
+    if (!decision.allowed) {
+      return { success: false, error: decision.reason };
     }
 
-    if (sensitivity === 'critical') {
-      return { success: false, error: '关键数据禁止发送给远程 Provider' };
-    }
-
-    return result;
-  }
-
-  private applySensitivityFilter(result: ToolResult): ToolResult {
-    if (!result.sensitivityMap || !result.data) return result;
-    const data = result.data as Record<string, unknown>;
-    const filtered: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(data)) {
-      const fieldSensitivity = result.sensitivityMap[key] ?? 'sensitive';
-      filtered[key] = fieldSensitivity === 'low' ? value : `[${fieldSensitivity} data filtered]`;
-    }
-    return { ...result, data: filtered };
+    // 本地连接原样返回；远程数据（含已授权敏感数据）始终剥离 critical 字段。
+    if (context.isLocal) return result;
+    return filterCriticalFields(result);
   }
 }

@@ -166,7 +166,7 @@ describe('useAgent', () => {
           endpoint: 'https://api.test.com',
           apiKey: 'key',
           models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-          isLocalTrusted: false,
+          isLocal: false,
         },
         'gpt-4o',
       );
@@ -195,7 +195,7 @@ describe('useAgent', () => {
           name: 'Test',
           endpoint: 'https://api.test.com',
           apiKey: 'chat-key',
-          isLocalTrusted: false,
+          isLocal: false,
         },
         'gpt-4o',
       );
@@ -220,7 +220,7 @@ describe('useAgent', () => {
           endpoint: 'https://api.test.com',
           apiKey: 'key',
           models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-          isLocalTrusted: false,
+          isLocal: false,
         },
         'gpt-4o',
       );
@@ -255,7 +255,7 @@ describe('useAgent', () => {
           endpoint: 'https://api.test.com',
           apiKey: 'key',
           models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-          isLocalTrusted: false,
+          isLocal: false,
         },
         'gpt-4o',
       );
@@ -283,7 +283,7 @@ describe('useAgent', () => {
           endpoint: 'https://api.test.com',
           apiKey: 'key',
           models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-          isLocalTrusted: false,
+          isLocal: false,
         },
         'gpt-4o',
       );
@@ -326,7 +326,7 @@ describe('useAgent', () => {
           endpoint: 'https://api.test.com',
           apiKey: 'key',
           models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-          isLocalTrusted: false,
+          isLocal: false,
         },
         'gpt-4o',
       );
@@ -364,7 +364,7 @@ describe('useAgent', () => {
         endpoint: 'https://api.test.com',
         apiKey: 'key',
         models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-        isLocalTrusted: false,
+        isLocal: false,
       },
       'gpt-4o',
     );
@@ -400,7 +400,7 @@ describe('useAgent', () => {
           endpoint: 'https://api.test.com',
           apiKey: 'key',
           models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-          isLocalTrusted: false,
+          isLocal: false,
         },
         'gpt-4o',
       );
@@ -436,7 +436,7 @@ describe('useAgent', () => {
           endpoint: 'https://api.test.com',
           apiKey: 'key',
           models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-          isLocalTrusted: false,
+          isLocal: false,
         },
         'gpt-4o',
       );
@@ -482,7 +482,7 @@ describe('useAgent', () => {
           endpoint: 'https://api.test.com',
           apiKey: 'key',
           models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-          isLocalTrusted: false,
+          isLocal: false,
         },
         'gpt-4o',
       );
@@ -542,7 +542,7 @@ describe('useAgent', () => {
           endpoint: 'https://api.test.com',
           apiKey: 'key',
           models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-          isLocalTrusted: false,
+          isLocal: false,
         },
         'gpt-4o',
       );
@@ -586,7 +586,7 @@ describe('useAgent', () => {
           endpoint: 'https://api.test.com',
           apiKey: 'key',
           models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-          isLocalTrusted: false,
+          isLocal: false,
         },
         'gpt-4o',
       );
@@ -629,7 +629,7 @@ describe('useAgent', () => {
           endpoint: 'https://api.test.com',
           apiKey: 'key',
           models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-          isLocalTrusted: false,
+          isLocal: false,
         },
         'gpt-4o',
       );
@@ -674,7 +674,7 @@ describe('useAgent', () => {
           endpoint: 'https://api.test.com',
           apiKey: 'key',
           models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-          isLocalTrusted: false,
+          isLocal: false,
         },
         'gpt-4o',
       );
@@ -700,7 +700,7 @@ describe('useAgent', () => {
       endpoint: 'https://api.test.com',
       apiKey: 'key',
       models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-      isLocalTrusted: false,
+      isLocal: false,
     };
 
     const { result } = renderHook(() => useAgent());
@@ -741,7 +741,7 @@ describe('useAgent', () => {
       endpoint: 'https://api.test.com',
       apiKey: 'key',
       models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-      isLocalTrusted: false,
+      isLocal: false,
     };
     const record = {
       toolName: 'tabs_query',
@@ -787,7 +787,7 @@ describe('useAgent', () => {
       endpoint: 'https://api.test.com',
       apiKey: 'key',
       models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
-      isLocalTrusted: false,
+      isLocal: false,
     };
     let releaseRun: () => void = () => {};
     const runGate = new Promise<void>((resolve) => {

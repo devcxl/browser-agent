@@ -46,8 +46,15 @@ export interface ProviderConfig {
   apiKey: string;
   /** 是否为自定义 provider（不在 models.dev 列表中） */
   isCustom?: boolean;
-  /** 是否标记为本地可信 */
-  isLocalTrusted: boolean;
+  /** 端点是否为本机/私网；仅参与数据规则，不参与操作审批 */
+  isLocal: boolean;
+  /**
+   * @deprecated 旧版「本地可信」标记，仅用于迁移提示；
+   * 不再自动批准高风险动作，也不直接等同于敏感数据授权。
+   */
+  isLocalTrusted?: boolean;
+  /** 旧版可信标记的一次性迁移提示；授权后应清除 */
+  legacyLocalTrusted?: boolean;
   /** 额外 HTTP headers */
   extraHeaders?: Record<string, string>;
   /** 请求超时 ms，默认 120000 */

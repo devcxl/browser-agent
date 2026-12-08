@@ -1,3 +1,4 @@
+import type { SensitiveDataGrants } from '../policy';
 import type { ILlmClient } from './llm';
 
 // ==================== 消息 ====================
@@ -46,8 +47,13 @@ export interface Conversation {
   summaryUpToIndex?: number;
   /** 摘要格式版本；缺失表示旧摘要（legacy），不做历史重写 */
   summaryFormatVersion?: number;
-  /** 当前会话是否已授权发送敏感数据给远程 Provider */
-  sensitiveDataGranted: boolean;
+  /**
+   * @deprecated 旧字段，从未被运行时读取；敏感数据授权改为
+   * `sensitiveDataGrants`（按 Provider 记录）。仅为旧数据兼容保留。
+   */
+  sensitiveDataGranted?: boolean;
+  /** 按 Provider 记录的敏感数据外发授权 */
+  sensitiveDataGrants?: SensitiveDataGrants;
 }
 
 // ==================== Conversation Manager 接口 ====================
@@ -66,5 +72,9 @@ export interface IConversationManager {
   addMessages(conversationId: string, messages: StoredMessage[]): Promise<void>;
   getRecentMessages(conversationId: string, count: number): Promise<StoredMessage[]>;
   /** 根据首轮问答生成标题，无法生成时返回 undefined */
-  generateTitle(conversationId: string, llmClient: ILlmClient, model: string): Promise<string | undefined>;
+  generateTitle(
+    conversationId: string,
+    llmClient: ILlmClient,
+    model: string,
+  ): Promise<string | undefined>;
 }

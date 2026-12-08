@@ -132,7 +132,10 @@ export class ProviderCatalog {
   }
 
   /** 将目录模板转换为插件运行时使用的独立 Provider 快照。 */
-  createProviderSnapshot(template: CatalogProvider, config: Pick<ProviderConfig, 'id' | 'apiKey' | 'isLocalTrusted'>): ProviderConfig {
+  createProviderSnapshot(
+    template: CatalogProvider,
+    config: Pick<ProviderConfig, 'id' | 'apiKey' | 'isLocal'>,
+  ): ProviderConfig {
     return {
       ...config,
       name: template.name,

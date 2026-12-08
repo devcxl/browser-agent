@@ -1,22 +1,22 @@
+import type { SensitiveDataGrants } from '../policy';
 import type { RiskLevel, SensitivityLevel } from './tool';
 import type { ToolResult } from './tool';
 
 // ==================== Guardrail Context ====================
 
 export interface GuardrailContext {
-  /** 当前 Provider 是否被标记为 local-trusted */
-  isLocalTrusted: boolean;
+  /** 当前 Provider ID；数据授权按它查找 */
+  providerId: string;
+  /** 当前 Provider 端点是否为本机/私网 */
+  isLocal: boolean;
   /** Expert Mode 是否开启 */
   expertModeEnabled: boolean;
   /** Expert Mode 子开关状态 */
   expertSwitches: Record<string, boolean>;
   /** 已授予的可选权限列表 */
   grantedPermissions: string[];
-  /** 当前会话是否已授权敏感数据发送 */
-  sessionGrants: {
-    sensitiveDataAllowed: boolean;
-    grantedAt?: number;
-  };
+  /** 当前会话对各 Provider 的敏感数据外发授权 */
+  sensitiveDataGrants: SensitiveDataGrants;
 }
 
 // ==================== Guardrail Check Result ====================

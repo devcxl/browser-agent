@@ -85,7 +85,7 @@ describe('ConversationManager', () => {
     expect(conv.titleGenerated).toBe(false);
     expect(conv.id).toBeTruthy();
     expect(conv.messages).toEqual([]);
-    expect(conv.sensitiveDataGranted).toBe(false);
+    expect(conv.sensitiveDataGrants).toEqual({});
     expect(db.putConversation).toHaveBeenCalledOnce();
     expect(db.putConversation).toHaveBeenCalledWith(expect.objectContaining({
       titleGenerated: false,
@@ -101,7 +101,7 @@ describe('ConversationManager', () => {
     expect(db.putConversation).toHaveBeenCalledWith(expect.objectContaining({
       title: '我的会话',
       titleGenerated: true,
-      sensitiveDataGranted: false,
+      sensitiveDataGrants: {},
     }));
   });
 
@@ -144,6 +144,18 @@ describe('ConversationManager', () => {
 
     const result = await mgr.get('c1');
     expect(result!.summaryFormatVersion).toBeUndefined();
+  });
+
+  it('get() 映射按 Provider 的敏感数据授权', async () => {
+    const conv = mockConv({
+      id: 'c1',
+      sensitiveDataGrants: { p1: { grantedAt: 100 } },
+    });
+    vi.mocked(db.getConversation).mockResolvedValue(conv);
+    vi.mocked(db.getMessagesByConversation).mockResolvedValue([]);
+
+    const result = await mgr.get('c1');
+    expect(result!.sensitiveDataGrants).toEqual({ p1: { grantedAt: 100 } });
   });
 
   // #4
@@ -194,6 +206,25 @@ describe('ConversationManager', () => {
     await mgr.update('c1', { title: '只改标题' });
     expect(db.putConversation).toHaveBeenCalledWith(
       expect.objectContaining({ summaryFormatVersion: 2 }),
+    );
+  });
+
+  it('update() 写入并按 Provider 保留敏感数据授权', async () => {
+    const conv = mockConv({
+      id: 'c1',
+      sensitiveDataGrants: { p1: { grantedAt: 1 } },
+    });
+    vi.mocked(db.getConversation).mockResolvedValue(conv);
+
+    await mgr.update('c1', { sensitiveDataGrants: { p2: { grantedAt: 2 } } });
+    expect(db.putConversation).toHaveBeenCalledWith(
+      expect.objectContaining({ sensitiveDataGrants: { p2: { grantedAt: 2 } } }),
+    );
+
+    vi.mocked(db.putConversation).mockClear();
+    await mgr.update('c1', { title: '只改标题' });
+    expect(db.putConversation).toHaveBeenCalledWith(
+      expect.objectContaining({ sensitiveDataGrants: { p1: { grantedAt: 1 } } }),
     );
   });
 

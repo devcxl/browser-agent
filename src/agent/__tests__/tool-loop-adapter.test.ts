@@ -121,7 +121,7 @@ function createMockProviderConfig(): ProviderConfig {
     providerId: 'test',
     endpoint: 'https://api.test.com/v1',
     apiKey: 'test-key',
-    isLocalTrusted: false,
+    isLocal: false,
   };
 }
 
@@ -1040,8 +1040,8 @@ describe('ToolLoopAdapter', () => {
       expect(result).toEqual({ type: 'user-approval' });
     });
 
-    it('riskLevel high + local-trusted → approved', async () => {
-      providerConfig.isLocalTrusted = true;
+    it('riskLevel high + 本地连接 → 仍要求确认', async () => {
+      providerConfig.isLocal = true;
       const localAdapter = new ToolLoopAdapter(
         mockToolRegistry,
         mockGuardrail,
@@ -1054,7 +1054,7 @@ describe('ToolLoopAdapter', () => {
         allowed: true,
         riskLevel: 'high',
         requiresPreflight: true,
-        reason: '高风险操作，本地信任 Provider',
+        reason: '高风险操作',
         dataSensitivity: 'low',
       });
 
@@ -1063,7 +1063,7 @@ describe('ToolLoopAdapter', () => {
         toolCall: { toolName: 'tabs_remove', input: { tabId: 1 } },
       });
 
-      expect(result).toEqual({ type: 'approved' });
+      expect(result).toEqual({ type: 'user-approval' });
     });
 
     it('riskLevel critical + Expert Mode 关闭 → denied', async () => {
@@ -2513,7 +2513,7 @@ describe('toolApproval preflight 与兜底', () => {
     );
   });
 
-  it('guardrail 返回未识别 riskLevel 时走 default 分支 approved', async () => {
+  it('guardrail 返回未识别 riskLevel 时按 critical 拒绝（Expert Mode 关闭）', async () => {
     (mockGuardrail.check as ReturnType<typeof vi.fn>).mockResolvedValue({
       allowed: true,
       // 类型上不允许，但运行时 guardrail 可能返回意外值
@@ -2528,11 +2528,11 @@ describe('toolApproval preflight 与兜底', () => {
       toolCall: { toolName: string; input: Record<string, unknown> };
     }) => Promise<{ type: string; reason?: string }>;
     const result = await approval({ toolCall: { toolName: 'tabs_query', input: {} } });
-    expect(result).toEqual({ type: 'approved' });
+    expect(result).toEqual({ type: 'denied', reason: '需要 Expert Mode' });
   });
 
-  it('high 风险 + local-trusted 跳过 preflight 与确认直接 approved', async () => {
-    providerConfig.isLocalTrusted = true;
+  it('high 风险 + 本地连接仍要求确认（连接类型不参与审批）', async () => {
+    providerConfig.isLocal = true;
     (mockGuardrail.check as ReturnType<typeof vi.fn>).mockResolvedValue({
       allowed: true,
       riskLevel: 'high',
@@ -2540,7 +2540,7 @@ describe('toolApproval preflight 与兜底', () => {
       reason: '高风险',
       dataSensitivity: 'low',
     });
-    const onApproval = vi.fn();
+    const onApproval = vi.fn().mockResolvedValue('approve');
     const localAdapter = new ToolLoopAdapter(
       mockToolRegistry,
       mockGuardrail,
@@ -2557,7 +2557,7 @@ describe('toolApproval preflight 与兜底', () => {
     }) => Promise<{ type: string; reason?: string }>;
     const result = await approval({ toolCall: { toolName: 'tabs_remove', input: {} } });
     expect(result).toEqual({ type: 'approved' });
-    expect(onApproval).not.toHaveBeenCalled();
+    expect(onApproval).toHaveBeenCalledTimes(1);
   });
 });
 

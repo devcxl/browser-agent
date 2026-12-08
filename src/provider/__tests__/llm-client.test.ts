@@ -22,7 +22,7 @@ function makeConfig(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
     providerId: 'openai',
     endpoint: 'https://api.test.com/v1',
     apiKey: 'sk-test-key',
-    isLocalTrusted: false,
+    isLocal: false,
     ...overrides,
   };
 }

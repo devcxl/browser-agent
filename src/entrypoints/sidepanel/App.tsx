@@ -8,6 +8,7 @@ import { uid } from './utils';
 import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
 import { ConfigStore } from '@/shared/storage';
 import { ProviderCatalog } from '@/provider/provider-catalog';
+import { normalizeProviderConfig } from '@/provider/provider-config';
 import { pickConnectionTestModelId, testProviderConnection } from '@/provider/connection-test';
 import type { ConnectionTestResult } from '@/provider/connection-test';
 import { applyTheme } from './theme';
@@ -106,8 +107,10 @@ function ChatLayout() {
     (async () => {
       const savedProviders = await store.get<ProviderConfig[]>('providers');
       const migratedProviders = await Promise.all(
-        savedProviders.map((provider) =>
-          ProviderCatalog.getInstance().migrateProviderConfig(provider),
+        savedProviders.map(async (provider) =>
+          normalizeProviderConfig(
+            await ProviderCatalog.getInstance().migrateProviderConfig(provider),
+          ),
         ),
       );
       if (JSON.stringify(savedProviders) !== JSON.stringify(migratedProviders)) {

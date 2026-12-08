@@ -293,8 +293,8 @@
   "settings_provider_testReasonRequestFailed": {
     "message": "Request failed (check Base URL or version path like /v1)"
   },
-  "settings_provider_trusted": {
-    "message": "Trusted"
+  "settings_provider_local": {
+    "message": "Local"
   },
   "settings_provider_voiceModel": {
     "message": "STT Model"
@@ -308,8 +308,8 @@
   "settings_provider_audioFormatHint": {
     "message": "Convert recordings to the specified format before sending. Leave empty to auto-convert to WAV."
   },
-  "settings_provider_trustedLabel": {
-    "message": "Local Trusted Provider (mark as trusted to send sensitive data)"
+  "settings_provider_localLabel": {
+    "message": "Local connection (affects data rules only)"
   },
   "settings_provider_save": {
     "message": "Save"
@@ -416,11 +416,11 @@
   "settings_provider_wizard_connection_apiKeyPlaceholder": {
     "message": "Enter API Key"
   },
-  "settings_provider_wizard_connection_trustedLabel": {
-    "message": "Local trusted connection"
+  "settings_provider_wizard_connection_localLabel": {
+    "message": "Local connection"
   },
-  "settings_provider_wizard_connection_trustedDescription": {
-    "message": "Mark as locally trusted to allow sending sensitive data."
+  "settings_provider_wizard_connection_localDescription": {
+    "message": "Only affects whether data counts as leaving the device; it does not approve high-risk actions."
   },
   "settings_provider_wizard_connection_back": {
     "message": "Back"

@@ -79,7 +79,7 @@ export interface ProviderFormData {
   endpoint: string;
   apiKey: string;
   isCustom: boolean;
-  isLocalTrusted: boolean;
+  isLocal: boolean;
   /** STT 语音识别模型（可选） */
   sttModel?: string;
   /** 音频格式（可选），留空则自动检测 */

@@ -1,5 +1,6 @@
 import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
 import type { IToolRegistry } from '@/registry/types';
+import { normalizeRiskLevel, requiresUserConfirmation } from '@/shared/policy';
 import type { OnRequestApproval } from './tool-loop-types';
 
 export type ToolApprovalDecision =
@@ -36,19 +37,14 @@ export function createToolApprovalHandler({
       return { type: 'denied', reason: check.reason };
     }
 
-    if (check.riskLevel === 'low' || check.riskLevel === 'medium') {
+    const riskLevel = normalizeRiskLevel(check.riskLevel);
+    if (!requiresUserConfirmation(riskLevel)) {
       return { type: 'approved' };
     }
+    const confirmationRiskLevel: 'high' | 'critical' =
+      riskLevel === 'critical' ? 'critical' : 'high';
 
-    if (check.riskLevel !== 'high' && check.riskLevel !== 'critical') {
-      return { type: 'approved' };
-    }
-
-    if (check.riskLevel === 'high' && guardrailCtx.isLocalTrusted) {
-      return { type: 'approved' };
-    }
-
-    if (check.riskLevel === 'critical' && !guardrailCtx.expertModeEnabled) {
+    if (confirmationRiskLevel === 'critical' && !guardrailCtx.expertModeEnabled) {
       return { type: 'denied', reason: '需要 Expert Mode' };
     }
 
@@ -70,7 +66,7 @@ export function createToolApprovalHandler({
       toolName: toolCall.toolName,
       params: toolCall.input as Record<string, unknown>,
       reason: check.reason,
-      riskLevel: check.riskLevel,
+      riskLevel: confirmationRiskLevel,
       affectedObjects,
     });
     return decision === 'approve' ? { type: 'approved' } : { type: 'denied', reason: check.reason };
