@@ -23,6 +23,7 @@ import { PrivacyProxy } from './proxies/privacy-proxy';
 import { ProxySettingsProxy } from './proxies/proxy-proxy';
 import { DebuggerProxy } from './proxies/debugger-proxy';
 import { DnrProxy } from './proxies/dnr-proxy';
+import { AsrProxy } from './asr-proxy';
 import { getAdapter } from '@/adapters';
 import { registerBuiltinSkills } from '@/shared/skills/builtin-skills';
 
@@ -52,6 +53,7 @@ export function initBackground(): {
   const proxySettingsProxy = new ProxySettingsProxy(adapter);
   const debuggerProxy = new DebuggerProxy(adapter);
   const dnrProxy = new DnrProxy(adapter);
+  const asrProxy = new AsrProxy();
 
   const resolveContentTabId = async (tabId: unknown): Promise<number> => {
     if (typeof tabId === 'number') return tabId;
@@ -136,6 +138,11 @@ export function initBackground(): {
     ]);
     return { windows, tabs, tabGroups, capturedAt: Date.now() };
   });
+
+  // ── ASR 短期凭证（长期 key 仅后台使用） ─────────────
+  router.register('asr.openaiClientSecret', (p) =>
+    asrProxy.openAiClientSecret(p as { providerId?: unknown }),
+  );
 
   // ── Capability & Content ────────────────────────────
   router.register('capability.detect', async () => capabilityDetector.detect());

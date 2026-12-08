@@ -4,6 +4,23 @@ import { OpenAiCompatibleFileAdapter } from './adapters/openai-compatible-file';
 import type { AsrAdapter } from './types';
 
 export { DeepSeekAsrError, DeepSeekFileAdapter } from './adapters/deepseek-file';
+export { OpenAiRealtimeAdapter } from './adapters/openai-realtime';
+export { createOpenAiRealtimeAdapter } from './client-factory';
+export type {
+  OpenAiEphemeralKey,
+  OpenAiRealtimeAdapterDeps,
+  OpenAiRealtimeSessionInput,
+} from './adapters/openai-realtime';
+export {
+  OPENAI_DEFAULT_ENDPOINT,
+  OPENAI_DEFAULT_TRANSCRIPTION_MODEL,
+  OpenAiRealtimeError,
+  buildClientSecretRequest,
+  exchangeOpenAiClientSecret,
+} from './realtime/openai-client-secret';
+export type { OpenAiClientSecret } from './realtime/openai-client-secret';
+export { connectOpenAiRealtime } from './realtime/openai-webrtc';
+export type { RealtimeConnectOptions, RealtimeConnection, RealtimeConnector } from './realtime/openai-webrtc';
 export type { DeepSeekAsrErrorCode } from './adapters/deepseek-file';
 export { encodeWavPcm16 } from './audio/wav-encoder';
 export { resampleLinear, transcodeToWav } from './audio/transcode';

@@ -24,6 +24,8 @@ export interface AsrStreamingHandlers {
 }
 
 export interface AsrStreamingSession {
+  /** 客户端判断句尾后提交缓冲区（Manual turn detection 的流式 Provider）。 */
+  commit?(): void;
   cancel(): void;
 }
 
