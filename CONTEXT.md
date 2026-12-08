@@ -44,3 +44,11 @@ _Avoid_: local trusted, when it implies action approval or data authorization.
 
 **运行时策略**:
 The shared decision layer that evaluates action approval and data egress; the sidepanel and background enforce it at different boundaries.
+
+**按需工具发现**:
+An explicit, model-initiated request during a run for additional tool categories; the selector grants only categories within the current permission and Expert bounds.
+_Avoid_: automatic tool expansion.
+
+**运行上下文绑定**:
+The run-start snapshot of the active tab and window that supplies low-sensitivity context and the default target for page tools; mid-run tab switches do not change it.
+_Avoid_: live active-tab following.
