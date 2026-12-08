@@ -15,6 +15,7 @@ import { pickConnectionTestModelId, testProviderConnection } from '@/provider/co
 import type { ConnectionTestResult } from '@/provider/connection-test';
 import { applyTheme } from './theme';
 import type { AgentSettings, ExpertModeSettings, UIMessage } from './types';
+import type { SensitivityLevel } from '@/shared/types/tool';
 import type { AsrSettings, ProviderConfig, ReasoningEffort } from '@/shared/types';
 import { migrateLegacyAsrSettings } from '@/shared/asr-settings';
 import { DEFAULT_SYSTEM_PROMPT } from '@/shared/types/storage';
@@ -37,6 +38,20 @@ function messageText(message: UIMessage): string {
     .filter((part) => part.type === 'text' && typeof part.text === 'string')
     .map((part) => part.text!)
     .join('');
+}
+
+/**
+ * 朗读敏感级：高风险工具产出的回复保守视为 sensitive，不自动外放。
+ * 统一策略的敏感级尚未随消息透传时，这是最保守的可用近似。
+ */
+function lastAssistantSensitivityOf(messages: UIMessage[]): SensitivityLevel | undefined {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.role !== 'assistant' || message.status === 'streaming') continue;
+    const risk = message.toolCallDisplay?.riskLevel;
+    return risk === 'high' || risk === 'critical' ? 'sensitive' : undefined;
+  }
+  return undefined;
 }
 
 function lastAssistantTextOf(messages: UIMessage[]): string | undefined {
@@ -377,6 +392,7 @@ function ChatLayout() {
 
   const isHome = messages.length === 0 && !messagesLoading && agent.status === 'idle';
   const lastAssistantText = lastAssistantTextOf(messages);
+  const lastAssistantSensitivity = lastAssistantSensitivityOf(messages);
   const activeTitle = conversations.list.find((c) => c.id === conversations.activeId)?.title;
 
   // ── 会话导出：顶栏菜单（Markdown / JSON）
@@ -447,6 +463,7 @@ function ChatLayout() {
           onClose={() => setShowVoiceMode(false)}
           onTranscript={handleSend}
           assistantText={lastAssistantText}
+          assistantSensitivity={lastAssistantSensitivity}
           agentStatus={agent.status}
         />
 

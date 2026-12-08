@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { BrowserTts, type TtsEngine } from '../tts';
+import { BrowserTts, shouldAutoSpeak, type TtsEngine } from '../tts';
 
 interface FakeUtterance {
   text: string;
@@ -130,5 +130,12 @@ describe('BrowserTts', () => {
     };
     fake.speak('x');
     expect(fake.speak).toHaveBeenCalledWith('x');
+  });
+
+  it('敏感/关键内容不自动朗读', () => {
+    expect(shouldAutoSpeak(undefined)).toBe(true);
+    expect(shouldAutoSpeak('low')).toBe(true);
+    expect(shouldAutoSpeak('sensitive')).toBe(false);
+    expect(shouldAutoSpeak('critical')).toBe(false);
   });
 });

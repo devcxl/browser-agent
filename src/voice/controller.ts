@@ -164,6 +164,39 @@ export class VoiceModeController {
     }
   }
 
+  /** 朗读期间释放麦克风，避免 TTS 被识别为下一句。 */
+  private pauseSession(): void {
+    const session = this.session;
+    this.session = null;
+    if (!session) return;
+    this.stopping = true;
+    try {
+      session.stop();
+    } finally {
+      this.stopping = false;
+    }
+  }
+
+  private async resumeListening(): Promise<void> {
+    if (this.mutedValue || this.stateValue !== 'listening' || this.session) return;
+    try {
+      const session = await this.deps.createSession({
+        onInterim: (text) => this.handleInterim(text),
+        onFinal: (text) => this.handleFinal(text),
+        onError: (error) => this.handleAsrError(error),
+        onEnd: () => this.handleAsrEnd(),
+      });
+      if (this.mutedValue || this.stateValue !== 'listening') {
+        session.cancel();
+        return;
+      }
+      this.session = session;
+    } catch (error) {
+      this.setState('error');
+      this.deps.onError?.(errorCode(error), error);
+    }
+  }
+
   /**
    * Agent 回合结束：有回复则进入朗读；没有回复或不允许自动朗读时回到监听。
    * 返回是否实际开始朗读。
@@ -180,6 +213,7 @@ export class VoiceModeController {
     }
 
     this.dispatch('agent-idle');
+    this.pauseSession();
     this.tts.speak(text, {
       onEnd: () => this.finishSpeaking(),
       onError: (error) => {
@@ -195,6 +229,7 @@ export class VoiceModeController {
     const text = this.lastReply.trim();
     if (!text || !this.tts) return false;
     this.dispatch('agent-idle');
+    this.pauseSession();
     this.tts.speak(text, {
       onEnd: () => this.finishSpeaking(),
       onError: (error) => {
@@ -209,6 +244,7 @@ export class VoiceModeController {
     if (this.stateValue !== 'speaking') return;
     this.busy = false;
     this.dispatch('speak-end');
+    void this.resumeListening();
   }
 
   interrupt(): void {
@@ -216,6 +252,7 @@ export class VoiceModeController {
     if (this.stateValue === 'speaking') {
       this.busy = false;
       this.dispatch('interrupt');
+      void this.resumeListening();
     }
   }
 
