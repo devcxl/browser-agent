@@ -25,6 +25,7 @@ describe('Storage types', () => {
         skills: [],
         skillSubscriptions: [],
         jevSettings: { enabled: false, apiKey: '' },
+        asrSettings: { defaultEngine: 'browser', providers: [] },
         floatingButtonSettings: { enabled: true, position: null, blacklist: [] },
       };
       expect(schema.agentSettings.maxToolRounds).toBe(99);
@@ -51,7 +52,11 @@ describe('Storage types', () => {
 
   describe('UserPreferences', () => {
     it('should accept user preferences', () => {
-      const p: UserPreferences = { theme: 'dark', sidebarExpanded: false, reasoningAutoExpand: false };
+      const p: UserPreferences = {
+        theme: 'dark',
+        sidebarExpanded: false,
+        reasoningAutoExpand: false,
+      };
       expect(p.theme).toBe('dark');
     });
   });
@@ -95,7 +100,7 @@ describe('Storage types', () => {
   describe('IConfigStore', () => {
     it('should define the config store interface', () => {
       const store: IConfigStore = {
-        get: async <T>() => ({} as T),
+        get: async <T>() => ({}) as T,
         set: async () => {},
         getAll: async () => ({
           providers: [],
@@ -109,6 +114,7 @@ describe('Storage types', () => {
           skills: [],
           skillSubscriptions: [],
           jevSettings: { enabled: false, apiKey: '' },
+          asrSettings: { defaultEngine: 'browser', providers: [] },
           floatingButtonSettings: { enabled: true, position: null, blacklist: [] },
         }),
         patch: async () => {},

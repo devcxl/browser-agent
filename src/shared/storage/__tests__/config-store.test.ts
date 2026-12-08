@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ConfigStore } from '../config-store';
+import type { AsrSettings } from '@/shared/types';
 import { createI18nMock } from '@/test/i18n-mock';
 
 /**
@@ -37,10 +38,10 @@ function mockBrowserStorage() {
       Object.keys(storage).forEach((k) => delete storage[k]);
     }),
     onChanged: {
-      addListener: vi.fn((listener: typeof listeners[0]) => {
+      addListener: vi.fn((listener: (typeof listeners)[0]) => {
         listeners.push(listener);
       }),
-      removeListener: vi.fn((listener: typeof listeners[0]) => {
+      removeListener: vi.fn((listener: (typeof listeners)[0]) => {
         const idx = listeners.indexOf(listener);
         if (idx >= 0) listeners.splice(idx, 1);
       }),
@@ -97,6 +98,82 @@ describe('ConfigStore', () => {
     expect(result.providers).toEqual([{ id: 'p1' }]);
     expect(result.agentSettings.maxToolRounds).toBe(99);
     expect(result.preferences.theme).toBe('system');
+    expect(result.asrSettings).toEqual({ defaultEngine: 'browser', providers: [] });
+  });
+
+  it('asrSettings 读取时归一化，缺失返回默认', async () => {
+    const store = ConfigStore.getInstance();
+
+    browserMock.mock.get.mockResolvedValueOnce({});
+    expect(await store.get('asrSettings')).toEqual({
+      defaultEngine: 'browser',
+      providers: [],
+    });
+
+    browserMock.mock.get.mockResolvedValueOnce({
+      asrSettings: {
+        defaultEngine: 'provider',
+        providers: [{ id: 'a1', name: 'A', type: 'openai-compatible', model: 'm' }],
+      },
+    });
+    const result = await store.get<AsrSettings>('asrSettings');
+    expect(result.defaultEngine).toBe('provider');
+    expect(result.providerId).toBe('a1');
+    expect(result.providers[0]).toMatchObject({ id: 'a1', kind: 'file' });
+  });
+
+  it('patch asrSettings 时归一化', async () => {
+    const store = ConfigStore.getInstance();
+    await store.patch({
+      asrSettings: { defaultEngine: 'provider', providers: [], extra: true } as never,
+    });
+    expect(browserMock.mock.set).toHaveBeenCalledWith({
+      asrSettings: { defaultEngine: 'browser', providers: [] },
+    });
+  });
+
+  it('onChange 对 asrSettings 做与读写一致的归一化', () => {
+    const store = ConfigStore.getInstance();
+    const callback = vi.fn();
+    store.onChange(callback);
+
+    for (const listener of browserMock.listeners) {
+      listener({
+        asrSettings: {
+          newValue: {
+            defaultEngine: 'provider',
+            providers: [{ id: 'a1', name: 'A', type: 'deepseek' }],
+          },
+        },
+      });
+    }
+
+    expect(callback).toHaveBeenCalledWith({
+      asrSettings: {
+        defaultEngine: 'provider',
+        providerId: 'a1',
+        providers: [
+          { id: 'a1', name: 'A', kind: 'file', type: 'deepseek' },
+        ],
+      },
+    });
+  });
+
+  it('asrSettings 写入时归一化并丢弃未知字段', async () => {
+    const store = ConfigStore.getInstance();
+    await store.set('asrSettings', {
+      defaultEngine: 'provider',
+      providers: [{ id: 'a1', name: 'A', type: 'openai-compatible', model: 'm' }],
+      unknown: true,
+    } as never);
+
+    expect(browserMock.mock.set).toHaveBeenCalledWith({
+      asrSettings: {
+        defaultEngine: 'provider',
+        providerId: 'a1',
+        providers: [{ id: 'a1', name: 'A', kind: 'file', type: 'openai-compatible', model: 'm' }],
+      },
+    });
   });
 
   // #5 set
@@ -109,7 +186,9 @@ describe('ConfigStore', () => {
   // #6 patch
   it('should call chrome.storage.local.set with partial', async () => {
     const store = ConfigStore.getInstance();
-    await store.patch({ preferences: { theme: 'dark', sidebarExpanded: false, reasoningAutoExpand: false } });
+    await store.patch({
+      preferences: { theme: 'dark', sidebarExpanded: false, reasoningAutoExpand: false },
+    });
     expect(browserMock.mock.set).toHaveBeenCalledWith({
       preferences: { theme: 'dark', sidebarExpanded: false, reasoningAutoExpand: false },
     });
@@ -121,7 +200,7 @@ describe('ConfigStore', () => {
     const callback = vi.fn();
     store.onChange(callback);
 
-      // 直接触发 chrome.storage.onChanged
+    // 直接触发 chrome.storage.onChanged
     const change: Record<string, chrome.storage.StorageChange> = {
       providers: { newValue: [{ id: 'p1' }] },
     };
@@ -216,7 +295,12 @@ describe('ConfigStore', () => {
   // #13 floatingButtonSettings 写入
   it('should set floatingButtonSettings correctly', async () => {
     const store = ConfigStore.getInstance();
-    const settings = { enabled: false, position: { side: 'left' as const, top: 100 }, blacklist: ['example.com'], panelWidth: 600 };
+    const settings = {
+      enabled: false,
+      position: { side: 'left' as const, top: 100 },
+      blacklist: ['example.com'],
+      panelWidth: 600,
+    };
     await store.set('floatingButtonSettings', settings);
     expect(browserMock.mock.set).toHaveBeenCalledWith({ floatingButtonSettings: settings });
   });

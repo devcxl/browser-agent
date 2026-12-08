@@ -1,4 +1,5 @@
 import type { SensitiveDataGrants } from '../policy';
+import type { AsrSettings } from './asr';
 import type { ProviderConfig } from './llm';
 import type { Skill, SkillSubscription } from './skill';
 import type { SensitivityLevel } from './tool';
@@ -27,6 +28,8 @@ export interface StorageSchema {
   expertModeSettings: ExpertModeSettings;
   /** Jev 结构化决策服务设置 */
   jevSettings: JevSettings;
+  /** 独立于聊天 Provider 的 ASR 设置（密钥仅本地存储，不进快照） */
+  asrSettings: AsrSettings;
   /** 全局偏好 */
   preferences: UserPreferences;
   /** 最近活跃会话 ID */
