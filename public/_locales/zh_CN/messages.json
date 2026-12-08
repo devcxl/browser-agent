@@ -862,5 +862,38 @@
   },
   "data_pickFile": {
     "message": "选择备份文件"
+  },
+  "dialog_dataGrantTitle": {
+    "message": "允许发送敏感数据？"
+  },
+  "dialog_dataGrantProvider": {
+    "message": "Provider：{provider}"
+  },
+  "dialog_dataGrantSensitivity": {
+    "message": "数据类别"
+  },
+  "dialog_dataGrantReason": {
+    "message": "原因"
+  },
+  "dialog_dataGrantWarning": {
+    "message": "允许后，本会话的原始敏感数据可发送给该远程 Provider；critical 数据仍不会外发。可在「设置 → 数据」中撤销。"
+  },
+  "dialog_dataGrantAllow": {
+    "message": "允许并继续"
+  },
+  "data_revokeGrants": {
+    "message": "撤销敏感数据授权"
+  },
+  "data_revokeGrantsDesc": {
+    "message": "清除所有会话对远程 Provider 的敏感数据外发授权。"
+  },
+  "data_revokeGrantsButton": {
+    "message": "撤销全部授权"
+  },
+  "data_revokeGrantsDone": {
+    "message": "已撤销 {count} 个会话的授权。"
+  },
+  "data_revokeGrantsNone": {
+    "message": "没有找到需要撤销的授权。"
   }
 }

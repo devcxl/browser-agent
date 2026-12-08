@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { AgentStatus, UIMessage, ConfirmRequest, TokenUsage } from './types';
+import type { DataGrantRequest } from '@/shared/types/agent';
 import { useConversations } from './hooks/useConversations';
 import { useAgent } from './hooks/useAgent';
 import { ConversationManager } from '@/conversation';
@@ -20,6 +21,8 @@ interface ChatContextValue {
   tokenUsage: TokenUsage;
   confirmRequest: ConfirmRequest | null;
   resolveConfirm: (allowed: boolean) => void;
+  dataGrantRequest: DataGrantRequest | null;
+  resolveDataGrant: (allowed: boolean) => void;
   conversationStatuses: Record<string, AgentStatus>;
 }
 
@@ -55,6 +58,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const agent = useAgent();
   const [messageState, setMessageState] = useState<MessageState>({ entries: [], error: null });
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
+  const [dataGrantRequest, setDataGrantRequest] = useState<DataGrantRequest | null>(null);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [tokenUsage, setTokenUsage] = useState<TokenUsage>({ prompt: 0, completion: 0 });
   const prevActiveIdRef = useRef<string | null>(null);
@@ -86,6 +90,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     onConfirm: (req) => {
       setConfirmRequest(req);
     },
+    onDataGrant: (req) => {
+      setDataGrantRequest(req);
+    },
     onTokenUsage: setTokenUsage,
     onConversationTitle: () => {
       console.debug('[Title] UI 收到标题更新通知, 刷新会话列表');
@@ -105,6 +112,14 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     (allowed: boolean) => {
       agent.resolveConfirm(allowed);
       setConfirmRequest(null);
+    },
+    [agent],
+  );
+
+  const resolveDataGrant = useCallback(
+    (allowed: boolean) => {
+      agent.resolveDataGrant(allowed);
+      setDataGrantRequest(null);
     },
     [agent],
   );
@@ -205,6 +220,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         tokenUsage,
         confirmRequest,
         resolveConfirm,
+        dataGrantRequest,
+        resolveDataGrant,
         conversationStatuses,
       }}
     >

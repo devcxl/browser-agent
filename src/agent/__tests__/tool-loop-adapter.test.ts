@@ -647,6 +647,7 @@ describe('ToolLoopAdapter', () => {
   });
 
   it('仅在 75% 高水位压缩旧轮次，并保留最近原始上下文', async () => {
+    providerConfig.isLocal = true;
     const oldTurns = Array.from({ length: 4 }, (_, index) => [
       {
         id: `old-user-${index}`,
@@ -697,6 +698,7 @@ describe('ToolLoopAdapter', () => {
       summary: undefined as string | undefined,
       summaryUpToIndex: 0,
       summaryFormatVersion: undefined as number | undefined,
+      summarySensitivity: undefined as Conversation['summarySensitivity'],
       sensitiveDataGranted: false,
     };
     const manager = createMockConversationManager();
@@ -734,6 +736,7 @@ describe('ToolLoopAdapter', () => {
     expect(conversation.summary).toBe('压缩后的会话摘要');
     expect(conversation.summaryUpToIndex).toBe(8);
     expect(conversation.summaryFormatVersion).toBe(SUMMARY_FORMAT_VERSION);
+    expect(conversation.summarySensitivity).toBe('sensitive');
     const sentMessages = mockToolLoopAgentStream.mock.calls[0]?.[0].messages as Array<{
       role: string;
       content: unknown;
@@ -2771,5 +2774,213 @@ describe('ToolLoopAdapter reasoningEffort 映射', () => {
     await adapterInstance.run(basicInput);
     expect(capturedToolLoopAgentOptions?.['maxOutputTokens']).toBe(1024);
     expect(capturedToolLoopAgentOptions?.['temperature']).toBe(0.7);
+  });
+});
+
+
+// ==================== 数据外发发送时策略 ====================
+
+describe('数据外发发送时策略', () => {
+  let adapter: ToolLoopAdapter;
+  let mockConversationManager: IConversationManager;
+  let mockToolRegistry: IToolRegistry;
+  let mockGuardrail: IGuardrail;
+  let providerConfig: ProviderConfig;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capturedToolLoopAgentOptions = null;
+    mockToolRegistry = createMockToolRegistry([
+      createMockTool('tabs_query'),
+      createMockTool('tabs_remove'),
+    ]);
+    mockGuardrail = createMockGuardrail();
+    mockToolClassifierClassify.mockResolvedValue(['tabs']);
+    mockGenerateText.mockResolvedValue({ text: '压缩后的会话摘要' });
+    mockConversationManager = createMockConversationManager();
+    providerConfig = createMockProviderConfig();
+    mockToolLoopAgentStream.mockResolvedValue({
+      stream: (async function* () {})(),
+      finalStep: Promise.resolve({
+        text: '操作完成',
+        usage: { inputTokens: 100, outputTokens: 50 },
+      }),
+      usage: Promise.resolve({ inputTokens: 3000000, outputTokens: 600000 }),
+    });
+    adapter = new ToolLoopAdapter(
+      mockToolRegistry,
+      mockGuardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+  });
+
+  function makeConversation(overrides: Partial<Conversation> = {}): Conversation {
+    return {
+      id: 'conv-1',
+      title: 'test',
+      titleGenerated: true,
+      createdAt: 1,
+      updatedAt: 1,
+      messages: [
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: '',
+          toolCalls: [{ id: 'c1', name: 'page_read', params: {} }],
+        },
+        {
+          id: 't1',
+          role: 'tool',
+          toolCallId: 'c1',
+          content: JSON.stringify({ success: true, data: { text: 'secret' } }),
+          sensitivity: 'sensitive',
+        },
+      ],
+      sensitiveDataGrants: {},
+      ...overrides,
+    };
+  }
+
+  function useConversation(conversation: Conversation) {
+    vi.mocked(mockConversationManager.get).mockResolvedValue(conversation);
+    vi.mocked(mockConversationManager.update).mockImplementation(async (_id, patch) => {
+      Object.assign(conversation, patch);
+    });
+  }
+
+  it('远程 + 敏感历史 + 无授权：请求授权，批准后持久化并继续', async () => {
+    const conversation = makeConversation();
+    useConversation(conversation);
+    const onRequestDataGrant = vi.fn().mockResolvedValue('approve');
+
+    await adapter.run({ ...basicInput, callbacks: { onRequestDataGrant } });
+
+    expect(onRequestDataGrant).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerId: 'test-provider',
+        providerName: 'Test Provider',
+        sensitivity: 'sensitive',
+        purpose: 'chat',
+      }),
+    );
+    expect(mockConversationManager.update).toHaveBeenCalledWith('conv-1', {
+      sensitiveDataGrants: { 'test-provider': { grantedAt: expect.any(Number) } },
+    });
+    expect(mockToolLoopAgentStream).toHaveBeenCalledTimes(1);
+  });
+
+  it('拒绝授权时不调用模型并报错', async () => {
+    const conversation = makeConversation();
+    useConversation(conversation);
+    const onRequestDataGrant = vi.fn().mockResolvedValue('deny');
+
+    await expect(
+      adapter.run({ ...basicInput, callbacks: { onRequestDataGrant } }),
+    ).rejects.toThrow('已拒绝向远程 Provider 发送敏感数据');
+    expect(mockToolLoopAgentStream).not.toHaveBeenCalled();
+  });
+
+  it('其他 Provider 的授权不生效，仍请求当前 Provider 的授权', async () => {
+    const conversation = makeConversation({
+      sensitiveDataGrants: { 'other-provider': { grantedAt: 1 } },
+    });
+    useConversation(conversation);
+    const onRequestDataGrant = vi.fn().mockResolvedValue('approve');
+
+    await adapter.run({ ...basicInput, callbacks: { onRequestDataGrant } });
+
+    expect(onRequestDataGrant).toHaveBeenCalledTimes(1);
+  });
+
+  it('已有当前 Provider 授权时不再请求', async () => {
+    const conversation = makeConversation({
+      sensitiveDataGrants: { 'test-provider': { grantedAt: 1 } },
+    });
+    useConversation(conversation);
+    const onRequestDataGrant = vi.fn();
+
+    await adapter.run({ ...basicInput, callbacks: { onRequestDataGrant } });
+
+    expect(onRequestDataGrant).not.toHaveBeenCalled();
+    expect(mockToolLoopAgentStream).toHaveBeenCalledTimes(1);
+  });
+
+  it('critical 数据即使有授权也拒绝发送', async () => {
+    const conversation = makeConversation({
+      messages: [
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: '',
+          toolCalls: [{ id: 'c1', name: 'cookies_get', params: {} }],
+        },
+        {
+          id: 't1',
+          role: 'tool',
+          toolCallId: 'c1',
+          content: JSON.stringify({ success: true, data: { cookie: 'secret' } }),
+          sensitivity: 'critical',
+        },
+      ],
+      sensitiveDataGrants: { 'test-provider': { grantedAt: 1 } },
+    });
+    useConversation(conversation);
+    const onRequestDataGrant = vi.fn();
+
+    await expect(
+      adapter.run({ ...basicInput, callbacks: { onRequestDataGrant } }),
+    ).rejects.toThrow('关键数据禁止发送给远程 Provider');
+    expect(onRequestDataGrant).not.toHaveBeenCalled();
+    expect(mockToolLoopAgentStream).not.toHaveBeenCalled();
+  });
+
+  it('工具执行中途遇到敏感结果可请求授权并重试过滤', async () => {
+    const conversation = makeConversation({ messages: [] });
+    useConversation(conversation);
+    const onRequestDataGrant = vi.fn().mockResolvedValue('approve');
+
+    const sensitiveTool: ToolDefinition = {
+      ...createMockTool('page_read', { success: true, data: { text: 'secret' } }),
+      resultSensitivity: 'sensitive',
+    };
+    mockToolRegistry = createMockToolRegistry([sensitiveTool]);
+    let firstFilter = true;
+    vi.mocked(mockGuardrail.filterResultForRemote).mockImplementation(
+      (_tool, result) => {
+        if (firstFilter) {
+          firstFilter = false;
+          return { success: false, error: '敏感数据需授权', requiresDataGrant: true };
+        }
+        return result;
+      },
+    );
+    const executorAdapter = new ToolLoopAdapter(
+      mockToolRegistry,
+      mockGuardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await executorAdapter.run({ ...basicInput, callbacks: { onRequestDataGrant } });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: Record<string, unknown>, options: unknown) => Promise<ToolResult> }
+    >;
+    const result = await tools['page_read']!.execute({}, {});
+
+    expect(onRequestDataGrant).toHaveBeenCalledWith(
+      expect.objectContaining({ sensitivity: 'sensitive', purpose: 'tool' }),
+    );
+    expect(result).toMatchObject({
+      success: true,
+      data: { text: 'secret' },
+      sensitivity: 'sensitive',
+    });
+    expect(mockConversationManager.update).toHaveBeenCalledWith('conv-1', {
+      sensitiveDataGrants: { 'test-provider': { grantedAt: expect.any(Number) } },
+    });
   });
 });

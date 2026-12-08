@@ -1,6 +1,7 @@
 import type { SensitiveDataGrants } from '../policy';
 import type { ProviderConfig } from './llm';
 import type { Skill, SkillSubscription } from './skill';
+import type { SensitivityLevel } from './tool';
 
 // ==================== chrome.storage.local 存储 Schema ====================
 
@@ -108,6 +109,8 @@ export interface DbConversation {
   summaryUpToIndex: number;
   /** 摘要格式版本；缺失表示旧摘要（legacy）。可选字段，无需 DB 版本迁移。 */
   summaryFormatVersion?: number;
+  /** 摘要内容的最高敏感级；缺失的旧摘要按 sensitive 处理 */
+  summarySensitivity?: SensitivityLevel;
   /** @deprecated 旧字段，从未被运行时读取；仅为旧数据兼容保留。 */
   sensitiveDataGranted?: boolean;
   /** 按 Provider 记录的敏感数据外发授权 */
@@ -129,6 +132,8 @@ export interface DbMessage {
    * 可选字段，不涉及索引/版本迁移；旧行缺省时按 toolCallId 兼容配对。
    */
   parentMessageId?: string;
+  /** 工具结果的敏感级（仅 tool 消息）；用于发送时策略 */
+  sensitivity?: SensitivityLevel;
   timestamp: number;
 }
 

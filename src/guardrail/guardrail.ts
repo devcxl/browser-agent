@@ -117,7 +117,11 @@ export class Guardrail implements IGuardrail {
       grants: context.sensitiveDataGrants,
     });
     if (!decision.allowed) {
-      return { success: false, error: decision.reason };
+      return {
+        success: false,
+        error: decision.reason,
+        requiresDataGrant: decision.requiresGrant,
+      };
     }
 
     // 本地连接原样返回；远程数据（含已授权敏感数据）始终剥离 critical 字段。

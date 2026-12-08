@@ -158,6 +158,19 @@ describe('ConversationManager', () => {
     expect(result!.sensitiveDataGrants).toEqual({ p1: { grantedAt: 100 } });
   });
 
+  it('get() 映射摘要敏感级', async () => {
+    const conv = mockConv({
+      id: 'c1',
+      summary: '摘要',
+      summarySensitivity: 'sensitive',
+    });
+    vi.mocked(db.getConversation).mockResolvedValue(conv);
+    vi.mocked(db.getMessagesByConversation).mockResolvedValue([]);
+
+    const result = await mgr.get('c1');
+    expect(result!.summarySensitivity).toBe('sensitive');
+  });
+
   // #4
   it('get() 不存在的 id 返回 undefined', async () => {
     vi.mocked(db.getConversation).mockResolvedValue(undefined);
@@ -260,6 +273,23 @@ describe('ConversationManager', () => {
     expect(db.putConversation).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'c1', updatedAt: expect.any(Number) }),
     );
+  });
+
+  it('addMessage() 保留工具结果敏感级', async () => {
+    const conv = mockConv({ id: 'c1' });
+    vi.mocked(db.getConversation).mockResolvedValue(conv);
+
+    await mgr.addMessage('c1', {
+      id: 't1',
+      role: 'tool',
+      content: '{}',
+      toolCallId: 'call-1',
+      sensitivity: 'critical',
+    });
+
+    expect(db.appendMessages).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 't1', sensitivity: 'critical' }),
+    ]);
   });
 
   // #10

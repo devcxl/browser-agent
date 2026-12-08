@@ -9,6 +9,7 @@
  */
 import type { Conversation, StoredMessage } from './types/conversation';
 import type { SensitiveDataGrants } from './policy';
+import type { SensitivityLevel } from './types/tool';
 import type { BrowserAgentDB } from './db/schema';
 
 type DbConversation = BrowserAgentDB['conversations']['value'];
@@ -230,6 +231,14 @@ function optionalNumber(value: unknown, path: string): number | undefined {
   return value;
 }
 
+function optionalSensitivity(value: unknown, path: string): SensitivityLevel | undefined {
+  if (value === undefined) return undefined;
+  if (value !== 'low' && value !== 'sensitive' && value !== 'critical') {
+    throw new Error(`备份文件字段无效: ${path} 必须是 low/sensitive/critical`);
+  }
+  return value;
+}
+
 function optionalSensitiveDataGrants(
   value: unknown,
   path: string,
@@ -341,6 +350,8 @@ export function validateSnapshot(snapshot: FullSnapshot): {
         `${messagePath}.parentMessageId`,
       );
       if (parentMessageId !== undefined) message.parentMessageId = parentMessageId;
+      const sensitivity = optionalSensitivity(rawMessage.sensitivity, `${messagePath}.sensitivity`);
+      if (sensitivity !== undefined) message.sensitivity = sensitivity;
       return message;
     });
 
@@ -366,6 +377,13 @@ export function validateSnapshot(snapshot: FullSnapshot): {
     );
     if (summaryFormatVersion !== undefined) {
       conversation.summaryFormatVersion = summaryFormatVersion;
+    }
+    const summarySensitivity = optionalSensitivity(
+      raw.summarySensitivity,
+      `${path}.summarySensitivity`,
+    );
+    if (summarySensitivity !== undefined) {
+      conversation.summarySensitivity = summarySensitivity;
     }
     const sensitiveDataGrants = optionalSensitiveDataGrants(
       raw.sensitiveDataGrants,

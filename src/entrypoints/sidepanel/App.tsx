@@ -3,6 +3,7 @@ import { ChatProvider, useChat } from './ChatContext';
 import { ConversationSidebar } from './components/ConversationSidebar';
 import { SettingsPanel } from './components/SettingsPanel';
 import { ConfirmDialog } from './components/ConfirmDialog';
+import { DataGrantDialog } from './components/DataGrantDialog';
 import { ErrorBoundary } from './ErrorBoundary';
 import { uid } from './utils';
 import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
@@ -47,6 +48,8 @@ function ChatLayout() {
     tokenUsage,
     confirmRequest,
     resolveConfirm,
+    dataGrantRequest,
+    resolveDataGrant,
     conversationStatuses,
   } = useChat();
 
@@ -460,6 +463,12 @@ function ChatLayout() {
           request={confirmRequest}
           onConfirm={() => resolveConfirm(true)}
           onCancel={() => resolveConfirm(false)}
+        />
+
+        <DataGrantDialog
+          request={dataGrantRequest}
+          onConfirm={() => resolveDataGrant(true)}
+          onCancel={() => resolveDataGrant(false)}
         />
       </div>
     </MotionConfig>

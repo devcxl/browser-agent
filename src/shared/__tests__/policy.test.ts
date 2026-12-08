@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
+  computeResultSensitivity,
   evaluateDataEgress,
   filterCriticalFields,
   isLocalEndpoint,
+  maxSensitivity,
   normalizeRiskLevel,
   normalizeSensitivity,
   requiresUserConfirmation,
@@ -37,6 +39,40 @@ describe('normalizeSensitivity', () => {
   it('未知值按 critical 处理', () => {
     expect(normalizeSensitivity('weird')).toBe('critical');
     expect(normalizeSensitivity(undefined)).toBe('critical');
+  });
+});
+
+describe('maxSensitivity', () => {
+  it('取较高敏感级', () => {
+    expect(maxSensitivity('low', 'sensitive')).toBe('sensitive');
+    expect(maxSensitivity('sensitive', 'critical')).toBe('critical');
+    expect(maxSensitivity('critical', 'low')).toBe('critical');
+    expect(maxSensitivity('low', 'low')).toBe('low');
+  });
+});
+
+describe('computeResultSensitivity', () => {
+  it('工具级与字段级取最高', () => {
+    expect(computeResultSensitivity('low', {})).toBe('low');
+    expect(computeResultSensitivity('low', { sensitivityMap: { text: 'sensitive' } })).toBe(
+      'sensitive',
+    );
+    expect(computeResultSensitivity('sensitive', { sensitivityMap: { secret: 'critical' } })).toBe(
+      'critical',
+    );
+  });
+
+  it('未知工具级按 critical 处理', () => {
+    expect(computeResultSensitivity('weird', {})).toBe('critical');
+    expect(computeResultSensitivity(undefined, {})).toBe('critical');
+  });
+
+  it('未知字段级按 critical 处理', () => {
+    expect(
+      computeResultSensitivity('low', {
+        sensitivityMap: { secret: 'weird' as unknown as SensitivityLevel },
+      }),
+    ).toBe('critical');
   });
 });
 

@@ -68,7 +68,7 @@ const PROVIDER_CONFIG: ProviderConfig = {
   providerId: 'test',
   endpoint: 'https://api.test.com/v1',
   apiKey: 'test-key',
-  isLocal: false,
+  isLocal: true,
 };
 
 const GUARDRAIL: IGuardrail = {

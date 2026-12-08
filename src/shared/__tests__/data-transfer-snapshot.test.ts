@@ -253,6 +253,39 @@ describe('全量快照：providers 与 Jev 设置不进备份、导入忽略旧�
     );
   });
 
+  it('导入时保留摘要与工具结果的敏感级', async () => {
+    const snapshot = JSON.stringify({
+      format: 'browser-agent-snapshot',
+      version: 1,
+      exportedAt: 0,
+      conversations: [
+        {
+          id: 'c1',
+          title: '会话',
+          summary: '摘要',
+          summarySensitivity: 'sensitive',
+          messages: [
+            {
+              id: 'm1',
+              conversationId: 'c1',
+              role: 'tool',
+              content: '{}',
+              sensitivity: 'critical',
+            },
+          ],
+        },
+      ],
+      settings: {},
+    });
+
+    const result = await importFullSnapshot(snapshot);
+    expect(result.conversations).toBe(1);
+    expect(dbMock.putSnapshotData).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'c1', summarySensitivity: 'sensitive' })],
+      [expect.objectContaining({ id: 'm1', sensitivity: 'critical' })],
+    );
+  });
+
   it('导入时保留按 Provider 的敏感数据授权', async () => {
     const snapshot = JSON.stringify({
       format: 'browser-agent-snapshot',
@@ -517,6 +550,30 @@ describe('全量快照：providers 与 Jev 设置不进备份、导入忽略旧�
         'sensitiveDataGrants.grantedAt 类型非法',
         { conversations: [conversation({ sensitiveDataGrants: { p1: {} } })] },
         /grantedAt 必须是有限数字/,
+      ],
+      [
+        'summarySensitivity 非法',
+        { conversations: [conversation({ summarySensitivity: 'weird' })] },
+        /summarySensitivity 必须是 low\/sensitive\/critical/,
+      ],
+      [
+        '消息 sensitivity 非法',
+        {
+          conversations: [
+            conversation({
+              messages: [
+                {
+                  id: 'm1',
+                  conversationId: 'c1',
+                  role: 'tool',
+                  content: '{}',
+                  sensitivity: 'weird',
+                },
+              ],
+            }),
+          ],
+        },
+        /sensitivity 必须是 low\/sensitive\/critical/,
       ],
       ['配置为 null', { settings: { agentSettings: null } }, /不能为 null/],
       ['skills 不是数组', { settings: { skills: {} } }, /skills 必须是数组/],

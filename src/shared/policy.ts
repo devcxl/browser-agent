@@ -17,6 +17,29 @@ export function requiresUserConfirmation(risk: RiskLevel): boolean {
   return risk === 'high' || risk === 'critical';
 }
 
+const SENSITIVITY_ORDER: Record<SensitivityLevel, number> = {
+  low: 0,
+  sensitive: 1,
+  critical: 2,
+};
+
+/** 取两个敏感级的较高者。 */
+export function maxSensitivity(a: SensitivityLevel, b: SensitivityLevel): SensitivityLevel {
+  return SENSITIVITY_ORDER[a] >= SENSITIVITY_ORDER[b] ? a : b;
+}
+
+/** 工具级敏感级与字段级 sensitivityMap 合并后的结果敏感级。 */
+export function computeResultSensitivity(
+  toolLevel: unknown,
+  result: Pick<ToolResult, 'sensitivityMap'>,
+): SensitivityLevel {
+  let level = normalizeSensitivity(toolLevel);
+  for (const value of Object.values(result.sensitivityMap ?? {})) {
+    level = maxSensitivity(level, normalizeSensitivity(value));
+  }
+  return level;
+}
+
 /** 数据外发的目的地：连接类型只参与数据规则，不参与操作审批。 */
 export interface ConnectionContext {
   providerId: string;
