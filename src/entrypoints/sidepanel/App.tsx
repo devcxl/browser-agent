@@ -175,16 +175,17 @@ function ChatLayout() {
         const cleanedProviders = migratedProviders.map(withoutLegacyVoiceFields);
         replaceProviders(cleanedProviders);
         setAsrSettings(normalizeAsrSettings(migratedAsrSettings));
-        setProvidersLoaded(true);
 
         // 先落 asrSettings（迁移结果 + legacyMigrated），成功后再清理 Provider 旧字段：
         // 任一次写入失败都保留迁移输入，下次启动可重试，不会静默丢配置。
+        // 写入完成前不置 providersLoaded，避免用户保存与初始化写回互相覆盖。
         if (JSON.stringify(savedAsrSettings) !== JSON.stringify(migratedAsrSettings)) {
           await store.set('asrSettings', migratedAsrSettings);
         }
         if (JSON.stringify(savedProviders) !== JSON.stringify(cleanedProviders)) {
           await store.set('providers', cleanedProviders);
         }
+        setProvidersLoaded(true);
 
         const complete = cleanedProviders.filter((p) => getProviderReadiness(p).isComplete);
         const firstComplete = complete.find((provider) => provider.isDefault) ?? complete[0];

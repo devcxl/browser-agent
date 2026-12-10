@@ -263,10 +263,10 @@ const MODEL_FETCH_TIMEOUT_MS = 15_000;
 
 /** 请求 OpenAI 兼容的 `/models` 端点并返回模型 id。 */
 export async function discoverModelIds(
-  provider: Partial<Pick<ProviderConfig, 'api' | 'apiKey' | 'extraHeaders'>>,
+  provider: Partial<Pick<ProviderConfig, 'api' | 'endpoint' | 'apiKey' | 'extraHeaders'>>,
   fetchImpl: typeof fetch = fetch,
 ): Promise<string[]> {
-  const api = (provider.api ?? '').trim().replace(/\/+$/, '');
+  const api = (provider.api ?? provider.endpoint ?? '').trim().replace(/\/+$/, '');
   if (!api) throw new Error('missing endpoint');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), MODEL_FETCH_TIMEOUT_MS);

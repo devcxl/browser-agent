@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { ProviderConfig } from '@/shared/types';
 import { useI18n } from '../i18n/useI18n';
 import { cn } from '../utils';
@@ -74,6 +74,7 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
   const [openSelectId, setOpenSelectId] = useState<string | null>(null);
   const [advancedDraft, setAdvancedDraft] = useState<ProviderConfig | undefined>(provider);
   const [advancedReturn, setAdvancedReturn] = useState<Mode>('preset');
+  const refreshSeqRef = useRef(0);
 
   const models = useMemo(() => Object.values(draft?.models ?? {}), [draft]);
   const effectiveModelId = draft?.models?.[modelId]
@@ -99,15 +100,19 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
         });
         return;
       }
+      const seq = refreshSeqRef.current + 1;
+      refreshSeqRef.current = seq;
       setRefreshing(true);
       if (!quiet) setMessage(null);
       try {
-        const ids = fetchModelIds
-          ? await fetchModelIds(target)
-          : await discoverModelIds(target);
+        const ids = fetchModelIds ? await fetchModelIds(target) : await discoverModelIds(target);
+        // 快速切换预设时丢弃过期响应，避免把别的供应商模型并进当前草稿。
+        if (seq !== refreshSeqRef.current) return;
+        const discovered = new Set(ids);
         const nextModels = mergeDiscoveredModels(target.models ?? {}, ids);
         const preferred = [target.defaultModelId, preset?.defaultModelId].find(
-          (id): id is string => typeof id === 'string' && Boolean(nextModels[id]),
+          (id): id is string =>
+            typeof id === 'string' && discovered.has(id) && Boolean(nextModels[id]),
         );
         const nextDefault = preferred ?? Object.values(nextModels)[0]?.id ?? '';
         setDraft((current) =>
@@ -125,6 +130,7 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
           text: t('settings.provider.quick.refreshed', { count: ids.length }),
         });
       } catch (error) {
+        if (seq !== refreshSeqRef.current) return;
         // 静默刷新只抑制成功提示；失败必须可见，否则本地服务未启动时只剩禁用的保存按钮。
         setMessage({
           type: 'error',
@@ -133,7 +139,7 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
           }),
         });
       } finally {
-        setRefreshing(false);
+        if (seq === refreshSeqRef.current) setRefreshing(false);
       }
     },
     [fetchModelIds, preset?.defaultModelId, t],

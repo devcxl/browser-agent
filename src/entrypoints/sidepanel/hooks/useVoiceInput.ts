@@ -43,6 +43,8 @@ export interface UseVoiceInputReturn {
   clearError: () => void;
 }
 
+const BROWSER_STOP_TIMEOUT_MS = 30_000;
+
 const RECORDING_MIME_TYPES = [
   'audio/webm;codecs=opus',
   'audio/webm',
@@ -116,7 +118,15 @@ export function useVoiceInput({
   /** 取消/重开时递增；异步结果只在代数未变时生效，避免过时转写写回 */
   const generationRef = useRef(0);
   const transcribeAbortRef = useRef<AbortController | null>(null);
+  const browserStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
+
+  const clearBrowserStopTimer = useCallback(() => {
+    if (browserStopTimerRef.current !== null) {
+      clearTimeout(browserStopTimerRef.current);
+      browserStopTimerRef.current = null;
+    }
+  }, []);
 
   const setVoiceStateSync = useCallback((state: VoiceState) => {
     voiceStateRef.current = state;
@@ -231,6 +241,7 @@ export function useVoiceInput({
           },
           onError: (error) => {
             if (generation !== generationRef.current) return;
+            clearBrowserStopTimer();
             recognitionRef.current = null;
             applyError(error, 'voice.transcribeFailed');
             if (mountedRef.current) setVoiceState('error');
@@ -238,8 +249,9 @@ export function useVoiceInput({
           },
           onEnd: () => {
             if (generation !== generationRef.current) return;
+            clearBrowserStopTimer();
             recognitionRef.current = null;
-            const text = finalsRef.current.join('').trim();
+            const text = finalsRef.current.join(' ').replace(/\s+/g, ' ').trim();
             finalsRef.current = [];
             if (voiceStateRef.current === 'error') return;
             if (text) onTranscribedRef.current(text);
@@ -286,6 +298,7 @@ export function useVoiceInput({
     [
       applyError,
       browserAdapter,
+      clearBrowserStopTimer,
       createBrowserAdapter,
       settings.browserOnlineConsent,
       setVoiceStateSync,
@@ -412,6 +425,15 @@ export function useVoiceInput({
     if (!useProviderEngine) {
       setVoiceStateSync('transcribing');
       recognitionRef.current?.stop();
+      // 兜底：底层未派发 onend 时避免永久停在 transcribing。
+      clearBrowserStopTimer();
+      browserStopTimerRef.current = setTimeout(() => {
+        browserStopTimerRef.current = null;
+        if (voiceStateRef.current !== 'transcribing') return;
+        recognitionRef.current?.cancel();
+        recognitionRef.current = null;
+        setVoiceStateSync('idle');
+      }, BROWSER_STOP_TIMEOUT_MS);
       return;
     }
 
@@ -438,7 +460,7 @@ export function useVoiceInput({
     };
 
     recorder.stop();
-  }, [setVoiceStateSync, t, transcribeBlob, useProviderEngine]);
+  }, [clearBrowserStopTimer, setVoiceStateSync, t, transcribeBlob, useProviderEngine]);
 
   const cancelRecording = useCallback(() => {
     const state = voiceStateRef.current;
@@ -450,6 +472,7 @@ export function useVoiceInput({
     transcribeAbortRef.current = null;
     finalsRef.current = [];
 
+    clearBrowserStopTimer();
     recognitionRef.current?.cancel();
     recognitionRef.current = null;
 
@@ -465,7 +488,7 @@ export function useVoiceInput({
 
     releaseStream(streamRef, recorderRef, chunksRef);
     setVoiceStateSync('idle');
-  }, [setVoiceStateSync]);
+  }, [clearBrowserStopTimer, setVoiceStateSync]);
 
   const clearError = useCallback(() => {
     setErrorMessage(null);
@@ -478,6 +501,7 @@ export function useVoiceInput({
     return () => {
       mountedRef.current = false;
       generationRef.current += 1;
+      clearBrowserStopTimer();
       transcribeAbortRef.current?.abort();
       transcribeAbortRef.current = null;
       recognitionRef.current?.cancel();
@@ -492,7 +516,7 @@ export function useVoiceInput({
       }
       releaseStream(streamRef, recorderRef, chunksRef);
     };
-  }, []);
+  }, [clearBrowserStopTimer]);
 
   useEffect(() => {
     onTranscribedRef.current = onTranscribed;

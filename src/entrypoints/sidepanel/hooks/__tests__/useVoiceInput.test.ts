@@ -418,6 +418,35 @@ describe('useVoiceInput', () => {
     expect(result.current.voiceState).toBe('idle');
   });
 
+  it('取消后迟到的成功转写不会写回输入框', async () => {
+    let resolveTranscribe: ((value: { text: string }) => void) | undefined;
+    const transcribeFile = vi.fn(
+      () =>
+        new Promise<{ text: string }>((resolve) => {
+          resolveTranscribe = resolve;
+        }),
+    );
+    const pending = fakeFileAdapter(transcribeFile);
+    const { result, onTranscribed } = renderVoice({
+      asrSettings: providerSettings,
+      createFileAdapter: () => pending,
+    });
+
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    act(() => result.current.stopRecording());
+    act(() => result.current.cancelRecording());
+
+    resolveTranscribe?.({ text: 'too late' });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(onTranscribed).not.toHaveBeenCalled();
+    expect(result.current.voiceState).toBe('idle');
+  });
+
   it('卸载时取消识别并释放麦克风', async () => {
     const { result, browser, unmount } = renderVoice();
     await act(async () => {

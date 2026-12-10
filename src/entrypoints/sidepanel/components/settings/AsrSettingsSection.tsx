@@ -487,8 +487,15 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
               aria-label={t('asr.field.type')}
               value={draft.type}
               onChange={(event) => {
-                // 手动改类型后不再套用原预设的端点/说明，避免串味配置。
-                setDraft({ ...draft, type: event.target.value as AsrProviderType });
+                // 手动改类型后清空原预设的端点/模型/桥接地址，避免把不匹配的配置保存出去。
+                const type = event.target.value as AsrProviderType;
+                setDraft({
+                  ...draft,
+                  type,
+                  endpoint: '',
+                  model: '',
+                  ...(BRIDGE_TYPES.has(type) ? {} : { bridgeUrl: '' }),
+                });
                 setDraftPreset(null);
               }}
               className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"

@@ -158,6 +158,20 @@ describe('discoverModelIds', () => {
     );
   });
 
+  it('没有 api 时回退到 endpoint 字段', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ data: [{ id: 'x' }] }), { status: 200 }));
+
+    await expect(
+      discoverModelIds(
+        { endpoint: 'https://fallback.test/v1' },
+        fetchImpl as unknown as typeof fetch,
+      ),
+    ).resolves.toEqual(['x']);
+    expect(fetchImpl.mock.calls[0]![0]).toBe('https://fallback.test/v1/models');
+  });
+
   it('非 2xx / 缺端点时抛错', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
 
