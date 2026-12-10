@@ -5,7 +5,11 @@ import { OpenAiCompatibleFileAdapter } from './adapters/openai-compatible-file';
 import type { AsrAdapter } from './types';
 
 export { BridgeAsrError, BridgeStreamingAdapter } from './adapters/bridge-streaming';
-export type { BridgeAdapterDeps, BridgeAsrErrorCode, BridgeProtocol } from './adapters/bridge-streaming';
+export type {
+  BridgeAdapterDeps,
+  BridgeAsrErrorCode,
+  BridgeProtocol,
+} from './adapters/bridge-streaming';
 export { DeepSeekAsrError, DeepSeekFileAdapter } from './adapters/deepseek-file';
 export { OpenAiRealtimeAdapter } from './adapters/openai-realtime';
 export { createOpenAiRealtimeAdapter } from './client-factory';
@@ -23,12 +27,18 @@ export {
 } from './realtime/openai-client-secret';
 export type { OpenAiClientSecret } from './realtime/openai-client-secret';
 export { connectOpenAiRealtime } from './realtime/openai-webrtc';
-export type { RealtimeConnectOptions, RealtimeConnection, RealtimeConnector } from './realtime/openai-webrtc';
+export type {
+  RealtimeConnectOptions,
+  RealtimeConnection,
+  RealtimeConnector,
+} from './realtime/openai-webrtc';
 export type { DeepSeekAsrErrorCode } from './adapters/deepseek-file';
 export { encodeWavPcm16 } from './audio/wav-encoder';
 export { resampleLinear, transcodeToWav } from './audio/transcode';
 export type { AudioDecoder, DecodedAudioLike, TranscodeResult } from './audio/transcode';
 export { OpenAiCompatibleFileAdapter } from './adapters/openai-compatible-file';
+export { AsrTranscriptionClient } from './transcription-client';
+export type { AsrTranscriptionConfig } from './transcription-client';
 export {
   BrowserSpeechAdapter,
   BrowserSpeechError,

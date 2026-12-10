@@ -1,16 +1,23 @@
-import type { ProviderConfig } from '@/shared/types';
+/**
+ * OpenAI 兼容 `/audio/transcriptions` 转写客户端。
+ *
+ * 只依赖 ASR 自己的配置（端点 / Key / 模型），不读取聊天 Provider，
+ * 保证 LLM 与 ASR 配置边界独立。
+ */
+
+export interface AsrTranscriptionConfig {
+  /** API base（含 `/v1` 等版本前缀） */
+  endpoint?: string;
+  apiKey?: string;
+  model: string;
+  timeoutMs?: number;
+  extraHeaders?: Record<string, string>;
+}
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 
-/**
- * 语音转写客户端
- *
- * 通过 AI SDK transcribe() 调用 OpenAI 兼容的 /audio/transcriptions 端点。
- * baseURL 语义与 chat 路径一致（见 tool-loop-adapter 的 createModel）：
- * 传入 provider 的 base（含 /v1），由 SDK 追加资源路径。
- */
-export class SttClient {
-  constructor(private config: ProviderConfig) {}
+export class AsrTranscriptionClient {
+  constructor(private readonly config: AsrTranscriptionConfig) {}
 
   private createTimeoutSignal(externalSignal?: AbortSignal): {
     signal: AbortSignal;
@@ -37,8 +44,8 @@ export class SttClient {
   }
 
   async transcribe(audioBlob: Blob, externalSignal?: AbortSignal): Promise<string> {
-    if (!this.config.sttModel) {
-      throw new Error('未配置 STT 语音识别模型');
+    if (!this.config.model) {
+      throw new Error('未配置 ASR 识别模型');
     }
 
     const { signal, clear } = this.createTimeoutSignal(externalSignal);
@@ -47,13 +54,13 @@ export class SttClient {
       const { createOpenAI } = await import('@ai-sdk/openai');
 
       const provider = createOpenAI({
-        apiKey: this.config.apiKey,
-        baseURL: this.config.api ?? this.config.endpoint,
+        apiKey: this.config.apiKey ?? '',
+        baseURL: this.config.endpoint,
         headers: this.config.extraHeaders,
       });
 
       const result = await transcribe({
-        model: provider.transcription(this.config.sttModel),
+        model: provider.transcription(this.config.model),
         audio: new Uint8Array(await audioBlob.arrayBuffer()),
         abortSignal: signal,
       });
@@ -66,8 +73,8 @@ export class SttClient {
 
   async checkHealth(): Promise<boolean> {
     try {
-      const base = (this.config.api ?? this.config.endpoint ?? '').replace(/\/+$/, '');
-      // endpoint 约定与聊天/转写一致：base 已包含 /v1 之类的版本前缀，只追加资源路径。
+      const base = (this.config.endpoint ?? '').replace(/\/+$/, '');
+      // endpoint 约定：base 已包含 /v1 之类的版本前缀，只追加资源路径。
       if (!base) return false;
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 10_000);

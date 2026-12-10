@@ -19,10 +19,7 @@ vi.mock('@/shared/mic-permission', () => ({
   openMicPermissionPage: () => mockOpenMicPermissionPage(),
 }));
 vi.mock('../hooks/useVoiceInput', () => ({
-  useVoiceInput: (options: {
-    providers: ProviderConfig[];
-    onTranscribed: (text: string) => void;
-  }) => {
+  useVoiceInput: (options: { asrSettings: unknown; onTranscribed: (text: string) => void }) => {
     const result = mockUseVoiceInput();
     (result as UseVoiceInputReturn & { __onTranscribed: (text: string) => void }).__onTranscribed =
       options.onTranscribed;

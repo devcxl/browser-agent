@@ -296,19 +296,6 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep }: Props
               className="mt-1"
             />
           </label>
-          <label className="block text-sm text-mute">
-            {t('settings.provider.voiceModel')}
-            <SettingsInput
-              data-testid="provider-stt-model-input"
-              value={draft.sttModel ?? ''}
-              onChange={(event) =>
-                updateDraft({ sttModel: event.target.value.trim() || undefined })
-              }
-              placeholder={t('settings.provider.placeholder.sttModel')}
-              className="mt-1"
-            />
-            <span className="mt-1 block text-xs text-mute">{t('settings.provider.voiceHint')}</span>
-          </label>
           <div className="space-y-1">
             <label className="flex cursor-pointer items-center gap-2 text-sm text-mute">
               <SettingsCheckbox

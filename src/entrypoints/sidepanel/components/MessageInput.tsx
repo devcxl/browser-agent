@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { cn } from '../utils';
 import type { ProviderConfig, ReasoningEffort } from '@/shared/types';
+import type { AsrSettings } from '@/shared/types/asr';
+import { DEFAULT_ASR_SETTINGS } from '@/shared/asr-settings';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 import { openMicPermissionPage } from '@/shared/mic-permission';
 import { useI18n } from '../i18n/useI18n';
@@ -32,6 +34,8 @@ interface Props {
   queuedCount?: number;
   /** 当前查看的不是正在运行的会话：输入禁用并提示稍后发送 */
   otherRunning?: boolean;
+  /** 独立 ASR 设置；缺省为空配置（浏览器识别） */
+  asrSettings?: AsrSettings;
 }
 
 const SpinnerIcon = (
@@ -66,6 +70,7 @@ export function MessageInput({
   variant = 'chat',
   tokenUsage,
   contextWindowTokens,
+  asrSettings = DEFAULT_ASR_SETTINGS,
 }: Props) {
   const { t } = useI18n();
   const [text, setText] = useState('');
@@ -97,10 +102,9 @@ export function MessageInput({
     cancelRecording,
     clearError,
   } = useVoiceInput({
-    providers,
+    asrSettings,
     onTranscribed: handleTranscribed,
     t,
-    preferredProviderId: activeProvider?.id,
   });
 
   const handleSend = () => {
@@ -319,7 +323,10 @@ export function MessageInput({
             type="button"
             onClick={() => clearError()}
             aria-label={t('common.close')}
-            className={cn('shrink-0 rounded px-1 hover:text-ink', !micPermissionRequired && 'ml-auto')}
+            className={cn(
+              'shrink-0 rounded px-1 hover:text-ink',
+              !micPermissionRequired && 'ml-auto',
+            )}
           >
             ×
           </button>

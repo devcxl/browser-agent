@@ -201,13 +201,13 @@
     "message": "Configure a Provider to start chatting"
   },
   "chat_onboarding_noProviderDescription": {
-    "message": "At least one complete Provider configuration is required to use the chat."
+    "message": "Pick a provider and paste your API key. Endpoint and model settings are configured automatically."
   },
   "chat_onboarding_configureCta": {
     "message": "Configure Provider"
   },
   "chat_onboarding_dialogTitle": {
-    "message": "Configure Chat Provider"
+    "message": "Choose a model provider"
   },
   "settings_title": {
     "message": "Settings"
@@ -296,18 +296,6 @@
   "settings_provider_local": {
     "message": "Local"
   },
-  "settings_provider_voiceModel": {
-    "message": "STT Model"
-  },
-  "settings_provider_voiceHint": {
-    "message": "Optional: OpenAI-compatible /audio/transcriptions model, e.g. whisper-1"
-  },
-  "settings_provider_audioFormat": {
-    "message": "Output Format"
-  },
-  "settings_provider_audioFormatHint": {
-    "message": "Convert recordings to the specified format before sending. Leave empty to auto-convert to WAV."
-  },
   "settings_provider_localLabel": {
     "message": "Local connection (affects data rules only)"
   },
@@ -334,33 +322,6 @@
   },
   "settings_provider_placeholder_model": {
     "message": "Model (e.g. gpt-4o)"
-  },
-  "settings_provider_placeholder_sttModel": {
-    "message": "STT Model (e.g. whisper-1)"
-  },
-  "settings_provider_audioFormats_auto": {
-    "message": "Auto (Recommended) — Convert to WAV"
-  },
-  "settings_provider_audioFormats_webm_opus": {
-    "message": "WebM Opus"
-  },
-  "settings_provider_audioFormats_webm": {
-    "message": "WebM"
-  },
-  "settings_provider_audioFormats_mp4aac": {
-    "message": "MP4 AAC"
-  },
-  "settings_provider_audioFormats_mp4": {
-    "message": "MP4"
-  },
-  "settings_provider_audioFormats_aac": {
-    "message": "AAC"
-  },
-  "settings_provider_audioFormats_ogg_opus": {
-    "message": "OGG Opus"
-  },
-  "settings_provider_audioFormats_wav": {
-    "message": "WAV"
   },
   "settings_provider_wizard_stepLabels_template": {
     "message": "1. Template"
@@ -757,9 +718,6 @@
   },
   "markdown_previewTitle": {
     "message": "Preview"
-  },
-  "voice_noSttModel": {
-    "message": "No STT model configured. Please add sttModel to a Provider in settings."
   },
   "voice_micDenied": {
     "message": "Microphone permission denied. Please allow microphone access in browser settings."
@@ -1234,5 +1192,116 @@
   },
   "voice_mode_hint": {
     "message": "Final transcripts only are sent to the agent. Approvals stay visible and cannot be confirmed by voice. Audio is not saved."
+  },
+  "settings_provider_quick_title": {
+    "message": "Choose a model provider"
+  },
+  "settings_provider_quick_description": {
+    "message": "Pick a popular provider and paste your API key. Endpoint, model list and context limits are configured automatically; advanced settings stay available."
+  },
+  "settings_provider_quick_localModels": {
+    "message": "Detect models after the service starts"
+  },
+  "settings_provider_quick_moreProviders": {
+    "message": "More providers (models.dev)"
+  },
+  "settings_provider_quick_custom": {
+    "message": "Custom OpenAI-compatible endpoint"
+  },
+  "settings_provider_quick_close": {
+    "message": "Set up later"
+  },
+  "settings_provider_quick_changeProvider": {
+    "message": "Change provider"
+  },
+  "settings_provider_quick_keyLabel": {
+    "message": "API Key"
+  },
+  "settings_provider_quick_keyOptionalLabel": {
+    "message": "API Key (optional)"
+  },
+  "settings_provider_quick_keyPlaceholder": {
+    "message": "Paste API key"
+  },
+  "settings_provider_quick_keyKeepPlaceholder": {
+    "message": "A key is saved; leave blank to keep it"
+  },
+  "settings_provider_quick_getKey": {
+    "message": "Get an API key"
+  },
+  "settings_provider_quick_docs": {
+    "message": "Documentation"
+  },
+  "settings_provider_quick_modelLabel": {
+    "message": "Model"
+  },
+  "settings_provider_quick_refresh": {
+    "message": "Refresh models"
+  },
+  "settings_provider_quick_refreshing": {
+    "message": "Refreshing…"
+  },
+  "settings_provider_quick_refreshed": {
+    "message": "Fetched {count} models"
+  },
+  "settings_provider_quick_refreshFailed": {
+    "message": "Refresh failed: {message}"
+  },
+  "settings_provider_quick_noModels": {
+    "message": "No models yet. Start the local service, or enter an API key and refresh."
+  },
+  "settings_provider_quick_save": {
+    "message": "Finish setup"
+  },
+  "settings_provider_quick_advanced": {
+    "message": "Advanced settings"
+  },
+  "settings_provider_quick_requireKey": {
+    "message": "Enter an API key first"
+  },
+  "settings_provider_quick_endpoint": {
+    "message": "Endpoint: {endpoint}"
+  },
+  "settings_provider_quick_ollamaNote": {
+    "message": "Start Ollama first. If the connection fails, set OLLAMA_ORIGINS=* and restart the service."
+  },
+  "asr_browserLocalShort": {
+    "message": "On-device"
+  },
+  "voice_asrProviderUnavailable": {
+    "message": "This ASR provider only supports streaming. Use voice mode or switch to a file transcription provider."
+  },
+  "asr_presets_title": {
+    "message": "Choose a provider type"
+  },
+  "asr_presets_description": {
+    "message": "Presets fill in stable endpoint and model defaults; you only provide the key or bridge URL. Keys stay on this device."
+  },
+  "asr_presets_openaiRealtime": {
+    "message": "OpenAI Realtime"
+  },
+  "asr_presets_deepseek": {
+    "message": "DeepSeek file transcription"
+  },
+  "asr_presets_doubao": {
+    "message": "Doubao realtime (bridge)"
+  },
+  "asr_presets_qwen": {
+    "message": "Qwen realtime (bridge)"
+  },
+  "asr_presets_openaiCompatible": {
+    "message": "OpenAI-compatible endpoint"
+  },
+  "asr_presets_openaiCompatibleNote": {
+    "message": "Requires a /audio/transcriptions compatible endpoint and model, for self-hosted or third-party transcription services."
+  },
+  "asr_advancedFields": {
+    "message": "Endpoint and model (advanced)"
+  },
+  "asr_getKey": {
+    "message": "Get an API key"
+  },
+  "asr_docs": {
+    "message": "Documentation"
   }
 }

@@ -6,7 +6,13 @@ import type { ProviderConfig } from '@/shared/types';
 
 // ==================== Mock data holders (hoisted) ====================
 
-const { mockBrowserHolder, mockStoreHolder, mockSkillStoreHolder, mockSubStoreHolder, mockConfigStoreHolder } = vi.hoisted(() => {
+const {
+  mockBrowserHolder,
+  mockStoreHolder,
+  mockSkillStoreHolder,
+  mockSubStoreHolder,
+  mockConfigStoreHolder,
+} = vi.hoisted(() => {
   const storeHolder = {
     get: vi.fn(),
     set: vi.fn(),
@@ -250,18 +256,18 @@ describe('ChatOnboarding', () => {
     });
   });
 
-  it('无 Provider 时自动弹出引导并从模板步骤开始', async () => {
+  it('无 Provider 时自动弹出引导并展示供应商预设', async () => {
     mockBrowserHolder.storage = makeBaseStorage({ providers: [] });
 
     renderApp();
 
     await waitFor(() => {
-      expect(screen.getByTestId('provider-wizard')).toBeTruthy();
+      expect(screen.getByTestId('quick-setup')).toBeTruthy();
     });
 
-    // Should show template step (not connection)
-    expect(screen.getByTestId('custom-template-button')).toBeTruthy();
+    expect(screen.getByTestId('quick-preset-deepseek')).toBeTruthy();
     expect(screen.queryByTestId('provider-name-input')).toBeNull();
+    expect(screen.queryByTestId('custom-template-button')).toBeNull();
   });
 
   it('残缺 Provider 时弹出引导并进入正确步骤 (有 endpoint 无模型 → models step)', async () => {
@@ -374,12 +380,11 @@ describe('ChatOnboarding', () => {
 
     renderApp();
 
-    // Dismiss the auto-opened wizard to see home view
+    // Dismiss the auto-opened quick setup to see home view
     await waitFor(() => {
-      expect(screen.getByTestId('provider-wizard')).toBeTruthy();
+      expect(screen.getByTestId('quick-setup')).toBeTruthy();
     });
-    const backBtns = screen.getAllByRole('button', { name: /back/i });
-    await userEvent.click(backBtns[0]!);
+    await userEvent.click(screen.getByRole('button', { name: 'Set up later' }));
 
     // ChatContentContainer provides the w-full mx-auto class pattern
     await waitFor(() => {
@@ -415,9 +420,13 @@ describe('ChatOnboarding', () => {
     renderApp();
 
     await waitFor(() => {
-      expect(screen.getByRole('combobox', { name: 'Provider' }).textContent).toContain('Remembered Provider');
+      expect(screen.getByRole('combobox', { name: 'Provider' }).textContent).toContain(
+        'Remembered Provider',
+      );
     });
-    expect(screen.getByRole('combobox', { name: 'Model' }).textContent).toContain('Reasoning Model');
+    expect(screen.getByRole('combobox', { name: 'Model' }).textContent).toContain(
+      'Reasoning Model',
+    );
     expect(screen.getByRole('combobox', { name: 'Reasoning' }).textContent).toContain('high');
   });
 

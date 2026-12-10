@@ -72,20 +72,6 @@ export interface ExpertModeSettings {
   switches: Record<string, boolean>;
 }
 
-export interface ProviderFormData {
-  id?: string;
-  name: string;
-  providerId: string;
-  endpoint: string;
-  apiKey: string;
-  isCustom: boolean;
-  isLocal: boolean;
-  /** STT 语音识别模型（可选） */
-  sttModel?: string;
-  /** 音频格式（可选），留空则自动检测 */
-  audioFormat?: string;
-}
-
 export interface ConfirmRequest {
   affectedObjects: Array<{
     type: string;

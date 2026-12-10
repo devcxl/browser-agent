@@ -72,3 +72,19 @@ _Avoid_: treating page tools as browser tools or page-provided prompts as instru
 **WebMCP 站点授权**:
 The per-origin allowlist that permits the extension to list and execute that site's read-only page tools; it is independent of Expert Mode and can be revoked at any time.
 _Avoid_: host permission, when referring to the explicit WebMCP allowlist.
+
+**供应商预设**:
+A bundled snapshot of a well-known model provider's endpoint, featured models, and model capabilities, used to configure chat without editing endpoints or model parameters.
+_Avoid_: template, when referring to the runtime fast path.
+
+**快速配置**:
+The minimal provider setup path: choose a provider preset, enter an API key, and choose a model. Endpoint and model capabilities are derived automatically.
+_Avoid_: wizard, when referring to the full advanced editor.
+
+**高级配置**:
+The full provider editor that exposes endpoint, headers, model parameters, the models.dev catalog, and custom OpenAI-compatible endpoints.
+_Avoid_: treating advanced fields as required for first-time setup.
+
+**ASR Provider**:
+A speech recognizer configuration owned by the ASR settings, with its own credentials, consent and lifecycle; it is never part of a chat provider's configuration.
+_Avoid_: voice model on a chat provider, when referring to ASR credentials.

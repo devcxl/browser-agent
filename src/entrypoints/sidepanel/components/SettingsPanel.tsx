@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { overlayBackdrop, overlayCard } from '../motion';
 import { cn } from '../utils';
 import { useI18n } from '../i18n/useI18n';
-import { ProviderWizard } from './ProviderWizard';
+import { ProviderQuickSetup } from './ProviderQuickSetup';
 import { FloatingButtonSection } from './FloatingButtonSection';
 import { AppearanceSettingsSection } from './settings/AppearanceSettingsSection';
 import { AgentSettingsSection } from './settings/AgentSettingsSection';
@@ -275,7 +275,7 @@ export function SettingsPanel({
             <div className="flex-1 overflow-y-auto px-5 py-4">
               {tab === 'provider' &&
                 (editingProvider !== undefined ? (
-                  <ProviderWizard
+                  <ProviderQuickSetup
                     provider={editingProvider ?? undefined}
                     onSave={handleSaveProvider}
                     onClose={() => setEditingProvider(undefined)}
