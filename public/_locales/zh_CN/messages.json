@@ -1269,7 +1269,7 @@
     "message": "本机识别"
   },
   "voice_asrProviderUnavailable": {
-    "message": "当前 ASR Provider 只支持流式识别，请使用语音模式或切换为文件转写 Provider"
+    "message": "该 ASR Provider 只支持流式识别，暂不支持输入框听写；请改用浏览器识别或文件转写 Provider。"
   },
   "asr_presets_title": {
     "message": "选择 Provider 类型"
@@ -1303,5 +1303,14 @@
   },
   "asr_docs": {
     "message": "查看文档"
+  },
+  "settings_provider_quick_download": {
+    "message": "下载 / 安装"
+  },
+  "asr_presets_noDictation": {
+    "message": "暂不支持听写"
+  },
+  "asr_presets_dictationHint": {
+    "message": "输入框听写支持浏览器识别与文件转写；实时/桥接类型当前仅保留配置能力。"
   }
 }

@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   PROVIDER_PRESETS,
   createProviderFromPreset,
+  discoverModelIds,
   findPresetForProvider,
   mergeDiscoveredModels,
   parseModelIds,
@@ -50,8 +51,12 @@ describe('PROVIDER_PRESETS', () => {
       defaultModelId: 'deepseek-v4-flash',
     });
     expect(Object.keys(provider.models ?? {})).toHaveLength(preset.models.length);
-    // 快照必须深拷贝，避免运行时修改污染预设
-    expect(provider.models?.['deepseek-v4-flash']).not.toBe(preset.models[0]);
+    // 快照必须深拷贝（含嵌套 limit/defaults），避免运行时修改污染预设
+    const source = preset.models.find((item) => item.id === 'deepseek-v4-flash')!;
+    const cloned = provider.models!['deepseek-v4-flash']!;
+    expect(cloned).not.toBe(source);
+    expect(cloned.limit).not.toBe(source.limit);
+    expect(cloned.defaults).not.toBe(source.defaults);
   });
 
   it('克隆模型时容忍缺失 limit/defaults 的第三方模型', () => {
@@ -124,7 +129,41 @@ describe('mergeDiscoveredModels', () => {
       name: 'b',
       tool_call: true,
       reasoning: false,
-      limit: { context: 131_072, output: 16_384 },
+      limit: { context: 32_768, output: 8_192 },
+      defaults: { maxOutputTokens: 4_096 },
     });
+  });
+});
+
+describe('discoverModelIds', () => {
+  it('请求 /models 并携带 Bearer，去掉端点尾斜杠', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ data: [{ id: 'a' }, { id: 'b' }] }), { status: 200 }),
+      );
+
+    await expect(
+      discoverModelIds(
+        { api: 'https://api.test/v1///', apiKey: 'sk-test' },
+        fetchImpl as unknown as typeof fetch,
+      ),
+    ).resolves.toEqual(['a', 'b']);
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://api.test/v1/models',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer sk-test' }),
+      }),
+    );
+  });
+
+  it('非 2xx / 缺端点时抛错', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+
+    await expect(
+      discoverModelIds({ api: 'https://api.test/v1' }, fetchImpl as unknown as typeof fetch),
+    ).rejects.toThrow('HTTP 401');
+    await expect(discoverModelIds({ api: '' })).rejects.toThrow('missing endpoint');
   });
 });

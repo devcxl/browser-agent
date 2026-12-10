@@ -276,6 +276,7 @@ export function SettingsPanel({
               {tab === 'provider' &&
                 (editingProvider !== undefined ? (
                   <ProviderQuickSetup
+                    key={editingProvider?.id ?? 'new'}
                     provider={editingProvider ?? undefined}
                     onSave={handleSaveProvider}
                     onClose={() => setEditingProvider(undefined)}

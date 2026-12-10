@@ -23,12 +23,33 @@ export interface ProviderPreset {
   local?: boolean;
   /** 推荐模型；列表刷新后仍作为默认选中 */
   defaultModelId: string;
-  models: ProviderModelConfig[];
+  models: readonly ProviderModelConfig[];
   /** 额外提示文案的 i18n key */
   noteKey?: string;
 }
 
 const MAX_OUTPUT_TOKENS = 131_072;
+
+/**
+ * `/models` 只返回 id，不提供上下文/输出能力。
+ * 未知模型使用保守值，避免上下文预算按过大窗口计算导致服务端 400。
+ */
+export const DISCOVERED_MODEL_LIMITS = {
+  context: 32_768,
+  output: 8_192,
+  maxOutputTokens: 4_096,
+} as const;
+
+export function createDiscoveredModel(id: string, name = id): ProviderModelConfig {
+  return {
+    id,
+    name,
+    limit: { context: DISCOVERED_MODEL_LIMITS.context, output: DISCOVERED_MODEL_LIMITS.output },
+    defaults: { maxOutputTokens: DISCOVERED_MODEL_LIMITS.maxOutputTokens },
+    tool_call: true,
+    reasoning: false,
+  };
+}
 
 function model(
   id: string,
@@ -48,7 +69,7 @@ function model(
   };
 }
 
-export const PROVIDER_PRESETS: ProviderPreset[] = [
+export const PROVIDER_PRESETS = [
   {
     id: 'deepseek',
     catalogId: 'deepseek',
@@ -177,7 +198,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     models: [],
     noteKey: 'settings.provider.quick.ollamaNote',
   },
-];
+] as const satisfies readonly ProviderPreset[];
 
 export function findProviderPreset(id: string | undefined): ProviderPreset | undefined {
   if (!id) return undefined;
@@ -186,9 +207,10 @@ export function findProviderPreset(id: string | undefined): ProviderPreset | und
 
 /** 已有 Provider 对应的预设：优先 presetId，其次 models.dev 目录 id。 */
 export function findPresetForProvider(provider: ProviderConfig): ProviderPreset | undefined {
+  const presets: readonly ProviderPreset[] = PROVIDER_PRESETS;
   return (
     findProviderPreset(provider.presetId) ??
-    PROVIDER_PRESETS.find(
+    presets.find(
       (preset) => preset.catalogId !== undefined && preset.catalogId === provider.sourceProviderId,
     )
   );
@@ -232,9 +254,35 @@ export function mergeDiscoveredModels(
   for (const id of ids) {
     const trimmed = id.trim();
     if (!trimmed) continue;
-    next[trimmed] ??= model(trimmed, trimmed, 131_072, 16_384);
+    next[trimmed] ??= createDiscoveredModel(trimmed);
   }
   return next;
+}
+
+const MODEL_FETCH_TIMEOUT_MS = 15_000;
+
+/** 请求 OpenAI 兼容的 `/models` 端点并返回模型 id。 */
+export async function discoverModelIds(
+  provider: Partial<Pick<ProviderConfig, 'api' | 'apiKey' | 'extraHeaders'>>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string[]> {
+  const api = (provider.api ?? '').trim().replace(/\/+$/, '');
+  if (!api) throw new Error('missing endpoint');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), MODEL_FETCH_TIMEOUT_MS);
+  try {
+    const response = await fetchImpl(`${api}/models`, {
+      headers: {
+        ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}),
+        ...provider.extraHeaders,
+      },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return parseModelIds(await response.json());
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** 从 OpenAI 兼容的 `/models` 响应中提取模型 id。 */

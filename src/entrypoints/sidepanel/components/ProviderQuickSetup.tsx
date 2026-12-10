@@ -5,9 +5,9 @@ import { cn } from '../utils';
 import {
   PROVIDER_PRESETS,
   createProviderFromPreset,
+  discoverModelIds,
   findPresetForProvider,
   mergeDiscoveredModels,
-  parseModelIds,
   type ProviderPreset,
 } from '@/provider/presets';
 import { SettingsInput, SettingsSelect } from './SettingsControls';
@@ -23,8 +23,6 @@ interface Props {
   /** 测试注入：返回 `/models` 的模型 id 列表 */
   fetchModelIds?: (provider: ProviderConfig) => Promise<string[]>;
 }
-
-const MODEL_FETCH_TIMEOUT_MS = 15_000;
 
 function cloneProvider(provider: ProviderConfig): ProviderConfig {
   return {
@@ -51,23 +49,6 @@ function customDraft(): ProviderConfig {
     isLocal: false,
     isCustom: true,
   };
-}
-
-async function defaultFetchModelIds(provider: ProviderConfig): Promise<string[]> {
-  const api = (provider.api ?? '').trim().replace(/\/+$/, '');
-  if (!api) throw new Error('missing endpoint');
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), MODEL_FETCH_TIMEOUT_MS);
-  try {
-    const response = await fetch(`${api}/models`, {
-      headers: provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {},
-      signal: controller.signal,
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return parseModelIds(await response.json());
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 /**
@@ -109,8 +90,6 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
   const keyRequired = preset?.requiresKey ?? false;
   const canSave = Boolean(effectiveModelId) && (!keyRequired || Boolean(effectiveKey));
 
-  const fetchImpl = fetchModelIds ?? defaultFetchModelIds;
-
   const refreshModels = useCallback(
     async (target: ProviderConfig, quiet = false) => {
       if (!target.api?.trim()) {
@@ -123,9 +102,11 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
       setRefreshing(true);
       if (!quiet) setMessage(null);
       try {
-        const ids = await fetchImpl(target);
+        const ids = fetchModelIds
+          ? await fetchModelIds(target)
+          : await discoverModelIds(target);
         const nextModels = mergeDiscoveredModels(target.models ?? {}, ids);
-        const preferred = [draft?.defaultModelId, preset?.defaultModelId].find(
+        const preferred = [target.defaultModelId, preset?.defaultModelId].find(
           (id): id is string => typeof id === 'string' && Boolean(nextModels[id]),
         );
         const nextDefault = preferred ?? Object.values(nextModels)[0]?.id ?? '';
@@ -144,19 +125,18 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
           text: t('settings.provider.quick.refreshed', { count: ids.length }),
         });
       } catch (error) {
-        if (!quiet) {
-          setMessage({
-            type: 'error',
-            text: t('settings.provider.quick.refreshFailed', {
-              message: (error as Error).message,
-            }),
-          });
-        }
+        // 静默刷新只抑制成功提示；失败必须可见，否则本地服务未启动时只剩禁用的保存按钮。
+        setMessage({
+          type: 'error',
+          text: t('settings.provider.quick.refreshFailed', {
+            message: (error as Error).message,
+          }),
+        });
       } finally {
         setRefreshing(false);
       }
     },
-    [draft?.defaultModelId, fetchImpl, preset?.defaultModelId, t],
+    [fetchModelIds, preset?.defaultModelId, t],
   );
 
   const choosePreset = (next: ProviderPreset) => {
@@ -314,7 +294,9 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
             rel="noreferrer"
             className="text-primary hover:underline"
           >
-            {t('settings.provider.quick.getKey')}
+            {preset.requiresKey
+              ? t('settings.provider.quick.getKey')
+              : t('settings.provider.quick.download')}
           </a>
         )}
         {preset?.docsUrl && (
@@ -330,8 +312,7 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
       </div>
 
       <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-sm text-mute">{t('settings.provider.quick.modelLabel')}</span>
+        <div className="flex items-center justify-end">
           <button
             type="button"
             data-testid="quick-refresh"
@@ -370,7 +351,8 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
           type="button"
           data-testid="quick-advanced"
           onClick={() => {
-            setAdvancedDraft(draft);
+            // 把快速配置里新输入的 Key 一并带过去，避免高级配置保存旧 Key。
+            setAdvancedDraft({ ...draft, apiKey: effectiveKey });
             setAdvancedReturn('connect');
             setMode('advanced');
           }}

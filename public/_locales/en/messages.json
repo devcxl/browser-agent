@@ -1269,7 +1269,7 @@
     "message": "On-device"
   },
   "voice_asrProviderUnavailable": {
-    "message": "This ASR provider only supports streaming. Use voice mode or switch to a file transcription provider."
+    "message": "This ASR provider only supports streaming and is not available for dictation. Use browser recognition or a file transcription provider instead."
   },
   "asr_presets_title": {
     "message": "Choose a provider type"
@@ -1303,5 +1303,14 @@
   },
   "asr_docs": {
     "message": "Documentation"
+  },
+  "settings_provider_quick_download": {
+    "message": "Download / install"
+  },
+  "asr_presets_noDictation": {
+    "message": "dictation not supported yet"
+  },
+  "asr_presets_dictationHint": {
+    "message": "Dictation supports browser recognition and file transcription; realtime and bridge providers are configuration-only for now."
   }
 }

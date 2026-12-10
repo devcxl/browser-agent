@@ -12,7 +12,7 @@ const defaultTranscribe: TranscribeFn = (config, audio, signal) =>
   new AsrTranscriptionClient({
     ...(config.endpoint ? { endpoint: config.endpoint } : {}),
     ...(config.apiKey ? { apiKey: config.apiKey } : {}),
-    ...(config.model ? { model: config.model } : { model: '' }),
+    model: config.model ?? '',
     ...(config.timeoutMs ? { timeoutMs: config.timeoutMs } : {}),
   }).transcribe(audio, signal);
 

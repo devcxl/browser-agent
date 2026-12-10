@@ -21,6 +21,7 @@ import {
   DEFAULT_ASR_SETTINGS,
   migrateLegacyAsrSettings,
   normalizeAsrSettings,
+  type LegacyChatProvider,
 } from '@/shared/asr-settings';
 import { DEFAULT_SYSTEM_PROMPT } from '@/shared/types/storage';
 import type { UserPreferences } from '@/shared/types/storage';
@@ -158,43 +159,53 @@ function ChatLayout() {
 
   useEffect(() => {
     (async () => {
-      const savedProviders = await store.get<ProviderConfig[]>('providers');
-      const migratedProviders = await Promise.all(
-        savedProviders.map(async (provider) =>
-          normalizeProviderConfig(
-            await ProviderCatalog.getInstance().migrateProviderConfig(provider),
+      try {
+        // 旧字段只存在于未升级的数据里；类型上显式声明，避免依赖归一化函数的展开行为。
+        const savedProviders =
+          await store.get<Array<ProviderConfig & LegacyChatProvider>>('providers');
+        const migratedProviders = await Promise.all(
+          savedProviders.map(async (provider) =>
+            normalizeProviderConfig(
+              await ProviderCatalog.getInstance().migrateProviderConfig(provider),
+            ),
           ),
-        ),
-      );
-      const savedAsrSettings = await store.get<AsrSettings>('asrSettings');
-      // 顺序很重要：先读取旧 sttModel 完成一次性迁移，再从 Provider 上清除旧字段。
-      const migratedAsrSettings = migrateLegacyAsrSettings(migratedProviders, savedAsrSettings);
-      const cleanedProviders = migratedProviders.map(withoutLegacyVoiceFields);
-      if (JSON.stringify(savedProviders) !== JSON.stringify(cleanedProviders)) {
-        await store.set('providers', cleanedProviders);
+        );
+        const savedAsrSettings = await store.get<AsrSettings>('asrSettings');
+        const migratedAsrSettings = migrateLegacyAsrSettings(migratedProviders, savedAsrSettings);
+        const cleanedProviders = migratedProviders.map(withoutLegacyVoiceFields);
+        replaceProviders(cleanedProviders);
+        setAsrSettings(normalizeAsrSettings(migratedAsrSettings));
+        setProvidersLoaded(true);
+
+        // 先落 asrSettings（迁移结果 + legacyMigrated），成功后再清理 Provider 旧字段：
+        // 任一次写入失败都保留迁移输入，下次启动可重试，不会静默丢配置。
+        if (JSON.stringify(savedAsrSettings) !== JSON.stringify(migratedAsrSettings)) {
+          await store.set('asrSettings', migratedAsrSettings);
+        }
+        if (JSON.stringify(savedProviders) !== JSON.stringify(cleanedProviders)) {
+          await store.set('providers', cleanedProviders);
+        }
+
+        const complete = cleanedProviders.filter((p) => getProviderReadiness(p).isComplete);
+        const firstComplete = complete.find((provider) => provider.isDefault) ?? complete[0];
+        const firstModelId =
+          firstComplete?.defaultModelId ?? Object.values(firstComplete?.models ?? {})[0]?.id ?? '';
+        setSelectedProviderId(firstComplete?.id ?? '');
+        setSelectedModelId(firstModelId);
+        setReasoningEffort(firstComplete?.models?.[firstModelId]?.defaultReasoningEffort);
+        const saved = await store.get<AgentSettings>('agentSettings');
+        setAgentSettings({
+          maxToolRounds: saved.maxToolRounds,
+          contextWindowTokens: saved.contextWindowTokens ?? 128000,
+          systemPrompt: saved.systemPrompt || DEFAULT_SYSTEM_PROMPT,
+        });
+        setExpertMode(await store.get<ExpertModeSettings>('expertModeSettings'));
+        const prefs = await store.get<UserPreferences>('preferences');
+        applyTheme(prefs.theme ?? 'system', prefs.accentColor);
+      } catch (error) {
+        console.warn('[ChatLayout] 初始化配置失败', error);
+        setProvidersLoaded(true);
       }
-      if (JSON.stringify(savedAsrSettings) !== JSON.stringify(migratedAsrSettings)) {
-        await store.set('asrSettings', migratedAsrSettings);
-      }
-      replaceProviders(cleanedProviders);
-      setAsrSettings(normalizeAsrSettings(migratedAsrSettings));
-      setProvidersLoaded(true);
-      const complete = cleanedProviders.filter((p) => getProviderReadiness(p).isComplete);
-      const firstComplete = complete.find((provider) => provider.isDefault) ?? complete[0];
-      const firstModelId =
-        firstComplete?.defaultModelId ?? Object.values(firstComplete?.models ?? {})[0]?.id ?? '';
-      setSelectedProviderId(firstComplete?.id ?? '');
-      setSelectedModelId(firstModelId);
-      setReasoningEffort(firstComplete?.models?.[firstModelId]?.defaultReasoningEffort);
-      const saved = await store.get<AgentSettings>('agentSettings');
-      setAgentSettings({
-        maxToolRounds: saved.maxToolRounds,
-        contextWindowTokens: saved.contextWindowTokens ?? 128000,
-        systemPrompt: saved.systemPrompt || DEFAULT_SYSTEM_PROMPT,
-      });
-      setExpertMode(await store.get<ExpertModeSettings>('expertModeSettings'));
-      const prefs = await store.get<UserPreferences>('preferences');
-      applyTheme(prefs.theme ?? 'system', prefs.accentColor);
     })();
   }, [replaceProviders]);
 

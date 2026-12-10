@@ -63,6 +63,7 @@ describe('AsrTranscriptionClient', () => {
   let client: AsrTranscriptionClient;
 
   beforeEach(() => {
+    vi.clearAllMocks();
     client = new AsrTranscriptionClient(makeConfig());
     mockCreateOpenAI.mockReturnValue({
       transcription: vi.fn().mockReturnValue({}),
@@ -169,16 +170,54 @@ describe('AsrTranscriptionClient', () => {
     await expect(client.transcribe(makeAudioBlob())).rejects.toThrow('SDK transcription failed');
   });
 
-  it('checkHealth 成功返回 true，缺 base 直接 false', async () => {
+  it('checkHealth 成功返回 true', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(new Response(null, { status: 200 }));
 
     await expect(client.checkHealth()).resolves.toBe(true);
     expect(fetchSpy.mock.calls[0]![0]).toBe('https://api.test.com/models');
+    expect(fetchSpy.mock.calls[0]![1]).toMatchObject({
+      method: 'GET',
+      headers: { Authorization: 'Bearer sk-test-key' },
+    });
+  });
 
+  it('checkHealth 缺 base 时不发起 fetch', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const bare = new AsrTranscriptionClient(makeConfig({ endpoint: undefined }));
+
     await expect(bare.checkHealth()).resolves.toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('checkHealth 归一化尾斜杠且不重复 /v1 前缀', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 200 }));
+
+    await new AsrTranscriptionClient(makeConfig({ endpoint: 'https://api.test.com///' })).checkHealth();
+    expect(fetchSpy.mock.calls[0]![0]).toBe('https://api.test.com/models');
+
+    await new AsrTranscriptionClient(
+      makeConfig({ endpoint: 'https://api.test.com/v1' }),
+    ).checkHealth();
+    expect(fetchSpy.mock.calls[1]![0]).toBe('https://api.test.com/v1/models');
+  });
+
+  it('checkHealth 空 Key 不带 Authorization，401 返回 false', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }));
+
+    await expect(
+      new AsrTranscriptionClient(makeConfig({ apiKey: '' })).checkHealth(),
+    ).resolves.toBe(true);
+    const init = fetchSpy.mock.calls[0]![1] as RequestInit;
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+
+    await expect(client.checkHealth()).resolves.toBe(false);
   });
 
   it('checkHealth 超时返回 false', async () => {

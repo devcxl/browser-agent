@@ -74,6 +74,7 @@ export function HomeContent({
               </div>
               {!onboardingRequest.provider || findPresetForProvider(onboardingRequest.provider) ? (
                 <ProviderQuickSetup
+                  key={onboardingRequest.provider?.id ?? 'new'}
                   provider={onboardingRequest.provider}
                   onSave={onOnboardingSave}
                   onClose={onCloseOnboarding}

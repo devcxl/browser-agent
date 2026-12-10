@@ -1,4 +1,9 @@
 import type { AsrProviderType } from '@/shared/types/asr';
+import { DEEPSEEK_DEFAULT_ENDPOINT } from './adapters/deepseek-file';
+import {
+  OPENAI_DEFAULT_ENDPOINT,
+  OPENAI_DEFAULT_TRANSCRIPTION_MODEL,
+} from './realtime/openai-client-secret';
 
 /**
  * ASR Provider 预设。
@@ -28,8 +33,8 @@ export const ASR_PRESETS: AsrPreset[] = [
     id: 'openai-realtime',
     nameKey: 'asr.presets.openaiRealtime',
     type: 'openai-realtime',
-    endpoint: 'https://api.openai.com/v1',
-    model: 'gpt-live-transcribe',
+    endpoint: OPENAI_DEFAULT_ENDPOINT,
+    model: OPENAI_DEFAULT_TRANSCRIPTION_MODEL,
     requiresKey: true,
     keyUrl: 'https://platform.openai.com/api-keys',
     docsUrl: 'https://platform.openai.com/docs/guides/realtime',
@@ -38,7 +43,7 @@ export const ASR_PRESETS: AsrPreset[] = [
     id: 'deepseek-file',
     nameKey: 'asr.presets.deepseek',
     type: 'deepseek',
-    endpoint: 'https://api.deepseek.com/v1',
+    endpoint: DEEPSEEK_DEFAULT_ENDPOINT,
     requiresKey: true,
     keyUrl: 'https://platform.deepseek.com/api_keys',
     docsUrl: 'https://api-docs.deepseek.com/',

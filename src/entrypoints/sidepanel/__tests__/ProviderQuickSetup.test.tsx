@@ -155,12 +155,16 @@ describe('ProviderQuickSetup', () => {
     );
   });
 
-  it('高级配置打开完整向导并可返回', async () => {
+  it('高级配置打开完整向导并可返回，已输入 Key 不丢失', async () => {
     const user = userEvent.setup();
     render(<ProviderQuickSetup onSave={vi.fn()} onClose={vi.fn()} />);
 
     await user.click(screen.getByTestId('quick-preset-deepseek'));
+    await user.type(screen.getByTestId('quick-apikey'), 'sk-typed');
     await user.click(screen.getByTestId('quick-advanced'));
+    expect((screen.getByTestId('provider-apikey-input') as HTMLInputElement).value).toBe(
+      'sk-typed',
+    );
 
     expect(screen.getByTestId('provider-name-input')).toBeTruthy();
     // 高级向导保留已选预设的端点，返回后回到快速配置

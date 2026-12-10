@@ -293,7 +293,8 @@ describe('useVoiceInput', () => {
       t: (key) => key,
     });
 
-    expect(result.current.voiceAvailable).toBe(false);
+    // 保留麦克风入口，点击时明确提示类型不支持听写，而不是静默消失
+    expect(result.current.voiceAvailable).toBe(true);
     await act(async () => {
       await result.current.startRecording();
     });
@@ -318,6 +319,103 @@ describe('useVoiceInput', () => {
     act(() => result.current.clearError());
     expect(result.current.voiceState).toBe('idle');
     expect(result.current.errorMessage).toBeNull();
+  });
+
+
+  it('在线识别同意后，本机语言包缺失时回退浏览器在线识别', async () => {
+    const local = new FakeBrowserAdapter();
+    local.start.mockRejectedValueOnce(
+      new BrowserSpeechError('language-pack-required', 'need pack'),
+    );
+    const online = new FakeBrowserAdapter();
+    const createBrowserAdapter = vi.fn((options?: { processLocally?: boolean }) =>
+      options?.processLocally === false ? online : local,
+    );
+    const { result } = renderVoice({
+      asrSettings: { ...browserSettings, browserOnlineConsent: true },
+      createBrowserAdapter: createBrowserAdapter as never,
+    });
+
+    await act(async () => {
+      await result.current.startRecording();
+    });
+
+    expect(result.current.voiceState).toBe('recording');
+    expect(online.start).toHaveBeenCalledTimes(1);
+    expect(createBrowserAdapter).toHaveBeenCalledWith({ processLocally: false });
+  });
+
+  it('未同意在线识别时本机不可用直接报错，不静默降级', async () => {
+    const local = new FakeBrowserAdapter();
+    local.start.mockRejectedValueOnce(
+      new BrowserSpeechError('language-pack-required', 'need pack'),
+    );
+    const createBrowserAdapter = vi.fn(() => local);
+    const { result } = renderVoice({
+      asrSettings: browserSettings,
+      createBrowserAdapter: createBrowserAdapter as never,
+      t: (key) => key,
+    });
+
+    await act(async () => {
+      await result.current.startRecording();
+    });
+
+    expect(result.current.voiceState).toBe('error');
+    expect(result.current.errorMessage).toBe('asr.errors.languagePackRequired');
+    expect(createBrowserAdapter).not.toHaveBeenCalledWith({ processLocally: false });
+  });
+
+  it('请求麦克风期间取消会归还已获得的音频流', async () => {
+    let resolveStream: ((stream: unknown) => void) | undefined;
+    mockGetUserMedia.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveStream = resolve;
+      }),
+    );
+    const { result } = renderVoice({ asrSettings: providerSettings });
+
+    let starting: Promise<void> | undefined;
+    act(() => {
+      starting = result.current.startRecording();
+    });
+    act(() => result.current.cancelRecording());
+    resolveStream?.(mockStream);
+    await act(async () => {
+      await starting;
+    });
+
+    expect(mockTrackStop).toHaveBeenCalled();
+    expect(result.current.voiceState).toBe('idle');
+  });
+
+  it('转写中取消会中止请求并忽略迟到的结果', async () => {
+    let observedSignal: AbortSignal | undefined;
+    const transcribeFile = vi.fn(
+      ({ signal }: { signal?: AbortSignal }) =>
+        new Promise<{ text: string }>((_, reject) => {
+          observedSignal = signal;
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+    const pending = fakeFileAdapter(transcribeFile);
+    const { result, onTranscribed } = renderVoice({
+      asrSettings: providerSettings,
+      createFileAdapter: () => pending,
+    });
+
+    await act(async () => {
+      await result.current.startRecording();
+    });
+    act(() => result.current.stopRecording());
+    act(() => result.current.cancelRecording());
+
+    expect(observedSignal?.aborted).toBe(true);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(onTranscribed).not.toHaveBeenCalled();
+    expect(result.current.voiceState).toBe('idle');
   });
 
   it('卸载时取消识别并释放麦克风', async () => {

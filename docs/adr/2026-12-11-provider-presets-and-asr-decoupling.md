@@ -15,7 +15,7 @@
 ### 1. 配置边界
 
 - `providers` 只描述聊天模型；`asrSettings` 是唯一语音识别配置来源，两者不共享密钥、不互相引用。
-- 旧 `ProviderConfig.sttModel/audioFormat` 只作为迁移输入读取一次，迁移到 `asrSettings` 后从存储中删除。
+- 旧 `ProviderConfig.sttModel` 只作为迁移输入读取一次，迁移到 `asrSettings` 后从存储中删除；`audioFormat` 属于旧录音链路的参数，随链路移除直接废弃，不再迁移。
 - 输入框麦克风听写改读 `asrSettings`：浏览器引擎走本机识别，文件型 Provider 录音后转写；流式专用 Provider 提示使用语音模式，不静默切换。
 
 ### 2. LLM 供应商预设

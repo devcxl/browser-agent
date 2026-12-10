@@ -449,10 +449,16 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
                   <div className="text-xs font-medium text-ink">{t(preset.nameKey)}</div>
                   <div className="mt-0.5 text-[10px] text-mute">
                     {t(TYPE_LABEL_KEY[preset.type])}
+                    {preset.type !== 'openai-compatible' && preset.type !== 'deepseek'
+                      ? ` · ${t('asr.presets.noDictation')}`
+                      : ''}
                   </div>
                 </button>
               ))}
             </div>
+            <p className="text-[10px] leading-relaxed text-mute">
+              {t('asr.presets.dictationHint')}
+            </p>
             <button
               type="button"
               onClick={() => setChoosingPreset(false)}
@@ -480,9 +486,11 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
               data-testid="asr-draft-type"
               aria-label={t('asr.field.type')}
               value={draft.type}
-              onChange={(event) =>
-                setDraft({ ...draft, type: event.target.value as AsrProviderType })
-              }
+              onChange={(event) => {
+                // 手动改类型后不再套用原预设的端点/说明，避免串味配置。
+                setDraft({ ...draft, type: event.target.value as AsrProviderType });
+                setDraftPreset(null);
+              }}
               className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
             >
               {PROVIDER_TYPES.map((type) => (
@@ -541,7 +549,7 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
                   onChange={(event) => setDraft({ ...draft, apiKey: event.target.value })}
                   className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
                 />
-                {draftPreset && draftPreset.type !== 'openai-compatible' ? (
+                {draftPreset && draft.type !== 'openai-compatible' ? (
                   <details data-testid="asr-draft-advanced">
                     <summary className="cursor-pointer text-[11px] text-mute">
                       {t('asr.advancedFields')}

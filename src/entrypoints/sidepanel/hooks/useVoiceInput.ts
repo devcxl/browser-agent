@@ -25,7 +25,7 @@ export interface UseVoiceInputOptions {
   onTranscribed: (text: string) => void;
   t?: (key: string, vars?: Record<string, string | number>) => string;
   /** 测试注入；缺省使用浏览器 SpeechRecognition 适配器 */
-  createBrowserAdapter?: () => BrowserSpeechAdapter;
+  createBrowserAdapter?: (options?: { processLocally?: boolean }) => BrowserSpeechAdapter;
   /** 测试注入；缺省按 ASR Provider 类型创建适配器 */
   createFileAdapter?: (provider: AsrProviderConfig) => AsrAdapter | null;
 }
@@ -110,7 +110,6 @@ export function useVoiceInput({
   const chunksRef = useRef<Blob[]>([]);
   const recognitionRef = useRef<BrowserSpeechSession | null>(null);
   const finalsRef = useRef<string[]>([]);
-  const selectedProviderRef = useRef<AsrProviderConfig | null>(null);
   const fileAdapterRef = useRef<AsrAdapter | null>(null);
   const onTranscribedRef = useRef(onTranscribed);
   const voiceStateRef = useRef<VoiceState>('idle');
@@ -125,7 +124,10 @@ export function useVoiceInput({
   }, []);
 
   const browserAdapter = useMemo(
-    () => (createBrowserAdapter ? createBrowserAdapter() : new BrowserSpeechAdapter()),
+    () =>
+      createBrowserAdapter
+        ? createBrowserAdapter({ processLocally: true })
+        : new BrowserSpeechAdapter({ processLocally: true }),
     [createBrowserAdapter],
   );
 
@@ -139,7 +141,7 @@ export function useVoiceInput({
 
   const transcriptionProvider = useMemo<VoiceTranscriptionProvider | null>(() => {
     if (useProviderEngine) {
-      if (!provider || !providerSupportsFile) return null;
+      if (!provider) return null;
       return {
         id: provider.id,
         name: provider.name,
@@ -152,7 +154,7 @@ export function useVoiceInput({
       name: t?.('asr.engine.browser') ?? '浏览器识别（本机优先）',
       model: t?.('asr.browserLocalShort') ?? '本机识别',
     };
-  }, [browserAdapter, provider, providerSupportsFile, t, useProviderEngine]);
+  }, [browserAdapter, provider, t, useProviderEngine]);
 
   const mediaRecorderAvailable =
     typeof navigator !== 'undefined' &&
@@ -164,8 +166,10 @@ export function useVoiceInput({
     if (!transcriptionProvider) return false;
     // 浏览器识别由 SpeechRecognition 自己采集音频，不依赖 MediaRecorder
     if (!useProviderEngine) return true;
+    // 流式 Provider 保留入口，点击时明确说明暂不支持输入框听写
+    if (!providerSupportsFile) return true;
     return mediaRecorderAvailable;
-  }, [mediaRecorderAvailable, transcriptionProvider, useProviderEngine]);
+  }, [mediaRecorderAvailable, providerSupportsFile, transcriptionProvider, useProviderEngine]);
 
   const applyError = useCallback(
     (error: unknown, fallbackKey: string) => {
@@ -218,8 +222,9 @@ export function useVoiceInput({
   const startBrowser = useCallback(
     async (generation: number) => {
       setVoiceStateSync('requesting');
-      try {
-        const session = await browserAdapter.start({
+
+      const begin = (adapter: BrowserSpeechAdapter) =>
+        adapter.start({
           onFinal: (text) => {
             if (generation !== generationRef.current) return;
             if (text.trim()) finalsRef.current.push(text.trim());
@@ -242,6 +247,27 @@ export function useVoiceInput({
           },
         });
 
+      const startWithFallback = async () => {
+        try {
+          return await begin(browserAdapter);
+        } catch (error) {
+          // 只有用户明确同意在线识别，且本机语言包/服务不可用时才回退；
+          // 其余错误保持失败，绝不静默把音频交给浏览器在线服务。
+          const canFallback =
+            settings.browserOnlineConsent === true &&
+            error instanceof BrowserSpeechError &&
+            (error.code === 'language-pack-required' || error.code === 'service-not-allowed');
+          if (!canFallback) throw error;
+          const onlineAdapter = createBrowserAdapter
+            ? createBrowserAdapter({ processLocally: false })
+            : new BrowserSpeechAdapter({ processLocally: false });
+          return await begin(onlineAdapter);
+        }
+      };
+
+      try {
+        const session = await startWithFallback();
+
         if (generation !== generationRef.current) {
           session.cancel();
           return;
@@ -257,7 +283,13 @@ export function useVoiceInput({
         setVoiceStateSync('error');
       }
     },
-    [applyError, browserAdapter, setVoiceStateSync],
+    [
+      applyError,
+      browserAdapter,
+      createBrowserAdapter,
+      settings.browserOnlineConsent,
+      setVoiceStateSync,
+    ],
   );
 
   const startRecording = useCallback(async () => {
@@ -291,13 +323,17 @@ export function useVoiceInput({
       return;
     }
 
-    selectedProviderRef.current = provider;
     fileAdapterRef.current = providerAdapter;
     if (!provider || !providerAdapter?.transcribeFile) {
       setErrorMessage(
         t?.('voice.asrProviderUnavailable') ??
-          '当前 ASR Provider 只支持流式识别，请使用语音模式或切换为文件转写 Provider',
+          '该 ASR Provider 暂不支持输入框听写，请改用浏览器识别或文件转写 Provider',
       );
+      setVoiceStateSync('error');
+      return;
+    }
+    if (!mediaRecorderAvailable) {
+      setErrorMessage(t?.('asr.errors.unsupported') ?? '当前环境不支持录音');
       setVoiceStateSync('error');
       return;
     }
@@ -362,6 +398,7 @@ export function useVoiceInput({
   }, [
     browserAdapter,
     provider,
+    mediaRecorderAvailable,
     providerAdapter,
     setVoiceStateSync,
     startBrowser,
