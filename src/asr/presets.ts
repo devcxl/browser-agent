@@ -50,7 +50,6 @@ export const ASR_PRESETS: AsrPreset[] = [
     requiresKey: false,
     bridge: true,
     keyUrl: 'https://console.volcengine.com/ark',
-    noteKey: 'asr.bridgeWarning',
   },
   {
     id: 'qwen-realtime',
@@ -59,7 +58,6 @@ export const ASR_PRESETS: AsrPreset[] = [
     requiresKey: false,
     bridge: true,
     keyUrl: 'https://bailian.console.aliyun.com/',
-    noteKey: 'asr.bridgeWarning',
   },
   {
     id: 'openai-compatible-file',
@@ -69,8 +67,3 @@ export const ASR_PRESETS: AsrPreset[] = [
     noteKey: 'asr.presets.openaiCompatibleNote',
   },
 ];
-
-export function findAsrPreset(id: string | undefined): AsrPreset | undefined {
-  if (!id) return undefined;
-  return ASR_PRESETS.find((preset) => preset.id === id);
-}
