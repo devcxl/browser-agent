@@ -17,7 +17,12 @@ import { applyTheme } from './theme';
 import type { AgentSettings, ExpertModeSettings, UIMessage } from './types';
 import type { SensitivityLevel } from '@/shared/types/tool';
 import type { AsrSettings, ProviderConfig, ReasoningEffort } from '@/shared/types';
-import { migrateLegacyAsrSettings } from '@/shared/asr-settings';
+import {
+  DEFAULT_ASR_SETTINGS,
+  migrateLegacyAsrSettings,
+  normalizeAsrSettings,
+  type LegacyChatProvider,
+} from '@/shared/asr-settings';
 import { DEFAULT_SYSTEM_PROMPT } from '@/shared/types/storage';
 import type { UserPreferences } from '@/shared/types/storage';
 import { WIDGET_MESSAGE_SOURCE, type CloseRequestMessage } from '@/shared/widget-protocol';
@@ -30,6 +35,14 @@ import type { OnboardingRequest } from './components/HomeContent';
 import { getProviderReadiness } from './provider-readiness';
 
 const store = ConfigStore.getInstance();
+
+/** 旧的语音字段已迁移到 asrSettings；清理后 LLM Provider 不再承载 STT 配置。 */
+function withoutLegacyVoiceFields(provider: ProviderConfig): ProviderConfig {
+  const next = { ...provider } as ProviderConfig & Record<string, unknown>;
+  delete next.sttModel;
+  delete next.audioFormat;
+  return next;
+}
 
 function messageText(message: UIMessage): string {
   if (message.content) return message.content;
@@ -105,6 +118,7 @@ function ChatLayout() {
   const [onboardingRequest, setOnboardingRequest] = useState<OnboardingRequest | null>(null);
 
   const [providers, setProviders] = useState<ProviderConfig[]>([]);
+  const [asrSettings, setAsrSettings] = useState<AsrSettings>(DEFAULT_ASR_SETTINGS);
   const [selectedProviderId, setSelectedProviderId] = useState<string>('');
   const [selectedModelId, setSelectedModelId] = useState<string>('');
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort | undefined>(undefined);
@@ -145,42 +159,65 @@ function ChatLayout() {
 
   useEffect(() => {
     (async () => {
-      const savedProviders = await store.get<ProviderConfig[]>('providers');
-      const migratedProviders = await Promise.all(
-        savedProviders.map(async (provider) =>
-          normalizeProviderConfig(
-            await ProviderCatalog.getInstance().migrateProviderConfig(provider),
+      try {
+        // 旧字段只存在于未升级的数据里；类型上显式声明，避免依赖归一化函数的展开行为。
+        const savedProviders =
+          await store.get<Array<ProviderConfig & LegacyChatProvider>>('providers');
+        const migratedProviders = await Promise.all(
+          savedProviders.map(async (provider) =>
+            normalizeProviderConfig(
+              await ProviderCatalog.getInstance().migrateProviderConfig(provider),
+            ),
           ),
-        ),
-      );
-      if (JSON.stringify(savedProviders) !== JSON.stringify(migratedProviders)) {
-        await store.set('providers', migratedProviders);
+        );
+        const savedAsrSettings = await store.get<AsrSettings>('asrSettings');
+        const migratedAsrSettings = migrateLegacyAsrSettings(migratedProviders, savedAsrSettings);
+        const cleanedProviders = migratedProviders.map(withoutLegacyVoiceFields);
+        replaceProviders(cleanedProviders);
+        setAsrSettings(normalizeAsrSettings(migratedAsrSettings));
+
+        // 先落 asrSettings（迁移结果 + legacyMigrated），成功后再清理 Provider 旧字段：
+        // 任一次写入失败都保留迁移输入，下次启动可重试，不会静默丢配置。
+        // 写入完成前不置 providersLoaded，避免用户保存与初始化写回互相覆盖。
+        if (JSON.stringify(savedAsrSettings) !== JSON.stringify(migratedAsrSettings)) {
+          await store.set('asrSettings', migratedAsrSettings);
+        }
+        if (JSON.stringify(savedProviders) !== JSON.stringify(cleanedProviders)) {
+          await store.set('providers', cleanedProviders);
+        }
+        setProvidersLoaded(true);
+
+        const complete = cleanedProviders.filter((p) => getProviderReadiness(p).isComplete);
+        const firstComplete = complete.find((provider) => provider.isDefault) ?? complete[0];
+        const firstModelId =
+          firstComplete?.defaultModelId ?? Object.values(firstComplete?.models ?? {})[0]?.id ?? '';
+        setSelectedProviderId(firstComplete?.id ?? '');
+        setSelectedModelId(firstModelId);
+        setReasoningEffort(firstComplete?.models?.[firstModelId]?.defaultReasoningEffort);
+        const saved = await store.get<AgentSettings>('agentSettings');
+        setAgentSettings({
+          maxToolRounds: saved.maxToolRounds,
+          contextWindowTokens: saved.contextWindowTokens ?? 128000,
+          systemPrompt: saved.systemPrompt || DEFAULT_SYSTEM_PROMPT,
+        });
+        setExpertMode(await store.get<ExpertModeSettings>('expertModeSettings'));
+        const prefs = await store.get<UserPreferences>('preferences');
+        applyTheme(prefs.theme ?? 'system', prefs.accentColor);
+      } catch (error) {
+        console.warn('[ChatLayout] 初始化配置失败', error);
+        setProvidersLoaded(true);
       }
-      replaceProviders(migratedProviders);
-      const savedAsrSettings = await store.get<AsrSettings>('asrSettings');
-      const migratedAsrSettings = migrateLegacyAsrSettings(migratedProviders, savedAsrSettings);
-      if (JSON.stringify(savedAsrSettings) !== JSON.stringify(migratedAsrSettings)) {
-        await store.set('asrSettings', migratedAsrSettings);
-      }
-      setProvidersLoaded(true);
-      const complete = migratedProviders.filter((p) => getProviderReadiness(p).isComplete);
-      const firstComplete = complete.find((provider) => provider.isDefault) ?? complete[0];
-      const firstModelId =
-        firstComplete?.defaultModelId ?? Object.values(firstComplete?.models ?? {})[0]?.id ?? '';
-      setSelectedProviderId(firstComplete?.id ?? '');
-      setSelectedModelId(firstModelId);
-      setReasoningEffort(firstComplete?.models?.[firstModelId]?.defaultReasoningEffort);
-      const saved = await store.get<AgentSettings>('agentSettings');
-      setAgentSettings({
-        maxToolRounds: saved.maxToolRounds,
-        contextWindowTokens: saved.contextWindowTokens ?? 128000,
-        systemPrompt: saved.systemPrompt || DEFAULT_SYSTEM_PROMPT,
-      });
-      setExpertMode(await store.get<ExpertModeSettings>('expertModeSettings'));
-      const prefs = await store.get<UserPreferences>('preferences');
-      applyTheme(prefs.theme ?? 'system', prefs.accentColor);
     })();
   }, [replaceProviders]);
+
+  // 设置页直接写 ConfigStore；让输入框的语音听写实时使用最新 ASR 配置。
+  useEffect(() => {
+    return store.onChange((changes) => {
+      if (changes.asrSettings) {
+        setAsrSettings(normalizeAsrSettings(changes.asrSettings));
+      }
+    });
+  }, []);
 
   const completeProviders = providers.filter((p) => getProviderReadiness(p).isComplete);
 
@@ -435,6 +472,7 @@ function ChatLayout() {
     onReasoningEffortChange: handleReasoningEffortChange,
     tokenUsage,
     contextWindowTokens: agentSettings.contextWindowTokens,
+    asrSettings,
   };
 
   return (

@@ -1,5 +1,18 @@
-import type { ProviderConfig } from './types/llm';
 import type { AsrProviderConfig, AsrProviderType, AsrSettings } from './types/asr';
+
+/**
+ * 旧聊天 Provider 中与语音相关的字段。
+ * 新配置不再包含这些字段；保留窄接口只为一次性迁移旧数据。
+ */
+export interface LegacyChatProvider {
+  id: string;
+  name: string;
+  apiKey?: string;
+  api?: string;
+  endpoint?: string;
+  timeoutMs?: number;
+  sttModel?: string;
+}
 
 export const DEFAULT_ASR_SETTINGS: AsrSettings = {
   defaultEngine: 'browser',
@@ -132,7 +145,7 @@ export function normalizeAsrSettings(value: unknown): AsrSettings {
  * - 用户删除迁移结果后不会再自动恢复（legacyMigrated 标记）。
  */
 export function migrateLegacyAsrSettings(
-  providers: ProviderConfig[],
+  providers: LegacyChatProvider[],
   stored: unknown,
 ): AsrSettings {
   const base = normalizeAsrSettings(stored);

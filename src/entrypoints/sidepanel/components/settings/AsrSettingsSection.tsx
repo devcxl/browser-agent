@@ -9,6 +9,7 @@ import {
   type AsrConfigIssue,
 } from '@/shared/asr-settings';
 import { asrErrorKey } from '@/shared/asr-error-messages';
+import { ASR_PRESETS, type AsrPreset } from '@/asr/presets';
 import type {
   BrowserSpeechAdapter,
   BrowserSpeechAvailability,
@@ -106,6 +107,8 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [choosingPreset, setChoosingPreset] = useState(false);
+  const [draftPreset, setDraftPreset] = useState<AsrPreset | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [draftIssues, setDraftIssues] = useState<AsrConfigIssue[]>([]);
   const [testResults, setTestResults] = useState<Record<string, AsrConfigIssue[]>>({});
@@ -180,12 +183,31 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
   };
 
   const startAdd = () => {
+    setEditing(null);
+    setChoosingPreset(true);
+    setDraftPreset(null);
+    setDraftIssues([]);
+  };
+
+  const startFromPreset = (preset: AsrPreset) => {
+    setChoosingPreset(false);
     setEditing('new');
-    setDraft(EMPTY_DRAFT);
+    setDraftPreset(preset);
+    setDraft({
+      name: t(preset.nameKey),
+      type: preset.type,
+      endpoint: preset.endpoint ?? '',
+      model: preset.model ?? '',
+      apiKey: '',
+      bridgeUrl: '',
+      language: '',
+    });
     setDraftIssues([]);
   };
 
   const startEdit = (provider: AsrProviderConfig) => {
+    setChoosingPreset(false);
+    setDraftPreset(null);
     setEditing(provider.id);
     setDraft(toDraft(provider));
     setDraftIssues([]);
@@ -408,6 +430,45 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
           </ul>
         )}
 
+        {choosingPreset && (
+          <div
+            data-testid="asr-preset-picker"
+            className="rounded-lg border border-hairline p-3 space-y-2"
+          >
+            <h4 className="text-xs font-medium text-ink">{t('asr.presets.title')}</h4>
+            <p className="text-[11px] leading-relaxed text-mute">{t('asr.presets.description')}</p>
+            <div className="grid grid-cols-2 gap-2">
+              {ASR_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  data-testid={`asr-preset-${preset.id}`}
+                  onClick={() => startFromPreset(preset)}
+                  className="text-left rounded-lg border border-hairline px-2.5 py-2 hover:border-primary/50 hover:bg-primary/5"
+                >
+                  <div className="text-xs font-medium text-ink">{t(preset.nameKey)}</div>
+                  <div className="mt-0.5 text-[10px] text-mute">
+                    {t(TYPE_LABEL_KEY[preset.type])}
+                    {preset.type !== 'openai-compatible' && preset.type !== 'deepseek'
+                      ? ` · ${t('asr.presets.noDictation')}`
+                      : ''}
+                  </div>
+                </button>
+              ))}
+            </div>
+            <p className="text-[10px] leading-relaxed text-mute">
+              {t('asr.presets.dictationHint')}
+            </p>
+            <button
+              type="button"
+              onClick={() => setChoosingPreset(false)}
+              className="rounded-md px-2.5 py-1 text-[11px] text-mute hover:bg-surface-soft"
+            >
+              {t('common.cancel')}
+            </button>
+          </div>
+        )}
+
         {editing !== null && (
           <div className="rounded-lg border border-hairline p-3 space-y-2">
             <h4 className="text-xs font-medium text-ink">
@@ -425,9 +486,18 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
               data-testid="asr-draft-type"
               aria-label={t('asr.field.type')}
               value={draft.type}
-              onChange={(event) =>
-                setDraft({ ...draft, type: event.target.value as AsrProviderType })
-              }
+              onChange={(event) => {
+                // 手动改类型后清空原预设的端点/模型/桥接地址，避免把不匹配的配置保存出去。
+                const type = event.target.value as AsrProviderType;
+                setDraft({
+                  ...draft,
+                  type,
+                  endpoint: '',
+                  model: '',
+                  ...(BRIDGE_TYPES.has(type) ? {} : { bridgeUrl: '' }),
+                });
+                setDraftPreset(null);
+              }}
               className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
             >
               {PROVIDER_TYPES.map((type) => (
@@ -436,6 +506,34 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
                 </option>
               ))}
             </select>
+
+            {draftPreset?.noteKey && (
+              <p className="text-[11px] leading-relaxed text-warning">{t(draftPreset.noteKey)}</p>
+            )}
+            {(draftPreset?.keyUrl || draftPreset?.docsUrl) && (
+              <div className="flex gap-3 text-[11px]">
+                {draftPreset.keyUrl && (
+                  <a
+                    href={draftPreset.keyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary hover:underline"
+                  >
+                    {t('asr.getKey')}
+                  </a>
+                )}
+                {draftPreset.docsUrl && (
+                  <a
+                    href={draftPreset.docsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-mute hover:text-ink"
+                  >
+                    {t('asr.docs')}
+                  </a>
+                )}
+              </div>
+            )}
 
             {BRIDGE_TYPES.has(draft.type) ? (
               <input
@@ -449,22 +547,6 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
             ) : (
               <>
                 <input
-                  data-testid="asr-draft-endpoint"
-                  aria-label={t('asr.field.endpoint')}
-                  placeholder={t('asr.field.endpoint')}
-                  value={draft.endpoint}
-                  onChange={(event) => setDraft({ ...draft, endpoint: event.target.value })}
-                  className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
-                />
-                <input
-                  data-testid="asr-draft-model"
-                  aria-label={t('asr.field.model')}
-                  placeholder={t('asr.field.model')}
-                  value={draft.model}
-                  onChange={(event) => setDraft({ ...draft, model: event.target.value })}
-                  className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
-                />
-                <input
                   data-testid="asr-draft-key"
                   aria-label={t('asr.field.apiKey')}
                   type="password"
@@ -474,6 +556,50 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
                   onChange={(event) => setDraft({ ...draft, apiKey: event.target.value })}
                   className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
                 />
+                {draftPreset && draft.type !== 'openai-compatible' ? (
+                  <details data-testid="asr-draft-advanced">
+                    <summary className="cursor-pointer text-[11px] text-mute">
+                      {t('asr.advancedFields')}
+                    </summary>
+                    <div className="mt-2 space-y-2">
+                      <input
+                        data-testid="asr-draft-endpoint"
+                        aria-label={t('asr.field.endpoint')}
+                        placeholder={t('asr.field.endpoint')}
+                        value={draft.endpoint}
+                        onChange={(event) => setDraft({ ...draft, endpoint: event.target.value })}
+                        className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
+                      />
+                      <input
+                        data-testid="asr-draft-model"
+                        aria-label={t('asr.field.model')}
+                        placeholder={t('asr.field.model')}
+                        value={draft.model}
+                        onChange={(event) => setDraft({ ...draft, model: event.target.value })}
+                        className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
+                      />
+                    </div>
+                  </details>
+                ) : (
+                  <>
+                    <input
+                      data-testid="asr-draft-endpoint"
+                      aria-label={t('asr.field.endpoint')}
+                      placeholder={t('asr.field.endpoint')}
+                      value={draft.endpoint}
+                      onChange={(event) => setDraft({ ...draft, endpoint: event.target.value })}
+                      className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
+                    />
+                    <input
+                      data-testid="asr-draft-model"
+                      aria-label={t('asr.field.model')}
+                      placeholder={t('asr.field.model')}
+                      value={draft.model}
+                      onChange={(event) => setDraft({ ...draft, model: event.target.value })}
+                      className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
+                    />
+                  </>
+                )}
               </>
             )}
             <input

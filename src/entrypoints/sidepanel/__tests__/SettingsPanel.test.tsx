@@ -351,29 +351,29 @@ describe('SettingsPanel', () => {
     expect(screen.queryByText('上下文最大消息数')).toBeNull();
   });
 
-  it('点击 Add Provider 按钮应打开三步配置器', async () => {
+  it('点击 Add Provider 按钮应打开供应商快速配置', async () => {
     const props = makeProps();
     renderWithI18n(<SettingsPanel {...props} />);
     await openProviderSettings();
 
     await userEvent.click(screen.getByTestId('add-provider-button'));
+
+    expect(screen.getByTestId('quick-setup')).toBeTruthy();
+    expect(screen.getByTestId('quick-preset-deepseek')).toBeTruthy();
+    expect(screen.queryByTestId('provider-wizard')).toBeNull();
+  });
+
+  it('从快速配置进入更多供应商后显示完整模板列表', async () => {
+    const props = makeProps();
+    renderWithI18n(<SettingsPanel {...props} />);
+    await openProviderSettings();
+
+    await userEvent.click(screen.getByTestId('add-provider-button'));
+    await userEvent.click(screen.getByTestId('quick-more'));
 
     expect(screen.getByTestId('provider-wizard')).toBeTruthy();
     expect(screen.getByPlaceholderText('搜索 models.dev provider...')).toBeTruthy();
     expect(screen.getByTestId('custom-template-button')).toBeTruthy();
-  });
-
-  it('选择兼容模板后应显示连接配置', async () => {
-    const props = makeProps();
-    renderWithI18n(<SettingsPanel {...props} />);
-    await openProviderSettings();
-
-    await userEvent.click(screen.getByTestId('add-provider-button'));
-    await userEvent.click(screen.getByTestId('custom-template-button'));
-
-    expect(screen.getByTestId('provider-apikey-input')).toBeTruthy();
-    expect(screen.getByTestId('provider-name-input')).toBeTruthy();
-    expect(screen.getByTestId('provider-api-input')).toBeTruthy();
   });
 
   it('已有 provider 时应显示默认模型与模型数量', async () => {
@@ -411,7 +411,7 @@ describe('SettingsPanel', () => {
     await openProviderSettings();
 
     await userEvent.click(screen.getByTestId('add-provider-button'));
-    await userEvent.click(screen.getByTestId('custom-template-button'));
+    await userEvent.click(screen.getByTestId('quick-custom'));
     await userEvent.type(screen.getByTestId('provider-name-input'), 'My Gateway');
     await userEvent.type(screen.getByTestId('provider-api-input'), 'https://gateway.example.com/v1');
     await userEvent.click(screen.getByTestId('provider-connection-next'));

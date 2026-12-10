@@ -201,13 +201,13 @@
     "message": "配置 Provider 以开始聊天"
   },
   "chat_onboarding_noProviderDescription": {
-    "message": "需要至少一个完整的 Provider 配置才能使用聊天功能。"
+    "message": "选一个常用的模型服务商，填入 API Key 即可；端点和模型会自动配置。"
   },
   "chat_onboarding_configureCta": {
     "message": "配置 Provider"
   },
   "chat_onboarding_dialogTitle": {
-    "message": "配置聊天 Provider"
+    "message": "选择模型服务商"
   },
   "settings_title": {
     "message": "设置"
@@ -296,18 +296,6 @@
   "settings_provider_local": {
     "message": "本地"
   },
-  "settings_provider_voiceModel": {
-    "message": "语音模型"
-  },
-  "settings_provider_voiceHint": {
-    "message": "可选：OpenAI 兼容 /audio/transcriptions 模型，例如 whisper-1"
-  },
-  "settings_provider_audioFormat": {
-    "message": "输出格式"
-  },
-  "settings_provider_audioFormatHint": {
-    "message": "录音后统一转为指定格式再发送，留空则自动转 WAV"
-  },
   "settings_provider_localLabel": {
     "message": "本地连接（仅影响数据规则）"
   },
@@ -334,33 +322,6 @@
   },
   "settings_provider_placeholder_model": {
     "message": "模型 (e.g. gpt-4o)"
-  },
-  "settings_provider_placeholder_sttModel": {
-    "message": "语音模型 (e.g. whisper-1)"
-  },
-  "settings_provider_audioFormats_auto": {
-    "message": "自动（推荐）— 统一转为 WAV 发送"
-  },
-  "settings_provider_audioFormats_webm_opus": {
-    "message": "WebM Opus"
-  },
-  "settings_provider_audioFormats_webm": {
-    "message": "WebM"
-  },
-  "settings_provider_audioFormats_mp4aac": {
-    "message": "MP4 AAC"
-  },
-  "settings_provider_audioFormats_mp4": {
-    "message": "MP4"
-  },
-  "settings_provider_audioFormats_aac": {
-    "message": "AAC"
-  },
-  "settings_provider_audioFormats_ogg_opus": {
-    "message": "OGG Opus"
-  },
-  "settings_provider_audioFormats_wav": {
-    "message": "WAV"
   },
   "settings_provider_wizard_stepLabels_template": {
     "message": "1. 选择模板"
@@ -757,9 +718,6 @@
   },
   "markdown_previewTitle": {
     "message": "预览"
-  },
-  "voice_noSttModel": {
-    "message": "未配置语音模型，请在设置中为 Provider 添加 sttModel"
   },
   "voice_micDenied": {
     "message": "麦克风权限被拒绝，请在浏览器设置中允许访问麦克风"
@@ -1234,5 +1192,125 @@
   },
   "voice_mode_hint": {
     "message": "只有最终转写会发送给 Agent；审批仍需在界面上确认，语音不能代替。默认不保存原始音频。"
+  },
+  "settings_provider_quick_title": {
+    "message": "选择模型服务商"
+  },
+  "settings_provider_quick_description": {
+    "message": "选择常用的模型服务商，填入 API Key 即可。端点、模型清单与上下文能力会自动配置，也可以在高级配置里调整。"
+  },
+  "settings_provider_quick_localModels": {
+    "message": "启动服务后自动检测模型"
+  },
+  "settings_provider_quick_moreProviders": {
+    "message": "更多供应商（models.dev）"
+  },
+  "settings_provider_quick_custom": {
+    "message": "自定义 OpenAI 兼容端点"
+  },
+  "settings_provider_quick_close": {
+    "message": "稍后配置"
+  },
+  "settings_provider_quick_changeProvider": {
+    "message": "更换供应商"
+  },
+  "settings_provider_quick_keyLabel": {
+    "message": "API Key"
+  },
+  "settings_provider_quick_keyOptionalLabel": {
+    "message": "API Key（可选）"
+  },
+  "settings_provider_quick_keyPlaceholder": {
+    "message": "粘贴 API Key"
+  },
+  "settings_provider_quick_keyKeepPlaceholder": {
+    "message": "已保存密钥，留空保持不变"
+  },
+  "settings_provider_quick_getKey": {
+    "message": "获取 API Key"
+  },
+  "settings_provider_quick_docs": {
+    "message": "查看文档"
+  },
+  "settings_provider_quick_modelLabel": {
+    "message": "模型"
+  },
+  "settings_provider_quick_refresh": {
+    "message": "刷新模型"
+  },
+  "settings_provider_quick_refreshing": {
+    "message": "刷新中…"
+  },
+  "settings_provider_quick_refreshed": {
+    "message": "已获取 {count} 个模型"
+  },
+  "settings_provider_quick_refreshFailed": {
+    "message": "刷新失败：{message}"
+  },
+  "settings_provider_quick_noModels": {
+    "message": "尚未获取到模型。请先启动本地服务，或填写 API Key 后刷新模型。"
+  },
+  "settings_provider_quick_save": {
+    "message": "完成配置"
+  },
+  "settings_provider_quick_advanced": {
+    "message": "高级配置"
+  },
+  "settings_provider_quick_requireKey": {
+    "message": "请先填写 API Key"
+  },
+  "settings_provider_quick_endpoint": {
+    "message": "端点：{endpoint}"
+  },
+  "settings_provider_quick_ollamaNote": {
+    "message": "需要先启动 Ollama；如连接失败，请设置 OLLAMA_ORIGINS=* 后重启服务。"
+  },
+  "asr_browserLocalShort": {
+    "message": "本机识别"
+  },
+  "voice_asrProviderUnavailable": {
+    "message": "该 ASR Provider 只支持流式识别，暂不支持输入框听写；请改用浏览器识别或文件转写 Provider。"
+  },
+  "asr_presets_title": {
+    "message": "选择 Provider 类型"
+  },
+  "asr_presets_description": {
+    "message": "预设会带出稳定的端点与模型；只需填写密钥或桥接地址。密钥仅保存在本机。"
+  },
+  "asr_presets_openaiRealtime": {
+    "message": "OpenAI Realtime"
+  },
+  "asr_presets_deepseek": {
+    "message": "DeepSeek 文件转写"
+  },
+  "asr_presets_doubao": {
+    "message": "豆包实时（桥接）"
+  },
+  "asr_presets_qwen": {
+    "message": "通义千问实时（桥接）"
+  },
+  "asr_presets_openaiCompatible": {
+    "message": "OpenAI 兼容端点"
+  },
+  "asr_presets_openaiCompatibleNote": {
+    "message": "需要提供 /audio/transcriptions 兼容的端点与模型，适用于自建或第三方转写服务。"
+  },
+  "asr_advancedFields": {
+    "message": "端点与模型（高级）"
+  },
+  "asr_getKey": {
+    "message": "获取 API Key"
+  },
+  "asr_docs": {
+    "message": "查看文档"
+  },
+  "settings_provider_quick_download": {
+    "message": "下载 / 安装"
+  },
+  "asr_presets_noDictation": {
+    "message": "暂不支持听写"
+  },
+  "asr_presets_dictationHint": {
+    "message": "输入框听写支持浏览器识别与文件转写；实时/桥接类型当前仅保留配置能力。"
   }
 }

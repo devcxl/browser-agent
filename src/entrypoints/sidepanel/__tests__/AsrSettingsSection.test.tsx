@@ -113,10 +113,28 @@ describe('AsrSettingsSection', () => {
     );
   });
 
-  it('新增 Provider 缺字段时提示，补齐后保存', async () => {
+  it('添加 Provider 先展示预设卡片', async () => {
     renderSection();
     await userEvent.click(await screen.findByTestId('asr-add-provider'));
-    await userEvent.type(screen.getByTestId('asr-draft-name'), 'Local Whisper');
+
+    expect(screen.getByTestId('asr-preset-picker')).toBeTruthy();
+    expect(screen.getByTestId('asr-preset-openai-realtime')).toBeTruthy();
+    expect(screen.getByTestId('asr-preset-deepseek-file')).toBeTruthy();
+    expect(screen.getByTestId('asr-preset-doubao-realtime')).toBeTruthy();
+    expect(screen.getByTestId('asr-preset-qwen-realtime')).toBeTruthy();
+    expect(screen.getByTestId('asr-preset-openai-compatible-file')).toBeTruthy();
+    expect(screen.queryByTestId('asr-draft-name')).toBeNull();
+  });
+
+  it('OpenAI 兼容预设可以补齐端点与模型后保存', async () => {
+    renderSection();
+    await userEvent.click(await screen.findByTestId('asr-add-provider'));
+    await userEvent.click(screen.getByTestId('asr-preset-openai-compatible-file'));
+
+    const nameInput = screen.getByTestId('asr-draft-name') as HTMLInputElement;
+    expect(nameInput.value).toBe('OpenAI 兼容端点');
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, 'Local Whisper');
     await userEvent.click(screen.getByTestId('asr-draft-save'));
     expect(screen.getByTestId('asr-draft-issues').textContent).toContain('endpoint');
 
@@ -135,6 +153,36 @@ describe('AsrSettingsSection', () => {
               kind: 'file',
               endpoint: 'http://localhost:8000/v1',
               model: 'whisper-1',
+            }),
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('DeepSeek 预设只需填写 API Key，端点与模型自动带出', async () => {
+    renderSection();
+    await userEvent.click(await screen.findByTestId('asr-add-provider'));
+    await userEvent.click(screen.getByTestId('asr-preset-deepseek-file'));
+
+    expect((screen.getByTestId('asr-draft-name') as HTMLInputElement).value).toBe(
+      'DeepSeek 文件转写',
+    );
+    await userEvent.click(screen.getByTestId('asr-draft-save'));
+    expect(screen.getByTestId('asr-draft-issues').textContent).toContain('API Key');
+
+    await userEvent.type(screen.getByTestId('asr-draft-key'), 'sk-asr');
+    await userEvent.click(screen.getByTestId('asr-draft-save'));
+
+    await waitFor(() =>
+      expect(hoisted.set).toHaveBeenCalledWith(
+        'asrSettings',
+        expect.objectContaining({
+          providers: [
+            expect.objectContaining({
+              type: 'deepseek',
+              endpoint: 'https://api.deepseek.com/v1',
+              apiKey: 'sk-asr',
             }),
           ],
         }),
@@ -172,12 +220,12 @@ describe('AsrSettingsSection', () => {
     });
   });
 
-  it('桥接类型要求 wss 地址并显示隐私提示', async () => {
+  it('桥接预设要求 wss 地址并显示隐私提示', async () => {
     renderSection();
     await userEvent.click(await screen.findByTestId('asr-add-provider'));
-    await userEvent.type(screen.getByTestId('asr-draft-name'), 'Doubao');
-    await userEvent.selectOptions(screen.getByTestId('asr-draft-type'), 'doubao-realtime');
+    await userEvent.click(screen.getByTestId('asr-preset-doubao-realtime'));
     expect(screen.getByTestId('asr-draft-bridge')).toBeTruthy();
+    expect(screen.getAllByText('需要自托管桥接；桥接会看到明文音频。').length).toBeGreaterThan(0);
 
     await userEvent.click(screen.getByTestId('asr-draft-save'));
     expect(screen.getByTestId('asr-draft-issues').textContent).toContain('桥接');

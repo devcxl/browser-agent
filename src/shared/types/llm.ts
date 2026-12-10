@@ -46,6 +46,8 @@ export interface ProviderConfig {
   apiKey: string;
   /** 是否为自定义 provider（不在 models.dev 列表中） */
   isCustom?: boolean;
+  /** 内置供应商预设 id；来自快速配置的 Provider 才有。 */
+  presetId?: string;
   /** 端点是否为本机/私网；仅参与数据规则，不参与操作审批 */
   isLocal: boolean;
   /**
@@ -59,10 +61,6 @@ export interface ProviderConfig {
   extraHeaders?: Record<string, string>;
   /** 请求超时 ms，默认 120000 */
   timeoutMs?: number;
-  /** STT 语音识别模型（可选，如 whisper-1），不填则不支持语音功能 */
-  sttModel?: string;
-  /** 音频格式（可选），留空则自动检测浏览器支持的最佳格式 */
-  audioFormat?: string;
   /** 是否默认 Provider */
   isDefault?: boolean;
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { ProviderConfig, ProviderModelConfig } from '@/shared/types';
 import { ProviderCatalog, type CatalogProvider } from '@/provider/provider-catalog';
 import { normalizeProviderConfig } from '@/provider/provider-config';
+import { createDiscoveredModel, discoverModelIds } from '@/provider/presets';
 import { isLocalEndpoint } from '@/shared/policy';
 import { useI18n } from '../i18n/useI18n';
 import { isProviderModelValid } from '../provider-readiness';
@@ -49,14 +50,7 @@ function createDraft(template: CatalogProvider): ProviderConfig {
 }
 
 function emptyModel(): ProviderModelConfig {
-  return {
-    id: '',
-    name: '',
-    limit: { context: 32768, output: 8192 },
-    defaults: { maxOutputTokens: 4096 },
-    tool_call: true,
-    reasoning: false,
-  };
+  return createDiscoveredModel('');
 }
 
 export function ProviderWizard({ provider, onSave, onClose, initialStep }: Props) {
@@ -135,23 +129,16 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep }: Props
     if (!draft.api) return;
     setDiscovering(true);
     setDiscoveryMessage(null);
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15_000);
     try {
-      const response = await fetch(`${draft.api.replace(/\/+$/, '')}/models`, {
-        headers: {
-          ...(draft.apiKey ? { Authorization: `Bearer ${draft.apiKey}` } : {}),
-          ...draft.extraHeaders,
-        },
-        signal: controller.signal,
+      const ids = await discoverModelIds({
+        api: draft.api,
+        apiKey: draft.apiKey,
+        extraHeaders: draft.extraHeaders,
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const payload = (await response.json()) as { data?: Array<{ id?: string }> };
-      const ids = payload.data?.flatMap((item) => (item.id ? [item.id] : [])) ?? [];
       setDraft((current) => {
         const nextModels = { ...current.models };
         for (const id of ids) {
-          nextModels[id] ??= { ...emptyModel(), id, name: id };
+          nextModels[id] ??= createDiscoveredModel(id);
         }
         return { ...current, models: nextModels };
       });
@@ -161,7 +148,6 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep }: Props
         t('settings.provider.wizard.models.discoverFailed', { message: (error as Error).message }),
       );
     } finally {
-      clearTimeout(timeoutId);
       setDiscovering(false);
     }
   };
@@ -295,19 +281,6 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep }: Props
               placeholder={t('settings.provider.wizard.connection.apiKeyPlaceholder')}
               className="mt-1"
             />
-          </label>
-          <label className="block text-sm text-mute">
-            {t('settings.provider.voiceModel')}
-            <SettingsInput
-              data-testid="provider-stt-model-input"
-              value={draft.sttModel ?? ''}
-              onChange={(event) =>
-                updateDraft({ sttModel: event.target.value.trim() || undefined })
-              }
-              placeholder={t('settings.provider.placeholder.sttModel')}
-              className="mt-1"
-            />
-            <span className="mt-1 block text-xs text-mute">{t('settings.provider.voiceHint')}</span>
           </label>
           <div className="space-y-1">
             <label className="flex cursor-pointer items-center gap-2 text-sm text-mute">

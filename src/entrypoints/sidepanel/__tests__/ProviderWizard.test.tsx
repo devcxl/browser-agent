@@ -247,18 +247,13 @@ describe('ProviderWizard', () => {
       expect(screen.getByDisplayValue('我的 Provider')).toBeTruthy();
     });
 
-    it('编辑已有 provider 时可查看并修改语音转写模型', async () => {
+    it('编辑已有 provider 时不再展示语音转写模型', async () => {
       await setLanguage('zh-CN');
-      const provider = makeProvider({ sttModel: 'whisper-1' });
+      const provider = makeProvider();
       const props = makeProps({ provider });
       renderWithI18n(<ProviderWizard {...props} />);
 
-      const input = screen.getByTestId('provider-stt-model-input') as HTMLInputElement;
-      expect(input.value).toBe('whisper-1');
-
-      await userEvent.clear(input);
-      await userEvent.type(input, 'whisper-large-v3');
-      expect(input.value).toBe('whisper-large-v3');
+      expect(screen.queryByTestId('provider-stt-model-input')).toBeNull();
     });
 
     it('保存时校验失败显示中文提示', async () => {

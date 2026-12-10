@@ -8,7 +8,9 @@ import { riseIn, staggerContainer } from '../motion';
 import { ChatContentContainer } from './ChatContentContainer';
 import { ChatView } from './ChatView';
 import { MessageInput } from './MessageInput';
+import { ProviderQuickSetup } from './ProviderQuickSetup';
 import { ProviderWizard } from './ProviderWizard';
+import { findPresetForProvider } from '@/provider/presets';
 
 const SUGGESTIONS: Array<{ titleKey: string; descKey: string; promptKey: string }> = [
   { titleKey: 'home.sug1.title', descKey: 'home.sug1.desc', promptKey: 'home.sug1.prompt' },
@@ -70,12 +72,21 @@ export function HomeContent({
                   {t('chat.onboarding.noProviderDescription')}
                 </p>
               </div>
-              <ProviderWizard
-                provider={onboardingRequest.provider}
-                initialStep={onboardingRequest.initialStep}
-                onSave={onOnboardingSave}
-                onClose={onCloseOnboarding}
-              />
+              {!onboardingRequest.provider || findPresetForProvider(onboardingRequest.provider) ? (
+                <ProviderQuickSetup
+                  key={onboardingRequest.provider?.id ?? 'new'}
+                  provider={onboardingRequest.provider}
+                  onSave={onOnboardingSave}
+                  onClose={onCloseOnboarding}
+                />
+              ) : (
+                <ProviderWizard
+                  provider={onboardingRequest.provider}
+                  initialStep={onboardingRequest.initialStep}
+                  onSave={onOnboardingSave}
+                  onClose={onCloseOnboarding}
+                />
+              )}
             </div>
           </div>
         </div>

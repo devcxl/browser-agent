@@ -6,6 +6,8 @@ import { MessageInput } from '../components/MessageInput';
 import { mockBrowserStorage } from './test-utils';
 import type { UseVoiceInputReturn } from '../hooks/useVoiceInput';
 import type { ProviderConfig } from '@/shared/types';
+import type { AsrSettings } from '@/shared/types/asr';
+import { DEFAULT_ASR_SETTINGS } from '@/shared/asr-settings';
 
 // ── Module-level mocks (vi.mock is hoisted above imports) ──
 
@@ -14,15 +16,16 @@ beforeEach(() => {
 });
 
 const mockUseVoiceInput = vi.fn();
+const voiceOptionsHolder = vi.hoisted(() => ({
+  current: null as { asrSettings: AsrSettings } | null,
+}));
 const mockOpenMicPermissionPage = vi.hoisted(() => vi.fn().mockResolvedValue(1));
 vi.mock('@/shared/mic-permission', () => ({
   openMicPermissionPage: () => mockOpenMicPermissionPage(),
 }));
 vi.mock('../hooks/useVoiceInput', () => ({
-  useVoiceInput: (options: {
-    providers: ProviderConfig[];
-    onTranscribed: (text: string) => void;
-  }) => {
+  useVoiceInput: (options: { asrSettings: AsrSettings; onTranscribed: (text: string) => void }) => {
+    voiceOptionsHolder.current = options;
     const result = mockUseVoiceInput();
     (result as UseVoiceInputReturn & { __onTranscribed: (text: string) => void }).__onTranscribed =
       options.onTranscribed;
@@ -765,5 +768,39 @@ describe('MessageInput', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(onSend).toHaveBeenCalledWith('排队消息');
+  });
+
+  it('把 asrSettings 原样转发给 useVoiceInput', () => {
+    const asrSettings: AsrSettings = {
+      defaultEngine: 'provider',
+      providerId: 'p1',
+      providers: [{ id: 'p1', name: 'DeepSeek', kind: 'file', type: 'deepseek', apiKey: 'k' }],
+    };
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+        asrSettings={asrSettings}
+      />,
+    );
+
+    expect(voiceOptionsHolder.current?.asrSettings).toBe(asrSettings);
+  });
+
+  it('未传 asrSettings 时回退到默认浏览器识别配置', () => {
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
+    );
+
+    expect(voiceOptionsHolder.current?.asrSettings).toEqual(DEFAULT_ASR_SETTINGS);
   });
 });

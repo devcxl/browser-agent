@@ -4,15 +4,14 @@ import {
   migrateLegacyAsrSettings,
   normalizeAsrSettings,
   validateAsrProvider,
+  type LegacyChatProvider,
 } from '../asr-settings';
-import type { ProviderConfig } from '../types/llm';
 
-function chatProvider(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
+function chatProvider(overrides: Partial<LegacyChatProvider> = {}): LegacyChatProvider {
   return {
     id: 'p1',
     name: 'Chat',
     apiKey: 'sk-chat',
-    isLocal: false,
     ...overrides,
   };
 }
@@ -74,9 +73,7 @@ describe('normalizeAsrSettings', () => {
       ],
     });
 
-    expect(result.providers).toEqual([
-      { id: 'a3', name: 'C', kind: 'file', type: 'deepseek' },
-    ]);
+    expect(result.providers).toEqual([{ id: 'a3', name: 'C', kind: 'file', type: 'deepseek' }]);
   });
 
   it('丢弃未知类型与重复 id', () => {
@@ -223,13 +220,16 @@ describe('asrProviderKind', () => {
 describe('validateAsrProvider', () => {
   const base = { id: 'p', name: 'Provider' };
   it('检查名称与文件 Provider 必填项', () => {
-    expect(validateAsrProvider({ ...base, name: ' ', kind: 'file', type: 'openai-compatible' })).toEqual([
-      'name',
-      'endpoint',
-      'model',
-    ]);
     expect(
-      validateAsrProvider({ ...base, kind: 'file', type: 'openai-compatible', endpoint: 'https://x' }),
+      validateAsrProvider({ ...base, name: ' ', kind: 'file', type: 'openai-compatible' }),
+    ).toEqual(['name', 'endpoint', 'model']);
+    expect(
+      validateAsrProvider({
+        ...base,
+        kind: 'file',
+        type: 'openai-compatible',
+        endpoint: 'https://x',
+      }),
     ).toEqual(['model']);
     expect(validateAsrProvider({ ...base, kind: 'file', type: 'deepseek' })).toEqual(['apiKey']);
   });
