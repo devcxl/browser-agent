@@ -234,7 +234,7 @@ export function useVoiceInput({
           onEnd: () => {
             if (generation !== generationRef.current) return;
             recognitionRef.current = null;
-            const text = finalsRef.current.join(' ').trim();
+            const text = finalsRef.current.join('').trim();
             finalsRef.current = [];
             if (voiceStateRef.current === 'error') return;
             if (text) onTranscribedRef.current(text);
