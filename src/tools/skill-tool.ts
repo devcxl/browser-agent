@@ -20,6 +20,7 @@ export function createSkillTool(skillStore: Pick<ISkillStore, 'getEnabled'>): To
     },
     category: 'system',
     riskLevel: 'low',
+    sideEffect: 'none',
     confirmationRequired: false,
     resultSensitivity: 'low',
     execute: async (params) => {

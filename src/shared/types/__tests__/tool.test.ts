@@ -109,6 +109,7 @@ describe('Tool types', () => {
         },
         category: 'tabs',
         riskLevel: 'low',
+        sideEffect: 'none',
         confirmationRequired: false,
         resultSensitivity: 'low',
         execute: async () => ({ success: true }),

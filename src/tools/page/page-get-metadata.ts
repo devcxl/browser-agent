@@ -14,6 +14,7 @@ export function createPageGetMetadataTool(
     },
     category: 'page',
     riskLevel: 'low',
+    sideEffect: 'none',
     confirmationRequired: false,
     resultSensitivity: 'low',
     requireContentScript: true,

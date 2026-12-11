@@ -9,6 +9,7 @@ function createMockTool(overrides: Partial<ToolDefinition> = {}): ToolDefinition
     schema: { type: "object", properties: {} },
     category: "tabs",
     riskLevel: "low",
+    sideEffect: "none",
     confirmationRequired: false,
     resultSensitivity: "low",
     execute: async () => ({ success: true }),
@@ -31,6 +32,24 @@ describe("ToolRegistry", () => {
       expect(() =>
         registry.register(createMockTool({ name: "getTabs" })),
       ).toThrow('Tool "getTabs" is already registered');
+    });
+
+    it("缺失 sideEffect 时按 destructive fail closed", () => {
+      const registry = new ToolRegistry();
+      registry.register(createMockTool({ name: "missing", sideEffect: undefined as never }));
+      expect(registry.getTool("missing")?.sideEffect).toBe("destructive");
+    });
+
+    it("非法 sideEffect 时按 destructive fail closed", () => {
+      const registry = new ToolRegistry();
+      registry.register(createMockTool({ name: "invalid", sideEffect: "bogus" as never }));
+      expect(registry.getTool("invalid")?.sideEffect).toBe("destructive");
+    });
+
+    it("合法 sideEffect 原样保留", () => {
+      const registry = new ToolRegistry();
+      registry.register(createMockTool({ name: "read", sideEffect: "none" }));
+      expect(registry.getTool("read")?.sideEffect).toBe("none");
     });
   });
 

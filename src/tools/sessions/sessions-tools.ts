@@ -14,6 +14,7 @@ export function createSessionRestoreTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '恢复浏览器最近关闭的标签页或窗口；sessionId 来自 session_list',
     category: 'sessions',
     riskLevel: 'medium',
+    sideEffect: 'navigation',
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
@@ -41,6 +42,7 @@ export function createSessionListTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '列出浏览器最近关闭的标签页和窗口（浏览器原生最近关闭记录，不是持久化快照）',
     category: 'sessions',
     riskLevel: 'low',
+    sideEffect: 'none',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {

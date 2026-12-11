@@ -45,6 +45,14 @@ _Avoid_: local trusted, when it implies action approval or data authorization.
 **运行时策略**:
 The shared decision layer that evaluates action approval and data egress; the sidepanel and background enforce it at different boundaries.
 
+**工具副作用级别**:
+The declared effect of a tool on browser or user data: none, navigation, write, or destructive. Read-only mode exposes only tools with side effect none.
+_Avoid_: risk level, when referring to side effects; risk level drives confirmation, not whether a tool changes anything.
+
+**只读模式**:
+A run-scoped tool gate that exposes only tools with side effect none; it is independent of operation approval, data egress authorization, and site policy.
+_Avoid_: safe mode, when implying a complete security guarantee.
+
 **按需工具发现**:
 An explicit, model-initiated request during a run for additional tool categories; the selector grants only categories within the current permission and Expert bounds.
 _Avoid_: automatic tool expansion.

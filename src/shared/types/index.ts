@@ -66,6 +66,7 @@ export type {
   RiskLevel,
   ToolCategory,
   SensitivityLevel,
+  ToolSideEffect,
   PreflightAffectedObject,
   PreflightResult,
   ToolResult,
@@ -73,6 +74,8 @@ export type {
   ToolDefinition,
   IToolRegistry,
 } from './tool';
+
+export { TOOL_SIDE_EFFECTS, DEFAULT_TOOL_SIDE_EFFECT } from './tool';
 
 export type { GuardrailContext, GuardrailCheck, IGuardrail } from './guardrail';
 

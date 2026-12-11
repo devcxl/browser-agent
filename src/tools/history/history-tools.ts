@@ -9,6 +9,7 @@ export function createHistorySearchTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '搜索浏览器历史记录，可按关键字和时间范围过滤，用于找回访问过的页面。',
     category: 'history',
     riskLevel: 'low',
+    sideEffect: 'none',
     confirmationRequired: false,
     resultSensitivity: 'sensitive',
     schema: {
@@ -67,6 +68,7 @@ export function createHistoryRemoveTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '删除浏览历史记录，可按 URL 或时间范围删除。不可恢复，需用户确认。',
     category: 'history',
     riskLevel: 'high',
+    sideEffect: 'destructive',
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
@@ -111,6 +113,7 @@ export function createHistoryClearTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '清空全部浏览历史记录。不可恢复，需用户确认。',
     category: 'history',
     riskLevel: 'critical',
+    sideEffect: 'destructive',
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {

@@ -6,6 +6,7 @@ export function createCookiesGetTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '获取指定 URL 的 Cookie（不返回 value 字段）',
     category: 'cookies',
     riskLevel: 'critical',
+    sideEffect: 'none',
     confirmationRequired: true,
     resultSensitivity: 'critical',
     schema: {
@@ -31,6 +32,7 @@ export function createCookiesGetAllTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '获取所有匹配条件的 Cookie',
     category: 'cookies',
     riskLevel: 'critical',
+    sideEffect: 'none',
     confirmationRequired: true,
     resultSensitivity: 'critical',
     schema: {
@@ -59,6 +61,7 @@ export function createCookiesSetTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '设置 Cookie。可写入敏感信息，需用户确认。',
     category: 'cookies',
     riskLevel: 'critical',
+    sideEffect: 'write',
     confirmationRequired: true,
     resultSensitivity: 'critical',
     schema: {
@@ -109,6 +112,7 @@ export function createCookiesRemoveTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '删除指定 Cookie。高风险操作，需用户确认。',
     category: 'cookies',
     riskLevel: 'critical',
+    sideEffect: 'destructive',
     confirmationRequired: true,
     resultSensitivity: 'critical',
     schema: {
@@ -135,6 +139,7 @@ export function createCookiesGetAllCookieStoresTool(rpc: IJsonRpcClient): ToolDe
     description: '获取所有可用的 Cookie Store',
     category: 'cookies',
     riskLevel: 'critical',
+    sideEffect: 'none',
     confirmationRequired: true,
     resultSensitivity: 'critical',
     schema: {

@@ -4,6 +4,7 @@ export type {
   RiskLevel,
   ToolCategory,
   SensitivityLevel,
+  ToolSideEffect,
   ToolDefinition,
   ToolResult,
   ToolParameterSchema,

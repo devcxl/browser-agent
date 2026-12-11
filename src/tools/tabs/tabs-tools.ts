@@ -42,6 +42,7 @@ export function createTabSearchTool(rpc: IJsonRpcClient): ToolDefinition {
       "查找标签页。三种用法：① 提供 tabId 精确获取该标签页；② 提供 keyword（匹配标题或 URL）或 active/pinned/windowId 等条件筛选；③ 都不提供时返回当前窗口的全部标签页。需要针对用户当前正在看的页面操作时，用 active: true 定位当前标签页。",
     category: "tabs",
     riskLevel: "low",
+    sideEffect: "none",
     confirmationRequired: false,
     resultSensitivity: "sensitive",
     schema: {
@@ -97,6 +98,7 @@ export function createTabOpenTool(rpc: IJsonRpcClient): ToolDefinition {
       "在新标签页打开 URL。默认在当前窗口并立即激活；传 active: false 可在后台打开，pinned 可固定，windowId/index 控制位置。",
     category: "tabs",
     riskLevel: "low",
+    sideEffect: "navigation",
     confirmationRequired: false,
     resultSensitivity: "low",
     schema: {
@@ -140,6 +142,7 @@ export function createTabNavigateTool(rpc: IJsonRpcClient): ToolDefinition {
       "让标签页跳转到指定 URL。不提供 tabId 时操作当前正在显示的标签页；需要在后台标签页跳转时提供 tabId（可用 tab_search 查到）。",
     category: "tabs",
     riskLevel: "low",
+    sideEffect: "navigation",
     confirmationRequired: false,
     resultSensitivity: "low",
     schema: {
@@ -182,6 +185,7 @@ export function createTabFocusTool(rpc: IJsonRpcClient): ToolDefinition {
     description: "切换（激活）指定标签页，使其成为所在窗口的当前显示页。",
     category: "tabs",
     riskLevel: "low",
+    sideEffect: "navigation",
     confirmationRequired: false,
     resultSensitivity: "low",
     schema: {
@@ -216,6 +220,7 @@ export function createTabSetTool(rpc: IJsonRpcClient): ToolDefinition {
       "修改标签页的属性：固定/取消固定（pinned）、静音/取消静音（muted）、移动位置（index）。至少提供一个要修改的字段。",
     category: "tabs",
     riskLevel: "medium",
+    sideEffect: "write",
     confirmationRequired: false,
     resultSensitivity: "low",
     schema: {
@@ -297,6 +302,7 @@ export function createTabCloseTool(rpc: IJsonRpcClient): ToolDefinition {
     description: "关闭一个或多个标签页。高风险操作，需用户确认。",
     category: "tabs",
     riskLevel: "high",
+    sideEffect: "destructive",
     confirmationRequired: true,
     resultSensitivity: "low",
     schema: {

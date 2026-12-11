@@ -1,8 +1,5 @@
-import type {
-  IToolRegistry,
-  ToolCategory,
-  ToolDefinition,
-} from "./types";
+import type { IToolRegistry, ToolCategory, ToolDefinition } from './types';
+import { normalizeToolSideEffect } from '@/shared/policy';
 
 export class ToolRegistry implements IToolRegistry {
   private tools = new Map<string, ToolDefinition>();
@@ -17,7 +14,9 @@ export class ToolRegistry implements IToolRegistry {
         `Tool "${tool.name}" is already registered. Use a different name or unregister it first.`,
       );
     }
-    this.tools.set(tool.name, tool);
+    // 动态注册或测试桩可能绕过类型检查；缺失/非法 sideEffect 一律按 destructive 处理。
+    const sideEffect = normalizeToolSideEffect(tool.sideEffect);
+    this.tools.set(tool.name, sideEffect === tool.sideEffect ? tool : { ...tool, sideEffect });
   }
 
   registerAll(tools: ToolDefinition[]): void {
@@ -37,7 +36,6 @@ export class ToolRegistry implements IToolRegistry {
   getToolsByCategory(category: ToolCategory): ToolDefinition[] {
     return this.getAllTools().filter((t) => t.category === category);
   }
-
 
   unregisterCategory(category: ToolCategory): void {
     for (const [name, tool] of this.tools) {

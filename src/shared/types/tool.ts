@@ -31,6 +31,19 @@ export type ToolCategory =
 /** 数据敏感级别 */
 export type SensitivityLevel = 'low' | 'sensitive' | 'critical';
 
+/**
+ * 工具副作用级别：只读模式只放行 none。
+ * - none：不改浏览器/用户数据（读取、查询、滚动、截图、元工具）
+ * - navigation：只改变 UI 表面（新标签/切标签/新窗口/聚焦/恢复会话/通知）
+ * - write：创建/修改可恢复数据
+ * - destructive：删除、批量或外部执行
+ */
+export const TOOL_SIDE_EFFECTS = ['none', 'navigation', 'write', 'destructive'] as const;
+
+export type ToolSideEffect = (typeof TOOL_SIDE_EFFECTS)[number];
+
+export const DEFAULT_TOOL_SIDE_EFFECT: ToolSideEffect = 'destructive';
+
 // ==================== 工具执行 ====================
 
 /** Preflight 影响对象 */
@@ -94,6 +107,8 @@ export interface ToolDefinition {
   category: ToolCategory;
   /** 风险等级 */
   riskLevel: RiskLevel;
+  /** 工具副作用级别；只读模式只放行 none，缺失时运行时按 destructive fail closed */
+  sideEffect: ToolSideEffect;
   /** 是否需要用户确认（high/critical 必须为 true） */
   confirmationRequired: boolean;
   /** 返回数据的默认敏感级别 */

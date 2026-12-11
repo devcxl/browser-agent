@@ -1,10 +1,18 @@
-import type { RiskLevel, SensitivityLevel, ToolResult } from './types/tool';
+import type { RiskLevel, SensitivityLevel, ToolResult, ToolSideEffect } from './types/tool';
+import { DEFAULT_TOOL_SIDE_EFFECT, TOOL_SIDE_EFFECTS } from './types/tool';
 
 /** 无法识别的风险等级按 critical 处理（fail closed）。 */
 export function normalizeRiskLevel(value: unknown): RiskLevel {
   return value === 'low' || value === 'medium' || value === 'high' || value === 'critical'
     ? value
     : 'critical';
+}
+
+/** 无法识别的副作用级别按 destructive 处理（fail closed）。 */
+export function normalizeToolSideEffect(value: unknown): ToolSideEffect {
+  return TOOL_SIDE_EFFECTS.includes(value as ToolSideEffect)
+    ? (value as ToolSideEffect)
+    : DEFAULT_TOOL_SIDE_EFFECT;
 }
 
 /** 无法识别的敏感级别按 critical 处理（fail closed）。 */
