@@ -124,7 +124,9 @@ describe('Background initialization', () => {
 
   it('只接受扩展自身页面的 chat-agent 连接', () => {
     const { destroy } = initBackground();
-    const listener = vi.mocked(browser.runtime.onConnect.addListener).mock.calls[0]![0] as (port: unknown) => void;
+    const listener = vi.mocked(browser.runtime.onConnect.addListener).mock.calls[0]![0] as (
+      port: unknown,
+    ) => void;
 
     const sidepanelPort = {
       name: 'chat-agent',
@@ -148,6 +150,31 @@ describe('Background initialization', () => {
     };
     listener(contentPort);
     expect(contentPort.onMessage.addListener).not.toHaveBeenCalled();
+
+    destroy();
+  });
+
+  it('接受在标签页或 iframe 中打开的扩展页面连接', () => {
+    const { destroy } = initBackground();
+    const listener = vi.mocked(browser.runtime.onConnect.addListener).mock.calls[0]![0] as (
+      port: unknown,
+    ) => void;
+
+    // 扩展页面在标签页中打开（Firefox action、手动打开）或作为浮动面板 iframe 嵌入时，
+    // sender 同样带 tab；origin 校验才是正确边界。
+    const tabPagePort = {
+      name: 'chat-agent',
+      sender: {
+        id: 'ext-test',
+        url: 'chrome-extension://ext-test/sidepanel.html',
+        tab: { id: 1 },
+      },
+      onMessage: { addListener: vi.fn() },
+      onDisconnect: { addListener: vi.fn() },
+      postMessage: vi.fn(),
+    };
+    listener(tabPagePort);
+    expect(tabPagePort.onMessage.addListener).toHaveBeenCalledTimes(1);
 
     destroy();
   });
