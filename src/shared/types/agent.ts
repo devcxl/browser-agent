@@ -17,6 +17,8 @@ export interface AgentConfig {
   reasoningEffort?: ReasoningEffort;
   /** 自定义系统提示词；空/缺省时使用 DEFAULT_SYSTEM_PROMPT */
   systemPrompt?: string;
+  /** 只读模式：只暴露 sideEffect=none 的工具；run 起点快照 */
+  readOnlyMode?: boolean;
 }
 
 // ==================== Agent 运行输入/输出 ====================

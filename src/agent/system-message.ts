@@ -42,6 +42,20 @@ export function buildSystemMessageContent(persona: string, browserEnv?: BrowserE
 }
 
 /**
+ * 只读模式的动态 system message。
+ * 放在静态前缀之后，只影响本次运行的指令，不破坏 provider 前缀缓存。
+ */
+export function buildReadOnlyMessage(): ModelMessage {
+  return {
+    role: 'system',
+    content: `## 只读模式
+- 当前运行处于只读模式：只能读取、查询、滚动、截图。
+- 不要请求或尝试点击、导航、打开/关闭标签或窗口、写入、删除；这些工具不可用。
+- 如果用户任务需要变更，说明只读模式阻止了操作，并给出只读替代方案；用户可退出只读模式后重试。`,
+  };
+}
+
+/**
  * 动态浏览器上下文：独立 system message，置于静态前缀之后。
  * 状态变化只影响后半段，不会破坏前缀缓存。
  */

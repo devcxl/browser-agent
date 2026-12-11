@@ -155,6 +155,18 @@
   "chat_message_copy": {
     "message": "Copy"
   },
+  "chat_readOnly_on": {
+    "message": "Read-only"
+  },
+  "chat_readOnly_off": {
+    "message": "Read-only off"
+  },
+  "chat_readOnly_toggle": {
+    "message": "Toggle read-only mode"
+  },
+  "chat_readOnly_nextRun": {
+    "message": "Applies to next run"
+  },
   "chat_configuration_provider": {
     "message": "Provider"
   },
@@ -418,6 +430,15 @@
   },
   "settings_agent_circuitBreakerHint": {
     "message": "Repeated identical steps or consecutive tool failures interrupt the task with a reason. Legitimate long tasks keep running until they finish."
+  },
+  "settings_readOnly_title": {
+    "message": "Read-only mode"
+  },
+  "settings_readOnly_description": {
+    "message": "Only reading, scrolling, and screenshots; clicks, navigation, and writes are blocked."
+  },
+  "settings_readOnly_toggle": {
+    "message": "Toggle read-only mode"
   },
   "settings_agent_reasoningOptions_low": {
     "message": "Low"

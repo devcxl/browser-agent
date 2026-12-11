@@ -11,9 +11,7 @@ import { DEFAULT_WEBMCP_SETTINGS, normalizeWebMcpSettings } from '@/shared/webmc
 import { PANEL_WIDTH_DEFAULT, clampPanelWidth } from '@/shared/panel-width';
 
 /** 读/写共用的浮窗设置归一化：补齐缺省 panelWidth 并钳制到合法区间 */
-function normalizeFloatingButtonSettings(
-  settings: FloatingButtonSettings,
-): FloatingButtonSettings {
+function normalizeFloatingButtonSettings(settings: FloatingButtonSettings): FloatingButtonSettings {
   return { ...settings, panelWidth: clampPanelWidth(settings.panelWidth) };
 }
 
@@ -42,6 +40,7 @@ const DEFAULTS: StorageSchema = {
     accentColor: DEFAULT_ACCENT_COLOR,
     sidebarExpanded: true,
     reasoningAutoExpand: false,
+    readOnlyMode: false,
   },
   skills: [],
   skillSubscriptions: [],
@@ -54,14 +53,15 @@ const DEFAULTS: StorageSchema = {
 };
 
 /**
- * 合并偏好默认值并校验主色。
- * accentColor 缺省或非法时回退默认暖橙；其余字段透传（兼容旧版本存储）。
+ * 合并偏好默认值并校验主色与只读开关。
+ * accentColor 缺省或非法时回退默认暖橙；readOnlyMode 非 true 一律按 false 处理。
  */
 function withValidAccent(prefs: Partial<UserPreferences> | undefined): UserPreferences {
   return {
     ...DEFAULTS.preferences,
     ...prefs,
     accentColor: normalizeAccentColor(prefs?.accentColor),
+    readOnlyMode: prefs?.readOnlyMode === true,
   };
 }
 
@@ -102,9 +102,7 @@ export class ConfigStore implements IConfigStore {
     if (key === 'floatingButtonSettings') {
       const fallback = DEFAULTS.floatingButtonSettings;
       const stored =
-        value && typeof value === 'object'
-          ? (value as FloatingButtonSettings)
-          : fallback;
+        value && typeof value === 'object' ? (value as FloatingButtonSettings) : fallback;
       return normalizeFloatingButtonSettings(stored) as T;
     }
     if (key === 'asrSettings') {
@@ -173,9 +171,7 @@ export class ConfigStore implements IConfigStore {
    * @returns 取消监听的函数
    */
   onChange(callback: (changes: Partial<StorageSchema>) => void): () => void {
-    const handler = (
-      changes: Record<string, chrome.storage.StorageChange>,
-    ) => {
+    const handler = (changes: Record<string, chrome.storage.StorageChange>) => {
       const typedChanges: Partial<StorageSchema> = {};
       for (const [key, change] of Object.entries(changes)) {
         let nextValue = change.newValue;

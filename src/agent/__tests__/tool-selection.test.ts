@@ -223,4 +223,48 @@ describe('ToolSelector', () => {
     expect(names).toContain('management_list');
     expect(names).toContain('privacy_clear');
   });
+
+  it('只读模式只暴露 sideEffect=none 的工具', async () => {
+    const tools = [
+      makeTool('tab_search', 'tabs'),
+      makeTool('tab_close', 'tabs', { sideEffect: 'write' }),
+      makeTool('page_read', 'page'),
+      makeTool('page_click', 'page', { sideEffect: 'write' }),
+      makeTool('skill', 'system'),
+    ];
+    const { selector } = setup({ tools, context: { readOnlyMode: true } });
+
+    const names = selector.getBaseTools().map((tool) => tool.name);
+    expect(names).toEqual(expect.arrayContaining(['tab_search', 'page_read', 'skill']));
+    expect(names).not.toContain('tab_close');
+    expect(names).not.toContain('page_click');
+
+    const result = await selector.classifyAndFilter(
+      [{ role: 'user', content: '关闭标签页' }],
+      0,
+      MODEL,
+    );
+    expect(result.activeTools).not.toContain('tab_close');
+    expect(result.activeTools).not.toContain('page_click');
+  });
+
+  it('只读模式下按需发现只合并 none 工具，并拒绝纯变更类别', () => {
+    const tools = [
+      makeTool('tab_search', 'tabs'),
+      makeTool('tab_close', 'tabs', { sideEffect: 'write' }),
+      makeTool('bookmark_add', 'bookmarks', { sideEffect: 'write' }),
+      makeTool('bookmark_remove', 'bookmarks', { sideEffect: 'destructive' }),
+    ];
+    const { selector } = setup({ tools, context: { readOnlyMode: true } });
+
+    const result = selector.requestCategories(['tabs', 'bookmarks']);
+
+    expect(result.data.accepted).toContain('tabs');
+    expect(result.data.rejected).toContainEqual({
+      category: 'bookmarks',
+      reason: '只读模式不授予变更类工具',
+    });
+    expect(result.data.addedTools).not.toContain('tab_close');
+    expect(result.data.addedTools).not.toContain('bookmark_add');
+  });
 });

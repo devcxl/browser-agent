@@ -2,16 +2,24 @@ import { useEffect, useState } from 'react';
 import type { AgentSettings } from '../../types';
 import { DEFAULT_SYSTEM_PROMPT } from '@/shared/types/storage';
 import { useI18n } from '../../i18n/useI18n';
-import { SettingsTextarea } from '../SettingsControls';
+import { SettingsTextarea, SettingsSwitch } from '../SettingsControls';
 
 interface Props {
   resetToken: number;
   agentSettings: AgentSettings;
   onSaveAgentSettings: (settings: AgentSettings) => void;
+  readOnlyMode: boolean;
+  onSaveReadOnlyMode: (next: boolean) => void;
 }
 
-/** Agent tab：系统提示词草稿与熔断说明。 */
-export function AgentSettingsSection({ resetToken, agentSettings, onSaveAgentSettings }: Props) {
+/** Agent tab：只读模式、系统提示词草稿与熔断说明。 */
+export function AgentSettingsSection({
+  resetToken,
+  agentSettings,
+  onSaveAgentSettings,
+  readOnlyMode,
+  onSaveReadOnlyMode,
+}: Props) {
   const { t } = useI18n();
   const [systemPromptInput, setSystemPromptInput] = useState(agentSettings.systemPrompt);
   const [systemPromptSaveStatus, setSystemPromptSaveStatus] = useState<'saved' | null>(null);
@@ -47,6 +55,24 @@ export function AgentSettingsSection({ resetToken, agentSettings, onSaveAgentSet
 
   return (
     <div className="max-w-xl space-y-4">
+      <div
+        data-testid="read-only-mode-card"
+        className="flex items-start justify-between gap-3 rounded-xl border border-hairline p-3"
+      >
+        <div>
+          <h3 className="text-sm font-medium text-ink">{t('settings.readOnly.title')}</h3>
+          <p className="mt-1 text-xs leading-relaxed text-mute">
+            {t('settings.readOnly.description')}
+          </p>
+        </div>
+        <SettingsSwitch
+          checked={readOnlyMode}
+          aria-label={t('settings.readOnly.toggle')}
+          data-testid="read-only-mode-switch"
+          onClick={() => onSaveReadOnlyMode(!readOnlyMode)}
+        />
+      </div>
+
       <label className="block">
         <span className="text-sm text-mute">{t('settings.agent.systemPrompt')}</span>
         <SettingsTextarea

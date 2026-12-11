@@ -19,11 +19,7 @@ import type { SensitivityLevel } from '@/shared/types/tool';
 import { evaluateDataEgress, normalizeSensitivity } from '@/shared/policy';
 import type { JevSettings } from '@/shared/types/storage';
 import { ToolLoopAgent, generateText } from 'ai';
-import type {
-  ModelMessage,
-  Tool as AISdkTool,
-  StepResult,
-} from 'ai';
+import type { ModelMessage, Tool as AISdkTool, StepResult } from 'ai';
 import { createLanguageModel } from '@/provider/language-model';
 import type { LanguageModelV4 } from '@ai-sdk/provider';
 import {
@@ -47,7 +43,11 @@ import { DEFAULT_AGENT_CONFIG } from './agent-config';
 import { DEFAULT_SYSTEM_PROMPT } from '@/shared/types/storage';
 import { jsonSchemaToZod } from '@/shared/json-schema-to-zod';
 import { TOOL_CATEGORY_NAMES } from '@/shared/tool-categories';
-import { buildBrowserContextMessage, buildSystemMessageContent } from './system-message';
+import {
+  buildBrowserContextMessage,
+  buildReadOnlyMessage,
+  buildSystemMessageContent,
+} from './system-message';
 import { convertToModelMessage as toModelMessage } from './message-conversion';
 import { recordStepToolCalls, persistStepMessages } from './step-persistence';
 import { collectConversationSensitivity, DataEgressBlockedError } from './data-egress';
@@ -56,7 +56,6 @@ const RECENT_TURNS_TO_KEEP = 4;
 /** 单次运行的总耗时硬上限；与 maxToolRounds 一起兜住持续产生新步骤的长任务 */
 const DEFAULT_MAX_RUN_DURATION_MS = 10 * 60_000;
 const conversationCompactions = new Map<string, Promise<boolean>>();
-
 
 export type { ToolApprovalRequest, OnRequestApproval } from './tool-loop-types';
 
@@ -90,6 +89,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     expertSwitches: {},
     grantedPermissions: [],
     sensitiveDataGrants: {},
+    readOnlyMode: false,
   };
 
   constructor(
@@ -333,6 +333,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       expertSwitches: input.expertModeSettings?.switches ?? ({} as Record<string, boolean>),
       grantedPermissions: input.grantedPermissions ?? ([] as string[]),
       sensitiveDataGrants: conversation?.sensitiveDataGrants ?? {},
+      readOnlyMode: this.agentConfig.readOnlyMode === true,
     };
     const toolCalls: ToolCallRecord[] = [];
     this.abortController = new AbortController();
@@ -456,7 +457,14 @@ export class ToolLoopAdapter implements IAgentRuntime {
     const messages: ModelMessage[] = [];
 
     // 1. 静态 system prompt（保持前缀稳定以命中 provider prompt cache）
-    messages.push({ role: 'system', content: buildSystemMessageContent(this.agentConfig.systemPrompt?.trim() || DEFAULT_SYSTEM_PROMPT, input.browserEnv) });
+    messages.push({
+      role: 'system',
+      content: buildSystemMessageContent(
+        this.agentConfig.systemPrompt?.trim() || DEFAULT_SYSTEM_PROMPT,
+        input.browserEnv,
+      ),
+    });
+    if (this.agentConfig.readOnlyMode) messages.push(buildReadOnlyMessage());
     // 2. 动态浏览器上下文（放在静态前缀之后，变化不影响缓存命中）
     messages.push(buildBrowserContextMessage(input.browserContext));
 
@@ -557,13 +565,22 @@ export class ToolLoopAdapter implements IAgentRuntime {
     const summaryOutputTokens =
       maxOutputTokens > 0 ? Math.min(desiredSummaryTokens, maxOutputTokens) : desiredSummaryTokens;
     const fixedMessages: ModelMessage[] = [
-      { role: 'system', content: buildSystemMessageContent(this.agentConfig.systemPrompt?.trim() || DEFAULT_SYSTEM_PROMPT, input.browserEnv) },
+      {
+        role: 'system',
+        content: buildSystemMessageContent(
+          this.agentConfig.systemPrompt?.trim() || DEFAULT_SYSTEM_PROMPT,
+          input.browserEnv,
+        ),
+      },
+      ...(this.agentConfig.readOnlyMode ? [buildReadOnlyMessage()] : []),
       buildBrowserContextMessage(input.browserContext),
       { role: 'user', content: input.userMessage },
     ];
     const rawTargetTokens = Math.max(
       1,
-      budget.targetTokens - estimateContextTokens(fixedMessages, this.toolRegistry) - summaryOutputTokens,
+      budget.targetTokens -
+        estimateContextTokens(fixedMessages, this.toolRegistry) -
+        summaryOutputTokens,
     );
     const startIndex = conversation.summaryUpToIndex ?? 0;
     const cutoff = selectSummaryCutoff(

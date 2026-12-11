@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ToolLoopAdapter } from '../tool-loop-adapter';
 import { DISCOVERY_TOOL_NAME } from '../tool-selection';
+import { Guardrail } from '../../guardrail/guardrail';
 import type { AgentConfig, AgentRunInput } from '@/shared/types/agent';
 import type { IToolRegistry, ToolDefinition, ToolResult } from '@/registry/types';
 import type { IGuardrail, GuardrailCheck } from '@/shared/types/guardrail';
@@ -129,13 +130,14 @@ function createMockProviderConfig(): ProviderConfig {
 function createMockTool(
   name: string,
   executeResult: ToolResult = { success: true, data: { ok: true } },
+  sideEffect: ToolDefinition['sideEffect'] = 'none',
 ): ToolDefinition {
   return {
     name,
     description: `${name} 工具`,
     category: 'tabs',
     riskLevel: 'low',
-    sideEffect: 'none',
+    sideEffect,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -216,6 +218,57 @@ describe('ToolLoopAdapter', () => {
     expect(result.finalMessage).toBe('操作完成');
     expect(mockToolLoopAgentStream).toHaveBeenCalledTimes(1);
     expect(result.tokenUsage).toEqual({ prompt: 100, completion: 50 });
+  });
+
+  it('只读模式过滤 write 工具、注入 system prompt，并在 Guardrail 层拒绝绕过', async () => {
+    const registry = createMockToolRegistry([
+      createMockTool('read_probe'),
+      createMockTool('write_probe', { success: true }, 'write'),
+    ]);
+    const guardrail = new Guardrail(registry);
+    const config: AgentConfig = {
+      maxToolRounds: 5,
+      contextWindowTokens: 128000,
+      tokenBudgetMargin: 4096,
+      readOnlyMode: true,
+    };
+    const readonlyAdapter = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+      config,
+    );
+
+    await readonlyAdapter.run(basicInput);
+
+    const prepareStep = capturedToolLoopAgentOptions?.['prepareStep'] as (args: {
+      messages: Array<{ role: string; content: string }>;
+      stepNumber: number;
+      model: unknown;
+    }) => Promise<{ activeTools?: string[] }>;
+    const filter = await prepareStep({
+      messages: [{ role: 'user', content: '读取页面' }],
+      stepNumber: 0,
+      model: {},
+    });
+    expect(filter.activeTools).toContain('read_probe');
+    expect(filter.activeTools).not.toContain('write_probe');
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
+    >;
+    const denied = await tools.write_probe!.execute({}, { toolCallId: 'call-1', messages: [] });
+    expect(denied.success).toBe(false);
+    expect(denied.error).toContain('只读模式');
+
+    const messages = mockToolLoopAgentStream.mock.calls[0]?.[0].messages as Array<{
+      role: string;
+      content: string;
+    }>;
+    expect(messages.some((message) => message.content.includes('只读模式'))).toBe(true);
   });
 
   it('createOpenAICompatible 必须请求流式 usage（进度环数据来源）', async () => {
@@ -2044,11 +2097,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       model: {},
     });
 
-    expect(result.activeTools).toEqual([
-      'tabs_query',
-      'debugger_attach',
-      DISCOVERY_TOOL_NAME,
-    ]);
+    expect(result.activeTools).toEqual(['tabs_query', 'debugger_attach', DISCOVERY_TOOL_NAME]);
   });
 
   // ── Expert 工具按 Expert Mode 过滤（#222）───────────
@@ -2126,11 +2175,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(result.activeTools).toEqual([
-      'tabs_query',
-      'skill_execute',
-      DISCOVERY_TOOL_NAME,
-    ]);
+    expect(result.activeTools).toEqual(['tabs_query', 'skill_execute', DISCOVERY_TOOL_NAME]);
   });
 
   it('上一条同文 user 消息保留，本轮输入按唯一身份追加一次', async () => {
@@ -2853,7 +2898,6 @@ describe('ToolLoopAdapter reasoningEffort 映射', () => {
   });
 });
 
-
 // ==================== 数据外发发送时策略 ====================
 
 describe('数据外发发送时策略', () => {
@@ -2952,9 +2996,9 @@ describe('数据外发发送时策略', () => {
     useConversation(conversation);
     const onRequestDataGrant = vi.fn().mockResolvedValue('deny');
 
-    await expect(
-      adapter.run({ ...basicInput, callbacks: { onRequestDataGrant } }),
-    ).rejects.toThrow('已拒绝向远程 Provider 发送敏感数据');
+    await expect(adapter.run({ ...basicInput, callbacks: { onRequestDataGrant } })).rejects.toThrow(
+      '已拒绝向远程 Provider 发送敏感数据',
+    );
     expect(mockToolLoopAgentStream).not.toHaveBeenCalled();
   });
 
@@ -3005,9 +3049,9 @@ describe('数据外发发送时策略', () => {
     useConversation(conversation);
     const onRequestDataGrant = vi.fn();
 
-    await expect(
-      adapter.run({ ...basicInput, callbacks: { onRequestDataGrant } }),
-    ).rejects.toThrow('关键数据禁止发送给远程 Provider');
+    await expect(adapter.run({ ...basicInput, callbacks: { onRequestDataGrant } })).rejects.toThrow(
+      '关键数据禁止发送给远程 Provider',
+    );
     expect(onRequestDataGrant).not.toHaveBeenCalled();
     expect(mockToolLoopAgentStream).not.toHaveBeenCalled();
   });
@@ -3023,15 +3067,13 @@ describe('数据外发发送时策略', () => {
     };
     mockToolRegistry = createMockToolRegistry([sensitiveTool]);
     let firstFilter = true;
-    vi.mocked(mockGuardrail.filterResultForRemote).mockImplementation(
-      (_tool, result) => {
-        if (firstFilter) {
-          firstFilter = false;
-          return { success: false, error: '敏感数据需授权', requiresDataGrant: true };
-        }
-        return result;
-      },
-    );
+    vi.mocked(mockGuardrail.filterResultForRemote).mockImplementation((_tool, result) => {
+      if (firstFilter) {
+        firstFilter = false;
+        return { success: false, error: '敏感数据需授权', requiresDataGrant: true };
+      }
+      return result;
+    });
     const executorAdapter = new ToolLoopAdapter(
       mockToolRegistry,
       mockGuardrail,

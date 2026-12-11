@@ -64,6 +64,8 @@ interface Props {
   onSaveExpertMode: (e: ExpertModeSettings) => void;
   onTestConnection: (provider: ProviderConfig) => Promise<ConnectionTestResult>;
   onClose: () => void;
+  readOnlyMode?: boolean;
+  onSaveReadOnlyMode?: (next: boolean) => void;
 }
 
 /**
@@ -82,6 +84,8 @@ export function SettingsPanel({
   onSaveExpertMode,
   onTestConnection,
   onClose,
+  readOnlyMode = false,
+  onSaveReadOnlyMode = () => {},
 }: Props) {
   const { t } = useI18n();
   const [tab, setTab] = useState<
@@ -369,6 +373,8 @@ export function SettingsPanel({
                   resetToken={openSession}
                   agentSettings={agentSettings}
                   onSaveAgentSettings={onSaveAgentSettings}
+                  readOnlyMode={readOnlyMode}
+                  onSaveReadOnlyMode={onSaveReadOnlyMode}
                 />
               )}
 

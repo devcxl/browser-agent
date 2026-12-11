@@ -155,6 +155,18 @@
   "chat_message_copy": {
     "message": "复制"
   },
+  "chat_readOnly_on": {
+    "message": "只读中"
+  },
+  "chat_readOnly_off": {
+    "message": "只读关"
+  },
+  "chat_readOnly_toggle": {
+    "message": "切换只读模式"
+  },
+  "chat_readOnly_nextRun": {
+    "message": "下次运行生效"
+  },
   "chat_configuration_provider": {
     "message": "Provider"
   },
@@ -418,6 +430,15 @@
   },
   "settings_agent_circuitBreakerHint": {
     "message": "检测到连续重复操作或工具连续失败时会自动中断并说明原因；正常的长任务会持续执行直到完成。"
+  },
+  "settings_readOnly_title": {
+    "message": "只读模式"
+  },
+  "settings_readOnly_description": {
+    "message": "只允许读取、滚动与截图；点击、导航与写入都会被拒绝。"
+  },
+  "settings_readOnly_toggle": {
+    "message": "切换只读模式"
   },
   "settings_agent_reasoningOptions_low": {
     "message": "Low（低）"

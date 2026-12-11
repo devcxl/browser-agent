@@ -121,11 +121,12 @@ export class ToolSelector {
     }
   }
 
-  /** 当前浏览器可用的工具：Expert + 已授予权限双层过滤。 */
+  /** 当前浏览器可用的工具：Expert + 已授予权限 + 只读模式过滤。 */
   getBaseTools(): ToolDefinition[] {
     const ctx = this.deps.getGuardrailContext();
     const granted = new Set(ctx.grantedPermissions);
     return this.deps.registry.getAllTools().filter((t) => {
+      if (ctx.readOnlyMode && t.sideEffect !== 'none') return false;
       if ((t.expertOnly || t.category === 'expert') && !ctx.expertModeEnabled) return false;
       return getRequiredPermissions(t.category).every((permission) => granted.has(permission));
     });
@@ -170,6 +171,11 @@ export class ToolSelector {
       const matchingAll = allTools.filter((tool) => tool.category === raw);
       if (matchingAll.length === 0) {
         rejected.push({ category: raw, reason: '没有可用工具' });
+        continue;
+      }
+
+      if (ctx.readOnlyMode && matchingAll.every((tool) => tool.sideEffect !== 'none')) {
+        rejected.push({ category: raw, reason: '只读模式不授予变更类工具' });
         continue;
       }
 

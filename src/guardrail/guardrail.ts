@@ -28,6 +28,17 @@ export class Guardrail implements IGuardrail {
       };
     }
 
+    // 只读模式是最高优先级的工具闸门：即使选择器被绕过，非 none 工具也必须拒绝。
+    if (context.readOnlyMode && tool.sideEffect !== 'none') {
+      return {
+        allowed: false,
+        riskLevel: normalizeRiskLevel(tool.riskLevel),
+        requiresPreflight: false,
+        reason: `只读模式不允许执行 ${toolName}：该工具会改变浏览器状态。请退出只读模式后重试。`,
+        dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+      };
+    }
+
     if (tool.expertOnly && !context.expertModeEnabled) {
       return {
         allowed: false,

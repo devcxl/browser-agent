@@ -225,6 +225,38 @@ describe('Guardrail', () => {
       expect(result.allowed).toBe(true);
       expect(result.requiresPreflight).toBe(true);
     });
+
+    it('只读模式拒绝 sideEffect=write 的工具，即使风险等级允许', async () => {
+      const tool = makeTool({ riskLevel: 'low', sideEffect: 'write' });
+      const registry = createMockRegistry(() => tool);
+      const guardrail = new Guardrail(registry);
+
+      const result = await guardrail.check('test_tool', {}, makeContext({ readOnlyMode: true }));
+
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toContain('只读模式');
+    });
+
+    it('只读模式放行 sideEffect=none 的工具', async () => {
+      const tool = makeTool({ riskLevel: 'high', sideEffect: 'none' });
+      const registry = createMockRegistry(() => tool);
+      const guardrail = new Guardrail(registry);
+
+      const result = await guardrail.check('test_tool', {}, makeContext({ readOnlyMode: true }));
+
+      expect(result.allowed).toBe(true);
+      expect(result.requiresPreflight).toBe(true);
+    });
+
+    it('非只读模式不改变 write 工具的原有审批行为', async () => {
+      const tool = makeTool({ riskLevel: 'low', sideEffect: 'write' });
+      const registry = createMockRegistry(() => tool);
+      const guardrail = new Guardrail(registry);
+
+      const result = await guardrail.check('test_tool', {}, makeContext({ readOnlyMode: false }));
+
+      expect(result.allowed).toBe(true);
+    });
   });
 
   describe('filterResultForRemote()', () => {
