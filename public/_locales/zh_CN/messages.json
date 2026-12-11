@@ -26,32 +26,11 @@
   "common_confirm": {
     "message": "确认"
   },
-  "common_delete": {
-    "message": "删除"
-  },
   "common_save": {
     "message": "保存"
   },
-  "common_edit": {
-    "message": "编辑"
-  },
-  "common_add": {
-    "message": "添加"
-  },
   "common_close": {
     "message": "关闭"
-  },
-  "common_loading": {
-    "message": "加载中..."
-  },
-  "common_error": {
-    "message": "出错"
-  },
-  "common_noData": {
-    "message": "无数据"
-  },
-  "common_enabled": {
-    "message": "启用"
   },
   "app_title": {
     "message": "BrowserAgent"
@@ -134,14 +113,8 @@
   "chat_input_voiceInput": {
     "message": "语音输入"
   },
-  "chat_input_requestingMic": {
-    "message": "正在请求麦克风权限..."
-  },
   "chat_input_stopRecording": {
     "message": "点击停止录音"
-  },
-  "chat_input_transcribing": {
-    "message": "正在识别语音..."
   },
   "chat_input_voiceError": {
     "message": "语音识别出错"
@@ -182,9 +155,6 @@
   "chat_message_copy": {
     "message": "复制"
   },
-  "chat_message_copied": {
-    "message": "已复制"
-  },
   "chat_configuration_provider": {
     "message": "Provider"
   },
@@ -196,9 +166,6 @@
   },
   "chat_configuration_reasoningOff": {
     "message": "关闭"
-  },
-  "chat_onboarding_noProviderTitle": {
-    "message": "配置 Provider 以开始聊天"
   },
   "chat_onboarding_noProviderDescription": {
     "message": "选一个常用的模型服务商，填入 API Key 即可；端点和模型会自动配置。"
@@ -293,35 +260,8 @@
   "settings_provider_testReasonRequestFailed": {
     "message": "请求失败（请检查 Base URL 或版本路径如 /v1）"
   },
-  "settings_provider_local": {
-    "message": "本地"
-  },
-  "settings_provider_localLabel": {
-    "message": "本地连接（仅影响数据规则）"
-  },
-  "settings_provider_save": {
-    "message": "保存"
-  },
-  "settings_provider_cancel": {
-    "message": "取消"
-  },
-  "settings_provider_edit": {
-    "message": "编辑"
-  },
   "settings_provider_delete": {
     "message": "删除"
-  },
-  "settings_provider_placeholder_name": {
-    "message": "名称"
-  },
-  "settings_provider_placeholder_endpoint": {
-    "message": "Endpoint (e.g. https://api.openai.com/v1)"
-  },
-  "settings_provider_placeholder_apiKey": {
-    "message": "API Key"
-  },
-  "settings_provider_placeholder_model": {
-    "message": "模型 (e.g. gpt-4o)"
   },
   "settings_provider_wizard_stepLabels_template": {
     "message": "1. 选择模板"
@@ -458,12 +398,6 @@
   "settings_provider_wizard_validation_modelInvalid": {
     "message": "请完善所有模型配置后再保存。"
   },
-  "settings_provider_wizard_validation_noModels": {
-    "message": "至少需要一个有效的模型。"
-  },
-  "settings_agent_maxToolRounds": {
-    "message": "单次任务最大执行步数"
-  },
   "settings_agent_systemPrompt": {
     "message": "系统提示词"
   },
@@ -554,12 +488,6 @@
   "settings_expert_domains_declarativeNetRequest": {
     "message": "声明式网络请求规则，屏蔽或重定向请求"
   },
-  "settings_skills_panelTitle": {
-    "message": "技能管理"
-  },
-  "settings_skills_subscriptions": {
-    "message": "订阅"
-  },
   "settings_skills_localSkills": {
     "message": "本地技能"
   },
@@ -577,9 +505,6 @@
   },
   "settings_skills_tokenPlaceholder": {
     "message": "ghp_xxx 或 github_pat_xxx"
-  },
-  "settings_skills_noSubscriptions": {
-    "message": "暂无订阅，输入 GitHub 仓库地址添加"
   },
   "settings_skills_noSubscriptionsAndSkills": {
     "message": "暂无订阅和技能，输入 GitHub 仓库地址添加"
@@ -629,9 +554,6 @@
   "settings_floatingButton_resetPosition": {
     "message": "重置按钮位置"
   },
-  "settings_floatingButton_resetSuccess": {
-    "message": "位置已重置"
-  },
   "settings_floatingButton_panelWidth": {
     "message": "聊天面板宽度"
   },
@@ -667,45 +589,6 @@
   },
   "dialog_cancel": {
     "message": "取消"
-  },
-  "browser_title": {
-    "message": "浏览器状态"
-  },
-  "browser_loading": {
-    "message": "加载中..."
-  },
-  "browser_error": {
-    "message": "错误"
-  },
-  "browser_noData": {
-    "message": "无数据"
-  },
-  "browser_windows": {
-    "message": "窗口"
-  },
-  "browser_tabs": {
-    "message": "标签页"
-  },
-  "browser_active": {
-    "message": "活跃"
-  },
-  "browser_windowLabel": {
-    "message": "窗口"
-  },
-  "token_title": {
-    "message": "Token 用量"
-  },
-  "token_input": {
-    "message": "输入"
-  },
-  "token_output": {
-    "message": "输出"
-  },
-  "token_total": {
-    "message": "总计"
-  },
-  "token_noData": {
-    "message": "--"
   },
   "error_renderError": {
     "message": "渲染出错"

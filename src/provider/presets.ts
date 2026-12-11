@@ -234,7 +234,6 @@ export function createProviderFromPreset(preset: ProviderPreset, apiKey: string)
     ...(preset.catalogId ? { sourceProviderId: preset.catalogId } : {}),
     npm: preset.npm,
     api: preset.api,
-    env: [],
     models,
     ...(preset.defaultModelId ? { defaultModelId: preset.defaultModelId } : {}),
     apiKey,

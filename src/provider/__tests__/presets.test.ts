@@ -79,9 +79,10 @@ describe('PROVIDER_PRESETS', () => {
   });
 
   it('按 presetId 或 models.dev 目录 id 找到预设', () => {
-    expect(findPresetForProvider({ id: 'x', name: 'x', apiKey: '', isLocal: false, presetId: 'qwen' })?.id).toBe(
-      'qwen',
-    );
+    expect(
+      findPresetForProvider({ id: 'x', name: 'x', apiKey: '', isLocal: false, presetId: 'qwen' })
+        ?.id,
+    ).toBe('qwen');
     expect(
       findPresetForProvider({
         id: 'x',
@@ -91,7 +92,9 @@ describe('PROVIDER_PRESETS', () => {
         sourceProviderId: 'moonshotai-cn',
       })?.id,
     ).toBe('kimi');
-    expect(findPresetForProvider({ id: 'x', name: 'x', apiKey: '', isLocal: false })).toBeUndefined();
+    expect(
+      findPresetForProvider({ id: 'x', name: 'x', apiKey: '', isLocal: false }),
+    ).toBeUndefined();
   });
 });
 
@@ -170,6 +173,21 @@ describe('discoverModelIds', () => {
       ),
     ).resolves.toEqual(['x']);
     expect(fetchImpl.mock.calls[0]![0]).toBe('https://fallback.test/v1/models');
+  });
+
+  it('透传额外 headers，未填 Key 时不带 Authorization', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ data: [] }), { status: 200 }));
+
+    await discoverModelIds(
+      { api: 'https://api.test/v1', extraHeaders: { 'X-Custom': '1' } },
+      fetchImpl as unknown as typeof fetch,
+    );
+
+    const headers = (fetchImpl.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
+    expect(headers['X-Custom']).toBe('1');
+    expect(headers.Authorization).toBeUndefined();
   });
 
   it('非 2xx / 缺端点时抛错', async () => {

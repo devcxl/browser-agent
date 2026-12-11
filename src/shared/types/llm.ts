@@ -32,8 +32,6 @@ export interface ProviderConfig {
   npm?: string;
   /** Base URL，与 models.dev 的 api 字段保持一致。 */
   api?: string;
-  /** models.dev 环境变量提示。 */
-  env?: string[];
   /** 本地可编辑的模型目录快照。 */
   models?: Record<string, ProviderModelConfig>;
   /** 默认模型 ID。 */
@@ -44,23 +42,12 @@ export interface ProviderConfig {
   endpoint?: string;
   /** API Key */
   apiKey: string;
-  /** 是否为自定义 provider（不在 models.dev 列表中） */
-  isCustom?: boolean;
   /** 内置供应商预设 id；来自快速配置的 Provider 才有。 */
   presetId?: string;
   /** 端点是否为本机/私网；仅参与数据规则，不参与操作审批 */
   isLocal: boolean;
-  /**
-   * @deprecated 旧版「本地可信」标记，仅用于迁移提示；
-   * 不再自动批准高风险动作，也不直接等同于敏感数据授权。
-   */
-  isLocalTrusted?: boolean;
-  /** 旧版可信标记的一次性迁移提示；授权后应清除 */
-  legacyLocalTrusted?: boolean;
   /** 额外 HTTP headers */
   extraHeaders?: Record<string, string>;
-  /** 请求超时 ms，默认 120000 */
-  timeoutMs?: number;
   /** 是否默认 Provider */
   isDefault?: boolean;
 }

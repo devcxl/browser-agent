@@ -26,32 +26,11 @@
   "common_confirm": {
     "message": "Confirm"
   },
-  "common_delete": {
-    "message": "Delete"
-  },
   "common_save": {
     "message": "Save"
   },
-  "common_edit": {
-    "message": "Edit"
-  },
-  "common_add": {
-    "message": "Add"
-  },
   "common_close": {
     "message": "Close"
-  },
-  "common_loading": {
-    "message": "Loading..."
-  },
-  "common_error": {
-    "message": "Error"
-  },
-  "common_noData": {
-    "message": "No Data"
-  },
-  "common_enabled": {
-    "message": "Enabled"
   },
   "app_title": {
     "message": "BrowserAgent"
@@ -134,14 +113,8 @@
   "chat_input_voiceInput": {
     "message": "Voice input"
   },
-  "chat_input_requestingMic": {
-    "message": "Requesting microphone access..."
-  },
   "chat_input_stopRecording": {
     "message": "Click to stop recording"
-  },
-  "chat_input_transcribing": {
-    "message": "Transcribing..."
   },
   "chat_input_voiceError": {
     "message": "Voice recognition error"
@@ -182,9 +155,6 @@
   "chat_message_copy": {
     "message": "Copy"
   },
-  "chat_message_copied": {
-    "message": "Copied"
-  },
   "chat_configuration_provider": {
     "message": "Provider"
   },
@@ -196,9 +166,6 @@
   },
   "chat_configuration_reasoningOff": {
     "message": "Off"
-  },
-  "chat_onboarding_noProviderTitle": {
-    "message": "Configure a Provider to start chatting"
   },
   "chat_onboarding_noProviderDescription": {
     "message": "Pick a provider and paste your API key. Endpoint and model settings are configured automatically."
@@ -293,35 +260,8 @@
   "settings_provider_testReasonRequestFailed": {
     "message": "Request failed (check Base URL or version path like /v1)"
   },
-  "settings_provider_local": {
-    "message": "Local"
-  },
-  "settings_provider_localLabel": {
-    "message": "Local connection (affects data rules only)"
-  },
-  "settings_provider_save": {
-    "message": "Save"
-  },
-  "settings_provider_cancel": {
-    "message": "Cancel"
-  },
-  "settings_provider_edit": {
-    "message": "Edit"
-  },
   "settings_provider_delete": {
     "message": "Delete"
-  },
-  "settings_provider_placeholder_name": {
-    "message": "Name"
-  },
-  "settings_provider_placeholder_endpoint": {
-    "message": "Endpoint (e.g. https://api.openai.com/v1)"
-  },
-  "settings_provider_placeholder_apiKey": {
-    "message": "API Key"
-  },
-  "settings_provider_placeholder_model": {
-    "message": "Model (e.g. gpt-4o)"
   },
   "settings_provider_wizard_stepLabels_template": {
     "message": "1. Template"
@@ -458,12 +398,6 @@
   "settings_provider_wizard_validation_modelInvalid": {
     "message": "Complete every model configuration before saving."
   },
-  "settings_provider_wizard_validation_noModels": {
-    "message": "At least one valid model is required."
-  },
-  "settings_agent_maxToolRounds": {
-    "message": "Max Steps per Task"
-  },
   "settings_agent_systemPrompt": {
     "message": "System Prompt"
   },
@@ -554,12 +488,6 @@
   "settings_expert_domains_declarativeNetRequest": {
     "message": "Declarative network request rules, block or redirect requests"
   },
-  "settings_skills_panelTitle": {
-    "message": "Skill Management"
-  },
-  "settings_skills_subscriptions": {
-    "message": "Subscriptions"
-  },
   "settings_skills_localSkills": {
     "message": "Local Skills"
   },
@@ -577,9 +505,6 @@
   },
   "settings_skills_tokenPlaceholder": {
     "message": "ghp_xxx or github_pat_xxx"
-  },
-  "settings_skills_noSubscriptions": {
-    "message": "No subscriptions, enter a GitHub repo URL to add"
   },
   "settings_skills_noSubscriptionsAndSkills": {
     "message": "No subscriptions or skills, enter a GitHub repo URL to add"
@@ -629,9 +554,6 @@
   "settings_floatingButton_resetPosition": {
     "message": "Reset Button Position"
   },
-  "settings_floatingButton_resetSuccess": {
-    "message": "Position reset"
-  },
   "settings_floatingButton_panelWidth": {
     "message": "Chat panel width"
   },
@@ -667,45 +589,6 @@
   },
   "dialog_cancel": {
     "message": "Cancel"
-  },
-  "browser_title": {
-    "message": "Browser State"
-  },
-  "browser_loading": {
-    "message": "Loading..."
-  },
-  "browser_error": {
-    "message": "Error"
-  },
-  "browser_noData": {
-    "message": "No Data"
-  },
-  "browser_windows": {
-    "message": "Windows"
-  },
-  "browser_tabs": {
-    "message": "Tabs"
-  },
-  "browser_active": {
-    "message": "Active"
-  },
-  "browser_windowLabel": {
-    "message": "Window"
-  },
-  "token_title": {
-    "message": "Token Usage"
-  },
-  "token_input": {
-    "message": "Input"
-  },
-  "token_output": {
-    "message": "Output"
-  },
-  "token_total": {
-    "message": "Total"
-  },
-  "token_noData": {
-    "message": "--"
   },
   "error_renderError": {
     "message": "Render Error"
