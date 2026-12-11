@@ -1,16 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { riseIn } from '../motion';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { isTextUIPart, isReasoningUIPart, isToolUIPart } from 'ai';
 import type { UIMessage } from '../types';
+import type { ChatDetailLevel } from '@/shared/types';
 import { cn, formatTime } from '../utils';
 import { useI18n } from '../i18n/useI18n';
 import { SDKToolBubble, ToolBubble } from './ToolBubble';
 
 interface Props {
   message: UIMessage;
+  /** 对话显示详细度；缺省按 standard，兼容独立渲染场景 */
+  detailLevel?: ChatDetailLevel;
 }
 
 const SAFE_URL_RE = /^(https?:|mailto:|tel:|#|\/)/i;
@@ -88,35 +91,48 @@ function partsIsStreaming(parts: UIMessage['parts']): boolean {
 
 // ─── 主组件 ──────────────────────────────────────────────
 
-export function MessageBubble({ message }: Props) {
+export function MessageBubble({ message, detailLevel = 'standard' }: Props) {
   const { t } = useI18n();
 
   // AI SDK 格式：message.parts 存在时走 SDK 渲染路径
   if (message.parts) {
-    return <MessageBubbleSDK message={message} t={t} />;
+    return <MessageBubbleSDK message={message} detailLevel={detailLevel} t={t} />;
   }
 
   // 旧格式路径
-  return <MessageBubbleLegacy message={message} t={t} />;
+  return <MessageBubbleLegacy message={message} detailLevel={detailLevel} t={t} />;
 }
 
 // ─── 旧格式渲染 ──────────────────────────────────────────
 
 function MessageBubbleLegacy({
   message,
+  detailLevel,
   t,
 }: {
   message: UIMessage;
+  detailLevel: ChatDetailLevel;
   t: ReturnType<typeof useI18n>['t'];
 }) {
-  const [showReasoning, setShowReasoning] = useState(false);
+  const [showReasoning, setShowReasoning] = useState(detailLevel === 'detailed');
   const [copied, setCopied] = useState(false);
 
+  useEffect(() => {
+    setShowReasoning(detailLevel === 'detailed');
+  }, [detailLevel]);
+
   const isStreaming = message.status === 'streaming';
-  const hasReasoning = message.role === 'assistant' && !!message.reasoningContent;
+  const showTools = detailLevel !== 'minimal';
+  const hasReasoning =
+    message.role === 'assistant' && detailLevel !== 'minimal' && !!message.reasoningContent;
 
   // 空占位气泡（如工具调用先于文本时残留的 streaming 占位）不渲染
   if (!isStreaming && !message.content && !hasReasoning && message.role === 'assistant') {
+    return null;
+  }
+
+  // 最简档位只保留对话回复，隐藏工具执行记录
+  if (message.role === 'tool' && !showTools) {
     return null;
   }
 
@@ -266,9 +282,11 @@ function MessageBubbleLegacy({
 
 function MessageBubbleSDK({
   message,
+  detailLevel,
   t,
 }: {
   message: UIMessage;
+  detailLevel: ChatDetailLevel;
   t: ReturnType<typeof useI18n>['t'];
 }) {
   const parts = message.parts!;
@@ -278,10 +296,16 @@ function MessageBubbleSDK({
   const isStreaming = partsIsStreaming(parts);
   const toolParts = parts.filter(isToolUIPart);
 
-  const [showReasoning, setShowReasoning] = useState(false);
+  const [reasoningOpen, setReasoningOpen] = useState(detailLevel === 'detailed');
   const [copied, setCopied] = useState(false);
 
-  const hasReasoning = message.role === 'assistant' && !!reasoningContent;
+  useEffect(() => {
+    setReasoningOpen(detailLevel === 'detailed');
+  }, [detailLevel]);
+
+  const showTools = detailLevel !== 'minimal';
+  const showReasoning = detailLevel !== 'minimal';
+  const hasReasoning = message.role === 'assistant' && showReasoning && !!reasoningContent;
 
   const handleCopy = async () => {
     try {
@@ -298,11 +322,12 @@ function MessageBubbleSDK({
   return (
     <>
       {/* 工具调用：每个 tool part 作为独立卡片 */}
-      {hasTools &&
+      {showTools &&
+        hasTools &&
         toolParts.map((part) => <SDKToolBubble key={part.toolCallId} part={part} t={t} />)}
 
       {/* 文本/推理内容气泡 */}
-      {(textContent || reasoningContent || isStreaming) && (
+      {(textContent || (showReasoning && reasoningContent) || isStreaming) && (
         <div
           data-testid="message-bubble"
           className={cn('flex', isUser ? 'justify-end' : 'justify-start')}
@@ -362,17 +387,17 @@ function MessageBubbleSDK({
               <div className="mb-2">
                 <button
                   type="button"
-                  onClick={() => setShowReasoning(!showReasoning)}
+                  onClick={() => setReasoningOpen(!reasoningOpen)}
                   className="flex items-center gap-1.5 text-[11px] font-medium text-mute hover:text-ink transition-colors"
                 >
-                  <span>{showReasoning ? '▾' : '▸'}</span>
+                  <span>{reasoningOpen ? '▾' : '▸'}</span>
                   <span>
-                    {showReasoning
+                    {reasoningOpen
                       ? t('chat.message.hideReasoning')
                       : t('chat.message.showReasoning')}
                   </span>
                 </button>
-                {showReasoning && (
+                {reasoningOpen && (
                   <div className="mt-1.5 pl-2.5 border-l-2 border-hairline text-xs text-mute italic whitespace-pre-wrap break-words leading-relaxed">
                     {reasoningContent}
                   </div>

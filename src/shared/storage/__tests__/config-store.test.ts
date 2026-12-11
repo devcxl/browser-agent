@@ -152,9 +152,7 @@ describe('ConfigStore', () => {
       asrSettings: {
         defaultEngine: 'provider',
         providerId: 'a1',
-        providers: [
-          { id: 'a1', name: 'A', kind: 'file', type: 'deepseek' },
-        ],
+        providers: [{ id: 'a1', name: 'A', kind: 'file', type: 'deepseek' }],
       },
     });
   });
@@ -246,10 +244,10 @@ describe('ConfigStore', () => {
   it('should call chrome.storage.local.set with partial', async () => {
     const store = ConfigStore.getInstance();
     await store.patch({
-      preferences: { theme: 'dark', sidebarExpanded: false, reasoningAutoExpand: false, readOnlyMode: false },
+      preferences: { theme: 'dark', sidebarExpanded: false, chatDetailLevel: 'standard', readOnlyMode: false },
     });
     expect(browserMock.mock.set).toHaveBeenCalledWith({
-      preferences: { theme: 'dark', sidebarExpanded: false, reasoningAutoExpand: false, readOnlyMode: false },
+      preferences: { theme: 'dark', sidebarExpanded: false, chatDetailLevel: 'standard', readOnlyMode: false },
     });
   });
 
@@ -436,7 +434,7 @@ describe('ConfigStore', () => {
     await store.set('preferences', {
       theme: 'light',
       sidebarExpanded: true,
-      reasoningAutoExpand: false,
+      chatDetailLevel: 'standard',
       readOnlyMode: false,
       accentColor: '#2563EB',
     });
@@ -450,7 +448,7 @@ describe('ConfigStore', () => {
     await store.set('preferences', {
       theme: 'light',
       sidebarExpanded: true,
-      reasoningAutoExpand: false,
+      chatDetailLevel: 'standard',
       readOnlyMode: false,
       accentColor: '#12345',
     });
@@ -465,7 +463,7 @@ describe('ConfigStore', () => {
       preferences: {
         theme: 'dark',
         sidebarExpanded: false,
-        reasoningAutoExpand: false,
+        chatDetailLevel: 'standard',
         readOnlyMode: false,
         accentColor: 'nope',
       },

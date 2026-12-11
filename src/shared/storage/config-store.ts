@@ -1,4 +1,4 @@
-import { DEFAULT_SYSTEM_PROMPT } from '@/shared/types/storage';
+import { DEFAULT_SYSTEM_PROMPT, normalizeChatDetailLevel } from '@/shared/types/storage';
 import type {
   FloatingButtonSettings,
   StorageSchema,
@@ -39,7 +39,7 @@ const DEFAULTS: StorageSchema = {
     theme: 'system',
     accentColor: DEFAULT_ACCENT_COLOR,
     sidebarExpanded: true,
-    reasoningAutoExpand: false,
+    chatDetailLevel: 'standard',
     readOnlyMode: false,
   },
   skills: [],
@@ -53,14 +53,15 @@ const DEFAULTS: StorageSchema = {
 };
 
 /**
- * 合并偏好默认值并校验主色与只读开关。
+ * 合并偏好默认值并校验主色、显示详细度与只读开关。
  * accentColor 缺省或非法时回退默认暖橙；readOnlyMode 非 true 一律按 false 处理。
  */
-function withValidAccent(prefs: Partial<UserPreferences> | undefined): UserPreferences {
+function normalizePreferences(prefs: Partial<UserPreferences> | undefined): UserPreferences {
   return {
     ...DEFAULTS.preferences,
     ...prefs,
     accentColor: normalizeAccentColor(prefs?.accentColor),
+    chatDetailLevel: normalizeChatDetailLevel(prefs?.chatDetailLevel),
     readOnlyMode: prefs?.readOnlyMode === true,
   };
 }
@@ -97,7 +98,7 @@ export class ConfigStore implements IConfigStore {
     const result = await this.storage.get(key);
     const value = result[key];
     if (key === 'preferences') {
-      return withValidAccent(value as Partial<UserPreferences> | undefined) as unknown as T;
+      return normalizePreferences(value as Partial<UserPreferences> | undefined) as unknown as T;
     }
     if (key === 'floatingButtonSettings') {
       const fallback = DEFAULTS.floatingButtonSettings;
@@ -123,7 +124,7 @@ export class ConfigStore implements IConfigStore {
     const merged = {
       ...DEFAULTS,
       ...stored,
-      preferences: withValidAccent(stored.preferences),
+      preferences: normalizePreferences(stored.preferences),
       asrSettings: normalizeAsrSettings(stored.asrSettings),
       webmcpSettings: normalizeWebMcpSettings(stored.webmcpSettings),
     };
@@ -138,7 +139,7 @@ export class ConfigStore implements IConfigStore {
   async set<T>(key: keyof StorageSchema, value: T): Promise<void> {
     const next =
       key === 'preferences'
-        ? withValidAccent(value as Partial<UserPreferences>)
+        ? normalizePreferences(value as Partial<UserPreferences>)
         : key === 'floatingButtonSettings'
           ? normalizeFloatingButtonSettings(value as FloatingButtonSettings)
           : key === 'asrSettings'
@@ -153,7 +154,7 @@ export class ConfigStore implements IConfigStore {
     const next = { ...patch };
     // 仅在显式携带主色时校验，保持部分更新的原有语义
     if (next.preferences && 'accentColor' in next.preferences) {
-      next.preferences = withValidAccent(next.preferences);
+      next.preferences = normalizePreferences(next.preferences);
     }
     if (next.asrSettings) {
       next.asrSettings = normalizeAsrSettings(next.asrSettings);
@@ -177,7 +178,7 @@ export class ConfigStore implements IConfigStore {
         let nextValue = change.newValue;
         // 与 get/set 保持同一套校验：变更事件同样不能把非法值透给调用方
         if (key === 'preferences') {
-          nextValue = withValidAccent(nextValue as Partial<UserPreferences> | undefined);
+          nextValue = normalizePreferences(nextValue as Partial<UserPreferences> | undefined);
         } else if (key === 'floatingButtonSettings') {
           nextValue = normalizeFloatingButtonSettings(
             (nextValue as FloatingButtonSettings | undefined) ?? DEFAULTS.floatingButtonSettings,

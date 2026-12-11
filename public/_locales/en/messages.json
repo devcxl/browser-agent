@@ -218,6 +218,21 @@
   "settings_accent_preset": {
     "message": "Use {color}"
   },
+  "settings_detailLevel_label": {
+    "message": "Chat detail"
+  },
+  "settings_detailLevel_description": {
+    "message": "Choose how much of the agent's work appears in the conversation."
+  },
+  "settings_detailLevel_minimal": {
+    "message": "Replies only"
+  },
+  "settings_detailLevel_standard": {
+    "message": "Tool calls"
+  },
+  "settings_detailLevel_detailed": {
+    "message": "Reasoning"
+  },
   "settings_tabs_provider": {
     "message": "Provider"
   },

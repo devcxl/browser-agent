@@ -2,6 +2,7 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import type { UIMessage } from '../types';
 import { MessageBubble } from './MessageBubble';
 import { useI18n } from '../i18n/useI18n';
+import { useChatDetailLevel } from '../hooks/useChatDetailLevel';
 
 interface Props {
   messages: UIMessage[];
@@ -12,6 +13,7 @@ const ITEM_HEIGHT = 80;
 
 export function ChatView({ messages }: Props) {
   const { t } = useI18n();
+  const detailLevel = useChatDetailLevel();
   const bottomRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [autoScroll, setAutoScroll] = useState(true);
@@ -43,7 +45,10 @@ export function ChatView({ messages }: Props) {
     const containerHeight = containerRef.current.clientHeight || 600;
     const totalHeight = messages.length * ITEM_HEIGHT;
     const startIndex = Math.max(0, Math.floor(scrollTop / ITEM_HEIGHT) - OVERSCAN);
-    const endIndex = Math.min(messages.length, Math.ceil((scrollTop + containerHeight) / ITEM_HEIGHT) + OVERSCAN);
+    const endIndex = Math.min(
+      messages.length,
+      Math.ceil((scrollTop + containerHeight) / ITEM_HEIGHT) + OVERSCAN,
+    );
     visibleMessages = messages.slice(startIndex, endIndex);
     paddingTop = startIndex * ITEM_HEIGHT;
     paddingBottom = totalHeight - endIndex * ITEM_HEIGHT;
@@ -57,21 +62,21 @@ export function ChatView({ messages }: Props) {
     >
       <div className="w-full mx-auto flex flex-col gap-3">
         {useVirtual ? (
-        <div className="flex flex-col gap-3" style={{ paddingTop, paddingBottom }}>
-          {visibleMessages.map((msg) => (
-            <MessageBubble key={msg.id} message={msg} />
-          ))}
-        </div>
+          <div className="flex flex-col gap-3" style={{ paddingTop, paddingBottom }}>
+            {visibleMessages.map((msg) => (
+              <MessageBubble key={msg.id} message={msg} detailLevel={detailLevel} />
+            ))}
+          </div>
         ) : (
           <>
-          {messages.length === 0 && (
-            <div className="flex-1 flex items-center justify-center text-mute text-sm">
-                 {t('chat.emptyState')}
-            </div>
-          )}
-          {messages.map((msg) => (
-            <MessageBubble key={msg.id} message={msg} />
-          ))}
+            {messages.length === 0 && (
+              <div className="flex-1 flex items-center justify-center text-mute text-sm">
+                {t('chat.emptyState')}
+              </div>
+            )}
+            {messages.map((msg) => (
+              <MessageBubble key={msg.id} message={msg} detailLevel={detailLevel} />
+            ))}
           </>
         )}
         <div ref={bottomRef} />
