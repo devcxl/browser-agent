@@ -152,28 +152,38 @@
 
 低-中。`kind` 已持久化，但 `normalizeProvider` 本就会丢弃未知字段并重算，删除对旧数据安全。`AsrAdapter.capabilities/kind` 是 ADR 明确的适配器契约，**不要**随本项删除。
 
-## P5. 删除 10 个双语言死 key
+## P5. 删除 39 个双语言死 key
 
 ### 问题
 
-以下 key 在 `src`、`e2e` 的 `t('...')` 字面量、动态拼接和测试中均无引用：
+全量比对 `public/_locales/{en,zh_CN}/messages.json` 与 `src` / `e2e` / `wxt.config.ts` 的 key 使用后，有 39 个 key 无引用。已排除 4 个动态前缀（`sidebar.status.`、`settings.tabs.`、`settings.expert.domains.`、`settings.agent.reasoningOptions.`）、ASR 动态前缀（`asr.errors.*` / `asr.types.*` / `asr.presets.*` 等）、`home.sug*` 与 `__MSG_extName__` / `__MSG_extDesc__`。
 
-`settings.provider.cancel`、`settings.provider.edit`、`settings.provider.local`、`settings.provider.localLabel`、`settings.provider.placeholder.apiKey`、`settings.provider.placeholder.endpoint`、`settings.provider.placeholder.model`、`settings.provider.placeholder.name`、`settings.provider.save`、`settings.provider.wizard.validation.noModels`。
+**旧 UI / 命名空间残留（32 个）**
 
-`noModels` 已被 `ProviderWizard.tsx:160` 的 `validation.modelInvalid` 取代；其余是旧 SettingsPanel 表单的遗留文案。
+`browser.title/loading/error/noData/windows/tabs/active/windowLabel`、`token.title/input/output/total/noData`、`settings.provider.local/localLabel/save/cancel/edit`、`settings.provider.placeholder.name/endpoint/apiKey/model`、`settings.provider.wizard.validation.noModels`、`settings.agent.maxToolRounds`、`settings.skills.panelTitle/subscriptions/noSubscriptions`、`settings.floatingButton.resetSuccess`、`chat.input.requestingMic/transcribing`、`chat.message.copied`、`chat.onboarding.noProviderTitle`。
+
+**通用 `common_*`（7 个）**
+
+`common.delete/edit/add/loading/error/noData/enabled`。
+
+注意：
+
+- `settings.skills.noSubscriptions` 只是 `settings.skills.noSubscriptionsAndSkills` 的前缀，后者仍在用；删除时必须按完整 key 删除。
+- `common.send` / `common.confirm` 仅被 `i18n.test.tsx` 使用，不列入本项。
+- `ConversationSidebar.tsx:116` 仍有硬编码 `加载中...`，与 `common.loading` 重复；若团队想接线，应保留 `common.loading` 而不是删除。
 
 ### 提案
 
-从 `public/_locales/en/messages.json` 与 `zh_CN/messages.json` 成对删除。
+从两语言包成对删除上述 39 个 key；`common.loading` 与硬编码文案的去留单独确认（推荐接线或一起删除）。
 
 ### 验收
 
-- `rg` 这 10 个 message name 无结果。
-- `src/entrypoints/sidepanel/__tests__/i18n.test.tsx` 通过（两侧 key 集合仍一致）。
+- 39 个 message name 在 `src`、`wxt.config.ts`、`public` 中无精确引用。
+- `i18n.test.tsx` 通过（两侧 key 集合仍一致）。
 
 ### 风险
 
-低。只是死文案，不影响运行时。
+低。仅死文案；不触碰动态前缀与 `__MSG_*`。
 
 ## P6. 归档已过时的 voice-input-mode 任务文档
 
@@ -259,6 +269,81 @@
 
 中。超时错误 reason 的区分（取消 vs 超时）必须保留；抽取时不要为了少代码把不同提供商的错误文案合并丢失。
 
+## P10. 收窄 UI / 共享层的测试专用导出与死类型
+
+### 问题
+
+以下符号只有测试或同文件消费者：
+
+- `checkPermissions`（`src/shared/permissions.ts:11-21`）：生产只用 `requestPermissions` / `getGrantedPermissions`；`permissions.test.ts` 是唯一调用方。
+- `fetchSkillsFromGitHub`（`src/shared/github-skill-fetcher.ts:224-231`）：注释写“兼容旧调用方”，但生产 `SkillsSettingsSection.tsx:4,49` 已改用 `fetchSkillsFromGitHubDetailed`；仓库内无旧调用方。
+- `WidgetMessage`（`src/shared/widget-protocol.ts:28`）：全仓只有定义行；实际使用 `CloseRequestMessage` / `StatusMessage`。
+- `src/shared/db/index.ts`（1-3）：零代码引用；`database.ts` 与其它模块都直接走子路径。两份旧文档仍引用它。
+- `ToolCallSDK` / `ToolCallSDKState`（`src/entrypoints/sidepanel/types.ts:16-34`）：全仓只有定义；`ToolBubble.tsx:131` 使用 `part: any`。
+- `useAgent` 的 `error` state/返回值（`useAgent.ts:209,232,449,479`）：生产 UI 不读 `agent.error`；错误已经通过助手消息正文和 `console` 呈现，只有测试断言该字段。
+- `AgentDeps` 返回但 `run()` 不解构的字段（`useAgent.ts:72-84`）：`ToolRegistry`、`Guardrail`、`ConversationManager`、`JsonRpcClient`、`skillStore`。
+- `WidgetStatusMessage` 别名（`useEmbeddedStatusBridge.ts:6`）：仅同文件使用，可直接返回 `StatusMessage`。
+
+### 提案
+
+1. 删除 `checkPermissions` 及对应测试块。
+2. 删除 `fetchSkillsFromGitHub` 包装；测试改为 `fetchSkillsFromGitHubDetailed(...).skills`，并删除 `SettingsPanel.test.tsx:71` 的 mock 键。
+3. 删除 `WidgetMessage`、`src/shared/db/index.ts`、`ToolCallSDK` / `ToolCallSDKState`；同步修正两份指向 `shared/db/index` 的旧文档。
+4. 删除 `useAgent` 的 `error` 状态与返回值，测试改为断言错误消息；删除 `AgentDeps` 的未消费字段。
+5. `WidgetStatusMessage` 直接内联。
+
+### 为什么不保留
+
+兼容壳没有旧调用方；类型别名没有消费者；`useAgent.error` 没有 UI 展示路径，保留会让人误以为错误已经全局呈现。测试专用导出应尽量收窄，确需测试时通过行为断言或模块 mock 完成。
+
+### 验收
+
+- `rg "checkPermissions|fetchSkillsFromGitHub\b|WidgetMessage|ToolCallSDK|WidgetStatusMessage" src --glob '!**/__tests__/**'` 无结果。
+- 技能获取、权限、widget 协议、Agent 错误路径测试通过。
+- `src/shared/db/index.ts` 不再被文档引用。
+
+### 风险
+
+低。`loadReady` / `SkillStore` 等疑似“漏接线”的路径不在此项，见 P12。
+
+## P11. 收拢重复的类型与设置常量
+
+### 问题
+
+- `AgentSettings` / `ExpertModeSettings` 在 `src/entrypoints/sidepanel/types.ts:63-73` 与 `src/shared/types/storage.ts:48-55,68-71` 各定义一份，字段相同；`useAgent.ts` 甚至同时从两边导入。
+- `SettingsPanel` 的 tab 联合类型（`:87-97`）与渲染数组（`:239-250`）重复维护 9 个名称。
+- `FloatingButtonSection` 的本地默认值（`:8-13`）与 `ConfigStore` 默认值（`config-store.ts:48-53`）完全相同。
+- `UserPreferences.sidebarExpanded` / `reasoningAutoExpand`（`storage.ts:95,97`）只有默认值写入，没有生产读取；其余引用是测试 fixture。
+- `TokenUsage`（`sidepanel/types.ts:87-90`）与 `AgentRunOutput.tokenUsage` 内联结构（`agent.ts:77`）重复。
+- `ChatContext.isNotYetPersisted` 的 `msg.status === 'running'` 分支不可达（`UIMessage.status` 只有 streaming/complete/error），注释与实现不一致；这可能是隐藏 bug，建议先确认真实意图再删/改。
+
+### 提案
+
+1. sidepanel 删除本地 `AgentSettings` / `ExpertModeSettings`，统一从 `@/shared/types` 导入。
+2. `SettingsPanel` 抽 `SETTINGS_TABS as const`，类型由数组派生。
+3. `FloatingButtonSection` 复用 `ConfigStore.getDefaults()` 或共享默认常量。
+4. 确认无计划后删除 `sidebarExpanded` / `reasoningAutoExpand`（持久化旧数据会保留多余字段，安全）。
+5. `TokenUsage` 与 `AgentRunOutput.tokenUsage` 共用一个类型。
+6. `isNotYetPersisted`：先把判断改为 `msg.toolCallDisplay?.status === 'running'` 或删除不可达分支，并修正注释；不要仅删分支而不确认历史合并行为。
+
+### 验收
+
+- 类型只有单一来源；设置面板 tab 不再两处维护。
+- 设置页、历史装载、悬浮球测试通过。
+
+### 风险
+
+低-中。第 6 项可能改变历史消息合并行为，先确认再改；其余是纯类型/常量收敛。
+
+## P12. 先调查“漏接线”，不要直接删
+
+以下不是删除候选，但审计中发现生产路径可疑，建议单独立项：
+
+- `SkillStore.loadReady` / `save` / `getContent`（`skill-store.ts:59-69,128-147`）无生产调用；而 `getEnabled` 只读 meta、`skill-tool.ts` 直接使用 `skill.prompt`。若技能 prompt 实际来自 IndexedDB，当前可能漏接线；先修 `getEnabled` 或补调用，再决定是否删除这些方法。
+- `UIMessage.parts` + `MessageBubbleSDK` / `SDKToolBubble` 的 AI SDK parts 渲染路径（`types.ts:42-54`、`MessageBubble.tsx:59-101,267-420`、`ToolBubble.tsx:6-21,131-198`）生产无 parts 赋值，只有测试写入。它是有意的兼容层，不建议直接删；需产品确认是否还计划接入 AI SDK parts 消息。
+- `AgentRunInput.skills` / `abortSignal`、`DataGrantRequest.purpose`（`agent.ts:30,63,64-65`）生产无赋值/无读取；可能是有意预留，确认后再删。
+- `ProviderConfig.endpoint` / `providerId`（见 P9）仍有真实迁移读取，不能当纯死字段。
+
 ## 明确不建议删除（有意设计）
 
 - `AsrAdapter.kind` / `capabilities`：ADR 明确用能力字段区分 browser/file/streaming 三种形态；即使当前 UI 用 `transcribeFile` 判定，也不应删除这个适配器契约。
@@ -274,4 +359,5 @@
 3. P3（VAD/planVoiceInput/checkHealth）：需产品确认“接入还是删除”；推荐删除并同步文档。
 4. P6（过时任务文档）：docs-only，单独 PR。
 5. P7（去重）→ P8（HTTP 工具/常量）：重构，放在行为测试稳定后。
-6. P9（endpoint/providerId）：等迁移覆盖面确认后再做，不与本轮混合。
+6. P10（测试专用导出/死类型）→ P11（重复类型/常量）：小步、可分批。
+7. P9（endpoint/providerId）与 P12（疑似漏接线）：先调查/迁移，不与纯删除混合。
