@@ -75,6 +75,8 @@ export type {
   IToolRegistry,
 } from './tool';
 
+export type { EgressCategory, EgressPreview, EgressPreviewItem } from './egress';
+
 export { TOOL_SIDE_EFFECTS, DEFAULT_TOOL_SIDE_EFFECT } from './tool';
 
 export type { GuardrailContext, GuardrailCheck, IGuardrail } from './guardrail';

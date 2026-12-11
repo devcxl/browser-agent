@@ -3,6 +3,7 @@ import type { BrowserEnv, LowSensitivityContext } from './browser';
 import type { RiskLevel, SensitivityLevel, ToolResult } from './tool';
 import type { Skill } from './skill';
 import type { ExpertModeSettings } from './storage';
+import type { EgressPreview } from './egress';
 
 // ==================== Agent 配置 ====================
 
@@ -30,6 +31,8 @@ export interface DataGrantRequest {
   sensitivity: SensitivityLevel;
   reason: string;
   purpose: 'chat' | 'summary' | 'tool';
+  /** 类别级外发预览；不包含字段名或值 */
+  preview?: EgressPreview;
 }
 
 export type OnRequestDataGrant = (request: DataGrantRequest) => Promise<'approve' | 'deny'>;

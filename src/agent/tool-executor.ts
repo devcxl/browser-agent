@@ -16,7 +16,10 @@ interface Deps {
   getGuardrailContext: () => GuardrailContext;
   duplicateGuard: DuplicateCallGuard;
   /** 工具结果需要敏感数据授权时调用；返回 true 表示已授权，可重新过滤 */
-  onSensitiveResult?: (sensitivity: SensitivityLevel) => Promise<boolean>;
+  onSensitiveResult?: (
+    sensitivity: SensitivityLevel,
+    details: { tool: ToolDefinition; result: ToolResult },
+  ) => Promise<boolean>;
   /** 运行起点绑定的标签页；工具缺省 tabId 时注入 */
   getBoundTabId?: () => number | undefined;
   /** 解析 siteScoped 工具的目标站点；解析失败返回 undefined，由策略层 fail closed */
@@ -79,7 +82,10 @@ export class ToolExecutor {
     // 远程 Provider 下敏感结果需要授权：先触发一次授权流程，批准后用新上下文重试。
     if (filtered.requiresDataGrant) {
       const sensitivity = computeResultSensitivity(tool.resultSensitivity, result);
-      const approved = await this.deps.onSensitiveResult?.(sensitivity);
+      const approved = await this.deps.onSensitiveResult?.(sensitivity, {
+        tool,
+        result,
+      });
       if (approved) {
         filtered = this.deps.guardrail.filterResultForRemote(
           tool,

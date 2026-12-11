@@ -1,4 +1,5 @@
 import type { RiskLevel, SensitivityLevel, ToolResult, ToolSideEffect } from './types/tool';
+import type { EgressCategory, EgressPreview, EgressPreviewItem } from './types/egress';
 import { DEFAULT_TOOL_SIDE_EFFECT, TOOL_SIDE_EFFECTS } from './types/tool';
 
 /** 无法识别的风险等级按 critical 处理（fail closed）。 */
@@ -116,6 +117,82 @@ export function filterCriticalFields(result: ToolResult): ToolResult {
     }
   }
   return { ...result, data: filtered };
+}
+
+/** 统计将被剥离的 critical 字段数量；不返回字段名或值。 */
+export function countCriticalFields(result: ToolResult): number {
+  if (!result.success || !result.data || !result.sensitivityMap) return 0;
+  const data = result.data as Record<string, unknown>;
+  return Object.keys(data).filter(
+    (key) => normalizeSensitivity(result.sensitivityMap![key] ?? 'sensitive') === 'critical',
+  ).length;
+}
+
+/** 工具名 → 外发预览类别；未知工具归入 other。 */
+export function categoryForToolName(toolName: string): EgressCategory {
+  if (toolName === 'page_read_content' || toolName === 'page_read_markdown') return 'page-content';
+  if (toolName === 'page_read_selection') return 'page-selection';
+  if (toolName === 'page_read_metadata') return 'page-metadata';
+  if (toolName.startsWith('webmcp_')) return 'webmcp';
+  if (toolName.startsWith('tab_')) return 'tabs';
+  if (toolName.startsWith('history_')) return 'history';
+  if (toolName.startsWith('bookmark_')) return 'bookmarks';
+  if (toolName.startsWith('cookies_')) return 'cookies';
+  if (toolName.startsWith('download_')) return 'downloads';
+  if (toolName.startsWith('clipboard_')) return 'clipboard';
+  if (toolName.startsWith('storage_')) return 'storage';
+  return 'other';
+}
+
+/** 聚合类别级预览；low 敏感项不进入外发提示。 */
+export function buildEgressPreview(input: {
+  providerId: string;
+  providerName: string;
+  isLocal: boolean;
+  purpose: EgressPreview['purpose'];
+  items: EgressPreviewItem[];
+}): EgressPreview {
+  const items = input.items.filter((item) => item.sensitivity !== 'low');
+  return {
+    providerId: input.providerId,
+    providerName: input.providerName,
+    isLocal: input.isLocal,
+    purpose: input.purpose,
+    items,
+    totalSensitive: items.length,
+    totalCriticalStripped: items.reduce((sum, item) => sum + (item.criticalStripped ?? 0), 0),
+  };
+}
+
+/** 从单个工具结果构建预览；与 filterCriticalFields 共用同一套敏感级判断。 */
+export function buildToolEgressPreview(input: {
+  tool: { name: string; resultSensitivity: SensitivityLevel };
+  result: ToolResult;
+  sourceUrl?: string;
+  providerId: string;
+  providerName: string;
+  isLocal: boolean;
+}): EgressPreview {
+  const sensitivity = computeResultSensitivity(input.tool.resultSensitivity, input.result);
+  const dataLength =
+    input.result.data === undefined ? undefined : JSON.stringify(input.result.data).length;
+
+  return buildEgressPreview({
+    providerId: input.providerId,
+    providerName: input.providerName,
+    isLocal: input.isLocal,
+    purpose: 'tool',
+    items: [
+      {
+        category: categoryForToolName(input.tool.name),
+        toolName: input.tool.name,
+        ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
+        sensitivity,
+        ...(dataLength !== undefined ? { charCount: dataLength } : {}),
+        criticalStripped: countCriticalFields(input.result),
+      },
+    ],
+  });
 }
 
 /**
