@@ -120,8 +120,8 @@ describe('AsrSettingsSection', () => {
     expect(screen.getByTestId('asr-preset-picker')).toBeTruthy();
     expect(screen.getByTestId('asr-preset-openai-realtime')).toBeTruthy();
     expect(screen.getByTestId('asr-preset-deepseek-file')).toBeTruthy();
-    expect(screen.getByTestId('asr-preset-doubao-realtime')).toBeTruthy();
-    expect(screen.getByTestId('asr-preset-qwen-realtime')).toBeTruthy();
+    expect(screen.getByTestId('asr-preset-doubao-file')).toBeTruthy();
+    expect(screen.getByTestId('asr-preset-qwen-file')).toBeTruthy();
     expect(screen.getByTestId('asr-preset-openai-compatible-file')).toBeTruthy();
     expect(screen.queryByTestId('asr-draft-name')).toBeNull();
   });
@@ -220,26 +220,57 @@ describe('AsrSettingsSection', () => {
     });
   });
 
-  it('桥接预设要求 wss 地址并显示隐私提示', async () => {
+  it('豆包预设只需要官方 API Key，端点与模型自动带出', async () => {
     renderSection();
     await userEvent.click(await screen.findByTestId('asr-add-provider'));
-    await userEvent.click(screen.getByTestId('asr-preset-doubao-realtime'));
-    expect(screen.getByTestId('asr-draft-bridge')).toBeTruthy();
-    expect(screen.getAllByText('需要自托管桥接；桥接会看到明文音频。').length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByTestId('asr-preset-doubao-file'));
+
+    expect((screen.getByTestId('asr-draft-name') as HTMLInputElement).value).toBe(
+      '豆包语音识别（方舟）',
+    );
+    expect(screen.queryByTestId('asr-draft-bridge')).toBeNull();
 
     await userEvent.click(screen.getByTestId('asr-draft-save'));
-    expect(screen.getByTestId('asr-draft-issues').textContent).toContain('桥接');
+    expect(screen.getByTestId('asr-draft-issues').textContent).toContain('API Key');
 
-    await userEvent.type(screen.getByTestId('asr-draft-bridge'), 'wss://bridge.test/asr');
+    await userEvent.type(screen.getByTestId('asr-draft-key'), 'ark-key');
     await userEvent.click(screen.getByTestId('asr-draft-save'));
     await waitFor(() =>
       expect(hoisted.set).toHaveBeenCalledWith(
         'asrSettings',
         expect.objectContaining({
-          providers: [expect.objectContaining({ type: 'doubao-realtime' })],
+          providers: [
+            expect.objectContaining({
+              type: 'doubao',
+              endpoint: 'https://ark.cn-beijing.volces.com/api/v3',
+              model: 'doubao-seed-asr-1-0',
+              apiKey: 'ark-key',
+            }),
+          ],
         }),
       ),
     );
+  });
+
+  it('旧的桥接 Provider 显示迁移提示', async () => {
+    hoisted.get.mockResolvedValue(
+      settings({
+        providers: [
+          {
+            id: 'p1',
+            name: '豆包',
+            kind: 'file',
+            type: 'doubao',
+            endpoint: 'https://ark.cn-beijing.volces.com/api/v3',
+            model: 'doubao-seed-asr-1-0',
+            legacyBridge: true,
+          },
+        ],
+      }),
+    );
+    renderSection();
+
+    expect(await screen.findByText(/已从旧的桥接配置迁移/)).toBeTruthy();
   });
 
   it('检测 Provider 显示缺失字段或配置完整', async () => {

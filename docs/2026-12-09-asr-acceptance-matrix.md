@@ -10,11 +10,11 @@
 | 浏览器 available/downloadable/downloading/unavailable/unsupported | `browser-native-adapter.test.ts`、`AsrSettingsSection.test.tsx`                         |
 | 安装成功/失败、错误码文案映射                                     | `AsrSettingsSection.test.tsx`、`asr-error-messages.test.ts`                             |
 | Provider 增删改、密钥不回显、留空保留                             | `AsrSettingsSection.test.tsx`                                                           |
-| 桥接标注与 ws/wss 校验                                            | `AsrSettingsSection.test.tsx`、`asr-settings.test.ts`                                   |
+| 豆包/Qwen 官方预设与旧桥接迁移                                    | `AsrSettingsSection.test.tsx`、`asr-settings.test.ts`                                   |
 | Provider 配置完整性检测                                           | `asr-settings.test.ts`、`AsrSettingsSection.test.tsx`                                   |
 | 切换 Provider/引擎后的持久化                                      | `AsrSettingsSection.test.tsx`                                                           |
 | 权限拒绝、麦克风引导、iframe allow                                | `useVoiceInput.test.ts`、`MessageInput.test.tsx`、`panel.test.ts`                       |
-| 文件/Realtime/桥接取消、错误、断线                                | `deepseek-file-adapter.test.ts`、`openai-*.test.ts`、`bridge-streaming-adapter.test.ts` |
+| 文件/Realtime 取消、错误、断线                                    | `deepseek-file-adapter.test.ts`、`doubao-file-adapter.test.ts`、`qwen-file-adapter.test.ts`、`openai-*.test.ts` |
 
 ## Chrome / Firefox 手工矩阵
 
@@ -38,5 +38,5 @@
 1. 保存 Provider 后重新编辑：API Key 输入框为空，留空保存不覆盖原值。
 2. 导出全量快照：不包含 `asrSettings` 密钥。
 3. 对话/工具结果/日志：不出现 ASR 密钥。
-4. 桥接类型：设置页显示「自托管桥接会看到明文音频」；缺少地址时拒绝保存。
+4. 豆包/Qwen：设置页选择官方预设后只需填 API Key；旧桥接配置显示迁移提示。
 5. 撤销站点麦克风权限后再次录音：显示权限拒绝与引导入口。

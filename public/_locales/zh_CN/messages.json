@@ -981,7 +981,7 @@
     "message": "ASR Provider"
   },
   "asr_providersHint": {
-    "message": "密钥仅存储在本机，不会进入全量快照。豆包/Qwen 需要自托管 WebSocket 桥接，桥接会看到明文音频。"
+    "message": "密钥仅存储在本机，不会进入全量快照；豆包与通义千问直连官方云端 API，不需要自托管桥接。"
   },
   "asr_addProvider": {
     "message": "添加 Provider"
@@ -1000,9 +1000,6 @@
   },
   "asr_remove": {
     "message": "删除"
-  },
-  "asr_bridgeWarning": {
-    "message": "需要自托管桥接；桥接会看到明文音频。"
   },
   "asr_configValid": {
     "message": "配置完整。"
@@ -1031,9 +1028,6 @@
   "asr_field_apiKey": {
     "message": "API Key"
   },
-  "asr_field_bridgeUrl": {
-    "message": "桥接 WebSocket 地址"
-  },
   "asr_field_language": {
     "message": "语言（可选，如 zh-CN）"
   },
@@ -1055,12 +1049,6 @@
   "asr_types_openaiRealtime": {
     "message": "OpenAI Realtime（WebRTC）"
   },
-  "asr_types_doubaoRealtime": {
-    "message": "豆包实时（桥接）"
-  },
-  "asr_types_qwenRealtime": {
-    "message": "Qwen 实时（桥接）"
-  },
   "asr_issue_name": {
     "message": "名称"
   },
@@ -1072,9 +1060,6 @@
   },
   "asr_issue_apiKey": {
     "message": "API Key"
-  },
-  "asr_issue_bridgeUrl": {
-    "message": "桥接 WebSocket 地址"
   },
   "asr_errors_notAllowed": {
     "message": "麦克风权限被拒绝。"
@@ -1126,12 +1111,6 @@
   },
   "asr_errors_invalidResponse": {
     "message": "ASR 服务返回了无效响应。"
-  },
-  "asr_errors_missingBridge": {
-    "message": "请先配置自托管桥接地址。"
-  },
-  "asr_errors_invalidBridge": {
-    "message": "桥接地址必须是合法的 ws:// 或 wss://。"
   },
   "asr_errors_connectionFailed": {
     "message": "无法连接语音服务。"
@@ -1275,7 +1254,7 @@
     "message": "选择 Provider 类型"
   },
   "asr_presets_description": {
-    "message": "预设会带出稳定的端点与模型；只需填写密钥或桥接地址。密钥仅保存在本机。"
+    "message": "预设会带出官方端点与模型；只需填写 API Key。密钥仅保存在本机。"
   },
   "asr_presets_openaiRealtime": {
     "message": "OpenAI Realtime"
@@ -1284,10 +1263,10 @@
     "message": "DeepSeek 文件转写"
   },
   "asr_presets_doubao": {
-    "message": "豆包实时（桥接）"
+    "message": "豆包语音识别（方舟）"
   },
   "asr_presets_qwen": {
-    "message": "通义千问实时（桥接）"
+    "message": "通义千问 ASR"
   },
   "asr_presets_openaiCompatible": {
     "message": "OpenAI 兼容端点"
@@ -1311,6 +1290,21 @@
     "message": "暂不支持听写"
   },
   "asr_presets_dictationHint": {
-    "message": "输入框听写支持浏览器识别与文件转写；实时/桥接类型当前仅保留配置能力。"
+    "message": "输入框听写支持浏览器识别与文件转写；OpenAI Realtime 当前仅保留配置能力。"
+  },
+  "asr_types_doubao": {
+    "message": "豆包语音识别（方舟）"
+  },
+  "asr_types_qwen": {
+    "message": "通义千问 ASR"
+  },
+  "asr_bridgeMigratedHint": {
+    "message": "已从旧的桥接配置迁移为官方直连，请填写官方 API Key 并保存。"
+  },
+  "asr_presets_doubaoNote": {
+    "message": "模型 ID 以方舟控制台实际开通的 Seed-ASR 为准；如有自定义模型或端点，可在高级里修改。"
+  },
+  "asr_presets_qwenNote": {
+    "message": "如控制台使用业务空间专属域名，可在高级里替换端点；模型默认 qwen3-asr-flash。"
   }
 }

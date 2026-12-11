@@ -1,16 +1,21 @@
 import type { AsrProviderConfig } from '@/shared/types/asr';
-import { BridgeStreamingAdapter } from './adapters/bridge-streaming';
+import { DoubaoFileAdapter } from './adapters/doubao-file';
+import { QwenFileAdapter } from './adapters/qwen-file';
 import { DeepSeekFileAdapter } from './adapters/deepseek-file';
 import { OpenAiCompatibleFileAdapter } from './adapters/openai-compatible-file';
 import type { AsrAdapter } from './types';
 
-export { BridgeAsrError, BridgeStreamingAdapter } from './adapters/bridge-streaming';
-export type {
-  BridgeAdapterDeps,
-  BridgeAsrErrorCode,
-  BridgeProtocol,
-} from './adapters/bridge-streaming';
 export { DeepSeekAsrError, DeepSeekFileAdapter } from './adapters/deepseek-file';
+export { DoubaoAsrError, DoubaoFileAdapter, DOUBAO_MAX_BYTES } from './adapters/doubao-file';
+export type { DoubaoAsrErrorCode } from './adapters/doubao-file';
+export {
+  QwenAsrError,
+  QwenFileAdapter,
+  QWEN_ASR_MAX_BYTES,
+  QWEN_ASR_MAX_SECONDS,
+  normalizeQwenLanguage,
+} from './adapters/qwen-file';
+export type { QwenAsrErrorCode } from './adapters/qwen-file';
 export { OpenAiRealtimeAdapter } from './adapters/openai-realtime';
 export { createOpenAiRealtimeAdapter } from './client-factory';
 export type {
@@ -74,8 +79,11 @@ export function createAsrAdapter(provider: AsrProviderConfig): AsrAdapter | null
   if (provider.type === 'deepseek') {
     return new DeepSeekFileAdapter(provider);
   }
-  if (provider.type === 'doubao-realtime' || provider.type === 'qwen-realtime') {
-    return new BridgeStreamingAdapter(provider);
+  if (provider.type === 'doubao') {
+    return new DoubaoFileAdapter(provider);
+  }
+  if (provider.type === 'qwen') {
+    return new QwenFileAdapter(provider);
   }
   return null;
 }

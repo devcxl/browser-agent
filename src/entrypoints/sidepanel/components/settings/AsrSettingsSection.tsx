@@ -23,17 +23,17 @@ type BrowserStatus = BrowserSpeechAvailability | 'unsupported';
 const PROVIDER_TYPES: AsrProviderType[] = [
   'openai-compatible',
   'deepseek',
+  'doubao',
+  'qwen',
   'openai-realtime',
-  'doubao-realtime',
-  'qwen-realtime',
 ];
 
 const TYPE_LABEL_KEY: Record<AsrProviderType, string> = {
   'openai-compatible': 'asr.types.openaiCompatible',
   deepseek: 'asr.types.deepseek',
+  doubao: 'asr.types.doubao',
+  qwen: 'asr.types.qwen',
   'openai-realtime': 'asr.types.openaiRealtime',
-  'doubao-realtime': 'asr.types.doubaoRealtime',
-  'qwen-realtime': 'asr.types.qwenRealtime',
 };
 
 const ISSUE_LABEL_KEY: Record<AsrConfigIssue, string> = {
@@ -41,10 +41,11 @@ const ISSUE_LABEL_KEY: Record<AsrConfigIssue, string> = {
   endpoint: 'asr.issue.endpoint',
   model: 'asr.issue.model',
   apiKey: 'asr.issue.apiKey',
-  bridgeUrl: 'asr.issue.bridgeUrl',
 };
 
-const BRIDGE_TYPES = new Set<AsrProviderType>(['doubao-realtime', 'qwen-realtime']);
+/** DeepSeek `/v1/tools/asr` 仅接受 file，不支持 model 与 language 参数 */
+const NO_MODEL_TYPES = new Set<AsrProviderType>(['deepseek']);
+const NO_LANGUAGE_TYPES = new Set<AsrProviderType>(['deepseek']);
 
 interface Draft {
   id?: string;
@@ -53,7 +54,6 @@ interface Draft {
   endpoint: string;
   model: string;
   apiKey: string;
-  bridgeUrl: string;
   language: string;
 }
 
@@ -63,7 +63,6 @@ const EMPTY_DRAFT: Draft = {
   endpoint: '',
   model: '',
   apiKey: '',
-  bridgeUrl: '',
   language: '',
 };
 
@@ -75,7 +74,6 @@ function toDraft(provider: AsrProviderConfig): Draft {
     endpoint: provider.endpoint ?? '',
     model: provider.model ?? '',
     apiKey: '',
-    bridgeUrl: provider.bridgeUrl ?? '',
     language: provider.language ?? '',
   };
 }
@@ -97,7 +95,7 @@ export interface AsrSettingsSectionProps {
   browserAdapter?: BrowserSpeechAdapter;
 }
 
-/** 设置 → 语音识别：默认引擎、浏览器本机/在线选择、Provider 列表与桥接标注。 */
+/** 设置 → 语音识别：默认引擎、浏览器本机/在线选择与官方 Provider 列表。 */
 export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps = {}) {
   const { t } = useI18n();
   const [speech] = useState<BrowserSpeechAdapter>(() => browserAdapter ?? new SpeechAdapter());
@@ -199,7 +197,6 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
       endpoint: preset.endpoint ?? '',
       model: preset.model ?? '',
       apiKey: '',
-      bridgeUrl: '',
       language: '',
     });
     setDraftIssues([]);
@@ -221,9 +218,12 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
       kind: asrProviderKind(draft.type),
       type: draft.type,
       ...(draft.endpoint.trim() ? { endpoint: draft.endpoint.trim() } : {}),
-      ...(draft.model.trim() ? { model: draft.model.trim() } : {}),
-      ...(draft.bridgeUrl.trim() ? { bridgeUrl: draft.bridgeUrl.trim() } : {}),
-      ...(draft.language.trim() ? { language: draft.language.trim() } : {}),
+      ...(!NO_MODEL_TYPES.has(draft.type) && draft.model.trim()
+        ? { model: draft.model.trim() }
+        : {}),
+      ...(!NO_LANGUAGE_TYPES.has(draft.type) && draft.language.trim()
+        ? { language: draft.language.trim() }
+        : {}),
       ...(draft.apiKey.trim()
         ? { apiKey: draft.apiKey }
         : existing?.apiKey
@@ -368,7 +368,9 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
                       <div className="truncate text-sm text-ink">{provider.name}</div>
                       <div className="text-[11px] text-mute">
                         {t(TYPE_LABEL_KEY[provider.type])}
-                        {provider.model ? ` · ${provider.model}` : ''}
+                        {!NO_MODEL_TYPES.has(provider.type) && provider.model
+                          ? ` · ${provider.model}`
+                          : ''}
                         {provider.apiKey ? ` · ${t('asr.keyConfigured')}` : ''}
                       </div>
                     </div>
@@ -404,8 +406,8 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
                       {provider.endpoint}
                     </div>
                   )}
-                  {BRIDGE_TYPES.has(provider.type) && (
-                    <div className="text-[11px] text-warning">{t('asr.bridgeWarning')}</div>
+                  {provider.legacyBridge && (
+                    <div className="text-[11px] text-warning">{t('asr.bridgeMigratedHint')}</div>
                   )}
                   {issues &&
                     (issues.length === 0 ? (
@@ -449,9 +451,7 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
                   <div className="text-xs font-medium text-ink">{t(preset.nameKey)}</div>
                   <div className="mt-0.5 text-[10px] text-mute">
                     {t(TYPE_LABEL_KEY[preset.type])}
-                    {preset.type !== 'openai-compatible' && preset.type !== 'deepseek'
-                      ? ` · ${t('asr.presets.noDictation')}`
-                      : ''}
+                    {preset.type === 'openai-realtime' ? ` · ${t('asr.presets.noDictation')}` : ''}
                   </div>
                 </button>
               ))}
@@ -487,15 +487,9 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
               aria-label={t('asr.field.type')}
               value={draft.type}
               onChange={(event) => {
-                // 手动改类型后清空原预设的端点/模型/桥接地址，避免把不匹配的配置保存出去。
+                // 手动改类型后清空原预设的端点/模型，避免把不匹配的配置保存出去。
                 const type = event.target.value as AsrProviderType;
-                setDraft({
-                  ...draft,
-                  type,
-                  endpoint: '',
-                  model: '',
-                  ...(BRIDGE_TYPES.has(type) ? {} : { bridgeUrl: '' }),
-                });
+                setDraft({ ...draft, type, endpoint: '', model: '' });
                 setDraftPreset(null);
               }}
               className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
@@ -535,61 +529,33 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
               </div>
             )}
 
-            {BRIDGE_TYPES.has(draft.type) ? (
-              <input
-                data-testid="asr-draft-bridge"
-                aria-label={t('asr.field.bridgeUrl')}
-                placeholder="wss://bridge.example/asr"
-                value={draft.bridgeUrl}
-                onChange={(event) => setDraft({ ...draft, bridgeUrl: event.target.value })}
-                className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-primary"
-              />
-            ) : (
-              <>
-                <input
-                  data-testid="asr-draft-key"
-                  aria-label={t('asr.field.apiKey')}
-                  type="password"
-                  autoComplete="off"
-                  placeholder={draft.id ? t('asr.keyKeepPlaceholder') : t('asr.field.apiKey')}
-                  value={draft.apiKey}
-                  onChange={(event) => setDraft({ ...draft, apiKey: event.target.value })}
-                  className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
-                />
-                {draftPreset && draft.type !== 'openai-compatible' ? (
-                  <details data-testid="asr-draft-advanced">
-                    <summary className="cursor-pointer text-[11px] text-mute">
-                      {t('asr.advancedFields')}
-                    </summary>
-                    <div className="mt-2 space-y-2">
-                      <input
-                        data-testid="asr-draft-endpoint"
-                        aria-label={t('asr.field.endpoint')}
-                        placeholder={t('asr.field.endpoint')}
-                        value={draft.endpoint}
-                        onChange={(event) => setDraft({ ...draft, endpoint: event.target.value })}
-                        className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
-                      />
-                      <input
-                        data-testid="asr-draft-model"
-                        aria-label={t('asr.field.model')}
-                        placeholder={t('asr.field.model')}
-                        value={draft.model}
-                        onChange={(event) => setDraft({ ...draft, model: event.target.value })}
-                        className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
-                      />
-                    </div>
-                  </details>
-                ) : (
-                  <>
-                    <input
-                      data-testid="asr-draft-endpoint"
-                      aria-label={t('asr.field.endpoint')}
-                      placeholder={t('asr.field.endpoint')}
-                      value={draft.endpoint}
-                      onChange={(event) => setDraft({ ...draft, endpoint: event.target.value })}
-                      className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
-                    />
+            <input
+              data-testid="asr-draft-key"
+              aria-label={t('asr.field.apiKey')}
+              type="password"
+              autoComplete="off"
+              placeholder={draft.id ? t('asr.keyKeepPlaceholder') : t('asr.field.apiKey')}
+              value={draft.apiKey}
+              onChange={(event) => setDraft({ ...draft, apiKey: event.target.value })}
+              className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
+            />
+            {draftPreset && draft.type !== 'openai-compatible' ? (
+              <details data-testid="asr-draft-advanced">
+                <summary className="cursor-pointer text-[11px] text-mute">
+                  {NO_MODEL_TYPES.has(draft.type)
+                    ? t('asr.advancedEndpoint')
+                    : t('asr.advancedFields')}
+                </summary>
+                <div className="mt-2 space-y-2">
+                  <input
+                    data-testid="asr-draft-endpoint"
+                    aria-label={t('asr.field.endpoint')}
+                    placeholder={t('asr.field.endpoint')}
+                    value={draft.endpoint}
+                    onChange={(event) => setDraft({ ...draft, endpoint: event.target.value })}
+                    className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
+                  />
+                  {!NO_MODEL_TYPES.has(draft.type) && (
                     <input
                       data-testid="asr-draft-model"
                       aria-label={t('asr.field.model')}
@@ -598,20 +564,40 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
                       onChange={(event) => setDraft({ ...draft, model: event.target.value })}
                       className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
                     />
-                  </>
+                  )}
+                </div>
+              </details>
+            ) : (
+              <>
+                <input
+                  data-testid="asr-draft-endpoint"
+                  aria-label={t('asr.field.endpoint')}
+                  placeholder={t('asr.field.endpoint')}
+                  value={draft.endpoint}
+                  onChange={(event) => setDraft({ ...draft, endpoint: event.target.value })}
+                  className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
+                />
+                {!NO_MODEL_TYPES.has(draft.type) && (
+                  <input
+                    data-testid="asr-draft-model"
+                    aria-label={t('asr.field.model')}
+                    placeholder={t('asr.field.model')}
+                    value={draft.model}
+                    onChange={(event) => setDraft({ ...draft, model: event.target.value })}
+                    className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
+                  />
                 )}
               </>
             )}
-            <input
-              data-testid="asr-draft-language"
-              aria-label={t('asr.field.language')}
-              placeholder={t('asr.field.language')}
-              value={draft.language}
-              onChange={(event) => setDraft({ ...draft, language: event.target.value })}
-              className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
-            />
-            {BRIDGE_TYPES.has(draft.type) && (
-              <p className="text-[11px] leading-relaxed text-warning">{t('asr.bridgeWarning')}</p>
+            {!NO_LANGUAGE_TYPES.has(draft.type) && (
+              <input
+                data-testid="asr-draft-language"
+                aria-label={t('asr.field.language')}
+                placeholder={t('asr.field.language')}
+                value={draft.language}
+                onChange={(event) => setDraft({ ...draft, language: event.target.value })}
+                className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
+              />
             )}
             {draftIssues.length > 0 && (
               <p data-testid="asr-draft-issues" className="text-xs text-danger">

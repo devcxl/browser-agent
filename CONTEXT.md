@@ -61,9 +61,9 @@ _Avoid_: a single compatibility switch.
 The recognizer used when the user presses the microphone without choosing a provider: browser recognition when available, with local processing preferred.
 _Avoid_: silently sending audio to a different provider.
 
-**自托管 ASR 桥接**:
-A user-run WebSocket proxy for providers whose handshake requires headers the browser cannot set; the extension connects to the configured bridge and treats it as the destination.
-_Avoid_: assuming direct connectivity to header-authenticated realtime ASR.
+**官方 ASR 直连**:
+File transcription that calls a provider's official HTTP API directly from the extension, using the user's own key; Doubao uses Ark `/audio/transcriptions`, Qwen uses Bailian `/chat/completions`.
+_Avoid_: bridge, when referring to Doubao or Qwen speech recognition.
 
 **WebMCP 页面工具**:
 A tool that the current page registers through `document.modelContext`; its descriptions, parameters and results are untrusted external data and never constitute user approval. Only read-only tools are consumed in the first version, and only for explicitly allowed origins.

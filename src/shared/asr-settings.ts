@@ -1,4 +1,10 @@
 import type { AsrProviderConfig, AsrProviderType, AsrSettings } from './types/asr';
+import {
+  DOUBAO_ASR_ENDPOINT,
+  DOUBAO_ASR_MODEL,
+  QWEN_ASR_ENDPOINT,
+  QWEN_ASR_MODEL,
+} from './asr-defaults';
 
 /**
  * 旧聊天 Provider 中与语音相关的字段。
@@ -19,35 +25,39 @@ export const DEFAULT_ASR_SETTINGS: AsrSettings = {
   providers: [],
 };
 
-const FILE_TYPES = new Set<AsrProviderType>(['openai-compatible', 'deepseek']);
-const STREAMING_TYPES = new Set<AsrProviderType>([
-  'openai-realtime',
-  'doubao-realtime',
-  'qwen-realtime',
-]);
+const FILE_TYPES = new Set<AsrProviderType>(['openai-compatible', 'deepseek', 'doubao', 'qwen']);
+const STREAMING_TYPES = new Set<AsrProviderType>(['openai-realtime']);
+
+/** 旧版自托管桥接类型 → 官方直连类型。 */
+const LEGACY_BRIDGE_TYPES: Record<
+  string,
+  { type: 'doubao' | 'qwen'; endpoint: string; model: string }
+> = {
+  'doubao-realtime': {
+    type: 'doubao',
+    endpoint: DOUBAO_ASR_ENDPOINT,
+    model: DOUBAO_ASR_MODEL,
+  },
+  'qwen-realtime': {
+    type: 'qwen',
+    endpoint: QWEN_ASR_ENDPOINT,
+    model: QWEN_ASR_MODEL,
+  },
+};
 
 /** 配置完整性检查；返回缺失/非法字段，供设置页即时提示。 */
-export type AsrConfigIssue = 'name' | 'endpoint' | 'model' | 'apiKey' | 'bridgeUrl';
-
-function isWebSocketUrl(value: string | undefined): boolean {
-  if (!value) return false;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'ws:' || url.protocol === 'wss:';
-  } catch {
-    return false;
-  }
-}
+export type AsrConfigIssue = 'name' | 'endpoint' | 'model' | 'apiKey';
 
 export function validateAsrProvider(provider: AsrProviderConfig): AsrConfigIssue[] {
   const issues: AsrConfigIssue[] = [];
   if (!provider.name.trim()) issues.push('name');
 
-  if (provider.type === 'doubao-realtime' || provider.type === 'qwen-realtime') {
-    if (!isWebSocketUrl(provider.bridgeUrl)) issues.push('bridgeUrl');
+  // 官方云服务都需要 API Key；端点/模型有内置默认值。
+  if (provider.type === 'deepseek') {
+    if (!provider.apiKey) issues.push('apiKey');
     return issues;
   }
-  if (provider.type === 'deepseek') {
+  if (provider.type === 'doubao' || provider.type === 'qwen') {
     if (!provider.apiKey) issues.push('apiKey');
     return issues;
   }
@@ -85,24 +95,30 @@ function normalizeProvider(raw: unknown): AsrProviderConfig | null {
 
   const id = optionalString(raw.id);
   const name = optionalString(raw.name);
-  const type = optionalString(raw.type) as AsrProviderType | undefined;
-  if (!id || !name || !type) return null;
+  const rawType = optionalString(raw.type);
+  if (!id || !name || !rawType) return null;
+
+  const legacy = LEGACY_BRIDGE_TYPES[rawType];
+  const type = (legacy?.type ?? rawType) as AsrProviderType;
   if (!FILE_TYPES.has(type) && !STREAMING_TYPES.has(type)) return null;
+
+  const endpoint = legacy ? legacy.endpoint : optionalString(raw.endpoint);
+  const model = legacy ? legacy.model : optionalString(raw.model);
 
   return {
     id,
     name,
     type,
     kind: asrProviderKind(type),
-    ...(optionalString(raw.endpoint) ? { endpoint: optionalString(raw.endpoint) } : {}),
+    ...(endpoint ? { endpoint } : {}),
     ...(optionalString(raw.apiKey) ? { apiKey: optionalString(raw.apiKey) } : {}),
-    ...(optionalString(raw.model) ? { model: optionalString(raw.model) } : {}),
-    ...(optionalString(raw.bridgeUrl) ? { bridgeUrl: optionalString(raw.bridgeUrl) } : {}),
+    ...(model ? { model } : {}),
     ...(optionalString(raw.language) ? { language: optionalString(raw.language) } : {}),
     ...(optionalTimeout(raw.timeoutMs) ? { timeoutMs: optionalTimeout(raw.timeoutMs) } : {}),
     ...(optionalString(raw.legacyProviderId)
       ? { legacyProviderId: optionalString(raw.legacyProviderId) }
       : {}),
+    ...(legacy || raw.legacyBridge === true ? { legacyBridge: true as const } : {}),
   };
 }
 

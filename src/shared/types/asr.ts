@@ -6,7 +6,7 @@ export type AsrProviderKind = 'file' | 'streaming';
 
 /** 具体适配器类型 */
 export type AsrProviderType =
-  'openai-compatible' | 'deepseek' | 'openai-realtime' | 'doubao-realtime' | 'qwen-realtime';
+  'openai-compatible' | 'deepseek' | 'doubao' | 'qwen' | 'openai-realtime';
 
 /** 独立于聊天 Provider 的 ASR 配置 */
 export interface AsrProviderConfig {
@@ -18,12 +18,12 @@ export interface AsrProviderConfig {
   endpoint?: string;
   apiKey?: string;
   model?: string;
-  /** 豆包/Qwen 等需要自托管桥接时的 WSS 地址 */
-  bridgeUrl?: string;
   language?: string;
   timeoutMs?: number;
   /** 从聊天 Provider 的 sttModel 迁移时的来源 id */
   legacyProviderId?: string;
+  /** 从旧的自托管桥接类型迁移而来，需要用户补填官方 API Key */
+  legacyBridge?: true;
 }
 
 export interface AsrSettings {

@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { AsrProviderConfig } from '@/shared/types/asr';
 import { DeepSeekFileAdapter } from '../adapters/deepseek-file';
+import { DoubaoFileAdapter } from '../adapters/doubao-file';
 import { OpenAiCompatibleFileAdapter } from '../adapters/openai-compatible-file';
+import { QwenFileAdapter } from '../adapters/qwen-file';
 import { createAsrAdapter } from '../index';
 
 const provider: AsrProviderConfig = {
@@ -39,6 +41,8 @@ describe('OpenAiCompatibleFileAdapter', () => {
   it('工厂只创建已实现的适配器', () => {
     expect(createAsrAdapter(provider)).toBeInstanceOf(OpenAiCompatibleFileAdapter);
     expect(createAsrAdapter({ ...provider, type: 'deepseek' })).toBeInstanceOf(DeepSeekFileAdapter);
+    expect(createAsrAdapter({ ...provider, type: 'doubao' })).toBeInstanceOf(DoubaoFileAdapter);
+    expect(createAsrAdapter({ ...provider, type: 'qwen' })).toBeInstanceOf(QwenFileAdapter);
     expect(
       createAsrAdapter({ ...provider, type: 'openai-realtime', kind: 'streaming' }),
     ).toBeNull();
