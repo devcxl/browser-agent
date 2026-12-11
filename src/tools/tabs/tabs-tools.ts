@@ -43,6 +43,7 @@ export function createTabSearchTool(rpc: IJsonRpcClient): ToolDefinition {
     category: "tabs",
     riskLevel: "low",
     sideEffect: "none",
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: "sensitive",
     schema: {
@@ -99,6 +100,7 @@ export function createTabOpenTool(rpc: IJsonRpcClient): ToolDefinition {
     category: "tabs",
     riskLevel: "low",
     sideEffect: "navigation",
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: "low",
     schema: {
@@ -143,6 +145,7 @@ export function createTabNavigateTool(rpc: IJsonRpcClient): ToolDefinition {
     category: "tabs",
     riskLevel: "low",
     sideEffect: "navigation",
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: "low",
     schema: {
@@ -186,6 +189,7 @@ export function createTabFocusTool(rpc: IJsonRpcClient): ToolDefinition {
     category: "tabs",
     riskLevel: "low",
     sideEffect: "navigation",
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: "low",
     schema: {
@@ -221,6 +225,7 @@ export function createTabSetTool(rpc: IJsonRpcClient): ToolDefinition {
     category: "tabs",
     riskLevel: "medium",
     sideEffect: "write",
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: "low",
     schema: {
@@ -303,6 +308,7 @@ export function createTabCloseTool(rpc: IJsonRpcClient): ToolDefinition {
     category: "tabs",
     riskLevel: "high",
     sideEffect: "destructive",
+    siteScoped: false,
     confirmationRequired: true,
     resultSensitivity: "low",
     schema: {

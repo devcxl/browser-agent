@@ -28,6 +28,7 @@ export function createPageScrollTool(
     category: 'page',
     riskLevel: 'low',
     sideEffect: 'none',
+    siteScoped: true,
     confirmationRequired: false,
     resultSensitivity: 'low',
     requireContentScript: true,

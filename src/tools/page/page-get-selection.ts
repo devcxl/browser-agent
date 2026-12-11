@@ -15,6 +15,7 @@ export function createPageGetSelectionTool(
     category: 'page',
     riskLevel: 'medium',
     sideEffect: 'none',
+    siteScoped: true,
     confirmationRequired: false,
     resultSensitivity: 'sensitive',
     requireContentScript: true,

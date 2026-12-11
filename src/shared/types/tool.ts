@@ -109,6 +109,8 @@ export interface ToolDefinition {
   riskLevel: RiskLevel;
   /** 工具副作用级别；只读模式只放行 none，缺失时运行时按 destructive fail closed */
   sideEffect: ToolSideEffect;
+  /** 是否按站点作用：page_*、webmcp_*、带 URL 的 cookies_* 为 true；解析目标站点失败时由上层 fail closed */
+  siteScoped: boolean;
   /** 是否需要用户确认（high/critical 必须为 true） */
   confirmationRequired: boolean;
   /** 返回数据的默认敏感级别 */

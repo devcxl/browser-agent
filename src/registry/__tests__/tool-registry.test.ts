@@ -10,6 +10,7 @@ function createMockTool(overrides: Partial<ToolDefinition> = {}): ToolDefinition
     category: "tabs",
     riskLevel: "low",
     sideEffect: "none",
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: "low",
     execute: async () => ({ success: true }),

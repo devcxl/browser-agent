@@ -131,6 +131,7 @@ function createMockTool(
   name: string,
   executeResult: ToolResult = { success: true, data: { ok: true } },
   sideEffect: ToolDefinition['sideEffect'] = 'none',
+  siteScoped = false,
 ): ToolDefinition {
   return {
     name,
@@ -138,6 +139,7 @@ function createMockTool(
     category: 'tabs',
     riskLevel: 'low',
     sideEffect,
+    siteScoped,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -271,6 +273,12 @@ describe('ToolLoopAdapter', () => {
     expect(messages.some((message) => message.content.includes('只读模式'))).toBe(true);
   });
 
+  it('为 siteScoped 工具解析 tabId → eTLD+1 并注入 GuardrailContext', async () => {
+    const registry = createMockToolRegistry([
+      createMockTool('page_probe', { success: true, data: {} }, 'none', true),
+    ]);
+    const guardrail = createMockGuardrail();
+    const siteAdapter = new ToolLoopAdapter(
   it('createOpenAICompatible 必须请求流式 usage（进度环数据来源）', async () => {
     await adapter.run(basicInput);
 

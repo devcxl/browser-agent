@@ -7,6 +7,7 @@ export function createClipboardReadTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'clipboard',
     riskLevel: 'high',
     sideEffect: 'none',
+    siteScoped: false,
     confirmationRequired: true,
     resultSensitivity: 'sensitive',
     schema: {
@@ -35,6 +36,7 @@ export function createClipboardWriteTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'clipboard',
     riskLevel: 'medium',
     sideEffect: 'write',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -64,6 +66,7 @@ export function createNotificationCreateTool(rpc: IJsonRpcClient): ToolDefinitio
     category: 'notifications',
     riskLevel: 'low',
     sideEffect: 'navigation',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -112,6 +115,7 @@ export function createStorageReadTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'storage',
     riskLevel: 'high',
     sideEffect: 'none',
+    siteScoped: false,
     confirmationRequired: true,
     resultSensitivity: 'critical',
     schema: {
@@ -168,6 +172,7 @@ export function createStorageWriteTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'storage',
     riskLevel: 'high',
     sideEffect: 'write',
+    siteScoped: false,
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
@@ -226,6 +231,7 @@ export function createStorageRemoveTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'storage',
     riskLevel: 'high',
     sideEffect: 'destructive',
+    siteScoped: false,
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
@@ -262,6 +268,7 @@ export function createTimeGetTool(): ToolDefinition {
     category: 'system',
     riskLevel: 'low',
     sideEffect: 'none',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
