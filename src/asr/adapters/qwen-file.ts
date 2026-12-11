@@ -5,6 +5,8 @@ import { transcodeToWav, type TranscodeResult } from '../audio/transcode';
 
 export const QWEN_ASR_MAX_BYTES = 10 * 1024 * 1024;
 export const QWEN_ASR_MAX_SECONDS = 300;
+/** Base64 后仍受 10 MB 输入上限约束。 */
+export const QWEN_ASR_MAX_BASE64_CHARS = 10 * 1024 * 1024;
 
 export type QwenAsrErrorCode =
   | 'missing-key'
@@ -160,6 +162,9 @@ export class QwenFileAdapter implements AsrAdapter {
     }
 
     const base64 = encodeBase64(new Uint8Array(await converted.blob.arrayBuffer()));
+    if (base64.length > QWEN_ASR_MAX_BASE64_CHARS) {
+      throw new QwenAsrError('audio-too-large', '音频 Base64 后超过 10 MiB');
+    }
     const language = normalizeQwenLanguage(this.provider.language);
     const body = {
       model: this.provider.model ?? QWEN_ASR_MODEL,
