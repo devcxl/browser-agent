@@ -1306,5 +1306,8 @@
   },
   "asr_presets_qwenNote": {
     "message": "如控制台使用业务空间专属域名，可在高级里替换端点；模型默认 qwen3-asr-flash。"
+  },
+  "asr_advancedEndpoint": {
+    "message": "端点（高级）"
   }
 }

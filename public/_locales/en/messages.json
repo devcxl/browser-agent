@@ -1306,5 +1306,8 @@
   },
   "asr_presets_qwenNote": {
     "message": "If your console uses a workspace-specific domain, replace the endpoint under advanced; the default model is qwen3-asr-flash."
+  },
+  "asr_advancedEndpoint": {
+    "message": "Endpoint (advanced)"
   }
 }
