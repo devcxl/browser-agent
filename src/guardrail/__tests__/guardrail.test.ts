@@ -25,6 +25,7 @@ function makeTool(overrides: Partial<ToolDefinition> = {}): ToolDefinition {
     schema: { type: 'object', properties: {} },
     category: 'tabs',
     riskLevel: 'low',
+    sideEffect: 'none',
     confirmationRequired: false,
     resultSensitivity: 'low',
     execute: vi.fn(),

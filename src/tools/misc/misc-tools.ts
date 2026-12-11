@@ -6,6 +6,7 @@ export function createClipboardReadTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '读取剪贴板内容。可读取敏感信息，需用户确认。需指定目标标签页 ID。',
     category: 'clipboard',
     riskLevel: 'high',
+    sideEffect: 'none',
     confirmationRequired: true,
     resultSensitivity: 'sensitive',
     schema: {
@@ -33,6 +34,7 @@ export function createClipboardWriteTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '写入文本到剪贴板。需指定目标标签页 ID。',
     category: 'clipboard',
     riskLevel: 'medium',
+    sideEffect: 'write',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -61,6 +63,7 @@ export function createNotificationCreateTool(rpc: IJsonRpcClient): ToolDefinitio
     description: '创建浏览器桌面通知',
     category: 'notifications',
     riskLevel: 'low',
+    sideEffect: 'navigation',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -108,6 +111,7 @@ export function createStorageReadTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '读取浏览器 local storage 中指定键的数据。出于安全考虑，无法读取 API Key、技能定义等敏感键。',
     category: 'storage',
     riskLevel: 'high',
+    sideEffect: 'none',
     confirmationRequired: true,
     resultSensitivity: 'critical',
     schema: {
@@ -163,6 +167,7 @@ export function createStorageWriteTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '写入数据到浏览器 local storage。出于安全考虑，无法修改 API Key、技能定义等敏感配置。',
     category: 'storage',
     riskLevel: 'high',
+    sideEffect: 'write',
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
@@ -220,6 +225,7 @@ export function createStorageRemoveTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '删除浏览器 local storage 中的数据。出于安全考虑，无法删除敏感配置键。',
     category: 'storage',
     riskLevel: 'high',
+    sideEffect: 'destructive',
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
@@ -255,6 +261,7 @@ export function createTimeGetTool(): ToolDefinition {
     description: '获取当前时间，返回 ISO 8601 字符串和 Unix 毫秒时间戳。',
     category: 'system',
     riskLevel: 'low',
+    sideEffect: 'none',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {

@@ -2,7 +2,7 @@ import type { LanguageModel, ModelMessage } from 'ai';
 import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import type { GuardrailContext } from '@/shared/types/guardrail';
 import type { JevSettings } from '@/shared/types/storage';
-import type { ToolCategory } from '@/shared/types/tool';
+import type { ToolCategory, ToolSideEffect } from '@/shared/types/tool';
 import { getRequiredPermissions } from '@/shared/permissions';
 import { isToolCategory } from '@/shared/tool-categories';
 import { ToolClassifier } from './tool-classifier';
@@ -12,6 +12,11 @@ const CORE_TOOL_CATEGORIES: readonly ToolCategory[] = ['tabs', 'windows', 'tabGr
 
 /** 常驻元工具：模型可按需请求额外工具类别 */
 export const DISCOVERY_TOOL_NAME = 'tool_request_categories';
+
+/** 常驻元工具不改变浏览器状态；只读模式放行。 */
+export const META_TOOL_SIDE_EFFECTS: Record<string, ToolSideEffect> = {
+  [DISCOVERY_TOOL_NAME]: 'none',
+};
 
 export interface CategoryRequestResult {
   success: boolean;

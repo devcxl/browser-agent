@@ -25,6 +25,7 @@ export function createPageSimulateClickTool(executeFn: ExecuteFn): ToolDefinitio
     },
     category: 'page',
     riskLevel: 'high',
+    sideEffect: 'write',
     confirmationRequired: true,
     resultSensitivity: 'sensitive',
     requireContentScript: true,

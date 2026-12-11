@@ -90,6 +90,7 @@ function createTool(name: string): ToolDefinition {
     description: `${name} 工具`,
     category: 'tabs',
     riskLevel: 'low',
+    sideEffect: 'none',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {

@@ -15,6 +15,7 @@ export function createPageGetMarkdownTool(
     },
     category: 'page',
     riskLevel: 'high',
+    sideEffect: 'none',
     confirmationRequired: true,
     resultSensitivity: 'sensitive',
     requireContentScript: true,

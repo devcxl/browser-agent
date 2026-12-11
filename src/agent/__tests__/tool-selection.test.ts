@@ -18,6 +18,7 @@ function makeTool(
     schema: { type: 'object', properties: {} },
     category,
     riskLevel: 'low',
+    sideEffect: 'none',
     confirmationRequired: false,
     resultSensitivity: 'low',
     execute: vi.fn(),

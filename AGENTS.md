@@ -67,7 +67,7 @@ sidepanel (React, 扩展页面)          background (service worker)        cont
 ## 关键约定
 
 - **Manifest 唯一来源是 `wxt.config.ts`**，仓库里没有手写的 `manifest.json`。权限按浏览器分支生成：Firefox 需要 `tabGroups`、且不能有 `windows`；Chrome 额外有 `sidePanel` / `declarativeNetRequest`。`sidepanel.html` 列在 `web_accessible_resources` 里，供 content script 的 iframe 加载，改动该列表会直接打断浮动面板。
-- **工具命名是「动词型复合名」**（`tab_search`、`tab_open`、`bookmark_add`、`page_read_markdown`），不是 `tabs.query` 风格；RPC method 才是点号风格（`tabs.query`）。`ToolDefinition` 必填字段见 `src/shared/types/tool.ts`：`riskLevel`、`confirmationRequired`、`resultSensitivity`；按类型注释的约定，`high`/`critical` 应提供 `preflight`——`tool-loop-adapter` 用它算出确认弹窗里的「受影响对象」清单；缺失时不报错，但用户确认时看不到影响范围。
+- **工具命名是「动词型复合名」**（`tab_search`、`tab_open`、`bookmark_add`、`page_read_markdown`），不是 `tabs.query` 风格；RPC method 才是点号风格（`tabs.query`）。`ToolDefinition` 必填字段见 `src/shared/types/tool.ts`：`riskLevel`、`sideEffect`（`none` / `navigation` / `write` / `destructive`）、`confirmationRequired`、`resultSensitivity`；按类型注释的约定，`high`/`critical` 应提供 `preflight`——`tool-loop-adapter` 用它算出确认弹窗里的「受影响对象」清单；缺失时不报错，但用户确认时看不到影响范围。
 - 工具结果进 LLM 上下文前会被裁剪（`src/tools/tab-sanitize.ts` 去掉 `favIconUrl` 等重量级字段）与敏感度过滤（`src/guardrail/guardrail.ts` 的 `filterResultForRemote`）。新增返回页面的工具要声明 `resultSensitivity`，否则敏感数据可能流向远程 Provider。
 - **i18n 是浏览器标准 `_locales`**：文案在 `public/_locales/{en,zh_CN}/messages.json`，代码里点号 key 映射为下划线 message name（`settings.tabs.appearance` → `settings_tabs_appearance`）。新增 UI 文案必须同时改**两个**语言包，`src/entrypoints/sidepanel/__tests__/i18n.test.tsx` 会断言 key 集合完全一致。测试环境由 `src/test/i18n-mock.ts` 直接 import 这两个 JSON，绕过 `browser.i18n`。
 - 数据库版本号在 `src/shared/types/storage.ts`（`DB_VERSION`），升级处理在 `src/shared/db/schema.ts` 的 `upgrade()` 里按 `oldVersion < N` 累积；改结构要同时动这两处。

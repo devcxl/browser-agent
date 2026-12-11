@@ -9,6 +9,7 @@ export function createDownloadSearchTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '搜索浏览器下载记录，可按关键字、状态、时间、大小等条件过滤。需要下载项 ID 时先从这里查。',
     category: 'downloads',
     riskLevel: 'low',
+    sideEffect: 'none',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -64,6 +65,7 @@ export function createDownloadStartTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '下载文件到本地下载目录。从网络获取文件有风险，需用户确认。',
     category: 'downloads',
     riskLevel: 'high',
+    sideEffect: 'write',
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
@@ -124,6 +126,7 @@ export function createDownloadClearTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '清除浏览器下载记录（不删除已下载的文件本身）。记录清除后不可恢复，需用户确认。',
     category: 'downloads',
     riskLevel: 'high',
+    sideEffect: 'destructive',
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
@@ -158,6 +161,7 @@ export function createDownloadOpenTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '用系统默认程序打开已下载完成的文件。',
     category: 'downloads',
     riskLevel: 'low',
+    sideEffect: 'destructive',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -188,6 +192,7 @@ export function createDownloadCancelTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '取消正在进行的下载。',
     category: 'downloads',
     riskLevel: 'low',
+    sideEffect: 'write',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -218,6 +223,7 @@ export function createDownloadPauseTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '暂停正在进行的下载（可用 download_resume 恢复）。',
     category: 'downloads',
     riskLevel: 'low',
+    sideEffect: 'write',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -248,6 +254,7 @@ export function createDownloadResumeTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '恢复已暂停的下载。',
     category: 'downloads',
     riskLevel: 'low',
+    sideEffect: 'write',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {

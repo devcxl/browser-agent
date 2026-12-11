@@ -9,6 +9,7 @@ export function createBookmarkSearchTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '搜索浏览器书签，可按关键字、标题或 URL 匹配。需要书签 ID 时先从这里查。',
     category: 'bookmarks',
     riskLevel: 'low',
+    sideEffect: 'none',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -40,6 +41,7 @@ export function createBookmarkAddTool(rpc: IJsonRpcClient): ToolDefinition {
       '添加书签或书签文件夹：提供 url 时创建书签，不提供 url 时创建文件夹。可用 bookmark_search 查 parentId 把书签放进指定文件夹。',
     category: 'bookmarks',
     riskLevel: 'low',
+    sideEffect: 'write',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -73,6 +75,7 @@ export function createBookmarkEditTool(rpc: IJsonRpcClient): ToolDefinition {
       '修改书签或文件夹的标题和 URL。注意：本工具不能移动书签位置，移动请用 bookmark_move。',
     category: 'bookmarks',
     riskLevel: 'medium',
+    sideEffect: 'write',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -107,6 +110,7 @@ export function createBookmarkMoveTool(rpc: IJsonRpcClient): ToolDefinition {
       '把书签移动到其他文件夹或位置。目标文件夹 ID 可用 bookmark_search 查到。整理书签分类时使用。',
     category: 'bookmarks',
     riskLevel: 'medium',
+    sideEffect: 'write',
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -176,6 +180,7 @@ export function createBookmarkRemoveTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '删除书签或文件夹。删除不可恢复，需用户确认。',
     category: 'bookmarks',
     riskLevel: 'high',
+    sideEffect: 'destructive',
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
@@ -211,6 +216,7 @@ export function createBookmarkTreeTool(rpc: IJsonRpcClient): ToolDefinition {
     description: '获取完整的书签树结构（含文件夹层级）。需要了解书签整体组织时使用。',
     category: 'bookmarks',
     riskLevel: 'low',
+    sideEffect: 'none',
     confirmationRequired: false,
     resultSensitivity: 'sensitive',
     schema: {
