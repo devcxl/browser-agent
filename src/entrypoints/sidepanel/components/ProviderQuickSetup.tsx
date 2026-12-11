@@ -43,11 +43,9 @@ function customDraft(): ProviderConfig {
     name: '',
     npm: '@ai-sdk/openai-compatible',
     api: '',
-    env: [],
     models: {},
     apiKey: '',
     isLocal: false,
-    isCustom: true,
   };
 }
 

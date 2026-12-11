@@ -78,7 +78,6 @@ vi.mock('@/provider/provider-catalog', () => ({
       migrateProviderConfig: vi.fn((p: ProviderConfig) => p),
       getProviderList: vi.fn().mockResolvedValue([]),
       getProvider: vi.fn().mockResolvedValue(null),
-      getModels: vi.fn().mockResolvedValue([]),
     })),
   },
 }));
@@ -140,7 +139,6 @@ function makeCompleteProvider(overrides: Partial<ProviderConfig> = {}): Provider
     api: 'https://api.example.com/v1',
     apiKey: 'sk-test',
     npm: '@ai-sdk/openai-compatible',
-    env: [],
     isLocal: false,
     models: {
       m1: {
@@ -164,7 +162,6 @@ function makeIncompleteProvider(overrides: Partial<ProviderConfig> = {}): Provid
     api: 'https://api.example.com/v1',
     apiKey: '',
     npm: '@ai-sdk/openai-compatible',
-    env: [],
     isLocal: false,
     models: {},
     ...overrides,

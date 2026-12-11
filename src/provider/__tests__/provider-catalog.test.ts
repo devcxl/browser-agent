@@ -13,7 +13,6 @@ function makeCatalogData(): Record<string, CatalogProvider> {
       name: 'OpenAI',
       npm: '@ai-sdk/openai',
       api: '',
-      env: ['OPENAI_API_KEY'],
       models: {
         'gpt-4o': { id: 'gpt-4o', name: 'GPT-4o' },
       },
@@ -23,7 +22,6 @@ function makeCatalogData(): Record<string, CatalogProvider> {
       name: 'Custom',
       npm: '@ai-sdk/openai-compatible',
       api: 'https://custom.example.com/v1',
-      env: ['CUSTOM_API_KEY'],
       models: {
         m1: { id: 'm1', name: 'M1' },
       },
@@ -141,16 +139,20 @@ describe('ProviderCatalog', () => {
       // 预置有效缓存
       env.storageMock.set.mockImplementation(async (items) => {
         const [k, v] = Object.entries(items)[0]!;
-        (env.storageMock.get as ReturnType<typeof vi.fn>).mockImplementation(async (keys: string | null) => {
-          const keysArr = Array.isArray(keys) ? keys : [keys];
-          const result: Record<string, unknown> = {};
-          if (k === keysArr[0]) result[k] = v;
-          return result;
-        });
+        (env.storageMock.get as ReturnType<typeof vi.fn>).mockImplementation(
+          async (keys: string | null) => {
+            const keysArr = Array.isArray(keys) ? keys : [keys];
+            const result: Record<string, unknown> = {};
+            if (k === keysArr[0]) result[k] = v;
+            return result;
+          },
+        );
       });
       // 简化：直接覆盖 get 返回缓存
       const cached = { data, timestamp: now - 1000 };
-      (env.storageMock.get as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ [CACHE_KEY]: cached });
+      (env.storageMock.get as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        [CACHE_KEY]: cached,
+      });
       env.fetchMock.mockResolvedValue({ ok: true, json: async () => makeCatalogData() });
 
       const catalog = await freshCatalog();
@@ -166,7 +168,9 @@ describe('ProviderCatalog', () => {
       const now = Date.now();
       vi.setSystemTime(now);
       const expired = { data: makeCatalogData(), timestamp: now - 25 * 60 * 60 * 1000 };
-      (env.storageMock.get as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ [CACHE_KEY]: expired });
+      (env.storageMock.get as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        [CACHE_KEY]: expired,
+      });
       env.fetchMock.mockResolvedValue({ ok: true, json: async () => makeCatalogData() });
 
       const catalog = await freshCatalog();
@@ -177,7 +181,9 @@ describe('ProviderCatalog', () => {
     });
 
     it('storage.get 抛错时降级为重新 fetch（readCache 容错）', async () => {
-      (env.storageMock.get as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('storage unavailable'));
+      (env.storageMock.get as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+        new Error('storage unavailable'),
+      );
       env.fetchMock.mockResolvedValue({ ok: true, json: async () => makeCatalogData() });
 
       const catalog = await freshCatalog();
@@ -189,7 +195,9 @@ describe('ProviderCatalog', () => {
 
     it('storage.set 抛错时不影响返回（writeCache 容错）', async () => {
       env.fetchMock.mockResolvedValue({ ok: true, json: async () => makeCatalogData() });
-      (env.storageMock.set as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('quota exceeded'));
+      (env.storageMock.set as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+        new Error('quota exceeded'),
+      );
 
       const catalog = await freshCatalog();
       const result = await catalog.getCatalog();
@@ -235,28 +243,6 @@ describe('ProviderCatalog', () => {
       const provider = await catalog.getProvider('nonexistent');
 
       expect(provider).toBeNull();
-    });
-  });
-
-  describe('createProviderSnapshot', () => {
-    it('模板转运行时快照', async () => {
-      const template = makeCatalogData().openai!;
-      const snapshot = ProviderCatalog.getInstance().createProviderSnapshot(template, {
-        id: 'my-openai',
-        apiKey: 'sk-1',
-        isLocal: false,
-      });
-
-      expect(snapshot.id).toBe('my-openai');
-      expect(snapshot.name).toBe('OpenAI');
-      expect(snapshot.sourceProviderId).toBe('openai');
-      expect(snapshot.providerId).toBe('openai');
-      expect(snapshot.npm).toBe('@ai-sdk/openai');
-      expect(snapshot.api).toBe('');
-      expect(snapshot.endpoint).toBe('');
-      expect(snapshot.models).toHaveProperty('gpt-4o');
-      expect(snapshot.defaultModelId).toBe('gpt-4o');
-      expect(snapshot.apiKey).toBe('sk-1');
     });
   });
 
@@ -326,6 +312,41 @@ describe('ProviderCatalog', () => {
       expect(result.sourceProviderId).toBe('unknown');
     });
 
+    it('没有 providerId 时直接以空模板补齐', async () => {
+      const catalog = await freshCatalog();
+      const legacy = {
+        id: 'p5',
+        name: 'P5',
+        apiKey: 'k',
+        isLocal: false,
+      };
+      const result = await catalog.migrateProviderConfig(legacy);
+
+      expect(result.npm).toBe('@ai-sdk/openai-compatible');
+      expect(result.api).toBe('');
+      expect(result.models).toEqual({});
+      expect(result.sourceProviderId).toBeUndefined();
+    });
+
+    it('没有 endpoint 时回退到目录模板 api', async () => {
+      env.fetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => makeCatalogData(),
+      });
+
+      const catalog = await freshCatalog();
+      const legacy = {
+        id: 'p6',
+        name: 'P6',
+        providerId: 'custom',
+        apiKey: 'k',
+        isLocal: false,
+      };
+      const result = await catalog.migrateProviderConfig(legacy);
+
+      expect(result.api).toBe('https://custom.example.com/v1');
+    });
+
     it('getProvider 抛错（fetch 失败）时 migrate 仍以空模板补齐', async () => {
       env.fetchMock.mockRejectedValue(new Error('network down'));
 
@@ -354,7 +375,6 @@ describe('ProviderCatalog', () => {
         name: 'No Endpoint',
         npm: '@ai-sdk/openai-compatible',
         api: '',
-        env: [],
         models: {},
       };
       env.fetchMock.mockResolvedValue({ ok: true, json: async () => data });
@@ -366,21 +386,6 @@ describe('ProviderCatalog', () => {
       expect(ids).toContain('openai'); // known endpoint
       expect(ids).toContain('custom'); // has api
       expect(ids).not.toContain('unknownNoEndpoint');
-    });
-  });
-
-  describe('clearCache', () => {
-    it('清空本地缓存并重置内存目录', async () => {
-      env.fetchMock.mockResolvedValue({ ok: true, json: async () => makeCatalogData() });
-
-      const catalog = await freshCatalog();
-      await catalog.getCatalog();
-      expect(catalog['catalog']).not.toBeNull();
-
-      await catalog.clearCache();
-
-      expect(env.storageMock.remove).toHaveBeenCalledWith(CACHE_KEY);
-      expect(catalog['catalog']).toBeNull();
     });
   });
 });

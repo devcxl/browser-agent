@@ -26,11 +26,9 @@ function createCustomDraft(): ProviderConfig {
     name: '',
     npm: '@ai-sdk/openai-compatible',
     api: '',
-    env: [],
     models: {},
     apiKey: '',
     isLocal: false,
-    isCustom: true,
   };
 }
 
@@ -41,7 +39,6 @@ function createDraft(template: CatalogProvider): ProviderConfig {
     sourceProviderId: template.id,
     npm: template.npm,
     api: template.api,
-    env: template.env,
     models: structuredClone(template.models),
     defaultModelId: Object.values(template.models)[0]?.id,
     apiKey: '',

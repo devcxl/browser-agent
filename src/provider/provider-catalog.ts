@@ -1,13 +1,10 @@
 import type { ProviderConfig, ProviderModelConfig as CatalogModel } from '@/shared/types/llm';
 
-export type { ProviderModelConfig as CatalogModel } from '@/shared/types/llm';
-
 export interface CatalogProvider {
   id: string;
   name: string;
   npm: string;
   api: string;
-  env: string[];
   models: Record<string, CatalogModel>;
 }
 
@@ -131,26 +128,6 @@ export class ProviderCatalog {
     return raw;
   }
 
-  /** 将目录模板转换为插件运行时使用的独立 Provider 快照。 */
-  createProviderSnapshot(
-    template: CatalogProvider,
-    config: Pick<ProviderConfig, 'id' | 'apiKey' | 'isLocal'>,
-  ): ProviderConfig {
-    return {
-      ...config,
-      name: template.name,
-      sourceProviderId: template.id,
-      npm: template.npm,
-      api: template.api,
-      env: template.env,
-      models: structuredClone(template.models),
-      defaultModelId: Object.values(template.models)[0]?.id,
-      // 保留旧字段，便于升级前的调用方和已存储数据平滑过渡。
-      providerId: template.id,
-      endpoint: template.api,
-    };
-  }
-
   /** 为旧 ProviderConfig 补齐本地模型目录快照。 */
   async migrateProviderConfig(config: ProviderConfig): Promise<ProviderConfig> {
     if (config.npm && config.api && config.models) return config;
@@ -168,7 +145,6 @@ export class ProviderCatalog {
       sourceProviderId: config.sourceProviderId ?? config.providerId,
       npm: config.npm ?? template?.npm ?? '@ai-sdk/openai-compatible',
       api: config.api ?? fallbackApi,
-      env: config.env ?? template?.env ?? [],
       models: config.models ?? structuredClone(template?.models ?? {}),
       defaultModelId: config.defaultModelId ?? Object.values(template?.models ?? {})[0]?.id,
       endpoint: fallbackApi,
@@ -190,19 +166,5 @@ export class ProviderCatalog {
         name: p.name,
         npm: p.npm,
       }));
-  }
-
-  /** 清空缓存（用于强制刷新） */
-  async clearCache(): Promise<void> {
-    await browser.storage.local.remove(CACHE_KEY);
-    this.catalog = null;
-  }
-
-  /** 解析 provider 可用的模型列表（优先本地快照，回退目录） */
-  async getModels(providerConfig: ProviderConfig): Promise<CatalogModel[]> {
-    if (providerConfig.models) return Object.values(providerConfig.models);
-    if (!providerConfig.providerId) return [];
-    const info = await this.getProvider(providerConfig.providerId);
-    return info ? Object.values(info.models) : [];
   }
 }

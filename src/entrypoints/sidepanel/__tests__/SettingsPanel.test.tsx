@@ -33,10 +33,10 @@ function createMockBrowser() {
   };
 
   const onChanged = {
-    addListener: vi.fn((listener: typeof listeners[0]) => {
+    addListener: vi.fn((listener: (typeof listeners)[0]) => {
       listeners.push(listener);
     }),
-    removeListener: vi.fn((listener: typeof listeners[0]) => {
+    removeListener: vi.fn((listener: (typeof listeners)[0]) => {
       const idx = listeners.indexOf(listener);
       if (idx >= 0) listeners.splice(idx, 1);
     }),
@@ -271,8 +271,9 @@ describe('SettingsPanel', () => {
 
     // 提示仍在，草稿也不被回退
     expect(screen.getByTestId('agent-system-prompt-saved')).toBeTruthy();
-    expect((screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement).value)
-      .toBe('新的提示词');
+    expect((screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement).value).toBe(
+      '新的提示词',
+    );
   });
 
   it('导出以非 Error 值拒绝时也有错误反馈（不得静默）', async () => {
@@ -300,9 +301,9 @@ describe('SettingsPanel', () => {
     rerender(<SettingsPanel {...props} open={false} />);
     rerender(<SettingsPanel {...props} open />);
 
-    expect(
-      (screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement).value,
-    ).toBe(DEFAULT_SYSTEM_PROMPT);
+    expect((screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement).value).toBe(
+      DEFAULT_SYSTEM_PROMPT,
+    );
   });
 
   it('导入失败时展示错误而不是结果', async () => {
@@ -413,7 +414,10 @@ describe('SettingsPanel', () => {
     await userEvent.click(screen.getByTestId('add-provider-button'));
     await userEvent.click(screen.getByTestId('quick-custom'));
     await userEvent.type(screen.getByTestId('provider-name-input'), 'My Gateway');
-    await userEvent.type(screen.getByTestId('provider-api-input'), 'https://gateway.example.com/v1');
+    await userEvent.type(
+      screen.getByTestId('provider-api-input'),
+      'https://gateway.example.com/v1',
+    );
     await userEvent.click(screen.getByTestId('provider-connection-next'));
     await userEvent.click(screen.getByTestId('add-model-button'));
     await userEvent.type(screen.getByPlaceholderText('Model ID'), 'qwen3-32b');
@@ -426,7 +430,6 @@ describe('SettingsPanel', () => {
         name: 'My Gateway',
         api: 'https://gateway.example.com/v1',
         npm: '@ai-sdk/openai-compatible',
-        isCustom: true,
         models: expect.objectContaining({
           'qwen3-32b': expect.objectContaining({ id: 'qwen3-32b', name: 'Qwen3 32B' }),
         }),
@@ -456,7 +459,9 @@ describe('SettingsPanel', () => {
       expect(screen.getByTestId('accent-color-value').textContent).toBe('#2563eb');
     });
     expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#2563eb');
-    expect(document.documentElement.style.getPropertyValue('--on-accent')).toMatch(/^#[0-9a-f]{6}$/);
+    expect(document.documentElement.style.getPropertyValue('--on-accent')).toMatch(
+      /^#[0-9a-f]{6}$/,
+    );
     await waitFor(() => {
       expect(mockBrowser.local.set).toHaveBeenCalledWith({
         preferences: expect.objectContaining({ accentColor: '#2563eb' }),
@@ -510,10 +515,12 @@ describe('SettingsPanel', () => {
   describe('连通性测试 (Connection Test)', () => {
     it('正确区分 ConnectionTestResult 失败，绝不将 failure 对象误判为通过', async () => {
       const provider = makeProvider({ id: 'p1', name: 'OpenAI Provider' });
-      const onTestConnection = vi.fn<(provider: ProviderConfig) => Promise<ConnectionTestResult>>().mockResolvedValue({
-        ok: false,
-        reason: 'request-failed',
-      });
+      const onTestConnection = vi
+        .fn<(provider: ProviderConfig) => Promise<ConnectionTestResult>>()
+        .mockResolvedValue({
+          ok: false,
+          reason: 'request-failed',
+        });
       const props = makeProps({
         providers: [provider],
         onTestConnection,
@@ -541,7 +548,9 @@ describe('SettingsPanel', () => {
 
     it('连通性测试通过时显示成功状态与无障碍 live 属性', async () => {
       const provider = makeProvider({ id: 'p1', name: 'OpenAI Provider' });
-      const onTestConnection = vi.fn<(provider: ProviderConfig) => Promise<ConnectionTestResult>>().mockResolvedValue({ ok: true });
+      const onTestConnection = vi
+        .fn<(provider: ProviderConfig) => Promise<ConnectionTestResult>>()
+        .mockResolvedValue({ ok: true });
       const props = makeProps({
         providers: [provider],
         onTestConnection,
@@ -610,9 +619,15 @@ describe('SettingsPanel', () => {
       const testPromise = new Promise<ConnectionTestResult>((resolve) => {
         resolveTest = resolve;
       });
-      const onTestConnection = vi.fn<(provider: ProviderConfig) => Promise<ConnectionTestResult>>().mockReturnValue(testPromise);
+      const onTestConnection = vi
+        .fn<(provider: ProviderConfig) => Promise<ConnectionTestResult>>()
+        .mockReturnValue(testPromise);
       const onSaveProviders = vi.fn();
-      const p1 = makeProvider({ id: 'p1', name: 'Provider 1', endpoint: 'https://old.endpoint/v1' });
+      const p1 = makeProvider({
+        id: 'p1',
+        name: 'Provider 1',
+        endpoint: 'https://old.endpoint/v1',
+      });
 
       const { rerender } = renderWithI18n(
         <SettingsPanel
@@ -656,7 +671,9 @@ describe('SettingsPanel', () => {
       const testPromise = new Promise<ConnectionTestResult>((resolve) => {
         resolveTest = resolve;
       });
-      const onTestConnection = vi.fn<(provider: ProviderConfig) => Promise<ConnectionTestResult>>().mockReturnValue(testPromise);
+      const onTestConnection = vi
+        .fn<(provider: ProviderConfig) => Promise<ConnectionTestResult>>()
+        .mockReturnValue(testPromise);
       const onSaveProviders = vi.fn();
       const p1 = makeProvider({
         id: 'p1',
@@ -716,7 +733,9 @@ describe('SettingsPanel', () => {
         resolveTest = resolve;
       });
       const p1 = makeProvider({ id: 'p1', name: 'Provider 1' });
-      const onTestConnection = vi.fn<(provider: ProviderConfig) => Promise<ConnectionTestResult>>().mockReturnValue(testPromise);
+      const onTestConnection = vi
+        .fn<(provider: ProviderConfig) => Promise<ConnectionTestResult>>()
+        .mockReturnValue(testPromise);
 
       renderWithI18n(
         <SettingsPanel

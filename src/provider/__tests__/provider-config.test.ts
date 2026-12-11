@@ -19,54 +19,24 @@ describe('normalizeProviderConfig', () => {
     expect(normalizeProviderConfig(provider({ isLocal: false })).isLocal).toBe(false);
   });
 
-  it('旧 trusted + 远程端点 → isLocal=false 且保留一次性迁移提示', () => {
+  it('旧 trusted 字段不再参与运行时判断', () => {
     const legacy = {
       id: 'p1',
       name: 'P',
       apiKey: 'k',
       endpoint: 'https://api.example.com/v1',
       isLocalTrusted: true,
+      legacyLocalTrusted: true,
     } as unknown as ProviderConfig;
 
-    const normalized = normalizeProviderConfig(legacy);
-    expect(normalized.isLocal).toBe(false);
-    expect(normalized.legacyLocalTrusted).toBe(true);
+    expect(normalizeProviderConfig(legacy).isLocal).toBe(false);
   });
 
-  it('旧 trusted + 本地端点 → isLocal=true，不保留迁移提示', () => {
-    const legacy = {
-      id: 'p1',
-      name: 'P',
-      apiKey: 'k',
-      endpoint: 'http://127.0.0.1:11434/v1',
-      isLocalTrusted: true,
-    } as unknown as ProviderConfig;
-
-    const normalized = normalizeProviderConfig(legacy);
-    expect(normalized.isLocal).toBe(true);
-    expect(normalized.legacyLocalTrusted).toBeUndefined();
-  });
-
-  it('旧 trusted=false + 本地端点 → isLocal=true', () => {
-    const legacy = {
-      id: 'p1',
-      name: 'P',
-      apiKey: 'k',
-      endpoint: 'http://localhost:11434/v1',
-      isLocalTrusted: false,
-    } as unknown as ProviderConfig;
-
-    const normalized = normalizeProviderConfig(legacy);
-    expect(normalized.isLocal).toBe(true);
-    expect(normalized.legacyLocalTrusted).toBeUndefined();
-  });
-
-  it('显式 isLocal 优先于旧 trusted 的端点推断', () => {
+  it('显式 isLocal 优先于端点推断', () => {
     const normalized = normalizeProviderConfig(
-      provider({ isLocal: true, isLocalTrusted: true, endpoint: 'https://api.example.com/v1' }),
+      provider({ isLocal: true, api: 'https://api.example.com/v1' }),
     );
     expect(normalized.isLocal).toBe(true);
-    expect(normalized.legacyLocalTrusted).toBeUndefined();
   });
 
   it('缺少端点按远程处理', () => {
