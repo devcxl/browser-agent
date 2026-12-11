@@ -35,7 +35,6 @@ const EXPECTED: Record<string, ToolSideEffect> = {
   page_read_markdown: 'none',
   page_read_metadata: 'none',
   page_read_selection: 'none',
-  page_view_markdown: 'none',
   page_scroll: 'none',
   page_take_screenshot: 'none',
   webmcp_list_tools: 'none',
@@ -54,6 +53,7 @@ const EXPECTED: Record<string, ToolSideEffect> = {
   window_focus: 'navigation',
   session_restore: 'navigation',
   notification_create: 'navigation',
+  page_view_markdown: 'navigation',
 
   // write：创建/修改可恢复数据
   bookmark_add: 'write',

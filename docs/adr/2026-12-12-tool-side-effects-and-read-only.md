@@ -29,6 +29,7 @@
 - `page_scroll` / 截图 / 页面读取是 `none`，不因「移动了视口」升级为 `navigation`。
 - `webmcp_call` 是 `write`：页面工具声明不可信，即使首版只消费只读工具。
 - `notification_create` 是 `navigation`；只读下禁用，结果在对话返回。
+- `page_view_markdown` 是 `navigation`：会新建并激活 Markdown 预览标签页，并写入短暂的 `markdown:<viewId>` 渲染载荷；不改用户数据，但属于 UI 变更，只读下拒绝。
 - `download_open` 是 `destructive`：会用系统程序打开文件，可能执行外部代码。
 - `proxy_set` / `proxy_clear` 是 `destructive`：网络配置可能直接破坏连通性；`privacy_set` / `dnr_add` 是 `write`，因为可逆且不影响网络可用性。
 
