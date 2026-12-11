@@ -211,9 +211,9 @@ describe('asrProviderKind', () => {
   it('文件类型与流式类型分组', () => {
     expect(asrProviderKind('openai-compatible')).toBe('file');
     expect(asrProviderKind('deepseek')).toBe('file');
+    expect(asrProviderKind('doubao')).toBe('file');
+    expect(asrProviderKind('qwen')).toBe('file');
     expect(asrProviderKind('openai-realtime')).toBe('streaming');
-    expect(asrProviderKind('doubao-realtime')).toBe('streaming');
-    expect(asrProviderKind('qwen-realtime')).toBe('streaming');
   });
 });
 
@@ -232,6 +232,10 @@ describe('validateAsrProvider', () => {
       }),
     ).toEqual(['model']);
     expect(validateAsrProvider({ ...base, kind: 'file', type: 'deepseek' })).toEqual(['apiKey']);
+    expect(validateAsrProvider({ ...base, kind: 'file', type: 'doubao' })).toEqual(['apiKey']);
+    expect(validateAsrProvider({ ...base, kind: 'file', type: 'qwen' })).toEqual(['apiKey']);
+    expect(validateAsrProvider({ ...base, kind: 'file', type: 'doubao', apiKey: 'k' })).toEqual([]);
+    expect(validateAsrProvider({ ...base, kind: 'file', type: 'qwen', apiKey: 'k' })).toEqual([]);
   });
 
   it('OpenAI Realtime 要求长期 key', () => {
@@ -248,25 +252,43 @@ describe('validateAsrProvider', () => {
     ).toEqual([]);
   });
 
-  it('桥接类型要求合法 ws/wss 地址', () => {
-    expect(validateAsrProvider({ ...base, kind: 'streaming', type: 'doubao-realtime' })).toEqual([
-      'bridgeUrl',
+  it('旧桥接配置迁移为官方直连类型并标记 legacyBridge', () => {
+    const result = normalizeAsrSettings({
+      defaultEngine: 'provider',
+      providers: [
+        {
+          id: 'doubao',
+          name: 'Doubao',
+          type: 'doubao-realtime',
+          bridgeUrl: 'wss://bridge.test/ws',
+        },
+        {
+          id: 'qwen',
+          name: 'Qwen',
+          type: 'qwen-realtime',
+          bridgeUrl: 'wss://bridge.test/ws',
+        },
+      ],
+    });
+
+    expect(result.providers).toEqual([
+      expect.objectContaining({
+        id: 'doubao',
+        type: 'doubao',
+        kind: 'file',
+        endpoint: 'https://ark.cn-beijing.volces.com/api/v3',
+        model: 'doubao-seed-asr-1-0',
+        legacyBridge: true,
+      }),
+      expect.objectContaining({
+        id: 'qwen',
+        type: 'qwen',
+        kind: 'file',
+        endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        model: 'qwen3-asr-flash',
+        legacyBridge: true,
+      }),
     ]);
-    expect(
-      validateAsrProvider({
-        ...base,
-        kind: 'streaming',
-        type: 'qwen-realtime',
-        bridgeUrl: 'https://x.test',
-      }),
-    ).toEqual(['bridgeUrl']);
-    expect(
-      validateAsrProvider({
-        ...base,
-        kind: 'streaming',
-        type: 'qwen-realtime',
-        bridgeUrl: 'wss://bridge.test/ws',
-      }),
-    ).toEqual([]);
+    expect(result.providers[0]).not.toHaveProperty('bridgeUrl');
   });
 });

@@ -5,6 +5,8 @@
 - 研究分支：`research/asr-integration`
 - 方法：只采信一手来源（MDN / MDN 的 browser-compat-data / Chrome 官方发布说明与扩展文档 / OpenAI、DeepSeek、火山引擎、阿里云官方文档），并对 HTTP 端点做了**无凭证、无计费**的 `OPTIONS` 预检实测与官方 demo 包静态检查。凡未能从一手来源确认的，明确标注「未确认」，不做推测性断言。
 
+> 2026-12-11 后续：豆包/Qwen 已改为官方 HTTP 文件转写直连（方舟 `/audio/transcriptions`、百炼 `/chat/completions`），不再使用桥接；见 [`docs/adr/2026-12-11-doubao-qwen-official-asr.md`](./adr/2026-12-11-doubao-qwen-official-asr.md)。本文关于实时 WebSocket 需要桥接的结论保留为历史记录。
+
 ---
 
 ## 0. 结论速览

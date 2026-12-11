@@ -41,10 +41,6 @@ export function asrErrorKey(code: string | undefined): string {
       return 'asr.errors.unavailable';
     case 'invalid-response':
       return 'asr.errors.invalidResponse';
-    case 'missing-bridge':
-      return 'asr.errors.missingBridge';
-    case 'invalid-bridge':
-      return 'asr.errors.invalidBridge';
     case 'connection-failed':
       return 'asr.errors.connectionFailed';
     case 'unauthorized':

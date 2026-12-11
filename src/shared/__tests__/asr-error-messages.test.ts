@@ -15,7 +15,6 @@ describe('asrErrorKey', () => {
     expect(asrErrorKey('missing-key')).toBe('asr.errors.missingKey');
     expect(asrErrorKey('audio-too-large')).toBe('asr.errors.audioTooLarge');
     expect(asrErrorKey('rate-limit')).toBe('asr.errors.rateLimit');
-    expect(asrErrorKey('missing-bridge')).toBe('asr.errors.missingBridge');
     expect(asrErrorKey('connection-failed')).toBe('asr.errors.connectionFailed');
     expect(asrErrorKey('unauthorized')).toBe('asr.errors.unauthorized');
   });
@@ -41,7 +40,6 @@ describe('asrErrorKey', () => {
     ['upload-timeout', 'asr.errors.uploadTimeout'],
     ['unavailable', 'asr.errors.unavailable'],
     ['invalid-response', 'asr.errors.invalidResponse'],
-    ['invalid-bridge', 'asr.errors.invalidBridge'],
     ['http', 'asr.errors.unknown'],
     ['server', 'asr.errors.unknown'],
     ['unknown', 'asr.errors.unknown'],

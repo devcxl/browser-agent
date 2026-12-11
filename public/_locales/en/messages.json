@@ -981,7 +981,7 @@
     "message": "ASR providers"
   },
   "asr_providersHint": {
-    "message": "Keys are stored locally and are never exported in snapshots. Doubao/Qwen require a self-hosted WebSocket bridge that sees plaintext audio."
+    "message": "Keys stay on this device and never enter full snapshots. Doubao and Qwen connect directly to their official cloud APIs; no self-hosted bridge is required."
   },
   "asr_addProvider": {
     "message": "Add provider"
@@ -1000,9 +1000,6 @@
   },
   "asr_remove": {
     "message": "Remove"
-  },
-  "asr_bridgeWarning": {
-    "message": "Requires a self-hosted bridge; the bridge sees plaintext audio."
   },
   "asr_configValid": {
     "message": "Configuration looks complete."
@@ -1031,9 +1028,6 @@
   "asr_field_apiKey": {
     "message": "API key"
   },
-  "asr_field_bridgeUrl": {
-    "message": "Bridge WebSocket URL"
-  },
   "asr_field_language": {
     "message": "Language (optional, e.g. zh-CN)"
   },
@@ -1055,12 +1049,6 @@
   "asr_types_openaiRealtime": {
     "message": "OpenAI Realtime (WebRTC)"
   },
-  "asr_types_doubaoRealtime": {
-    "message": "Doubao Realtime (bridge)"
-  },
-  "asr_types_qwenRealtime": {
-    "message": "Qwen Realtime (bridge)"
-  },
   "asr_issue_name": {
     "message": "name"
   },
@@ -1072,9 +1060,6 @@
   },
   "asr_issue_apiKey": {
     "message": "API key"
-  },
-  "asr_issue_bridgeUrl": {
-    "message": "bridge WebSocket URL"
   },
   "asr_errors_notAllowed": {
     "message": "Microphone permission was denied."
@@ -1126,12 +1111,6 @@
   },
   "asr_errors_invalidResponse": {
     "message": "The ASR service returned an invalid response."
-  },
-  "asr_errors_missingBridge": {
-    "message": "Configure a self-hosted bridge URL first."
-  },
-  "asr_errors_invalidBridge": {
-    "message": "The bridge URL must be a valid ws:// or wss:// URL."
   },
   "asr_errors_connectionFailed": {
     "message": "Could not connect to the speech service."
@@ -1275,7 +1254,7 @@
     "message": "Choose a provider type"
   },
   "asr_presets_description": {
-    "message": "Presets fill in stable endpoint and model defaults; you only provide the key or bridge URL. Keys stay on this device."
+    "message": "Presets fill in official endpoints and models; you only provide the API key. Keys stay on this device."
   },
   "asr_presets_openaiRealtime": {
     "message": "OpenAI Realtime"
@@ -1284,10 +1263,10 @@
     "message": "DeepSeek file transcription"
   },
   "asr_presets_doubao": {
-    "message": "Doubao realtime (bridge)"
+    "message": "Doubao ASR (Ark)"
   },
   "asr_presets_qwen": {
-    "message": "Qwen realtime (bridge)"
+    "message": "Qwen ASR"
   },
   "asr_presets_openaiCompatible": {
     "message": "OpenAI-compatible endpoint"
@@ -1311,6 +1290,24 @@
     "message": "dictation not supported yet"
   },
   "asr_presets_dictationHint": {
-    "message": "Dictation supports browser recognition and file transcription; realtime and bridge providers are configuration-only for now."
+    "message": "Dictation supports browser recognition and file transcription; OpenAI Realtime remains configuration-only for now."
+  },
+  "asr_types_doubao": {
+    "message": "Doubao ASR (Ark)"
+  },
+  "asr_types_qwen": {
+    "message": "Qwen ASR"
+  },
+  "asr_bridgeMigratedHint": {
+    "message": "This bridge configuration was migrated to the official API. Enter the official API key and save."
+  },
+  "asr_presets_doubaoNote": {
+    "message": "Use the Seed-ASR model ID enabled in the Ark console; custom models or endpoints can be set under advanced."
+  },
+  "asr_presets_qwenNote": {
+    "message": "If your console uses a workspace-specific domain, replace the endpoint under advanced; the default model is qwen3-asr-flash."
+  },
+  "asr_advancedEndpoint": {
+    "message": "Endpoint (advanced)"
   }
 }
