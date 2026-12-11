@@ -226,12 +226,13 @@ export function initBackground(): {
     // 只处理 Chat Agent 的连接
     if (port.name !== 'chat-agent') return;
 
-    // 只接受扩展自身页面；内容脚本（sender.tab）不得直接调用后台能力。
+    // 只接受扩展自身页面（sidepanel / 标签页 / iframe 内嵌面板）。
+    // 内容脚本的 sender.url 是网页地址，会被下面的 origin 校验拒绝；
+    // 不能用 sender.tab 判断，因为扩展页面在标签页或 iframe 中打开时同样带 sender.tab。
     const sender = port.sender;
-    if (!sender || sender.tab) return;
-    if (sender.id !== browser.runtime.id) return;
+    if (!sender || sender.id !== browser.runtime.id) return;
     const extensionOrigin = browser.runtime.getURL('');
-    if (sender.url && !sender.url.startsWith(extensionOrigin)) return;
+    if (!sender.url?.startsWith(extensionOrigin)) return;
 
     connectedPorts.add(port as any);
 
