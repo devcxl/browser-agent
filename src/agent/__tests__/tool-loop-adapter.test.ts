@@ -367,6 +367,217 @@ describe('ToolLoopAdapter', () => {
     );
   });
 
+  it('页面工具结果附带 source，模型副本被包裹而原始结果保持原样', async () => {
+    const tool = {
+      ...createMockTool(
+        'page_read_content',
+        { success: true, data: { textContent: '页面正文' } },
+        'none',
+        true,
+      ),
+      category: 'page' as const,
+    };
+    const registry = createMockToolRegistry([tool]);
+    const pageAdapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await pageAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: {
+          tabs: [
+            {
+              id: 1,
+              title: 'Example',
+              url: 'https://example.com/a',
+              active: true,
+              pinned: false,
+              groupId: -1,
+            },
+          ],
+        },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: {
+          id: 1,
+          title: 'Example',
+          url: 'https://example.com/a',
+          windowId: 1,
+        },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      {
+        execute: (input: unknown, options: unknown) => Promise<ToolResult>;
+        toModelOutput?: (options: { output: unknown }) => { value: string };
+      }
+    >;
+    const result = await tools.page_read_content!.execute({ tabId: 1 }, {});
+
+    expect(result.source).toMatchObject({
+      url: 'https://example.com/a',
+      title: 'Example',
+      tabId: 1,
+    });
+    // 原始结果不含包裹，落库会保存这个 JSON
+    expect(JSON.stringify(result)).not.toContain('UNTRUSTED_TOOL_RESULT');
+
+    // 目标标签页不在运行快照内时仍包裹，避免正文裸奔
+    const unresolved = await tools.page_read_content!.execute({ tabId: 999 }, {});
+    expect(unresolved.source?.url).toBe('');
+    expect(unresolved.source?.tabId).toBe(999);
+    const unresolvedOutput = tools.page_read_content!.toModelOutput?.({ output: unresolved });
+    expect(unresolvedOutput?.value).toContain('source_tab: 999');
+    expect(unresolvedOutput?.value).not.toContain('source_url:');
+
+    const modelOutput = tools.page_read_content!.toModelOutput?.({ output: result });
+    expect(modelOutput?.value).toContain('<<<UNTRUSTED_TOOL_RESULT:');
+    expect(modelOutput?.value).toContain('source_url: https://example.com/a');
+    expect(modelOutput?.value).toContain('页面正文');
+
+    // 非 source 结果（如未解析到标签页）退回 JSON 文本，不包裹
+    const plain = tools.page_read_content!.toModelOutput?.({
+      output: { success: true, data: { ok: true } },
+    });
+    expect(plain?.value).toBe('{"success":true,"data":{"ok":true}}');
+    expect(tools.page_read_content!.toModelOutput?.({ output: null })?.value).toBe('null');
+
+    // 包裹本身抛错时退回原始 JSON，不中断工具循环
+    const broken = {
+      success: true,
+      data: { ok: true },
+      source: { url: 'https://example.com/a', fetchedAt: Number.MAX_SAFE_INTEGER },
+    };
+    expect(tools.page_read_content!.toModelOutput?.({ output: broken })?.value).toBe(
+      JSON.stringify(broken),
+    );
+  });
+
+  it('超长页面结果先截断再包裹', async () => {
+    const longText = 'x'.repeat(9_000);
+    const tool = {
+      ...createMockTool(
+        'page_read_content',
+        { success: true, data: { textContent: longText } },
+        'none',
+        true,
+      ),
+      category: 'page' as const,
+    };
+    const registry = createMockToolRegistry([tool]);
+    const longAdapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await longAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: { tabs: [] },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 1, title: 'Example', url: 'https://example.com', windowId: 1 },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      {
+        execute: (input: unknown, options: unknown) => Promise<ToolResult>;
+        toModelOutput?: (options: { output: unknown }) => { value: string };
+      }
+    >;
+    const result = await tools.page_read_content!.execute({}, {});
+    const text = JSON.stringify(result.data);
+    expect(text).toContain('结果过长已截断');
+    expect(result.source?.url).toBe('https://example.com');
+
+    const modelOutput = tools.page_read_content!.toModelOutput?.({ output: result });
+    expect(modelOutput?.value).toContain('UNTRUSTED_TOOL_RESULT');
+    expect(modelOutput?.value).toContain('结果过长已截断');
+  });
+
+  it('页面工具即使 siteScoped=false 也附带 source 并被包裹', async () => {
+    const tool = {
+      ...createMockTool(
+        'page_probe',
+        { success: true, data: { textContent: '页面正文' } },
+        'none',
+        false,
+      ),
+      category: 'page' as const,
+    };
+    const registry = createMockToolRegistry([tool]);
+    const pageAdapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await pageAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: { tabs: [] },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 1, title: 'Example', url: 'https://example.com/a', windowId: 1 },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      {
+        execute: (input: unknown, options: unknown) => Promise<ToolResult>;
+        toModelOutput?: (options: { output: unknown }) => { value: string };
+      }
+    >;
+    const result = await tools.page_probe!.execute({}, {});
+    expect(result.source?.url).toBe('https://example.com/a');
+    expect(tools.page_probe!.toModelOutput?.({ output: result })?.value).toContain(
+      '<<<UNTRUSTED_TOOL_RESULT:',
+    );
+  });
+
+  it('非页面工具不附带 source', async () => {
+    const registry = createMockToolRegistry([
+      createMockTool('tabs_query', { success: true, data: [] }, 'none', true),
+    ]);
+    const tabsAdapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await tabsAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: { tabs: [] },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 1, title: 'Example', url: 'https://example.com', windowId: 1 },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
+    >;
+    const result = await tools.tabs_query!.execute({}, {});
+
+    expect(result.source).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain('UNTRUSTED');
+  });
+
   it('显式 tabId 不在运行快照时不回退到 active tab', async () => {
     const registry = createMockToolRegistry([
       createMockTool('page_probe', { success: true, data: {} }, 'none', true),
@@ -1082,8 +1293,8 @@ describe('ToolLoopAdapter', () => {
       ]),
     );
     expect(JSON.stringify(sentMessages)).not.toContain('old-0-');
-    // 上限 = 静态 system message（默认英文操作指南 + 不可信内容边界，约 1.8KB）+ 摘要 + 最近 4 轮原始上下文
-    expect(estimateTokens(JSON.stringify(sentMessages))).toBeLessThanOrEqual(2_000);
+    // 上限 = 静态 system message（默认英文操作指南 + 不可信内容边界，约 1.9KB）+ 摘要 + 最近 4 轮原始上下文
+    expect(estimateTokens(JSON.stringify(sentMessages))).toBeLessThanOrEqual(2_200);
 
     await compactingAdapter.run({ ...basicInput, userMessage: '继续' });
     expect(mockGenerateText).toHaveBeenCalledTimes(1);
@@ -3747,6 +3958,51 @@ describe('数据外发发送时策略', () => {
     expect(mockConversationManager.update).toHaveBeenCalledWith('conv-1', {
       sensitiveDataGrants: { 'test-provider': { grantedAt: expect.any(Number) } },
     });
+  });
+
+  it('外发被拒时不附带页面 source，避免 URL/标题离开浏览器', async () => {
+    const pageTool: ToolDefinition = {
+      ...createMockTool(
+        'page_read_content',
+        { success: true, data: { text: 'secret' } },
+        'none',
+        true,
+      ),
+      category: 'page',
+      resultSensitivity: 'sensitive',
+    };
+    mockToolRegistry = createMockToolRegistry([pageTool]);
+    vi.mocked(mockGuardrail.filterResultForRemote).mockReturnValue({
+      success: false,
+      error: '敏感数据需授权',
+      requiresDataGrant: true,
+    });
+    const deniedAdapter = new ToolLoopAdapter(
+      mockToolRegistry,
+      mockGuardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await deniedAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: { tabs: [] },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 1, title: 'Secret page', url: 'https://example.com/a', windowId: 1 },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: Record<string, unknown>, options: unknown) => Promise<ToolResult> }
+    >;
+    const result = await tools['page_read_content']!.execute({}, {});
+
+    expect(result.success).toBe(false);
+    expect(result.requiresDataGrant).toBe(true);
+    expect(result.source).toBeUndefined();
   });
 
   it('仅本次授权不写会话授权，但当前结果可发送', async () => {

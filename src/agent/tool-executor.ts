@@ -1,12 +1,13 @@
 import type { Tool as AISdkTool } from 'ai';
 import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
-import type { SensitivityLevel, ToolResult } from '@/shared/types/tool';
+import type { SensitivityLevel, ToolResult, ToolResultSource } from '@/shared/types/tool';
 import type { SiteContext } from '@/shared/site';
 import { computeResultSensitivity } from '@/shared/policy';
 import { jsonSchemaToZod } from '@/shared/json-schema-to-zod';
 import { DuplicateCallGuard, duplicateBlockResult } from './duplicate-call-guard';
 import { truncateToolResult } from './tool-result-utils';
+import { formatUntrustedToolResult, shouldWrapAsUntrusted } from './untrusted-content';
 
 export type AdapterTools = Record<string, AISdkTool>;
 
@@ -24,6 +25,11 @@ interface Deps {
   getBoundTabId?: () => number | undefined;
   /** 解析 siteScoped 工具的目标站点；解析失败返回 undefined，由策略层 fail closed */
   resolveSite?: (tool: ToolDefinition, params: Record<string, unknown>) => SiteContext | undefined;
+  /** 解析页面/WebMCP 结果的来源元数据；仅用于不可信内容包裹与溯源 */
+  resolveSource?: (
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ) => ToolResultSource | undefined;
 }
 
 /** 把 ToolDefinition 转成 AI SDK 工具，并负责 guardrail → preflight → execute → 过滤/截断。 */
@@ -52,6 +58,25 @@ export class ToolExecutor {
           }
           return this.executeTool(t, args as Record<string, unknown>);
         },
+        // 只影响喂给模型的副本：落库仍由 onStepFinish 使用原始 output。
+        ...(t.category === 'page'
+          ? {
+              toModelOutput: ({ output }: { output: unknown }) => {
+                try {
+                  const result = output as ToolResult | undefined;
+                  if (result && typeof result === 'object' && shouldWrapAsUntrusted(result)) {
+                    return {
+                      type: 'text' as const,
+                      value: formatUntrustedToolResult(result, t.name),
+                    };
+                  }
+                } catch {
+                  // 包裹失败时退回原始 JSON，不能中断工具循环
+                }
+                return { type: 'text' as const, value: JSON.stringify(output ?? null) };
+              },
+            }
+          : {}),
       } as AISdkTool;
     }
     return tools;
@@ -102,7 +127,16 @@ export class ToolExecutor {
     }
 
     const sensitivity = computeResultSensitivity(tool.resultSensitivity, result);
-    return truncateToolResult({ ...filtered, sensitivity });
+    // 外发被拒（需授权/远程 critical）时页面正文已被过滤，不能再附带来源 URL/标题。
+    const source =
+      tool.category === 'page' && filtered.success && !filtered.requiresDataGrant
+        ? this.deps.resolveSource?.(tool, effectiveParams)
+        : undefined;
+    return truncateToolResult({
+      ...filtered,
+      ...(source ? { source } : {}),
+      sensitivity,
+    });
   }
 
   /** 页面工具未显式传 tabId 时，落到运行起点绑定的标签页。 */

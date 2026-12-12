@@ -61,6 +61,18 @@ export interface PreflightResult {
   warnings: string[];
 }
 
+/** 工具结果来源（不可信外部数据的出处） */
+export interface ToolResultSource {
+  /** 页面/资源 URL；无法解析时为空串，仍会进行不可信包裹 */
+  url: string;
+  title?: string;
+  tabId?: number;
+  /** 抓取时刻（epoch ms） */
+  fetchedAt: number;
+  /** 历史回放复用的分隔符 nonce；缺失时由包裹函数临时生成 */
+  markerNonce?: string;
+}
+
 /** 工具执行结果 */
 export interface ToolResult {
   success: boolean;
@@ -72,6 +84,11 @@ export interface ToolResult {
   sensitivity?: SensitivityLevel;
   /** 需要用户授权敏感数据外发；执行层据此触发授权流程 */
   requiresDataGrant?: boolean;
+  /**
+   * 不可信内容来源；页面/WebMCP 等工具填充，用于模型侧包裹与 UI 溯源。
+   * 与 `data` 内可能出现的任何 `source` 字段无关，不得用作授权判定。
+   */
+  source?: ToolResultSource;
 }
 
 // ==================== 工具定义 ====================

@@ -16,7 +16,7 @@ import {
   type IConversationManager,
 } from '@/shared/types/conversation';
 import type { ProviderConfig, ProviderModelConfig } from '@/shared/types/llm';
-import type { SensitivityLevel } from '@/shared/types/tool';
+import type { SensitivityLevel, ToolResultSource } from '@/shared/types/tool';
 import type { SitePolicy } from '@/shared/types/site-policy';
 import { buildToolEgressPreview, evaluateDataEgress, normalizeSensitivity } from '@/shared/policy';
 import type { JevSettings } from '@/shared/types/storage';
@@ -125,6 +125,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       duplicateGuard: this.duplicateGuard,
       getBoundTabId: () => this.boundTabId,
       resolveSite: (tool, params) => this.resolveSiteForTool(tool, params),
+      resolveSource: (tool, params) => this.resolveSourceForTool(tool, params),
       onSensitiveResult: async (sensitivity, details) => {
         try {
           const preview = buildToolEgressPreview({
@@ -165,6 +166,38 @@ export class ToolLoopAdapter implements IAgentRuntime {
   }
 
   /**
+   * 解析 siteScoped 工具的目标标签页：显式 tabId → bound tab → active tab。
+   * 显式 tabId 不在运行起点快照中时返回 undefined（交给策略层 fail closed），
+   * 不回退到 active tab，避免把 A 标签页的操作记到 B 站点。
+   */
+  private resolveTabForTool(
+    params: Record<string, unknown>,
+  ): { id?: number; url?: string; title?: string } | undefined {
+    if (typeof params.url === 'string') return undefined;
+
+    const context = this.currentBrowserContext;
+    if (!context) return undefined;
+
+    const findTab = (id: number) => {
+      const tab = context.currentWindow.tabs.find((item) => item.id === id);
+      if (tab?.url) return tab;
+      if (context.activeTab?.id === id && context.activeTab.url) return context.activeTab;
+      return undefined;
+    };
+
+    if (typeof params.tabId === 'number') {
+      return findTab(params.tabId);
+    }
+
+    if (this.boundTabId !== undefined) {
+      const tab = findTab(this.boundTabId);
+      if (tab) return tab;
+    }
+
+    return context.activeTab;
+  }
+
+  /**
    * 解析 siteScoped 工具的目标站点：
    * url 参数优先；否则显式 tabId → bound tab → active tab。
    * 显式 tabId 不在运行起点快照中时返回 undefined（交给策略层 fail closed），
@@ -185,27 +218,27 @@ export class ToolLoopAdapter implements IAgentRuntime {
       return resolveSiteFromUrl(params.url);
     }
 
-    const context = this.currentBrowserContext;
-    if (!context) return undefined;
+    const tab = this.resolveTabForTool(params);
+    return tab?.url ? resolveSiteFromUrl(tab.url) : undefined;
+  }
 
-    const findTab = (id: number) => {
-      const tab = context.currentWindow.tabs.find((item) => item.id === id);
-      if (tab?.url) return tab;
-      if (context.activeTab?.id === id && context.activeTab.url) return context.activeTab;
-      return undefined;
+  /** 页面/WebMCP 结果总是带 source（无法解析 URL 时为空串），确保模型副本始终被包裹。 */
+  private resolveSourceForTool(
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ): ToolResultSource | undefined {
+    if (tool.category !== 'page') return undefined;
+
+    const directUrl = typeof params.url === 'string' ? params.url : undefined;
+    const tab = directUrl ? undefined : this.resolveTabForTool(params);
+    const tabId = tab?.id ?? (typeof params.tabId === 'number' ? params.tabId : undefined);
+    return {
+      url: directUrl ?? tab?.url ?? '',
+      ...(tab?.title ? { title: tab.title } : {}),
+      ...(typeof tabId === 'number' ? { tabId } : {}),
+      fetchedAt: Date.now(),
+      markerNonce: crypto.randomUUID().replace(/-/g, '').slice(0, 10),
     };
-
-    if (typeof params.tabId === 'number') {
-      const tab = findTab(params.tabId);
-      return tab ? resolveSiteFromUrl(tab.url) : undefined;
-    }
-
-    if (this.boundTabId !== undefined) {
-      const tab = findTab(this.boundTabId);
-      if (tab) return resolveSiteFromUrl(tab.url);
-    }
-
-    return context.activeTab?.url ? resolveSiteFromUrl(context.activeTab.url) : undefined;
   }
 
   private get tools(): AdapterTools {

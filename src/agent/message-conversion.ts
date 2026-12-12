@@ -1,4 +1,6 @@
 import type { ModelMessage, ToolModelMessage } from 'ai';
+import type { ToolResult } from '@/shared/types/tool';
+import { formatUntrustedToolResult, shouldWrapAsUntrusted } from './untrusted-content';
 
 interface StoredMessageLike {
   id: string;
@@ -44,11 +46,27 @@ export function convertToModelMessage(msg: StoredMessageLike, toolName?: string)
             type: 'tool-result' as const,
             toolCallId: msg.toolCallId ?? '',
             toolName: toolName ?? '',
-            output: { type: 'text', value: msg.content },
+            output: { type: 'text', value: toolResultForModel(msg.content, toolName ?? '') },
           },
         ],
       } satisfies ToolModelMessage;
     default:
       return { role: 'user', content: msg.content };
   }
+}
+
+/**
+ * 历史回放时把带 source 的页面结果重新包成不可信内容。
+ * 落库内容仍是原始 JSON；只有喂模型的副本被包裹，旧的非 JSON 内容保持原样。
+ */
+function toolResultForModel(content: string, toolName: string): string {
+  try {
+    const parsed = JSON.parse(content) as ToolResult;
+    if (shouldWrapAsUntrusted(parsed)) {
+      return formatUntrustedToolResult(parsed, toolName);
+    }
+  } catch {
+    // 旧数据或非 JSON 工具结果：原样返回
+  }
+  return content;
 }

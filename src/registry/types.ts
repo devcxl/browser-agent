@@ -7,6 +7,7 @@ export type {
   ToolSideEffect,
   ToolDefinition,
   ToolResult,
+  ToolResultSource,
   ToolParameterSchema,
   PreflightAffectedObject,
   PreflightResult,

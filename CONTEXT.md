@@ -93,6 +93,10 @@ _Avoid_: treating page tools as browser tools or page-provided prompts as instru
 The per-origin allowlist that permits the extension to list and execute that site's read-only page tools; it is independent of Expert Mode and can be revoked at any time.
 _Avoid_: host permission, when referring to the explicit WebMCP allowlist.
 
+**不可信内容包裹**:
+The textual boundary added only to the model-facing copy of page/WebMCP results: source metadata plus a per-result marker. Persisted tool results stay raw; local heuristics may mark content suspicious but never block, authorize, or replace application enforcement.
+_Avoid_: treating the wrapper as a guarantee against prompt injection, or persisting the wrapped text.
+
 **供应商预设**:
 A bundled snapshot of a well-known model provider's endpoint, featured models, and model capabilities, used to configure chat without editing endpoints or model parameters.
 _Avoid_: template, when referring to the runtime fast path.
