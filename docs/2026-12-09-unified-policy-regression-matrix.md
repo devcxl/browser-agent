@@ -19,6 +19,7 @@
 | 切换 Provider                | 旧授权不复用，重新请求                                            | `tool-loop-adapter.test.ts` 其他 Provider 授权用例                                            |
 | 历史回放/摘要                | 按当前 Provider 的会话敏感级重新评估                              | `src/agent/__tests__/data-egress.test.ts` + adapter 数据外发用例                              |
 | 后台票据缺失/过期/目标不匹配 | `POLICY_DENIED`，动作不执行                                       | `src/background/__tests__/rpc-policy.test.ts`                                                 |
+| 后台票据站点与目标不一致     | `POLICY_DENIED`，动作不执行；无站点目标的 Cookie 读取直接拒绝     | 同一文件（cookies / captureScreenshot 站点用例）                                              |
 | 内容脚本连接 chat-agent      | 拒绝，不注册消息处理器                                            | `src/background/__tests__/background-init.test.ts`                                            |
 | 后台方法覆盖                 | 所有注册 RPC 方法都有策略                                         | `background-init.test.ts` 策略覆盖用例                                                        |
 | 旧 Provider 配置             | `isLocalTrusted` → `isLocal`/legacy 提示；sttModel → ASR Provider | `src/provider/__tests__/provider-config.test.ts`、`src/shared/__tests__/asr-settings.test.ts` |
@@ -31,6 +32,7 @@
 - 真实 Provider 切换后首次发送：必须出现会话级授权弹窗；批准后再次发送不再弹。
 - 在设置 → 数据中撤销授权后，再次发送必须重新弹授权。
 - 后台缺少票据、票据过期或目标 ID 不匹配时，工具必须失败而不是执行。
+- 在站点 A 完成高风险 cookies/screenshot 审批后切到站点 B 再执行，必须被拒绝；Cookie 读取缺少 `url`/`domain` 时必须拒绝。
 - Chrome/Firefox manifest 不因本切片新增数据类别；ASR 音频外发在 #329 单独复审 Firefox `data_collection_permissions` 与 #246 ADR。
 - 公开说明（`PRIVACY.md`、Provider 设置、授权弹窗）与实际外发规则一致。
 

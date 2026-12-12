@@ -36,6 +36,9 @@ SitePolicy = { version: 1; sites: Record<string, SitePolicyEntry> }
 - 站点 `allow` **不替代**风险级确认、Expert Mode、权限、只读模式或数据外发授权；`block` 与任一闸门叠加时取拒绝。
 - 审批层（`tool-approval`）在每次工具调用前重新读取站点策略，使设置页撤销在运行中也能立即生效；读取失败沿用上次快照。
 - 后台只对高风险 siteScoped RPC（`cookies.*`、`tabs.captureScreenshot`）校验票据 `siteKey` 与本次目标站点一致；不重复实现站点策略规则。目标无法解析或票据未绑定站点时 fail closed。
+- cookies 的站点只从显式 `url`/`domain` 解析，无目标时直接拒绝，绝不回退到活动标签页；避免把全浏览器 Cookie 读取批准成某个站点。
+- 票据仍按风险等级 + 目标 ID/站点键匹配，不绑定具体方法：一次 critical 批准在 60 秒内仍可覆盖其他 critical 方法。这是既有票据语义的残留边界。
+- `tabs.captureScreenshot` 在票据校验与执行时各解析一次活动标签页；两次查询之间存在极小的 TOCTOU 窗口，首版以活动标签页语义为准。
 - 站点询问与风险确认合并为同一次弹窗；用户选择「本次允许 / 本站点始终允许 / 仅本次拒绝 / 阻止」即视为对本次操作的批准或拒绝。
   - 「本次允许」不持久化；
   - 「仅本次拒绝」只拒绝本次，不写策略；

@@ -3054,6 +3054,51 @@ describe('toolApproval 站点策略', () => {
     );
   });
 
+  it('cookies 工具缺少 url/domain 时直接拒绝，不回退到标签页批准', async () => {
+    const cookiesTool: ToolDefinition = {
+      ...createMockTool('cookies_getAll', undefined, 'none', true),
+      category: 'cookies',
+    };
+    mockToolRegistry = createMockToolRegistry([cookiesTool]);
+    const onApproval = vi.fn();
+    const adapter = createAdapter(onApproval);
+    await adapter.run(basicInput);
+
+    const result = await getToolApproval()({
+      toolCall: { toolName: 'cookies_getAll', input: {} },
+    });
+
+    expect(result).toEqual({
+      type: 'denied',
+      reason: 'cookies_getAll 缺少可解析的 url/domain，无法确定目标站点',
+    });
+    expect(onApproval).not.toHaveBeenCalled();
+  });
+
+  it('cookies 工具仅给 domain 时按注册域解析目标站点', async () => {
+    const cookiesTool: ToolDefinition = {
+      ...createMockTool('cookies_getAll', undefined, 'none', true),
+      category: 'cookies',
+    };
+    mockToolRegistry = createMockToolRegistry([cookiesTool]);
+    mockSiteCheck('ask');
+    const onApproval = vi.fn().mockResolvedValue('allow-once');
+    const adapter = createAdapter(onApproval);
+    await adapter.run(basicInput);
+
+    await getToolApproval()({
+      toolCall: { toolName: 'cookies_getAll', input: { domain: '.example.com' } },
+    });
+
+    expect(mockGuardrail.check).toHaveBeenCalledWith(
+      'cookies_getAll',
+      expect.objectContaining({ domain: '.example.com' }),
+      expect.objectContaining({
+        site: expect.objectContaining({ key: 'example.com' }),
+      }),
+    );
+  });
+
   it('模型给出 null 入参时不抛错，按无站点上下文 fail closed', async () => {
     (mockGuardrail.check as ReturnType<typeof vi.fn>).mockImplementation(
       async (_name: string, _params: unknown, ctx: { site?: { key: string } }) => ({

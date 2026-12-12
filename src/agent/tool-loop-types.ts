@@ -31,7 +31,6 @@ export interface ToolApprovalRequest {
    */
   siteBinding?: {
     key: string;
-    host?: string;
   };
 }
 

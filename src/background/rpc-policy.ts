@@ -1,7 +1,7 @@
 import type { IBrowserAdapter } from '@/adapters/types';
 import { ConfigStore } from '@/shared/storage';
 import { getGrantedPermissions } from '@/shared/permissions';
-import { resolveSiteFromUrl } from '@/shared/site';
+import { resolveCookieSiteFromParams, resolveSiteFromUrl } from '@/shared/site';
 import type { RiskLevel } from '@/shared/types/tool';
 import type { ExpertModeSettings } from '@/shared/types/storage';
 
@@ -280,7 +280,7 @@ export class RpcPolicy {
       policy.siteTarget !== undefined
         ? await this.resolveTargetSiteKey(policy.siteTarget, params)
         : undefined;
-    if (policy.siteTarget && !targetSiteKey) {
+    if (policy.siteTarget !== undefined && !targetSiteKey) {
       return { allowed: false, reason: `${method} 无法解析目标站点，审批票据无法校验` };
     }
 
@@ -310,18 +310,9 @@ export class RpcPolicy {
   ): Promise<string | undefined> {
     if (target === 'activeTab') return this.activeTabSiteKey();
 
-    const url = params?.url;
-    if (typeof url === 'string') {
-      const site = resolveSiteFromUrl(url);
-      if (site) return site.key;
-    }
-    const domain = params?.domain;
-    if (typeof domain === 'string' && domain.trim()) {
-      const site = resolveSiteFromUrl(`https://${domain.trim().replace(/^\.+/, '')}`);
-      if (site) return site.key;
-    }
-    // cookies.getAll 可能只有过滤条件；与执行层一致回退到当前活动标签页。
-    return this.activeTabSiteKey();
+    // cookies 只接受参数里的 url/domain；无目标时 fail closed，绝不回退到活动标签页，
+    // 否则一张绑定站点 A 的票据会放行全浏览器 Cookie 读取。
+    return resolveCookieSiteFromParams(params)?.key;
   }
 
   private async activeTabSiteKey(): Promise<string | undefined> {

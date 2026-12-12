@@ -175,6 +175,18 @@ describe('RpcPolicy', () => {
     });
   });
 
+  it('cookies 无 url/domain 时拒绝，不回退到活动标签页', async () => {
+    stubBrowser({ expert: true });
+    const p = policy();
+    p.approve({ riskLevel: 'critical', siteKey: 'example.com' });
+
+    expect(await p.check('cookies.getAll', {})).toMatchObject({
+      allowed: false,
+      reason: expect.stringContaining('无法解析目标站点'),
+    });
+    expect(adapter.tabs.query).not.toHaveBeenCalled();
+  });
+
   it('tabs.captureScreenshot 绑定活动标签页站点，切换站点后拒绝', async () => {
     const p = policy();
     p.approve({ riskLevel: 'high', siteKey: 'example.com' });

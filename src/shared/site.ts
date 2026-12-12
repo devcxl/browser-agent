@@ -37,3 +37,23 @@ export function resolveSiteFromUrl(rawUrl: string | undefined): SiteContext | un
 
   return { key, host, origin, scheme };
 }
+
+/**
+ * 解析 cookies 类动作的目标站点：`url` 优先，其次 `domain`。
+ * 只接受参数里显式给出的目标，不回退到标签页，避免把「全浏览器 Cookie 读取」批准成某个站点；
+ * 无法解析时返回 undefined，由调用方 fail closed。
+ */
+export function resolveCookieSiteFromParams(
+  params: Record<string, unknown> | undefined,
+): SiteContext | undefined {
+  const url = params?.url;
+  if (typeof url === 'string') {
+    const site = resolveSiteFromUrl(url);
+    if (site) return site;
+  }
+  const domain = params?.domain;
+  if (typeof domain === 'string' && domain.trim()) {
+    return resolveSiteFromUrl(`https://${domain.trim().replace(/^\.+/, '')}`);
+  }
+  return undefined;
+}

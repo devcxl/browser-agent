@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveSiteFromUrl } from '../site';
+import { resolveCookieSiteFromParams, resolveSiteFromUrl } from '../site';
 
 describe('resolveSiteFromUrl', () => {
   it('http(s) 使用 eTLD+1，子域共享同一策略键', () => {
@@ -39,5 +39,29 @@ describe('resolveSiteFromUrl', () => {
     expect(resolveSiteFromUrl(undefined)).toBeUndefined();
     expect(resolveSiteFromUrl('')).toBeUndefined();
     expect(resolveSiteFromUrl('not a url')).toBeUndefined();
+  });
+});
+
+describe('resolveCookieSiteFromParams', () => {
+  it('url 优先于 domain', () => {
+    expect(
+      resolveCookieSiteFromParams({
+        url: 'https://sub.example.com/a',
+        domain: '.other.com',
+      })?.key,
+    ).toBe('example.com');
+  });
+
+  it('domain 去掉前导点后按 eTLD+1 解析', () => {
+    expect(resolveCookieSiteFromParams({ domain: '.example.co.uk' })?.key).toBe('example.co.uk');
+    expect(resolveCookieSiteFromParams({ domain: 'example.com' })?.key).toBe('example.com');
+  });
+
+  it('没有 url/domain 或无法解析时返回 undefined（不回退标签页）', () => {
+    expect(resolveCookieSiteFromParams(undefined)).toBeUndefined();
+    expect(resolveCookieSiteFromParams({})).toBeUndefined();
+    expect(resolveCookieSiteFromParams({ name: 'session', path: '/' })).toBeUndefined();
+    expect(resolveCookieSiteFromParams({ url: 'not a url' })).toBeUndefined();
+    expect(resolveCookieSiteFromParams({ domain: '   ' })).toBeUndefined();
   });
 });

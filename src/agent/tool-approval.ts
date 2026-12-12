@@ -44,6 +44,13 @@ export function createToolApprovalHandler({
     const baseContext = getGuardrailContext();
     const tool = registry.getTool(toolCall.toolName);
     const site = tool?.siteScoped ? resolveSite?.(tool, params) : undefined;
+    // cookies 的批准范围必须等于实际读取范围：没有 url/domain 时不能回退到标签页。
+    if (tool?.category === 'cookies' && tool.siteScoped && !site) {
+      return {
+        type: 'denied',
+        reason: `${tool.name} 缺少可解析的 url/domain，无法确定目标站点`,
+      };
+    }
     const guardrailCtx = site ? { ...baseContext, site } : baseContext;
 
     const check = await guardrail.check(toolCall.toolName, params, guardrailCtx);
@@ -85,7 +92,7 @@ export function createToolApprovalHandler({
       reason: check.reason,
       riskLevel,
       affectedObjects,
-      ...(site ? { siteBinding: { key: site.key, host: site.host } } : {}),
+      ...(site ? { siteBinding: { key: site.key } } : {}),
       ...(needsSiteApproval && siteVerdict
         ? {
             site: {
