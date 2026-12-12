@@ -367,6 +367,157 @@ describe('ToolLoopAdapter', () => {
     );
   });
 
+  it('页面工具结果附带 source，模型副本被包裹而原始结果保持原样', async () => {
+    const tool = {
+      ...createMockTool(
+        'page_read_content',
+        { success: true, data: { textContent: '页面正文' } },
+        'none',
+        true,
+      ),
+      category: 'page' as const,
+    };
+    const registry = createMockToolRegistry([tool]);
+    const pageAdapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await pageAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: {
+          tabs: [
+            {
+              id: 1,
+              title: 'Example',
+              url: 'https://example.com/a',
+              active: true,
+              pinned: false,
+              groupId: -1,
+            },
+          ],
+        },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: {
+          id: 1,
+          title: 'Example',
+          url: 'https://example.com/a',
+          windowId: 1,
+        },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      {
+        execute: (input: unknown, options: unknown) => Promise<ToolResult>;
+        toModelOutput?: (options: { output: unknown }) => { value: string };
+      }
+    >;
+    const result = await tools.page_read_content!.execute({ tabId: 1 }, {});
+
+    expect(result.source).toMatchObject({
+      url: 'https://example.com/a',
+      title: 'Example',
+      tabId: 1,
+    });
+    // 原始结果不含包裹，落库会保存这个 JSON
+    expect(JSON.stringify(result)).not.toContain('UNTRUSTED_TOOL_RESULT');
+
+    const modelOutput = tools.page_read_content!.toModelOutput?.({ output: result });
+    expect(modelOutput?.value).toContain('<<<UNTRUSTED_TOOL_RESULT>>>');
+    expect(modelOutput?.value).toContain('source_url: https://example.com/a');
+    expect(modelOutput?.value).toContain('页面正文');
+
+    // 非 source 结果（如未解析到标签页）退回 JSON 文本，不包裹
+    const plain = tools.page_read_content!.toModelOutput?.({
+      output: { success: true, data: { ok: true } },
+    });
+    expect(plain?.value).toBe('{"success":true,"data":{"ok":true}}');
+    expect(tools.page_read_content!.toModelOutput?.({ output: null })?.value).toBe('null');
+  });
+
+  it('超长页面结果先截断再包裹', async () => {
+    const longText = 'x'.repeat(9_000);
+    const tool = {
+      ...createMockTool(
+        'page_read_content',
+        { success: true, data: { textContent: longText } },
+        'none',
+        true,
+      ),
+      category: 'page' as const,
+    };
+    const registry = createMockToolRegistry([tool]);
+    const longAdapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await longAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: { tabs: [] },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 1, title: 'Example', url: 'https://example.com', windowId: 1 },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      {
+        execute: (input: unknown, options: unknown) => Promise<ToolResult>;
+        toModelOutput?: (options: { output: unknown }) => { value: string };
+      }
+    >;
+    const result = await tools.page_read_content!.execute({}, {});
+    const text = JSON.stringify(result.data);
+    expect(text).toContain('结果过长已截断');
+    expect(result.source?.url).toBe('https://example.com');
+
+    const modelOutput = tools.page_read_content!.toModelOutput?.({ output: result });
+    expect(modelOutput?.value).toContain('UNTRUSTED_TOOL_RESULT');
+    expect(modelOutput?.value).toContain('结果过长已截断');
+  });
+
+  it('非页面工具不附带 source', async () => {
+    const registry = createMockToolRegistry([
+      createMockTool('tabs_query', { success: true, data: [] }, 'none', true),
+    ]);
+    const tabsAdapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await tabsAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: { tabs: [] },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 1, title: 'Example', url: 'https://example.com', windowId: 1 },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
+    >;
+    const result = await tools.tabs_query!.execute({}, {});
+
+    expect(result.source).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain('UNTRUSTED');
+  });
+
   it('显式 tabId 不在运行快照时不回退到 active tab', async () => {
     const registry = createMockToolRegistry([
       createMockTool('page_probe', { success: true, data: {} }, 'none', true),

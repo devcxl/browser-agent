@@ -70,6 +70,7 @@ export type {
   PreflightAffectedObject,
   PreflightResult,
   ToolResult,
+  ToolResultSource,
   ToolParameterSchema,
   ToolDefinition,
   IToolRegistry,

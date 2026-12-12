@@ -61,6 +61,16 @@ export interface PreflightResult {
   warnings: string[];
 }
 
+/** 工具结果来源（不可信外部数据的出处） */
+export interface ToolResultSource {
+  /** 页面/资源 URL */
+  url: string;
+  title?: string;
+  tabId?: number;
+  /** 抓取时刻（epoch ms） */
+  fetchedAt: number;
+}
+
 /** 工具执行结果 */
 export interface ToolResult {
   success: boolean;
@@ -72,6 +82,8 @@ export interface ToolResult {
   sensitivity?: SensitivityLevel;
   /** 需要用户授权敏感数据外发；执行层据此触发授权流程 */
   requiresDataGrant?: boolean;
+  /** 不可信内容来源；页面/WebMCP 等工具填充，用于模型侧包裹与 UI 溯源 */
+  source?: ToolResultSource;
 }
 
 // ==================== 工具定义 ====================
