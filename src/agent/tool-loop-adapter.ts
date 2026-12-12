@@ -217,7 +217,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     return tab?.url ? resolveSiteFromUrl(tab.url) : undefined;
   }
 
-  /** 页面/WebMCP 结果的来源元数据；其他工具不携带 source，避免无意义的包裹。 */
+  /** 页面/WebMCP 结果总是带 source（无法解析 URL 时为空串），确保模型副本始终被包裹。 */
   private resolveSourceForTool(
     tool: ToolDefinition,
     params: Record<string, unknown>,
@@ -226,14 +226,13 @@ export class ToolLoopAdapter implements IAgentRuntime {
 
     const directUrl = typeof params.url === 'string' ? params.url : undefined;
     const tab = directUrl ? undefined : this.resolveTabForTool(params);
-    const url = directUrl ?? tab?.url;
-    if (!url) return undefined;
-
+    const tabId = tab?.id ?? (typeof params.tabId === 'number' ? params.tabId : undefined);
     return {
-      url,
+      url: directUrl ?? tab?.url ?? '',
       ...(tab?.title ? { title: tab.title } : {}),
-      ...(typeof tab?.id === 'number' ? { tabId: tab.id } : {}),
+      ...(typeof tabId === 'number' ? { tabId } : {}),
       fetchedAt: Date.now(),
+      markerNonce: crypto.randomUUID().replace(/-/g, '').slice(0, 10),
     };
   }
 

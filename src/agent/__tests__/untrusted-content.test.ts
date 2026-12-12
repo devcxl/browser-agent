@@ -130,6 +130,22 @@ describe('formatUntrustedToolResult', () => {
     );
   });
 
+  it('source.markerNonce 让历史回放分隔符保持稳定', () => {
+    const result: ToolResult = {
+      success: true,
+      data: 'body',
+      source: {
+        url: 'https://example.com/a',
+        fetchedAt: 1,
+        markerNonce: 'abc123def4',
+      },
+    };
+    const first = formatUntrustedToolResult(result, 'page_read_content');
+    const second = formatUntrustedToolResult(result, 'page_read_content');
+    expect(first).toContain('<<<UNTRUSTED_TOOL_RESULT:abc123def4>>>');
+    expect(first).toBe(second);
+  });
+
   it('页面标题/正文中的伪造结束标记会被中和', () => {
     const result: ToolResult = {
       success: true,

@@ -104,7 +104,6 @@ export function shouldWrapAsUntrusted(result: ToolResult | null | undefined): bo
   if (!source || typeof source !== 'object') return false;
   return (
     typeof source.url === 'string' &&
-    source.url.length > 0 &&
     typeof source.fetchedAt === 'number' &&
     Number.isFinite(source.fetchedAt)
   );
@@ -127,12 +126,13 @@ function serializeResult(result: ToolResult): string {
 export function formatUntrustedToolResult(result: ToolResult, toolName: string): string {
   const source = result.source;
   const scan = scanSuspicious(result);
-  const nonce = createMarkerNonce();
+  const nonce = validMarkerNonce(source?.markerNonce) ?? createMarkerNonce();
   const header = [
     `${UNTRUSTED_START_PREFIX}:${nonce}>>>`,
     `tool: ${headerValue(toolName)}`,
     ...(source?.url ? [`source_url: ${headerValue(source.url)}`] : []),
     ...(source?.title ? [`source_title: ${headerValue(source.title)}`] : []),
+    ...(typeof source?.tabId === 'number' ? [`source_tab: ${source.tabId}`] : []),
     ...(source?.fetchedAt !== undefined
       ? [`fetched_at: ${new Date(source.fetchedAt).toISOString()}`]
       : []),
@@ -143,6 +143,10 @@ export function formatUntrustedToolResult(result: ToolResult, toolName: string):
   ].join('\n');
   const body = neutralizeMarkers(serializeResult(result));
   return `${header}\n${body}\n${UNTRUSTED_END_PREFIX}:${nonce}>>>`;
+}
+
+function validMarkerNonce(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[a-f0-9]{6,32}$/i.test(value) ? value : undefined;
 }
 
 /** 分隔符 nonce：每次包裹独立生成，页面内容无法预测。 */

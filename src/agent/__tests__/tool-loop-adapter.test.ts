@@ -428,6 +428,14 @@ describe('ToolLoopAdapter', () => {
     // 原始结果不含包裹，落库会保存这个 JSON
     expect(JSON.stringify(result)).not.toContain('UNTRUSTED_TOOL_RESULT');
 
+    // 目标标签页不在运行快照内时仍包裹，避免正文裸奔
+    const unresolved = await tools.page_read_content!.execute({ tabId: 999 }, {});
+    expect(unresolved.source?.url).toBe('');
+    expect(unresolved.source?.tabId).toBe(999);
+    const unresolvedOutput = tools.page_read_content!.toModelOutput?.({ output: unresolved });
+    expect(unresolvedOutput?.value).toContain('source_tab: 999');
+    expect(unresolvedOutput?.value).not.toContain('source_url:');
+
     const modelOutput = tools.page_read_content!.toModelOutput?.({ output: result });
     expect(modelOutput?.value).toContain('<<<UNTRUSTED_TOOL_RESULT:');
     expect(modelOutput?.value).toContain('source_url: https://example.com/a');

@@ -63,12 +63,14 @@ export interface PreflightResult {
 
 /** 工具结果来源（不可信外部数据的出处） */
 export interface ToolResultSource {
-  /** 页面/资源 URL */
+  /** 页面/资源 URL；无法解析时为空串，仍会进行不可信包裹 */
   url: string;
   title?: string;
   tabId?: number;
   /** 抓取时刻（epoch ms） */
   fetchedAt: number;
+  /** 历史回放复用的分隔符 nonce；缺失时由包裹函数临时生成 */
+  markerNonce?: string;
 }
 
 /** 工具执行结果 */
