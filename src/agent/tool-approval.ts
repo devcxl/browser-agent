@@ -16,6 +16,8 @@ interface Deps {
   resolveSite?: (tool: ToolDefinition, params: Record<string, unknown>) => SiteContext | undefined;
   /** 审批前刷新运行上下文（站点策略撤销即时生效） */
   refreshContext?: () => Promise<void>;
+  /** 变更动作因缺少计划被拦截时通知运行层（累计重试次数） */
+  onPlanRequired?: () => void;
 }
 
 /**
@@ -29,6 +31,7 @@ export function createToolApprovalHandler({
   onRequestApproval,
   resolveSite,
   refreshContext,
+  onPlanRequired,
 }: Deps) {
   return async ({
     toolCall,
@@ -59,6 +62,7 @@ export function createToolApprovalHandler({
     const check = await guardrail.check(toolCall.toolName, params, guardrailCtx);
 
     if (!check.allowed) {
+      if (check.requiresPlan) onPlanRequired?.();
       return { type: 'denied', reason: check.reason };
     }
 

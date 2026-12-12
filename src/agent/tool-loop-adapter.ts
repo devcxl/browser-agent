@@ -504,6 +504,9 @@ export class ToolLoopAdapter implements IAgentRuntime {
         onRequestApproval: this.onRequestApproval,
         resolveSite: (tool, params) => this.resolveSiteForTool(tool, params),
         refreshContext: () => this.refreshSitePolicy(),
+        onPlanRequired: () => {
+          this.planGateFailures += 1;
+        },
       }),
       prepareStep: async ({ messages, stepNumber, model }) => {
         console.debug(
