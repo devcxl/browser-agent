@@ -111,16 +111,37 @@ export async function persistStepMessages(
     },
   ];
 
+  // 用户可能在计划行落库前就批准/修订；保留已写入的计划状态与步骤。
+  let savedPlans: Map<string, AgentPlan> | undefined;
+  if (stepToolCalls.some((tc) => tc.toolName === TASK_PROPOSE_PLAN_TOOL_NAME)) {
+    const conversation = await conversationManager.get(conversationId);
+    savedPlans = new Map(
+      (conversation?.messages ?? [])
+        .filter((message): message is StoredMessage & { plan: AgentPlan } => !!message.plan)
+        .map((message) => [message.id, message.plan]),
+    );
+  }
+
   for (const tc of stepToolCalls) {
     const result = resolveToolResult(tc, stepResult);
     if (!result) continue;
-    const plan =
+    const proposedPlan =
       tc.toolName === TASK_PROPOSE_PLAN_TOOL_NAME ? planFromToolResult(result) : undefined;
+    const savedPlan = proposedPlan ? savedPlans?.get(proposedPlan.id) : undefined;
+    const plan = savedPlan && savedPlan.status !== 'proposed' ? savedPlan : proposedPlan;
+    // 计划只有一个权威来源（顶层 plan）；content 只保留引用，避免批准后两份状态互相矛盾
+    const content = plan
+      ? JSON.stringify({
+          success: result.success,
+          data: { planId: plan.id },
+          ...(result.sensitivity ? { sensitivity: result.sensitivity } : {}),
+        })
+      : JSON.stringify(result);
     rows.push({
       // 计划消息复用计划 ID，便于 UI/状态更新按同一 ID 定位；其他结果用独立 UUID
       id: plan?.id ?? crypto.randomUUID(),
       role: 'tool',
-      content: JSON.stringify(result),
+      content,
       toolCallId: tc.toolCallId,
       parentMessageId: assistantMessageId,
       sensitivity: result.sensitivity,

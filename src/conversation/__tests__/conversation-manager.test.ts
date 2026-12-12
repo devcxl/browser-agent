@@ -758,15 +758,35 @@ describe('ConversationManager', () => {
       createdAt: 1,
     };
 
-    await mgr.updateMessagePlan(existing.id, plan);
+    await mgr.updateMessagePlan('c1', existing.id, plan);
 
     expect(db.putMessage).toHaveBeenCalledWith({ ...existing, plan });
   });
 
-  it('updateMessagePlan() 消息不存在时抛错', async () => {
+  it('updateMessagePlan() 消息不存在时按会话补写计划行', async () => {
     vi.mocked(db.getMessage).mockResolvedValue(undefined);
+    vi.mocked(db.getConversation).mockResolvedValue(mockConv({ id: 'c1' }));
+    const plan: AgentPlan = {
+      id: 'plan-1',
+      goal: '目标',
+      sites: [],
+      allowedTools: [],
+      steps: [{ description: '步骤', sideEffect: 'none' }],
+      expectedChanges: [],
+      status: 'approved',
+      createdAt: 1,
+    };
+    await mgr.updateMessagePlan('c1', 'plan-1', plan);
+    expect(db.putMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'plan-1', conversationId: 'c1', plan }),
+    );
+  });
+
+  it('updateMessagePlan() 会话不存在时抛错', async () => {
+    vi.mocked(db.getMessage).mockResolvedValue(undefined);
+    vi.mocked(db.getConversation).mockResolvedValue(undefined);
     await expect(
-      mgr.updateMessagePlan('missing', {
+      mgr.updateMessagePlan('missing-conv', 'missing', {
         id: 'missing',
         goal: '',
         sites: [],

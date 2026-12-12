@@ -578,7 +578,7 @@ export function useAgent() {
   /** 计划批准/修订后同步给当前运行；批准后恢复 running，等待模型继续。 */
   const setApprovedPlan = useCallback((plan: AgentPlan | null) => {
     loopRef.current?.setApprovedPlan?.(plan);
-    if (plan) setStatus('running');
+    if (loopRef.current) setStatus('running');
   }, []);
 
   return {

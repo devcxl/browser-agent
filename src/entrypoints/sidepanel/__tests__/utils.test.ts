@@ -61,6 +61,41 @@ describe('storedMessagesToUIMessages', () => {
     expect(result[0]!.status).toBe('complete');
   });
 
+  it('计划行复用 plan.id 并携带 plan', () => {
+    const plan = {
+      id: 'plan-1',
+      goal: '整理',
+      sites: [],
+      allowedTools: ['task_propose_plan'],
+      steps: [{ description: '步骤', sideEffect: 'none' as const }],
+      expectedChanges: [],
+      status: 'proposed' as const,
+      createdAt: 1,
+    };
+    const stored: StoredMessage[] = [
+      {
+        id: 'msg-plan',
+        role: 'assistant',
+        content: '',
+        timestamp: 3000,
+        toolCalls: [{ id: 'tc-plan', name: 'task_propose_plan', params: {} }],
+      },
+      {
+        id: 'plan-1',
+        role: 'tool',
+        content: JSON.stringify({ success: true, data: { planId: 'plan-1' } }),
+        toolCallId: 'tc-plan',
+        plan,
+        timestamp: 3001,
+      },
+    ];
+
+    const result = storedMessagesToUIMessages(stored);
+    expect(result).toHaveLength(1);
+    expect(result[0]!.id).toBe('plan-1');
+    expect(result[0]!.plan).toEqual(plan);
+  });
+
   it('splits assistant(tool_calls) with text into text + tool bubbles', () => {
     const stored: StoredMessage[] = [
       {
@@ -69,10 +104,21 @@ describe('storedMessagesToUIMessages', () => {
         content: 'let me check',
         timestamp: 2000,
         toolCalls: [
-          { id: 'tc-1', name: 'tabs_query', params: { url: 'example.com' }, result: 'found 2 tabs' },
+          {
+            id: 'tc-1',
+            name: 'tabs_query',
+            params: { url: 'example.com' },
+            result: 'found 2 tabs',
+          },
         ],
       },
-      { id: 'tool-1', role: 'tool', content: '{"success":true,"data":[1,2]}', toolCallId: 'tc-1', timestamp: 2001 },
+      {
+        id: 'tool-1',
+        role: 'tool',
+        content: '{"success":true,"data":[1,2]}',
+        toolCallId: 'tc-1',
+        timestamp: 2001,
+      },
     ];
     const result = storedMessagesToUIMessages(stored);
     expect(result).toHaveLength(2);
@@ -96,11 +142,15 @@ describe('storedMessagesToUIMessages', () => {
         role: 'assistant',
         content: '',
         timestamp: 3000,
-        toolCalls: [
-          { id: 'tc-2', name: 'close_tab', params: { id: 5 }, result: 'closed' },
-        ],
+        toolCalls: [{ id: 'tc-2', name: 'close_tab', params: { id: 5 }, result: 'closed' }],
       },
-      { id: 'tool-2', role: 'tool', content: '{"success":false,"error":"not found"}', toolCallId: 'tc-2', timestamp: 3001 },
+      {
+        id: 'tool-2',
+        role: 'tool',
+        content: '{"success":false,"error":"not found"}',
+        toolCallId: 'tc-2',
+        timestamp: 3001,
+      },
     ];
     const result = storedMessagesToUIMessages(stored);
     // 纯 tool_calls 无文本的 assistant 不生成文本气泡，只生成 tool 气泡
@@ -122,7 +172,13 @@ describe('storedMessagesToUIMessages', () => {
 
   it('skips tool messages (results paired into tool calls)', () => {
     const stored: StoredMessage[] = [
-      { id: 'tool-3', role: 'tool', content: '{"result":"done"}', toolCallId: 'tc-3', timestamp: 5000 },
+      {
+        id: 'tool-3',
+        role: 'tool',
+        content: '{"result":"done"}',
+        toolCallId: 'tc-3',
+        timestamp: 5000,
+      },
     ];
     const result = storedMessagesToUIMessages(stored);
     expect(result).toHaveLength(0);
@@ -135,15 +191,22 @@ describe('storedMessagesToUIMessages', () => {
         role: 'assistant',
         content: '',
         timestamp: 6000,
-        toolCalls: [
-          { id: 'tc-4', name: 'unknown', params: {}, result: 'raw text' },
-        ],
+        toolCalls: [{ id: 'tc-4', name: 'unknown', params: {}, result: 'raw text' }],
       },
-      { id: 'tool-4', role: 'tool', content: 'plain error message', toolCallId: 'tc-4', timestamp: 6001 },
+      {
+        id: 'tool-4',
+        role: 'tool',
+        content: 'plain error message',
+        toolCallId: 'tc-4',
+        timestamp: 6001,
+      },
     ];
     const result = storedMessagesToUIMessages(stored);
     expect(result).toHaveLength(1);
-    expect(result[0]!.toolCallDisplay!.result).toEqual({ success: false, error: 'plain error message' });
+    expect(result[0]!.toolCallDisplay!.result).toEqual({
+      success: false,
+      error: 'plain error message',
+    });
     expect(result[0]!.toolCallDisplay!.status).toBe('error');
   });
 
@@ -167,7 +230,13 @@ describe('storedMessagesToUIMessages', () => {
         timestamp: 2000,
         toolCalls: [{ id: 'tc1', name: 'tabs_query', params: {}, result: '...' }],
       },
-      { id: 't1', role: 'tool', content: '{"success":true,"data":[1]}', toolCallId: 'tc1', timestamp: 2001 },
+      {
+        id: 't1',
+        role: 'tool',
+        content: '{"success":true,"data":[1]}',
+        toolCallId: 'tc1',
+        timestamp: 2001,
+      },
       {
         id: 'a2',
         role: 'assistant',
@@ -408,12 +477,18 @@ describe('storedMessagesToUIMessages', () => {
     // 1: real error
     expect(result[1]!.id).toBe('a1_tool_1');
     expect(result[1]!.toolCallDisplay!.status).toBe('error');
-    expect(result[1]!.toolCallDisplay!.result).toEqual({ success: false, error: 'element not found' });
+    expect(result[1]!.toolCallDisplay!.result).toEqual({
+      success: false,
+      error: 'element not found',
+    });
 
     // 2: malformed json -> real error fallback
     expect(result[2]!.id).toBe('a1_tool_2');
     expect(result[2]!.toolCallDisplay!.status).toBe('error');
-    expect(result[2]!.toolCallDisplay!.result).toEqual({ success: false, error: 'Internal Error: unexpected crash' });
+    expect(result[2]!.toolCallDisplay!.result).toEqual({
+      success: false,
+      error: 'Internal Error: unexpected crash',
+    });
 
     // 3: missing result -> unknown, result stays undefined
     expect(result[3]!.id).toBe('a1_tool_3');

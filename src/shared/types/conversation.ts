@@ -86,5 +86,5 @@ export interface IConversationManager {
     model: string,
   ): Promise<string | undefined>;
   /** 更新计划状态/步骤（仅 task_propose_plan 消息） */
-  updateMessagePlan(messageId: string, plan: AgentPlan): Promise<void>;
+  updateMessagePlan(conversationId: string, messageId: string, plan: AgentPlan): Promise<void>;
 }

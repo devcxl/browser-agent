@@ -7,6 +7,8 @@ interface Deps {
   circuitBreaker: CircuitBreaker;
   /** 本次运行的耗时截止时间 */
   getDeadline: () => number;
+  /** 缺少计划导致变更动作被拦截的次数 */
+  getPlanGateFailures?: () => number;
   /** 记录预算停止原因（只保留首次） */
   setBudgetStop: (stop: BudgetStop) => void;
 }
@@ -19,11 +21,24 @@ export function createStopConditions({
   agentConfig,
   circuitBreaker,
   getDeadline,
+  getPlanGateFailures,
   setBudgetStop,
 }: Deps) {
   return [
     // 循环自然收敛：模型不再调用工具时结束
     isLoopFinished(),
+    // 缺少计划时变更动作被拦截：最多 2 次重试后停止，要求用户先批准计划
+    () => {
+      if ((getPlanGateFailures?.() ?? 0) >= 2) {
+        setBudgetStop({
+          reason: 'plan-required',
+          message:
+            '需要先提交并批准执行计划才能继续变更操作。请停止当前操作，向用户说明并等待计划审阅。',
+        });
+        return true;
+      }
+      return false;
+    },
     // 硬预算 1：模型/工具步数上限（agentSettings.maxToolRounds，默认 99）
     ({ steps }: { steps: unknown[] }) => {
       const maxSteps = Math.max(1, agentConfig.maxToolRounds);

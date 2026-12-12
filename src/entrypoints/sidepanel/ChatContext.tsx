@@ -144,11 +144,13 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         ),
       }));
       agent.setApprovedPlan(plan.status === 'approved' ? plan : null);
-      void manager.updateMessagePlan(messageId, plan).catch((err) => {
-        console.warn('[Plan] 保存计划状态失败', err);
-      });
+      if (activeId) {
+        void manager.updateMessagePlan(activeId, messageId, plan).catch((err) => {
+          console.warn('[Plan] 保存计划状态失败', err);
+        });
+      }
     },
-    [agent],
+    [agent, activeId],
   );
 
   /** 只展示当前会话的消息：切走时别的会话的条目不会挂在新会话下 */

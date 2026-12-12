@@ -169,10 +169,27 @@ export class ConversationManager implements IConversationManager {
     }
   }
 
-  async updateMessagePlan(messageId: string, plan: AgentPlan): Promise<void> {
+  async updateMessagePlan(
+    conversationId: string,
+    messageId: string,
+    plan: AgentPlan,
+  ): Promise<void> {
     const existing = await this.db.getMessage(messageId);
-    if (!existing) throw new Error(`消息 ${messageId} 不存在`);
-    await this.db.putMessage({ ...existing, plan });
+    if (existing) {
+      await this.db.putMessage({ ...existing, plan });
+      return;
+    }
+    // 工具行尚未落库时先补写计划行；随后 persistStepMessages 会保留该状态
+    const conversation = await this.db.getConversation(conversationId);
+    if (!conversation) throw new Error(`会话 ${conversationId} 不存在`);
+    await this.db.putMessage({
+      id: messageId,
+      conversationId,
+      role: 'tool',
+      content: JSON.stringify({ success: true, data: { planId: plan.id } }),
+      plan,
+      timestamp: Date.now(),
+    });
   }
 
   async getRecentMessages(conversationId: string, count: number): Promise<StoredMessage[]> {

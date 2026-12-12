@@ -42,6 +42,17 @@ export class Guardrail implements IGuardrail {
       };
     }
 
+    // 计划只读执行是 run 级附加闸门：批准计划勾选只读后，变更类工具一律拒绝。
+    if (context.approvedPlan?.readOnly === true && tool.sideEffect !== 'none') {
+      return {
+        allowed: false,
+        riskLevel: normalizeRiskLevel(tool.riskLevel),
+        requiresPreflight: false,
+        reason: `计划以只读方式批准，不允许执行 ${toolName}`,
+        dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+      };
+    }
+
     // 站点策略是独立第四维：block 直接拒绝；ask 交由审批层询问，allow 只放行站点层。
     let siteVerdict = tool.siteScoped
       ? evaluateSitePolicy({
@@ -69,6 +80,21 @@ export class Guardrail implements IGuardrail {
       planCoversSite(context.approvedPlan, context.site)
     ) {
       siteVerdict = { ...siteVerdict, decision: 'allow', viaPlan: true };
+    }
+
+    // 运行前硬门槛：没有已批准计划时，首次 write/destructive 被拦截，要求先提交计划。
+    if (
+      !context.approvedPlan &&
+      (tool.sideEffect === 'write' || tool.sideEffect === 'destructive')
+    ) {
+      return {
+        allowed: false,
+        riskLevel: normalizeRiskLevel(tool.riskLevel),
+        requiresPreflight: false,
+        reason: `执行 ${toolName} 前需要先提交执行计划：请调用 task_propose_plan，等待用户批准后重试`,
+        dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+        requiresPlan: true,
+      };
     }
 
     if (tool.expertOnly && !context.expertModeEnabled) {

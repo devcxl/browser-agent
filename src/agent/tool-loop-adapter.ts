@@ -83,6 +83,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private suspiciousContentSeen = false;
   /** 本次运行的用户批准计划（run 级；不写回站点策略） */
   private approvedPlan: AgentPlan | null = null;
+  /** 缺少计划时变更动作被拦截的次数；达到上限后停止运行 */
+  private planGateFailures = 0;
   /** 本次运行的步数/耗时硬预算停止原因；每次 run 前重置 */
   private budgetStop: BudgetStop | null = null;
   /** 本次运行的总耗时截止时间 */
@@ -138,6 +140,9 @@ export class ToolLoopAdapter implements IAgentRuntime {
       onSuspiciousResult: () => {
         this.suspiciousContentSeen = true;
         this.guardrailContext = { ...this.guardrailContext, suspiciousContentSeen: true };
+      },
+      onPlanRequired: () => {
+        this.planGateFailures += 1;
       },
       onSensitiveResult: async (sensitivity, details) => {
         try {
@@ -312,6 +317,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.toolSelector.reset();
     this.suspiciousContentSeen = false;
     this.approvedPlan = null;
+    this.planGateFailures = 0;
     this.budgetStop = null;
     this.runDeadline =
       Date.now() + (this.agentConfig.maxRunDurationMs ?? DEFAULT_MAX_RUN_DURATION_MS);
@@ -486,6 +492,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
         agentConfig: this.agentConfig,
         circuitBreaker: this.circuitBreaker,
         getDeadline: () => this.runDeadline,
+        getPlanGateFailures: () => this.planGateFailures,
         setBudgetStop: (stop) => {
           this.budgetStop ??= stop;
         },

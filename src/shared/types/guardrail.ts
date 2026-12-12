@@ -45,6 +45,8 @@ export interface GuardrailCheck {
   requiresConfirmation?: boolean;
   /** 已批准计划之外的变更动作：暂停并要求修订计划 */
   planDrift?: { type: 'tool' | 'site'; value: string };
+  /** 缺少已批准计划：变更动作被硬门槛拦截 */
+  requiresPlan?: boolean;
   /** 原因描述（用于 UI 展示） */
   reason: string;
   /** 数据敏感级别 */

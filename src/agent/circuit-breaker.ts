@@ -32,7 +32,7 @@ export interface CircuitBreakTrip {
 
 /** 步数/耗时硬预算触发时的停止说明 */
 export interface BudgetStop {
-  reason: 'max-steps' | 'max-duration';
+  reason: 'max-steps' | 'max-duration' | 'plan-required';
   message: string;
 }
 

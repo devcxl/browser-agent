@@ -158,6 +158,17 @@ function createMockTool(
   };
 }
 
+const APPROVED_BOOKMARK_PLAN = {
+  id: 'plan-test',
+  goal: '测试',
+  sites: [],
+  allowedTools: ['bookmark_add'],
+  steps: [],
+  expectedChanges: [],
+  status: 'approved' as const,
+  createdAt: 1,
+};
+
 // ==================== Tests ====================
 
 /** 默认成功响应：空 stream + finalStep 单步 usage（上下文占用语义） */
@@ -627,6 +638,7 @@ describe('ToolLoopAdapter', () => {
       string,
       { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
     >;
+    suspiciousAdapter.setApprovedPlan(APPROVED_BOOKMARK_PLAN);
     const pageResult = await tools.page_read_content!.execute({}, {});
 
     // 低敏页面结果命中可疑规则后提升为 sensitive，并带 suspicious 规则
@@ -675,6 +687,7 @@ describe('ToolLoopAdapter', () => {
 
     const runWithSuspicious = async () => {
       await resetAdapter.run(basicInput);
+      resetAdapter.setApprovedPlan(APPROVED_BOOKMARK_PLAN);
       const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
         string,
         { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
@@ -694,6 +707,7 @@ describe('ToolLoopAdapter', () => {
 
     // 新 run 重置标记：同一条写入不再强制确认
     await resetAdapter.run(basicInput);
+    resetAdapter.setApprovedPlan(APPROVED_BOOKMARK_PLAN);
     const approval = capturedToolLoopAgentOptions?.['toolApproval'] as (opts: {
       toolCall: { toolName: string; input: Record<string, unknown> };
     }) => Promise<{ type: string }>;
@@ -750,6 +764,7 @@ describe('ToolLoopAdapter', () => {
       onApproval,
     );
     await nonPageAdapter.run(basicInput);
+    nonPageAdapter.setApprovedPlan(APPROVED_BOOKMARK_PLAN);
     const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
       string,
       { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
@@ -1518,8 +1533,8 @@ describe('ToolLoopAdapter', () => {
       ]),
     );
     expect(JSON.stringify(sentMessages)).not.toContain('old-0-');
-    // 上限 = 静态 system message（默认英文操作指南 + 不可信内容边界，约 1.9KB）+ 摘要 + 最近 4 轮原始上下文
-    expect(estimateTokens(JSON.stringify(sentMessages))).toBeLessThanOrEqual(2_200);
+    // 上限 = 静态 system message（默认英文操作指南 + 不可信内容/计划边界，约 2.2KB）+ 摘要 + 最近 4 轮原始上下文
+    expect(estimateTokens(JSON.stringify(sentMessages))).toBeLessThanOrEqual(2_500);
 
     await compactingAdapter.run({ ...basicInput, userMessage: '继续' });
     expect(mockGenerateText).toHaveBeenCalledTimes(1);

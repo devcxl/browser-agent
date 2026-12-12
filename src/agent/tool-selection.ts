@@ -132,7 +132,8 @@ export class ToolSelector {
     const ctx = this.deps.getGuardrailContext();
     const granted = new Set(ctx.grantedPermissions);
     return this.deps.registry.getAllTools().filter((t) => {
-      if (ctx.readOnlyMode && t.sideEffect !== 'none') return false;
+      const planReadOnly = ctx.approvedPlan?.readOnly === true;
+      if ((ctx.readOnlyMode || planReadOnly) && t.sideEffect !== 'none') return false;
       if ((t.expertOnly || t.category === 'expert') && !ctx.expertModeEnabled) return false;
       return getRequiredPermissions(t.category).every((permission) => granted.has(permission));
     });
