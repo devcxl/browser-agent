@@ -41,7 +41,7 @@ export function resolveSiteFromUrl(rawUrl: string | undefined): SiteContext | un
 /**
  * 解析 cookies 类动作的目标站点：`url` 优先，其次 `domain`。
  * 只接受参数里显式给出的目标，不回退到标签页，避免把「全浏览器 Cookie 读取」批准成某个站点；
- * 公共后缀（com / co.uk）与单标签主机一律视为不可注册域，返回 undefined 由调用方 fail closed。
+ * 公共后缀（com / co.uk）一律拒绝，localhost 与 IP 例外；返回 undefined 由调用方 fail closed。
  */
 export function resolveCookieSiteFromParams(
   params: Record<string, unknown> | undefined,

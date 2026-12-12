@@ -20,6 +20,17 @@ export function createCookiesGetTool(rpc: IJsonRpcClient): ToolDefinition {
       required: ['url', 'name'],
     },
     requireBackground: true,
+    preflight: async (params) => ({
+      affectedObjects: [
+        {
+          type: 'cookie',
+          id: typeof params.name === 'string' ? params.name : undefined,
+          url: typeof params.url === 'string' ? params.url : undefined,
+          reason: '读取该 URL 的 Cookie',
+        },
+      ],
+      warnings: ['Cookie 结果按 critical 处理，不会被发送给远程 Provider'],
+    }),
     execute: async (params) => {
       const data = await rpc.request('cookies.get', params);
       return { success: true, data };
@@ -51,6 +62,20 @@ export function createCookiesGetAllTool(rpc: IJsonRpcClient): ToolDefinition {
       },
     },
     requireBackground: true,
+    preflight: async (params) => ({
+      affectedObjects: [
+        {
+          type: 'cookie',
+          url: typeof params.url === 'string' ? params.url : undefined,
+          title: typeof params.domain === 'string' ? `domain: ${params.domain}` : undefined,
+          reason: '读取匹配范围的 Cookie',
+        },
+      ],
+      warnings: [
+        '必须指定 url 或 domain',
+        'Cookie 结果按 critical 处理，不会被发送给远程 Provider',
+      ],
+    }),
     execute: async (params) => {
       const data = await rpc.request('cookies.getAll', params);
       return { success: true, data };

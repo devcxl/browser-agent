@@ -78,16 +78,47 @@ describe('Cookies tools', () => {
       expect(tool.preflight).toBeDefined();
     });
 
+    it('cookies_get / cookies_getAll 的 preflight 展示目标站点', async () => {
+      const rpc = createMockRpc();
+      const tools = createCookiesTools(rpc);
+      const get = tools.find((t) => t.name === 'cookies_get')!;
+      const getAll = tools.find((t) => t.name === 'cookies_getAll')!;
+
+      const getResult = await get.preflight!({ url: 'https://example.com', name: 'sid' });
+      expect(getResult.affectedObjects[0]).toMatchObject({
+        type: 'cookie',
+        url: 'https://example.com',
+        id: 'sid',
+      });
+
+      const getAllResult = await getAll.preflight!({ domain: '.example.com' });
+      expect(getAllResult.affectedObjects[0]).toMatchObject({
+        type: 'cookie',
+        title: 'domain: .example.com',
+      });
+      expect(getAllResult.warnings.join(' ')).toContain('url 或 domain');
+    });
+
     it('cookies_get execute 调用 rpc.request("cookies.get")', async () => {
       const rpc = createMockRpc();
-      vi.mocked(rpc.request).mockResolvedValue({ name: 'session', value: 'abc123', domain: 'example.com' });
+      vi.mocked(rpc.request).mockResolvedValue({
+        name: 'session',
+        value: 'abc123',
+        domain: 'example.com',
+      });
 
       const tools = createCookiesTools(rpc);
       const tool = tools.find((t) => t.name === 'cookies_get')!;
       const result = await tool.execute({ url: 'https://example.com', name: 'session' });
 
-      expect(rpc.request).toHaveBeenCalledWith('cookies.get', { url: 'https://example.com', name: 'session' });
-      expect(result).toEqual({ success: true, data: { name: 'session', value: 'abc123', domain: 'example.com' } });
+      expect(rpc.request).toHaveBeenCalledWith('cookies.get', {
+        url: 'https://example.com',
+        name: 'session',
+      });
+      expect(result).toEqual({
+        success: true,
+        data: { name: 'session', value: 'abc123', domain: 'example.com' },
+      });
     });
 
     it('cookies_getAll execute 调用 rpc.request("cookies.getAll")', async () => {
@@ -107,25 +138,47 @@ describe('Cookies tools', () => {
 
     it('cookies_set execute 调用 rpc.request("cookies.set")', async () => {
       const rpc = createMockRpc();
-      vi.mocked(rpc.request).mockResolvedValue({ name: 'session', value: 'newvalue', domain: 'example.com' });
+      vi.mocked(rpc.request).mockResolvedValue({
+        name: 'session',
+        value: 'newvalue',
+        domain: 'example.com',
+      });
 
       const tools = createCookiesTools(rpc);
       const tool = tools.find((t) => t.name === 'cookies_set')!;
-      const result = await tool.execute({ url: 'https://example.com', name: 'session', value: 'newvalue' });
+      const result = await tool.execute({
+        url: 'https://example.com',
+        name: 'session',
+        value: 'newvalue',
+      });
 
-      expect(rpc.request).toHaveBeenCalledWith('cookies.set', { url: 'https://example.com', name: 'session', value: 'newvalue' });
-      expect(result).toEqual({ success: true, data: { name: 'session', value: 'newvalue', domain: 'example.com' } });
+      expect(rpc.request).toHaveBeenCalledWith('cookies.set', {
+        url: 'https://example.com',
+        name: 'session',
+        value: 'newvalue',
+      });
+      expect(result).toEqual({
+        success: true,
+        data: { name: 'session', value: 'newvalue', domain: 'example.com' },
+      });
     });
 
     it('cookies_remove execute 调用 rpc.request("cookies.remove")', async () => {
       const rpc = createMockRpc();
-      vi.mocked(rpc.request).mockResolvedValue({ url: 'https://example.com', name: 'session', storeId: '0' });
+      vi.mocked(rpc.request).mockResolvedValue({
+        url: 'https://example.com',
+        name: 'session',
+        storeId: '0',
+      });
 
       const tools = createCookiesTools(rpc);
       const tool = tools.find((t) => t.name === 'cookies_remove')!;
       const result = await tool.execute({ url: 'https://example.com', name: 'session' });
 
-      expect(rpc.request).toHaveBeenCalledWith('cookies.remove', { url: 'https://example.com', name: 'session' });
+      expect(rpc.request).toHaveBeenCalledWith('cookies.remove', {
+        url: 'https://example.com',
+        name: 'session',
+      });
       expect(result).toEqual({
         success: true,
         data: { url: 'https://example.com', name: 'session', storeId: '0' },

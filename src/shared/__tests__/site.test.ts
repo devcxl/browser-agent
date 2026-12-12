@@ -70,6 +70,16 @@ describe('resolveCookieSiteFromParams', () => {
     ).toBe('http://127.0.0.1:8080');
   });
 
+  it('非 http(s) URL 与 local/注册域混用一律拒绝', () => {
+    expect(resolveCookieSiteFromParams({ url: 'ftp://example.com' })).toBeUndefined();
+    expect(
+      resolveCookieSiteFromParams({ url: 'http://localhost:3000', domain: 'example.com' }),
+    ).toBeUndefined();
+    expect(
+      resolveCookieSiteFromParams({ url: 'https://example.com', domain: 'localhost' }),
+    ).toBeUndefined();
+  });
+
   it('domain 去掉前导点后按 eTLD+1 解析', () => {
     expect(resolveCookieSiteFromParams({ domain: '.example.co.uk' })?.key).toBe('example.co.uk');
     expect(resolveCookieSiteFromParams({ domain: 'example.com' })?.key).toBe('example.com');
