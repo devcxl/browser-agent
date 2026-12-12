@@ -87,6 +87,35 @@ describe('setSitePolicyDecision', () => {
     const next = setSitePolicyDecision(policy(), 'new.com', 'read', 'allow', 7);
     expect(next.sites['new.com']).toEqual({ read: 'allow', act: 'ask', updatedAt: 7 });
   });
+
+  it('拒绝无效键名，避免写入后被读取侧静默丢弃', () => {
+    expect(() => setSitePolicyDecision(policy(), '__proto__', 'read', 'allow')).toThrow(
+      '站点策略键无效',
+    );
+    expect(() => setSitePolicyDecision(policy(), '', 'read', 'allow')).toThrow('站点策略键无效');
+    expect(() => setSitePolicyDecision(policy(), 'x'.repeat(513), 'read', 'allow')).toThrow(
+      '站点策略键无效',
+    );
+  });
+
+  it('超过条目上限时淘汰最久未更新的其他站点，而不是丢弃新决定', () => {
+    const sites: SitePolicy['sites'] = {};
+    for (let i = 0; i < 500; i++) {
+      sites[`s${i}.com`] = { read: 'ask', act: 'ask', updatedAt: i };
+    }
+    const next = setSitePolicyDecision(policy(sites), 'new.com', 'read', 'allow', 1000);
+
+    expect(Object.keys(next.sites)).toHaveLength(500);
+    expect(next.sites['new.com']).toBeDefined();
+    // updatedAt 最小的 s0.com 被淘汰
+    expect(next.sites['s0.com']).toBeUndefined();
+    expect(next.sites['s1.com']).toBeDefined();
+  });
+
+  it('写入结果能通过读取归一化保持不变', () => {
+    const next = setSitePolicyDecision(policy(), 'example.com', 'act', 'block', 9);
+    expect(normalizeSitePolicy(next)).toEqual(next);
+  });
 });
 
 describe('evaluateSitePolicy', () => {

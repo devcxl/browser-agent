@@ -216,5 +216,55 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
         expect(hoisted.configSet).toHaveBeenCalledWith('sitePolicy', { version: 1, sites: {} }),
       );
     });
+
+    it('写入失败时回滚列表并给出错误', async () => {
+      hoisted.list.mockResolvedValue([]);
+      mockSitePolicy({ 'example.com': { read: 'allow', act: 'allow', updatedAt: 1 } });
+      hoisted.configSet.mockRejectedValueOnce(new Error('磁盘已满'));
+      render(<DataSettingsSection />);
+
+      await screen.findByTestId('site-policy-item-0');
+      await userEvent.click(screen.getByTestId('site-policy-remove-0'));
+
+      await waitFor(() =>
+        expect(screen.getByTestId('site-policy-error').textContent).toContain('磁盘已满'),
+      );
+      // 存储未变，列表必须回到真实状态而不是显示已删除
+      expect(screen.getByTestId('site-policy-item-0')).toBeDefined();
+      expect(screen.queryByTestId('site-policy-empty')).toBeNull();
+    });
+
+    it('删除前重新读取最新策略，避免覆盖其他入口刚写入的站点', async () => {
+      hoisted.list.mockResolvedValue([]);
+      let current: Record<string, unknown> = {
+        'a.example': { read: 'allow', act: 'allow', updatedAt: 1 },
+        'b.example': { read: 'ask', act: 'ask', updatedAt: 2 },
+      };
+      hoisted.configGet.mockImplementation(async (key: string) => {
+        if (key === 'webmcpSettings') return { enabled: false, allowedOrigins: [] };
+        if (key === 'sitePolicy') return { version: 1, sites: current };
+        return null;
+      });
+      render(<DataSettingsSection />);
+
+      await screen.findByTestId('site-policy-item-0');
+      // 确认弹窗在设置页打开期间又写入了 c.example
+      current = {
+        ...current,
+        'c.example': { read: 'allow', act: 'ask', updatedAt: 3 },
+      };
+
+      await userEvent.click(screen.getByTestId('site-policy-remove-0'));
+
+      await waitFor(() =>
+        expect(hoisted.configSet).toHaveBeenCalledWith('sitePolicy', {
+          version: 1,
+          sites: {
+            'b.example': { read: 'ask', act: 'ask', updatedAt: 2 },
+            'c.example': { read: 'allow', act: 'ask', updatedAt: 3 },
+          },
+        }),
+      );
+    });
   });
 });

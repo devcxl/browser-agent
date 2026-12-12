@@ -13,6 +13,8 @@ import {
 } from '@/shared/types/conversation';
 import type { ProviderConfig } from '@/shared/types/llm';
 import type { SitePolicy } from '@/shared/types/site-policy';
+import type { OnRequestApproval } from '../tool-loop-types';
+import type { ToolApprovalDecision } from '../tool-approval';
 import { estimateTokens } from '@/shared/token-estimate';
 
 // ==================== Mocks ====================
@@ -2902,9 +2904,9 @@ describe('toolApproval 站点策略', () => {
   };
 
   function createAdapter(
-    onApproval?: ReturnType<typeof vi.fn>,
-    sitePolicy?: unknown,
-    loadSitePolicy?: () => Promise<unknown>,
+    onApproval?: OnRequestApproval,
+    sitePolicy?: SitePolicy,
+    loadSitePolicy?: () => Promise<SitePolicy>,
   ) {
     return new ToolLoopAdapter(
       mockToolRegistry,
@@ -2913,23 +2915,23 @@ describe('toolApproval 站点策略', () => {
       providerConfig,
       'test-model',
       sitePolicy
-        ? ({
+        ? {
             maxToolRounds: 99,
             contextWindowTokens: 128000,
             tokenBudgetMargin: 4096,
             sitePolicy,
-          } as AgentConfig)
+          }
         : undefined,
-      onApproval as never,
+      onApproval,
       { enabled: false, apiKey: '' },
-      loadSitePolicy as never,
+      loadSitePolicy,
     );
   }
 
   function getToolApproval() {
     return capturedToolLoopAgentOptions?.['toolApproval'] as (opts: {
       toolCall: { toolName: string; input: Record<string, unknown> };
-    }) => Promise<{ type: string; reason?: string }>;
+    }) => Promise<ToolApprovalDecision>;
   }
 
   beforeEach(() => {
@@ -3013,6 +3015,55 @@ describe('toolApproval 站点策略', () => {
     expect(result).toEqual({ type: 'denied', reason: '站点 example.com 已被用户阻止' });
   });
 
+  it('仅本次拒绝给出明确原因，而不是复述「允许执行」', async () => {
+    mockSiteCheck('ask');
+    const onApproval = vi.fn().mockResolvedValue('deny');
+    const adapter = createAdapter(onApproval);
+    await adapter.run(basicInput);
+
+    const result = await getToolApproval()({
+      toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
+    });
+
+    expect(result).toEqual({
+      type: 'denied',
+      reason: '用户拒绝了站点 example.com 的本次操作',
+    });
+  });
+
+  it('模型给出 null 入参时不抛错，按无站点上下文 fail closed', async () => {
+    (mockGuardrail.check as ReturnType<typeof vi.fn>).mockImplementation(
+      async (_name: string, _params: unknown, ctx: { site?: { key: string } }) => ({
+        allowed: true,
+        riskLevel: 'low',
+        requiresPreflight: false,
+        reason: '允许执行',
+        dataSensitivity: 'low',
+        sitePolicy: {
+          key: ctx.site?.key ?? null,
+          axis: 'read',
+          decision: 'ask',
+          fromPolicy: false,
+        },
+      }),
+    );
+    const onApproval = vi.fn().mockResolvedValue('allow-once');
+    const adapter = createAdapter(onApproval);
+    await adapter.run(basicInput);
+
+    const result = await getToolApproval()({
+      toolCall: { toolName: 'page_read_content', input: null as never },
+    });
+
+    expect(result).toEqual({ type: 'approved' });
+    expect(onApproval).toHaveBeenCalledWith(
+      expect.objectContaining({
+        params: {},
+        site: expect.objectContaining({ key: null }),
+      }),
+    );
+  });
+
   it('敏感站点的站点信息传入审批请求（供弹窗隐藏始终允许）', async () => {
     (mockGuardrail.check as ReturnType<typeof vi.fn>).mockResolvedValue({
       allowed: true,
@@ -3077,7 +3128,7 @@ describe('toolApproval 站点策略', () => {
 
   it('运行起点的站点策略会注入 Guardrail 上下文', async () => {
     mockSiteCheck('allow');
-    const sitePolicy = {
+    const sitePolicy: SitePolicy = {
       version: 1,
       sites: { 'example.com': { read: 'allow', act: 'block', updatedAt: 1 } },
     };

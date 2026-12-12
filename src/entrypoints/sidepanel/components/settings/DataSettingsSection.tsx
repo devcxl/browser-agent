@@ -56,20 +56,40 @@ export function DataSettingsSection() {
     };
   }, []);
 
-  const saveSitePolicy = async (next: SitePolicy) => {
-    setSitePolicy(next);
+  const reloadSitePolicy = async (): Promise<SitePolicy> =>
+    normalizeSitePolicy(await ConfigStore.getInstance().get<SitePolicy>('sitePolicy'));
+
+  /**
+   * 单条变更前重新读取最新策略：设置页与确认弹窗共用同一 key，
+   * 基于挂载快照整体覆盖会丢失另一入口刚写入的站点。
+   */
+  const mutateSitePolicy = async (mutate: (policy: SitePolicy) => SitePolicy) => {
     setSitePolicyError(null);
     try {
+      const next = mutate(await reloadSitePolicy());
+      setSitePolicy(next);
       await ConfigStore.getInstance().set('sitePolicy', next);
     } catch (err) {
+      // 写入失败：回到存储中的真实状态，避免 UI 显示已生效。
+      try {
+        setSitePolicy(await reloadSitePolicy());
+      } catch {
+        // 读取也失败时保留乐观状态，至少错误提示可见。
+      }
       setSitePolicyError(err instanceof Error ? err.message : String(err));
     }
   };
 
   const removeSitePolicy = (key: string) => {
-    const sites = { ...sitePolicy.sites };
-    delete sites[key];
-    void saveSitePolicy({ version: 1, sites });
+    void mutateSitePolicy((policy) => {
+      const sites = { ...policy.sites };
+      delete sites[key];
+      return { version: 1, sites };
+    });
+  };
+
+  const clearSitePolicy = () => {
+    void mutateSitePolicy(() => ({ version: 1, sites: {} }));
   };
 
   const saveWebMcp = async (next: WebMcpSettings) => {
@@ -259,7 +279,7 @@ export function DataSettingsSection() {
           <button
             type="button"
             data-testid="site-policy-clear"
-            onClick={() => void saveSitePolicy({ version: 1, sites: {} })}
+            onClick={clearSitePolicy}
             disabled={Object.keys(sitePolicy.sites).length === 0}
             className="rounded-md border border-hairline px-2.5 py-1 text-[11px] text-mute hover:bg-surface-soft disabled:opacity-50"
           >

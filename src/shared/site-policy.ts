@@ -82,14 +82,27 @@ export function setSitePolicyDecision(
   decision: SitePolicyDecision,
   now = Date.now(),
 ): SitePolicy {
+  if (!isSafeKey(key)) {
+    throw new Error('站点策略键无效，无法保存');
+  }
   const existing = policy.sites[key];
   const next: SitePolicyEntry = {
     read: existing?.read ?? 'ask',
     act: existing?.act ?? 'ask',
     updatedAt: now,
   };
-  next[axis] = decision;
-  return { version: 1, sites: { ...policy.sites, [key]: next } };
+  next[axis] = normalizeDecision(decision);
+
+  const sites: Record<string, SitePolicyEntry> = { ...policy.sites, [key]: next };
+  // 达到上限时淘汰最久未更新的其他站点，而不是让读取归一化静默截断新决定。
+  while (Object.keys(sites).length > MAX_SITES) {
+    const oldest = Object.keys(sites)
+      .filter((candidate) => candidate !== key)
+      .sort((a, b) => sites[a]!.updatedAt - sites[b]!.updatedAt)[0];
+    if (!oldest) break;
+    delete sites[oldest];
+  }
+  return { version: 1, sites };
 }
 
 /**

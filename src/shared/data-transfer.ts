@@ -25,7 +25,7 @@ export interface FullSnapshot {
   exportedAt: number;
   /** IndexedDB conversations + messages（DB 行原样） */
   conversations: Array<DbConversation & { messages: DbMessage[] }>;
-  /** ConfigStore 键值（agentSettings / expertModeSettings / preferences / floatingButtonSettings / skills / skillSubscriptions；不含 providers、jevSettings） */
+  /** ConfigStore 键值（agentSettings / expertModeSettings / preferences / floatingButtonSettings / skills / skillSubscriptions；不含 providers、jevSettings、sitePolicy） */
   settings: Record<string, unknown>;
 }
 

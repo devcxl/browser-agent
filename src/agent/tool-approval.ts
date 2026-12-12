@@ -36,7 +36,11 @@ export function createToolApprovalHandler({
     toolCall: { toolName: string; input: unknown };
   }): Promise<ToolApprovalDecision> => {
     await refreshContext?.();
-    const params = toolCall.input as Record<string, unknown>;
+    // 模型入参不可信：非对象按空对象处理，避免 resolveSite/preflight 读取属性时抛错。
+    const params =
+      toolCall.input && typeof toolCall.input === 'object' && !Array.isArray(toolCall.input)
+        ? (toolCall.input as Record<string, unknown>)
+        : {};
     const baseContext = getGuardrailContext();
     const tool = registry.getTool(toolCall.toolName);
     const site = tool?.siteScoped ? resolveSite?.(tool, params) : undefined;
@@ -96,12 +100,17 @@ export function createToolApprovalHandler({
     if (decision === 'approve' || decision === 'allow-once' || decision === 'allow-always') {
       return { type: 'approved' };
     }
+    if (decision === 'block') {
+      return {
+        type: 'denied',
+        reason: siteVerdict?.key ? `站点 ${siteVerdict.key} 已被用户阻止` : '用户阻止了目标站点',
+      };
+    }
     return {
       type: 'denied',
-      reason:
-        decision === 'block' && siteVerdict?.key
-          ? `站点 ${siteVerdict.key} 已被用户阻止`
-          : check.reason,
+      reason: siteVerdict
+        ? `用户拒绝了站点 ${siteVerdict.key ?? '（未知站点）'} 的本次操作`
+        : check.reason,
     };
   };
 }

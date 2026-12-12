@@ -659,6 +659,9 @@
   "dialog_siteBlock": {
     "message": "阻止"
   },
+  "dialog_siteDenyOnce": {
+    "message": "仅本次拒绝"
+  },
   "error_renderError": {
     "message": "渲染出错"
   },

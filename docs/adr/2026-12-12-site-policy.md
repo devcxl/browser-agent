@@ -43,6 +43,7 @@ SitePolicy = { version: 1; sites: Record<string, SitePolicyEntry> }
 
 - `sitePolicy` **不随全量快照导出**，导入旧备份时忽略：避免浏览足迹随备份迁移。
 - 设置 → 数据 → 站点权限支持查看两轴状态、单条删除与清空；与 WebMCP 站点授权保持独立记录。
+- 当前设置页不提供「新增站点条目」：非 http(s) 站点按默认 `block` 后没有 UI 放行路径（本地 `file://` 页面工具默认不可用）。这是首版的有意限制；若后续需要放行，应新增条目编辑入口，而不是在确认弹窗里给 block 加 always-allow。
 - 撤销后下一次工具审批即重新按默认 `ask` 处理，不需要重启面板。
 
 ## 后果
