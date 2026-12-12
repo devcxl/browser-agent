@@ -641,6 +641,9 @@
   "dialog_sitePolicyScope": {
     "message": "Applies to {site} and its subdomains"
   },
+  "dialog_siteTargetScope": {
+    "message": "Scope: {site} and its subdomains (for this approval)"
+  },
   "dialog_sitePolicySensitive": {
     "message": "Sensitive site"
   },

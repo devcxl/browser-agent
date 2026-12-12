@@ -68,6 +68,9 @@ describe('resolveCookieSiteFromParams', () => {
     expect(
       resolveCookieSiteFromParams({ url: 'http://127.0.0.1:8080', domain: '127.0.0.1' })?.key,
     ).toBe('http://127.0.0.1:8080');
+    expect(resolveCookieSiteFromParams({ url: 'http://[::1]:8080' })?.key).toBe(
+      'http://[::1]:8080',
+    );
   });
 
   it('非 http(s) URL 与 local/注册域混用一律拒绝', () => {

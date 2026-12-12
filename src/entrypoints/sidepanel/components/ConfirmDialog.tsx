@@ -114,7 +114,7 @@ export function ConfirmDialog({ request, onConfirm, onCancel, onSiteDecision }: 
                     {request.siteKey}
                   </code>
                   <p className="text-xs text-mute">
-                    {t('dialog.sitePolicyScope', { site: request.siteKey })}
+                    {t('dialog.siteTargetScope', { site: request.siteKey })}
                   </p>
                 </div>
               )}

@@ -121,6 +121,7 @@ export const privacyCleanup: SkillDef = {
 ### 步骤 2：清理 Cookie
 \`cookies_getAll\` 必须指定 url 或 domain，不支持无目标的全量读取。
 请用户给出要清理的站点域名，逐个用 \`cookies_getAll\`（带 domain）读取，白名单外用 \`cookies_remove\` 删除。
+该步骤依赖 Expert Mode；未开启时先提示用户开启，或改为手动在浏览器设置中清理。
 
 ### 步骤 3：清理历史记录
 用 \`history_search\` 搜索，白名单外的用 \`history_remove\` 删除（高风险，需确认）。

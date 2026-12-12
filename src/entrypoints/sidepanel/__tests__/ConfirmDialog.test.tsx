@@ -211,7 +211,7 @@ describe('ConfirmDialog', () => {
       );
 
       expect(screen.getByTestId('confirm-site-target-key').textContent).toBe('example.com');
-      expect(screen.getByTestId('confirm-site-target').textContent).toContain('及其子域');
+      expect(screen.getByTestId('confirm-site-target').textContent).toContain('本次审批有效');
       expect(screen.getByTestId('confirm-button')).toBeDefined();
       expect(screen.queryByTestId('site-allow-once')).toBeNull();
     });

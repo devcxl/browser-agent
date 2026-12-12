@@ -641,6 +641,9 @@
   "dialog_sitePolicyScope": {
     "message": "将对 {site} 及其子域生效"
   },
+  "dialog_siteTargetScope": {
+    "message": "作用范围：{site} 及其子域（本次审批有效）"
+  },
   "dialog_sitePolicySensitive": {
     "message": "敏感站点"
   },

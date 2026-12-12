@@ -277,7 +277,9 @@ export class RpcPolicy {
     }
 
     const targetSiteKey =
-      policy.siteTarget !== undefined ? await this.resolveTargetSiteKey(params) : undefined;
+      policy.siteTarget !== undefined
+        ? await this.resolveTargetSiteKey(policy.siteTarget, params)
+        : undefined;
     if (policy.siteTarget !== undefined && !targetSiteKey) {
       return { allowed: false, reason: `${method} 无法解析目标站点，审批票据无法校验` };
     }
@@ -303,11 +305,17 @@ export class RpcPolicy {
 
   /** 解析本次 RPC 的实际目标站点；失败返回 undefined，由调用方 fail closed。 */
   private async resolveTargetSiteKey(
+    target: RpcSiteTarget,
     params?: Record<string, unknown>,
   ): Promise<string | undefined> {
-    // cookies 只接受参数里的 url/domain；无目标时 fail closed，绝不回退到活动标签页，
-    // 否则一张绑定站点 A 的票据会放行全浏览器 Cookie 读取。
-    return resolveCookieSiteFromParams(params)?.key;
+    switch (target) {
+      case 'cookie':
+        // 只接受参数里的 url/domain；无目标时 fail closed，绝不回退到活动标签页，
+        // 否则一张绑定站点 A 的票据会放行全浏览器 Cookie 读取。
+        return resolveCookieSiteFromParams(params)?.key;
+      default:
+        return undefined;
+    }
   }
 
   private async targetsExist(

@@ -1,6 +1,6 @@
 import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
 import type { IToolRegistry, ToolDefinition } from '@/registry/types';
-import type { SiteContext } from '@/shared/site';
+import { resolveCookieSiteFromParams, type SiteContext } from '@/shared/site';
 import { normalizeRiskLevel, requiresUserConfirmation } from '@/shared/policy';
 import type { OnRequestApproval, ToolApprovalRequest } from './tool-loop-types';
 
@@ -43,7 +43,10 @@ export function createToolApprovalHandler({
         : {};
     const baseContext = getGuardrailContext();
     const tool = registry.getTool(toolCall.toolName);
-    const site = tool?.siteScoped ? resolveSite?.(tool, params) : undefined;
+    const site = tool?.siteScoped
+      ? (resolveSite?.(tool, params) ??
+        (tool.category === 'cookies' ? resolveCookieSiteFromParams(params) : undefined))
+      : undefined;
     // cookies 的批准范围必须等于实际读取范围：没有 url/domain 时不能回退到标签页。
     if (tool?.category === 'cookies' && tool.siteScoped && !site) {
       return {
