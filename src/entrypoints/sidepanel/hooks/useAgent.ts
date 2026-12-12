@@ -12,6 +12,7 @@ import type {
   JevSettings,
   ProviderConfig,
   ProviderModelConfig,
+  UserPreferences,
   WidgetStatusReason,
 } from '@/shared/types';
 import type { DataGrantRequest, ToolCallRecord } from '@/shared/types/agent';
@@ -259,12 +260,15 @@ export function useAgent() {
         const savedJevSettings = await ConfigStore.getInstance().get<JevSettings>('jevSettings');
         const savedExpertModeSettings =
           await ConfigStore.getInstance().get<ExpertModeSettings>('expertModeSettings');
+        const savedPreferences =
+          await ConfigStore.getInstance().get<UserPreferences>('preferences');
         const agentConfig: AgentConfig = {
           maxToolRounds: savedAgentSettings?.maxToolRounds ?? 99,
           contextWindowTokens: modelConfig?.limit?.context ?? 128000,
           tokenBudgetMargin: 4096,
           reasoningEffort,
           systemPrompt: savedAgentSettings?.systemPrompt,
+          readOnlyMode: savedPreferences?.readOnlyMode === true,
         };
         const generateTitle = () => {
           console.debug('[Title] fire-and-forget 启动', { conversationId, model });

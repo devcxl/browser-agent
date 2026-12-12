@@ -95,6 +95,8 @@ export interface UserPreferences {
   sidebarExpanded: boolean;
   /** 推理内容自动展开（流式输出时），默认 false */
   reasoningAutoExpand: boolean;
+  /** 只读模式：只暴露 sideEffect=none 的工具，默认 false */
+  readOnlyMode: boolean;
 }
 
 // ==================== IndexedDB Schema ====================

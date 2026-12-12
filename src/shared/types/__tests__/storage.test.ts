@@ -21,7 +21,7 @@ describe('Storage types', () => {
           systemPrompt: '',
         },
         expertModeSettings: { enabled: false, switches: {} },
-        preferences: { theme: 'system', sidebarExpanded: true, reasoningAutoExpand: false },
+        preferences: { theme: 'system', sidebarExpanded: true, reasoningAutoExpand: false, readOnlyMode: false },
         skills: [],
         skillSubscriptions: [],
         jevSettings: { enabled: false, apiKey: '' },
@@ -57,6 +57,7 @@ describe('Storage types', () => {
         theme: 'dark',
         sidebarExpanded: false,
         reasoningAutoExpand: false,
+        readOnlyMode: false,
       };
       expect(p.theme).toBe('dark');
     });
@@ -111,7 +112,7 @@ describe('Storage types', () => {
             systemPrompt: '',
           },
           expertModeSettings: { enabled: false, switches: {} },
-          preferences: { theme: 'system', sidebarExpanded: true, reasoningAutoExpand: false },
+          preferences: { theme: 'system', sidebarExpanded: true, reasoningAutoExpand: false, readOnlyMode: false },
           skills: [],
           skillSubscriptions: [],
           jevSettings: { enabled: false, apiKey: '' },

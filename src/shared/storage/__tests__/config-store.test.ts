@@ -246,10 +246,10 @@ describe('ConfigStore', () => {
   it('should call chrome.storage.local.set with partial', async () => {
     const store = ConfigStore.getInstance();
     await store.patch({
-      preferences: { theme: 'dark', sidebarExpanded: false, reasoningAutoExpand: false },
+      preferences: { theme: 'dark', sidebarExpanded: false, reasoningAutoExpand: false, readOnlyMode: false },
     });
     expect(browserMock.mock.set).toHaveBeenCalledWith({
-      preferences: { theme: 'dark', sidebarExpanded: false, reasoningAutoExpand: false },
+      preferences: { theme: 'dark', sidebarExpanded: false, reasoningAutoExpand: false, readOnlyMode: false },
     });
   });
 
@@ -437,6 +437,7 @@ describe('ConfigStore', () => {
       theme: 'light',
       sidebarExpanded: true,
       reasoningAutoExpand: false,
+      readOnlyMode: false,
       accentColor: '#2563EB',
     });
     expect(browserMock.mock.set).toHaveBeenCalledWith({
@@ -450,6 +451,7 @@ describe('ConfigStore', () => {
       theme: 'light',
       sidebarExpanded: true,
       reasoningAutoExpand: false,
+      readOnlyMode: false,
       accentColor: '#12345',
     });
     expect(browserMock.mock.set).toHaveBeenCalledWith({
@@ -464,6 +466,7 @@ describe('ConfigStore', () => {
         theme: 'dark',
         sidebarExpanded: false,
         reasoningAutoExpand: false,
+        readOnlyMode: false,
         accentColor: 'nope',
       },
     });

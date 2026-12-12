@@ -17,6 +17,8 @@ export interface GuardrailContext {
   grantedPermissions: string[];
   /** 当前会话对各 Provider 的敏感数据外发授权 */
   sensitiveDataGrants: SensitiveDataGrants;
+  /** 只读模式：只允许 sideEffect=none 的工具；缺省按 false */
+  readOnlyMode?: boolean;
 }
 
 // ==================== Guardrail Check Result ====================

@@ -89,7 +89,7 @@ describe('FloatingWidget 主色主题', () => {
 
     storageChangeHandler()({
       preferences: {
-        newValue: { theme: 'system', sidebarExpanded: true, reasoningAutoExpand: false, accentColor: '#059669' },
+        newValue: { theme: 'system', sidebarExpanded: true, reasoningAutoExpand: false, readOnlyMode: false, accentColor: '#059669' },
       },
     });
 

@@ -8,6 +8,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { VoiceModePanel } from './components/VoiceModePanel';
 import { uid } from './utils';
 import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
+import { useReadOnlyMode } from './hooks/useReadOnlyMode';
 import { ConfigStore } from '@/shared/storage';
 import { ProviderCatalog } from '@/provider/provider-catalog';
 import { normalizeProviderConfig } from '@/provider/provider-config';
@@ -113,6 +114,7 @@ function ChatLayout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showVoiceMode, setShowVoiceMode] = useState(false);
+  const [readOnlyMode, setReadOnlyMode] = useReadOnlyMode();
   const [providersLoaded, setProvidersLoaded] = useState(false);
   const [autoWizardAttempted, setAutoWizardAttempted] = useState(false);
   const [onboardingRequest, setOnboardingRequest] = useState<OnboardingRequest | null>(null);
@@ -473,6 +475,10 @@ function ChatLayout() {
     tokenUsage,
     contextWindowTokens: agentSettings.contextWindowTokens,
     asrSettings,
+    readOnlyMode,
+    onToggleReadOnlyMode: () => {
+      void setReadOnlyMode(!readOnlyMode);
+    },
   };
 
   return (
@@ -549,6 +555,10 @@ function ChatLayout() {
           onSaveExpertMode={handleSaveExpertMode}
           onTestConnection={handleTestConnection}
           onClose={() => setShowSettings(false)}
+          readOnlyMode={readOnlyMode}
+          onSaveReadOnlyMode={(next) => {
+            void setReadOnlyMode(next);
+          }}
         />
 
         <ConfirmDialog

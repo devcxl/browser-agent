@@ -100,6 +100,50 @@ describe('MessageInput', () => {
     mockUseVoiceInput.mockReturnValue(defaultMock());
   });
 
+  function renderInput(overrides: Partial<React.ComponentProps<typeof MessageInput>> = {}) {
+    return wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+        {...overrides}
+      />,
+    );
+  }
+
+  it('只读徽标显示当前状态并可切换', async () => {
+    const onToggleReadOnlyMode = vi.fn();
+    renderInput({ readOnlyMode: true, onToggleReadOnlyMode });
+
+    const toggle = screen.getByTestId('read-only-toggle');
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('只读中')).toBeDefined();
+
+    await userEvent.click(toggle);
+    expect(onToggleReadOnlyMode).toHaveBeenCalledTimes(1);
+  });
+
+  it('运行中切换只读显示「下次运行生效」', () => {
+    const utils = renderInput({ isRunning: true, readOnlyMode: false });
+    expect(screen.queryByTestId('read-only-next-run')).toBeNull();
+
+    utils.rerender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning
+        providers={EMPTY_PROVIDERS}
+        readOnlyMode
+      />,
+    );
+
+    expect(screen.getByTestId('read-only-next-run')).toBeDefined();
+    expect(screen.getByText('下次运行生效')).toBeDefined();
+  });
+
   // ── 现有测试（适配 providers prop） ──
 
   it('sends text on button click', async () => {
