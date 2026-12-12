@@ -1,5 +1,6 @@
 import type { ProviderConfig, ProviderModelConfig, ReasoningEffort } from './llm';
 import type { BrowserEnv, LowSensitivityContext } from './browser';
+import type { AgentPlan } from './plan';
 import type { RiskLevel, SensitivityLevel, ToolResult } from './tool';
 import type { SitePolicy } from './site-policy';
 import type { Skill } from './skill';
@@ -109,4 +110,6 @@ export interface ToolCallRecord {
 export interface IAgentRuntime {
   run(input: AgentRunInput): Promise<AgentRunOutput>;
   abort(): void;
+  /** 设置/清空本次运行已批准的计划（计划批准后仍不扩大工具集） */
+  setApprovedPlan?(plan: AgentPlan | null): void;
 }

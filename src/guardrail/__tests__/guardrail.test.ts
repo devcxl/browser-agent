@@ -519,6 +519,133 @@ describe('Guardrail', () => {
     });
   });
 
+  describe('check() 计划批准', () => {
+    const site = {
+      key: 'example.com',
+      host: 'www.example.com',
+      origin: 'https://www.example.com',
+      scheme: 'https',
+    };
+    const plan = {
+      id: 'plan-1',
+      goal: '整理',
+      sites: ['example.com'],
+      allowedTools: ['test_tool'],
+      steps: [],
+      expectedChanges: [],
+      status: 'approved' as const,
+      createdAt: 1,
+    };
+
+    it('计划覆盖的 medium + 可疑内容不再强制确认', async () => {
+      const tool = makeTool({ riskLevel: 'medium', sideEffect: 'write', siteScoped: true });
+      const result = await new Guardrail(createMockRegistry(() => tool)).check(
+        'test_tool',
+        {},
+        makeContext({ site, suspiciousContentSeen: true, approvedPlan: plan }),
+      );
+
+      expect(result.allowed).toBe(true);
+      expect(result.requiresConfirmation).toBeUndefined();
+    });
+
+    it('计划覆盖的站点 ask 转为 run 级 allow', async () => {
+      const tool = makeTool({ siteScoped: true, sideEffect: 'write' });
+      const result = await new Guardrail(createMockRegistry(() => tool)).check(
+        'test_tool',
+        {},
+        makeContext({ site, approvedPlan: plan }),
+      );
+
+      expect(result.allowed).toBe(true);
+      expect(result.sitePolicy).toMatchObject({ decision: 'allow', viaPlan: true });
+    });
+
+    it('敏感站点与用户 block 不被计划覆盖', async () => {
+      const sensitiveSite = {
+        key: 'google.com',
+        host: 'mail.google.com',
+        origin: 'https://mail.google.com',
+        scheme: 'https',
+      };
+      const tool = makeTool({ siteScoped: true, sideEffect: 'write' });
+      const sensitivePlan = { ...plan, sites: ['google.com'] };
+
+      const sensitive = await new Guardrail(createMockRegistry(() => tool)).check(
+        'test_tool',
+        {},
+        makeContext({ site: sensitiveSite, approvedPlan: sensitivePlan }),
+      );
+      expect(sensitive.sitePolicy).toMatchObject({ decision: 'ask', sensitive: true });
+
+      const blockedPlan = { ...plan, sites: ['example.com'] };
+      const blocked = await new Guardrail(createMockRegistry(() => tool)).check(
+        'test_tool',
+        {},
+        makeContext({
+          site,
+          approvedPlan: blockedPlan,
+          sitePolicy: {
+            version: 1,
+            sites: { 'example.com': { read: 'block', act: 'block', updatedAt: 1 } },
+          },
+        }),
+      );
+      expect(blocked.allowed).toBe(false);
+      expect(blocked.reason).toContain('站点策略阻止');
+    });
+
+    it('计划外工具/站点漂移直接拒绝', async () => {
+      const tool = makeTool({ name: 'other_tool', sideEffect: 'write', siteScoped: false });
+      const toolDrift = await new Guardrail(createMockRegistry(() => tool)).check(
+        'other_tool',
+        {},
+        makeContext({ approvedPlan: plan }),
+      );
+      expect(toolDrift.allowed).toBe(false);
+      expect(toolDrift.planDrift).toEqual({ type: 'tool', value: 'other_tool' });
+
+      const siteTool = makeTool({ sideEffect: 'write', siteScoped: true });
+      const siteDrift = await new Guardrail(createMockRegistry(() => siteTool)).check(
+        'test_tool',
+        {},
+        makeContext({
+          site: { ...site, key: 'other.com', host: 'other.com' },
+          approvedPlan: plan,
+        }),
+      );
+      expect(siteDrift.allowed).toBe(false);
+      expect(siteDrift.planDrift).toEqual({ type: 'site', value: 'other.com' });
+    });
+
+    it('high 计划内动作仍要求逐次确认', async () => {
+      const tool = makeTool({ riskLevel: 'high', sideEffect: 'write', siteScoped: true });
+      const result = await new Guardrail(createMockRegistry(() => tool)).check(
+        'test_tool',
+        {},
+        makeContext({ site, approvedPlan: plan, suspiciousContentSeen: true }),
+      );
+
+      expect(result.allowed).toBe(true);
+      expect(result.requiresPreflight).toBe(true);
+      expect(result.requiresConfirmation).toBe(true);
+    });
+
+    it('只读/导航动作不触发计划漂移', async () => {
+      const readTool = makeTool({ sideEffect: 'none', siteScoped: true });
+      const navTool = makeTool({ sideEffect: 'navigation', siteScoped: false });
+      for (const tool of [readTool, navTool]) {
+        const result = await new Guardrail(createMockRegistry(() => tool)).check(
+          'not_in_plan',
+          {},
+          makeContext({ site, approvedPlan: plan }),
+        );
+        expect(result.allowed).toBe(true);
+        expect(result.planDrift).toBeUndefined();
+      }
+    });
+  });
+
   describe('filterResultForRemote()', () => {
     const defaultResult: ToolResult = { success: true, data: { url: 'https://example.com' } };
 

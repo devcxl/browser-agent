@@ -2,6 +2,7 @@ import type { SensitiveDataGrants } from '../policy';
 import type { RiskLevel, SensitivityLevel } from './tool';
 import type { ToolResult } from './tool';
 import type { SiteContext } from '../site';
+import type { AgentPlan } from './plan';
 import type { SitePolicy, SitePolicyVerdict } from './site-policy';
 
 // ==================== Guardrail Context ====================
@@ -27,6 +28,8 @@ export interface GuardrailContext {
   sitePolicy?: SitePolicy;
   /** 本次运行是否已出现可疑页面内容；出现后 write/destructive 强制确认 */
   suspiciousContentSeen?: boolean;
+  /** 本次运行已批准的计划；用于 medium 免确认与 run 级站点授权 */
+  approvedPlan?: AgentPlan | null;
 }
 
 // ==================== Guardrail Check Result ====================
@@ -40,6 +43,8 @@ export interface GuardrailCheck {
   requiresPreflight: boolean;
   /** 页面可疑内容导致必须用户确认；即使风险等级本不需要 */
   requiresConfirmation?: boolean;
+  /** 已批准计划之外的变更动作：暂停并要求修订计划 */
+  planDrift?: { type: 'tool' | 'site'; value: string };
   /** 原因描述（用于 UI 展示） */
   reason: string;
   /** 数据敏感级别 */

@@ -1,7 +1,7 @@
 import type { AgentPlan, RiskLevel, ToolResult } from '@/shared/types';
 import type { UIMessage as AiUIMessage } from 'ai';
 
-export type AgentStatus = 'idle' | 'running' | 'streaming' | 'waitingConfirmation';
+export type AgentStatus = 'idle' | 'running' | 'streaming' | 'waitingConfirmation' | 'planReview';
 
 export interface ToolCallDisplay {
   id: string;

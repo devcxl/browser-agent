@@ -18,6 +18,7 @@ import {
 import type { ProviderConfig, ProviderModelConfig } from '@/shared/types/llm';
 import type { SensitivityLevel, ToolResultSource } from '@/shared/types/tool';
 import type { SitePolicy } from '@/shared/types/site-policy';
+import type { AgentPlan } from '@/shared/types/plan';
 import { buildToolEgressPreview, evaluateDataEgress, normalizeSensitivity } from '@/shared/policy';
 import type { JevSettings } from '@/shared/types/storage';
 import { ToolLoopAgent, generateText } from 'ai';
@@ -80,6 +81,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private circuitBreaker = new CircuitBreaker();
   /** 本次运行是否已出现可疑页面内容；出现后 write/destructive 强制确认 */
   private suspiciousContentSeen = false;
+  /** 本次运行的用户批准计划（run 级；不写回站点策略） */
+  private approvedPlan: AgentPlan | null = null;
   /** 本次运行的步数/耗时硬预算停止原因；每次 run 前重置 */
   private budgetStop: BudgetStop | null = null;
   /** 本次运行的总耗时截止时间 */
@@ -106,6 +109,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     sensitiveDataGrants: {},
     readOnlyMode: false,
     suspiciousContentSeen: false,
+    approvedPlan: null,
   };
 
   constructor(
@@ -290,6 +294,12 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this._agent = null;
   }
 
+  /** 计划批准/修订后更新 run 级上下文；不影响工具集与站点持久策略。 */
+  setApprovedPlan(plan: AgentPlan | null): void {
+    this.approvedPlan = plan;
+    this.guardrailContext = { ...this.guardrailContext, approvedPlan: plan };
+  }
+
   async run(input: AgentRunInput): Promise<AgentRunOutput & AgentRunInterruption> {
     console.debug('[ToolLoopAdapter] run() 开始', { conversationId: input.conversationId });
     this.abortController = new AbortController();
@@ -301,6 +311,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.duplicateGuard.reset();
     this.toolSelector.reset();
     this.suspiciousContentSeen = false;
+    this.approvedPlan = null;
     this.budgetStop = null;
     this.runDeadline =
       Date.now() + (this.agentConfig.maxRunDurationMs ?? DEFAULT_MAX_RUN_DURATION_MS);
@@ -460,6 +471,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       readOnlyMode: this.agentConfig.readOnlyMode === true,
       sitePolicy: this.agentConfig.sitePolicy,
       suspiciousContentSeen: this.suspiciousContentSeen,
+      approvedPlan: this.approvedPlan,
     };
     const toolCalls: ToolCallRecord[] = [];
     this.abortController = new AbortController();

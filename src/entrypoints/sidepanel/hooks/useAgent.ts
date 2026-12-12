@@ -463,8 +463,17 @@ export function useAgent() {
               cbRef.current.onMessage?.({ ...assistantMsg }, conversationId);
             },
             onToolCall: (record: ToolCallRecord) => {
-              // 工具即将执行：进入 running（外部映射为 working），直到下一段文本恢复输出
-              setStatus('running');
+              // 计划提交后进入 planReview：等待用户批准/拒绝，不继续向模型请求下一步
+              const submittedPlan =
+                record.toolName === TASK_PROPOSE_PLAN_TOOL_NAME
+                  ? ((record.result?.data as { plan?: AgentPlan } | undefined)?.plan ?? undefined)
+                  : undefined;
+              if (submittedPlan?.status === 'proposed') {
+                setStatus('planReview');
+              } else {
+                // 工具即将执行：进入 running（外部映射为 working），直到下一段文本恢复输出
+                setStatus('running');
+              }
               // 当前 assistant 消息如有内容则先终结，保证思考/文本/工具按时间顺序分格
               if (assistantMsg.content || assistantMsg.reasoningContent) {
                 cbRef.current.onMessage?.(
@@ -566,6 +575,12 @@ export function useAgent() {
     dataGrantResolveRef.current = null;
   }, []);
 
+  /** 计划批准/修订后同步给当前运行；批准后恢复 running，等待模型继续。 */
+  const setApprovedPlan = useCallback((plan: AgentPlan | null) => {
+    loopRef.current?.setApprovedPlan?.(plan);
+    if (plan) setStatus('running');
+  }, []);
+
   return {
     status,
     error,
@@ -575,6 +590,7 @@ export function useAgent() {
     setCallbacks,
     resolveConfirm,
     resolveDataGrant,
+    setApprovedPlan,
     runningConversationId,
   };
 }
