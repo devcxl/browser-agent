@@ -260,6 +260,167 @@ describe('Guardrail', () => {
     });
   });
 
+  describe('check() 站点策略', () => {
+    const site = {
+      key: 'example.com',
+      host: 'www.example.com',
+      origin: 'https://www.example.com',
+      scheme: 'https',
+    };
+
+    it('siteScoped 但没有站点上下文时 fail closed 为 ask（无 always-allow 键）', async () => {
+      const tool = makeTool({ siteScoped: true });
+      const guardrail = new Guardrail(createMockRegistry(() => tool));
+
+      const result = await guardrail.check('test_tool', {}, makeContext());
+
+      expect(result.allowed).toBe(true);
+      expect(result.sitePolicy).toMatchObject({
+        key: null,
+        axis: 'read',
+        decision: 'ask',
+        fromPolicy: false,
+      });
+    });
+
+    it('未知 http(s) 站点 ask，sideEffect=none 使用 read 轴', async () => {
+      const tool = makeTool({ siteScoped: true, sideEffect: 'none' });
+      const guardrail = new Guardrail(createMockRegistry(() => tool));
+
+      const result = await guardrail.check('test_tool', {}, makeContext({ site }));
+
+      expect(result.allowed).toBe(true);
+      expect(result.sitePolicy).toMatchObject({
+        key: 'example.com',
+        axis: 'read',
+        decision: 'ask',
+      });
+    });
+
+    it('用户允许读取时不阻止只读工具，但写工具仍按 act 轴询问', async () => {
+      const sitePolicy = {
+        version: 1 as const,
+        sites: { 'example.com': { read: 'allow' as const, act: 'ask' as const, updatedAt: 1 } },
+      };
+      const readTool = makeTool({ siteScoped: true, sideEffect: 'none' });
+      const readResult = await new Guardrail(createMockRegistry(() => readTool)).check(
+        'test_tool',
+        {},
+        makeContext({ site, sitePolicy }),
+      );
+      expect(readResult.allowed).toBe(true);
+      expect(readResult.sitePolicy).toMatchObject({ decision: 'allow', fromPolicy: true });
+
+      const writeTool = makeTool({ siteScoped: true, sideEffect: 'write' });
+      const writeResult = await new Guardrail(createMockRegistry(() => writeTool)).check(
+        'test_tool',
+        {},
+        makeContext({ site, sitePolicy }),
+      );
+      expect(writeResult.allowed).toBe(true);
+      expect(writeResult.sitePolicy).toMatchObject({ axis: 'act', decision: 'ask' });
+    });
+
+    it('站点 block 直接拒绝，即使风险等级只是 low', async () => {
+      const tool = makeTool({ siteScoped: true, riskLevel: 'low' });
+      const guardrail = new Guardrail(createMockRegistry(() => tool));
+
+      const result = await guardrail.check(
+        'test_tool',
+        {},
+        makeContext({
+          site,
+          sitePolicy: {
+            version: 1,
+            sites: { 'example.com': { read: 'block', act: 'block', updatedAt: 1 } },
+          },
+        }),
+      );
+
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toContain('example.com');
+      expect(result.sitePolicy).toMatchObject({ decision: 'block', fromPolicy: true });
+    });
+
+    it('非 http(s) 站点未保存策略时默认 block', async () => {
+      const tool = makeTool({ siteScoped: true });
+      const guardrail = new Guardrail(createMockRegistry(() => tool));
+
+      const result = await guardrail.check(
+        'test_tool',
+        {},
+        makeContext({
+          site: { key: 'file:///tmp/a.html', host: '', origin: 'file://', scheme: 'file' },
+        }),
+      );
+
+      expect(result.allowed).toBe(false);
+      expect(result.sitePolicy?.decision).toBe('block');
+    });
+
+    it('非 siteScoped 工具跳过站点策略', async () => {
+      const tool = makeTool({ siteScoped: false });
+      const guardrail = new Guardrail(createMockRegistry(() => tool));
+
+      const result = await guardrail.check(
+        'test_tool',
+        {},
+        makeContext({
+          site,
+          sitePolicy: {
+            version: 1,
+            sites: { 'example.com': { read: 'block', act: 'block', updatedAt: 1 } },
+          },
+        }),
+      );
+
+      expect(result.allowed).toBe(true);
+      expect(result.sitePolicy).toBeUndefined();
+    });
+
+    it('只读模式优先于站点 allow', async () => {
+      const tool = makeTool({ siteScoped: true, sideEffect: 'write' });
+      const guardrail = new Guardrail(createMockRegistry(() => tool));
+
+      const result = await guardrail.check(
+        'test_tool',
+        {},
+        makeContext({
+          readOnlyMode: true,
+          site,
+          sitePolicy: {
+            version: 1,
+            sites: { 'example.com': { read: 'allow', act: 'allow', updatedAt: 1 } },
+          },
+        }),
+      );
+
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toContain('只读模式');
+    });
+
+    it('站点 allow 不替代 critical 操作的 Expert Mode 门槛', async () => {
+      const tool = makeTool({ siteScoped: true, riskLevel: 'critical', sideEffect: 'write' });
+      const guardrail = new Guardrail(createMockRegistry(() => tool));
+
+      const result = await guardrail.check(
+        'test_tool',
+        {},
+        makeContext({
+          site,
+          sitePolicy: {
+            version: 1,
+            sites: { 'example.com': { read: 'allow', act: 'allow', updatedAt: 1 } },
+          },
+        }),
+      );
+
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toContain('Expert Mode');
+      expect(result.sitePolicy).toMatchObject({ decision: 'allow' });
+    });
+  });
+
   describe('filterResultForRemote()', () => {
     const defaultResult: ToolResult = { success: true, data: { url: 'https://example.com' } };
 

@@ -1,7 +1,9 @@
 import type { ToolDefinition, ToolResult } from '../registry/types';
 import type { GuardrailCheck, GuardrailContext, IGuardrail } from '../shared/types/guardrail';
+import type { SitePolicyVerdict } from '../shared/types/site-policy';
 import type { IToolRegistry } from '../registry/types';
 import { getRequiredPermissions } from '../shared/permissions';
+import { evaluateSitePolicy } from '../shared/site-policy';
 import {
   evaluateDataEgress,
   filterCriticalFields,
@@ -39,6 +41,27 @@ export class Guardrail implements IGuardrail {
       };
     }
 
+    // 站点策略是独立第四维：block 直接拒绝；ask 交由审批层询问，allow 只放行站点层。
+    const siteVerdict = tool.siteScoped
+      ? evaluateSitePolicy({
+          policy: context.sitePolicy,
+          site: context.site,
+          sideEffect: tool.sideEffect,
+        })
+      : undefined;
+    if (siteVerdict?.decision === 'block') {
+      return {
+        allowed: false,
+        riskLevel: normalizeRiskLevel(tool.riskLevel),
+        requiresPreflight: false,
+        reason: siteVerdict.key
+          ? `站点 ${siteVerdict.key} 已被站点策略阻止`
+          : '目标站点无法解析，站点策略已阻止该操作',
+        dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+        sitePolicy: siteVerdict,
+      };
+    }
+
     if (tool.expertOnly && !context.expertModeEnabled) {
       return {
         allowed: false,
@@ -71,10 +94,14 @@ export class Guardrail implements IGuardrail {
       };
     }
 
-    return this.evaluateRisk(tool, context);
+    return this.evaluateRisk(tool, context, siteVerdict);
   }
 
-  private evaluateRisk(tool: ToolDefinition, context: GuardrailContext): GuardrailCheck {
+  private evaluateRisk(
+    tool: ToolDefinition,
+    context: GuardrailContext,
+    siteVerdict?: SitePolicyVerdict,
+  ): GuardrailCheck {
     const riskLevel = normalizeRiskLevel(tool.riskLevel);
     const base: GuardrailCheck = {
       allowed: true,
@@ -82,6 +109,7 @@ export class Guardrail implements IGuardrail {
       requiresPreflight: false,
       reason: '允许执行',
       dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+      ...(siteVerdict ? { sitePolicy: siteVerdict } : {}),
     };
 
     switch (riskLevel) {

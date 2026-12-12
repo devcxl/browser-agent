@@ -1,5 +1,6 @@
 import type { SensitiveDataGrants } from '../policy';
 import type { AsrSettings } from './asr';
+import type { SitePolicy } from './site-policy';
 import type { WebMcpSettings } from './webmcp';
 import type { ProviderConfig } from './llm';
 import type { Skill, SkillSubscription } from './skill';
@@ -33,6 +34,8 @@ export interface StorageSchema {
   asrSettings: AsrSettings;
   /** WebMCP 实验功能与站点授权（仅本地） */
   webmcpSettings: WebMcpSettings;
+  /** 站点策略（eTLD+1 两轴三态；仅本地，不随数据快照导出） */
+  sitePolicy: SitePolicy;
   /** 全局偏好 */
   preferences: UserPreferences;
   /** 最近活跃会话 ID */

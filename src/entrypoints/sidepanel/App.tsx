@@ -563,8 +563,9 @@ function ChatLayout() {
 
         <ConfirmDialog
           request={confirmRequest}
-          onConfirm={() => resolveConfirm(true)}
-          onCancel={() => resolveConfirm(false)}
+          onConfirm={() => resolveConfirm('approve')}
+          onCancel={() => resolveConfirm('deny')}
+          onSiteDecision={(decision) => resolveConfirm(decision)}
         />
 
         <DataGrantDialog

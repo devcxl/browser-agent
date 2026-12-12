@@ -1,0 +1,133 @@
+import type {
+  SitePolicy,
+  SitePolicyAxis,
+  SitePolicyDecision,
+  SitePolicyEntry,
+  SitePolicyVerdict,
+} from './types/site-policy';
+import { SITE_POLICY_DECISIONS } from './types/site-policy';
+import type { SiteContext } from './site';
+import type { ToolSideEffect } from './types/tool';
+
+/** 缺省站点策略：未知 http(s) 站点首次 ask；非 http(s) 站点 fail closed 为 block。 */
+export const DEFAULT_SITE_POLICY: SitePolicy = { version: 1, sites: {} };
+
+/** 防止异常存储把站点策略表膨胀成无界对象。 */
+const MAX_SITES = 500;
+const MAX_KEY_LENGTH = 512;
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function normalizeDecision(value: unknown): SitePolicyDecision {
+  return SITE_POLICY_DECISIONS.includes(value as SitePolicyDecision)
+    ? (value as SitePolicyDecision)
+    : 'ask';
+}
+
+function isSafeKey(key: string): boolean {
+  return key.length > 0 && key.length <= MAX_KEY_LENGTH && !UNSAFE_KEYS.has(key);
+}
+
+/**
+ * 归一化站点策略存储：丢弃非法条目，缺省两轴都按 ask。
+ * 未识别字段与版本号不参与匹配（版本固定为 1）。
+ */
+export function normalizeSitePolicy(value: unknown): SitePolicy {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { version: 1, sites: {} };
+  }
+
+  const raw = value as Record<string, unknown>;
+  const rawSites = raw.sites;
+  if (!rawSites || typeof rawSites !== 'object' || Array.isArray(rawSites)) {
+    return { version: 1, sites: {} };
+  }
+
+  const sites: Record<string, SitePolicyEntry> = {};
+  let count = 0;
+  for (const [key, entry] of Object.entries(rawSites as Record<string, unknown>)) {
+    if (!isSafeKey(key)) continue;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const candidate = entry as Record<string, unknown>;
+    sites[key] = {
+      read: normalizeDecision(candidate.read),
+      act: normalizeDecision(candidate.act),
+      updatedAt:
+        typeof candidate.updatedAt === 'number' && Number.isFinite(candidate.updatedAt)
+          ? candidate.updatedAt
+          : 0,
+    };
+    count++;
+    if (count >= MAX_SITES) break;
+  }
+  return { version: 1, sites };
+}
+
+/** 读取单站点策略；没有显式保存时返回 undefined（由调用方套用默认值）。 */
+export function getSitePolicyEntry(
+  policy: SitePolicy | undefined,
+  key: string | null | undefined,
+): SitePolicyEntry | undefined {
+  if (!policy || !key) return undefined;
+  return policy.sites[key];
+}
+
+/**
+ * 合并一条用户决定：只改指定轴，另一轴与旧记录保持不变。
+ * 确认弹窗的「本站点始终允许 / 阻止」都写入同一条记录。
+ */
+export function setSitePolicyDecision(
+  policy: SitePolicy,
+  key: string,
+  axis: SitePolicyAxis,
+  decision: SitePolicyDecision,
+  now = Date.now(),
+): SitePolicy {
+  const existing = policy.sites[key];
+  const next: SitePolicyEntry = {
+    read: existing?.read ?? 'ask',
+    act: existing?.act ?? 'ask',
+    updatedAt: now,
+  };
+  next[axis] = decision;
+  return { version: 1, sites: { ...policy.sites, [key]: next } };
+}
+
+/**
+ * 站点策略判定：
+ * - 命中用户策略：按对应轴取值（block > ask > allow 由用户显式选择保证）；
+ * - 未命中且为 http(s)：默认 ask（首次询问后记住）；
+ * - 未命中且非 http(s)：默认 block（file/chrome/about 等页面工具 fail closed）；
+ * - 无站点上下文：ask，且无法提供 always-allow（key=null）。
+ */
+export function evaluateSitePolicy(input: {
+  policy?: SitePolicy;
+  site?: SiteContext;
+  sideEffect?: ToolSideEffect;
+}): SitePolicyVerdict {
+  const axis: SitePolicyAxis = input.sideEffect === 'none' ? 'read' : 'act';
+  const site = input.site;
+  if (!site) {
+    return { key: null, axis, decision: 'ask', fromPolicy: false };
+  }
+
+  const entry = getSitePolicyEntry(input.policy, site.key);
+  if (entry) {
+    return {
+      key: site.key,
+      host: site.host,
+      axis,
+      decision: entry[axis],
+      fromPolicy: true,
+    };
+  }
+
+  const scheme = site.scheme.toLowerCase();
+  const isWeb = scheme === 'http' || scheme === 'https';
+  return {
+    key: site.key,
+    host: site.host,
+    axis,
+    decision: isWeb ? 'ask' : 'block',
+    fromPolicy: false,
+  };
+}

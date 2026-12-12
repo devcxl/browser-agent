@@ -626,6 +626,39 @@
   "dialog_cancel": {
     "message": "Cancel"
   },
+  "dialog_sitePolicyTitle": {
+    "message": "Site permission"
+  },
+  "dialog_sitePolicyUnknownSite": {
+    "message": "Unknown site"
+  },
+  "dialog_sitePolicyAxisRead": {
+    "message": "Read"
+  },
+  "dialog_sitePolicyAxisAct": {
+    "message": "Act"
+  },
+  "dialog_sitePolicyScope": {
+    "message": "Applies to {site} and its subdomains"
+  },
+  "dialog_sitePolicySensitive": {
+    "message": "Sensitive site"
+  },
+  "dialog_sitePolicySensitiveHint": {
+    "message": "Sensitive sites cannot be always allowed."
+  },
+  "dialog_sitePolicyUnknown": {
+    "message": "The target site could not be determined; only a one-time allow or block is available."
+  },
+  "dialog_siteAllowOnce": {
+    "message": "Allow once"
+  },
+  "dialog_siteAllowAlways": {
+    "message": "Always allow this site"
+  },
+  "dialog_siteBlock": {
+    "message": "Block"
+  },
   "error_renderError": {
     "message": "Render Error"
   },
@@ -859,6 +892,36 @@
   },
   "data_webmcpHint": {
     "message": "Only read-only tools are supported in v1. Page-provided descriptions, parameters and results are untrusted external data and never count as user approval."
+  },
+  "data_sitePolicyTitle": {
+    "message": "Site permissions"
+  },
+  "data_sitePolicyDesc": {
+    "message": "Per-registrable-domain (eTLD+1) site policies. Allowing a site only means the site layer does not block it; action approval, data egress grants, and read-only mode still apply independently."
+  },
+  "data_sitePolicyEmpty": {
+    "message": "No site policies saved yet."
+  },
+  "data_sitePolicyRemove": {
+    "message": "Remove"
+  },
+  "data_sitePolicyClear": {
+    "message": "Clear all site permissions"
+  },
+  "data_sitePolicyRead": {
+    "message": "Read"
+  },
+  "data_sitePolicyAct": {
+    "message": "Act"
+  },
+  "data_sitePolicyAllow": {
+    "message": "Allow"
+  },
+  "data_sitePolicyAsk": {
+    "message": "Ask every time"
+  },
+  "data_sitePolicyBlock": {
+    "message": "Block"
   },
   "micPermission_title": {
     "message": "Microphone permission"

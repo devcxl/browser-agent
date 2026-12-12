@@ -53,6 +53,14 @@ _Avoid_: risk level, when referring to side effects; risk level drives confirmat
 A run-scoped tool gate that exposes only tools with side effect none; it is independent of operation approval, data egress authorization, and site policy.
 _Avoid_: safe mode, when implying a complete security guarantee.
 
+**站点策略**:
+The per-registrable-domain read/act decision (`allow`, `ask`, `block`) that gates site-scoped tools independently of operation approval, data egress authorization, and read-only mode. An allow only removes the site-layer prompt; it never lowers risk-based confirmation.
+_Avoid_: treating a site allow as blanket permission for critical actions.
+
+**站点权限撤销**:
+Removing a site policy entry in Settings → Data; the next tool approval re-reads the policy and therefore asks first. Revocation never edits existing conversation history.
+_Avoid_: silent policy rewrite during an active run.
+
 **按需工具发现**:
 An explicit, model-initiated request during a run for additional tool categories; the selector grants only categories within the current permission and Expert bounds.
 _Avoid_: automatic tool expansion.

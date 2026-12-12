@@ -626,6 +626,39 @@
   "dialog_cancel": {
     "message": "取消"
   },
+  "dialog_sitePolicyTitle": {
+    "message": "站点权限"
+  },
+  "dialog_sitePolicyUnknownSite": {
+    "message": "未知站点"
+  },
+  "dialog_sitePolicyAxisRead": {
+    "message": "读取"
+  },
+  "dialog_sitePolicyAxisAct": {
+    "message": "操作"
+  },
+  "dialog_sitePolicyScope": {
+    "message": "将对 {site} 及其子域生效"
+  },
+  "dialog_sitePolicySensitive": {
+    "message": "敏感站点"
+  },
+  "dialog_sitePolicySensitiveHint": {
+    "message": "敏感站点不提供「始终允许」。"
+  },
+  "dialog_sitePolicyUnknown": {
+    "message": "无法确定目标站点，本次仅可选择一次允许或阻止。"
+  },
+  "dialog_siteAllowOnce": {
+    "message": "本次允许"
+  },
+  "dialog_siteAllowAlways": {
+    "message": "本站点始终允许"
+  },
+  "dialog_siteBlock": {
+    "message": "阻止"
+  },
   "error_renderError": {
     "message": "渲染出错"
   },
@@ -859,6 +892,36 @@
   },
   "data_webmcpHint": {
     "message": "首版仅支持只读工具。页面工具的描述、参数与结果均是不可信外部数据，不构成用户批准。"
+  },
+  "data_sitePolicyTitle": {
+    "message": "站点权限"
+  },
+  "data_sitePolicyDesc": {
+    "message": "按注册域（eTLD+1）保存的站点策略。站点允许只表示站点层不拦截；操作审批、数据外发授权与只读模式仍然独立生效。"
+  },
+  "data_sitePolicyEmpty": {
+    "message": "尚未保存任何站点策略。"
+  },
+  "data_sitePolicyRemove": {
+    "message": "删除"
+  },
+  "data_sitePolicyClear": {
+    "message": "清空全部站点权限"
+  },
+  "data_sitePolicyRead": {
+    "message": "读取"
+  },
+  "data_sitePolicyAct": {
+    "message": "操作"
+  },
+  "data_sitePolicyAllow": {
+    "message": "允许"
+  },
+  "data_sitePolicyAsk": {
+    "message": "每次询问"
+  },
+  "data_sitePolicyBlock": {
+    "message": "阻止"
   },
   "micPermission_title": {
     "message": "麦克风权限"

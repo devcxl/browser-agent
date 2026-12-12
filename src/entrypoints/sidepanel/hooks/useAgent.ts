@@ -12,10 +12,12 @@ import type {
   JevSettings,
   ProviderConfig,
   ProviderModelConfig,
+  SitePolicy,
   UserPreferences,
   WidgetStatusReason,
 } from '@/shared/types';
 import type { DataGrantRequest, DataGrantScope, ToolCallRecord } from '@/shared/types/agent';
+import type { ToolApprovalResponse } from '@/agent/tool-loop-adapter';
 import type { IAgentRuntime, AgentConfig } from '@/shared/types/agent';
 import type { IToolRegistry } from '@/registry/types';
 import type { IGuardrail } from '@/shared/types/guardrail';
@@ -23,6 +25,7 @@ import type { IConversationManager } from '@/shared/types/conversation';
 import type { IJsonRpcClient } from '@/shared/types';
 import { uid } from '../utils';
 import { ConfigStore } from '@/shared/storage';
+import { normalizeSitePolicy, setSitePolicyDecision } from '@/shared/site-policy';
 import { collectBrowserEnv } from '@/shared/browser-env';
 import { getAdapter } from '@/adapters';
 import { getGrantedPermissions } from '@/shared/permissions';
@@ -60,6 +63,17 @@ function collectApprovalTargetIds(
     if (Number.isFinite(id)) ids.add(id);
   }
   return [...ids];
+}
+
+/** 把用户的站点级决定写入站点策略；没有策略键（无法解析站点）时跳过。 */
+async function persistSiteDecision(
+  site: { key: string | null; axis: 'read' | 'act' },
+  decision: 'allow' | 'block',
+): Promise<void> {
+  if (!site.key) return;
+  const store = ConfigStore.getInstance();
+  const policy = normalizeSitePolicy(await store.get<SitePolicy>('sitePolicy'));
+  await store.set('sitePolicy', setSitePolicyDecision(policy, site.key, site.axis, decision));
 }
 
 interface AgentCallbacks {
@@ -213,7 +227,7 @@ export function useAgent() {
   const [runningConversationId, setRunningConversationId] = useState<string | null>(null);
   const cbRef = useRef<AgentCallbacks>({});
   const loopRef = useRef<IAgentRuntime | null>(null);
-  const confirmResolveRef = useRef<((value: boolean) => void) | null>(null);
+  const confirmResolveRef = useRef<((value: ToolApprovalResponse) => void) | null>(null);
   const dataGrantResolveRef = useRef<((value: DataGrantScope) => void) | null>(null);
 
   const setCallbacks = useCallback((cb: AgentCallbacks) => {
@@ -262,6 +276,7 @@ export function useAgent() {
           await ConfigStore.getInstance().get<ExpertModeSettings>('expertModeSettings');
         const savedPreferences =
           await ConfigStore.getInstance().get<UserPreferences>('preferences');
+        const savedSitePolicy = await ConfigStore.getInstance().get<SitePolicy>('sitePolicy');
         const agentConfig: AgentConfig = {
           maxToolRounds: savedAgentSettings?.maxToolRounds ?? 99,
           contextWindowTokens: modelConfig?.limit?.context ?? 128000,
@@ -269,6 +284,7 @@ export function useAgent() {
           reasoningEffort,
           systemPrompt: savedAgentSettings?.systemPrompt,
           readOnlyMode: savedPreferences?.readOnlyMode === true,
+          sitePolicy: savedSitePolicy,
         };
         const generateTitle = () => {
           console.debug('[Title] fire-and-forget 启动', { conversationId, model });
@@ -298,30 +314,47 @@ export function useAgent() {
           model,
           agentConfig,
           async (request) => {
-            return new Promise<'approve' | 'deny'>((resolve) => {
+            return new Promise<ToolApprovalResponse>((resolve) => {
               setStatus('waitingConfirmation');
-              confirmResolveRef.current = (allowed: boolean) => {
-                // 用户已给出决定：立即离开「等待确认」，票据签发在后台异步完成。
+              confirmResolveRef.current = (decision: ToolApprovalResponse) => {
+                // 用户已给出决定：立即离开「等待确认」，票据签发/站点策略落库在后台异步完成。
                 setStatus('running');
-                if (!allowed) {
-                  resolve('deny');
-                  return;
-                }
                 void (async () => {
-                  try {
-                    const targetIds = collectApprovalTargetIds(
-                      request.params,
-                      request.affectedObjects,
-                    );
-                    await rpc.request('policy.approve', {
-                      riskLevel: request.riskLevel,
-                      ...(targetIds.length > 0 ? { targetIds } : {}),
-                    });
-                  } catch (err) {
-                    // 票据签发失败时后台会拒绝动作（fail closed），这里保留工具执行以便拿到明确错误。
-                    console.warn('[Policy] 审批票据签发失败', err);
+                  if (decision === 'allow-always' || decision === 'block') {
+                    if (request.site) {
+                      try {
+                        await persistSiteDecision(
+                          request.site,
+                          decision === 'block' ? 'block' : 'allow',
+                        );
+                      } catch (err) {
+                        // 保存失败不影响本次决定：阻止仍然拒绝，允许仅对本次生效。
+                        console.warn('[SitePolicy] 保存站点决定失败', err);
+                      }
+                    }
+                    resolve(decision);
+                    return;
                   }
-                  resolve('approve');
+                  if (decision === 'deny') {
+                    resolve('deny');
+                    return;
+                  }
+                  if (request.riskLevel === 'high' || request.riskLevel === 'critical') {
+                    try {
+                      const targetIds = collectApprovalTargetIds(
+                        request.params,
+                        request.affectedObjects,
+                      );
+                      await rpc.request('policy.approve', {
+                        riskLevel: request.riskLevel,
+                        ...(targetIds.length > 0 ? { targetIds } : {}),
+                      });
+                    } catch (err) {
+                      // 票据签发失败时后台会拒绝动作（fail closed），这里保留工具执行以便拿到明确错误。
+                      console.warn('[Policy] 审批票据签发失败', err);
+                    }
+                  }
+                  resolve(decision);
                 })();
               };
               cbRef.current.onConfirm?.({
@@ -329,12 +362,27 @@ export function useAgent() {
                 params: request.params,
                 affectedObjects: request.affectedObjects ?? [],
                 // 护栏只给出单个拒因（reason），UI 侧是列表：包装成一项；
-                // 没有拒因时留空数组，不伪造提示
-                warnings: request.reason ? [request.reason] : [],
+                // 站点 ask 的低/中风险没有风险警告，站点卡片已说明作用范围。
+                warnings:
+                  request.reason &&
+                  (request.riskLevel === 'high' || request.riskLevel === 'critical')
+                    ? [request.reason]
+                    : [],
+                ...(request.site
+                  ? {
+                      site: {
+                        key: request.site.key,
+                        host: request.site.host,
+                        axis: request.site.axis,
+                        sensitive: request.site.sensitive === true,
+                      },
+                    }
+                  : {}),
               });
             });
           },
           savedJevSettings ?? { enabled: false, apiKey: '' },
+          () => ConfigStore.getInstance().get<SitePolicy>('sitePolicy'),
         );
         loopRef.current = adapter;
         const displayedToolCallIds = new Set<string>();
@@ -461,15 +509,15 @@ export function useAgent() {
 
   const abort = useCallback(() => {
     // 停止时把待确认请求结算为拒绝，避免工具在用户确认后继续执行
-    confirmResolveRef.current?.(false);
+    confirmResolveRef.current?.('deny');
     confirmResolveRef.current = null;
     dataGrantResolveRef.current?.('deny');
     dataGrantResolveRef.current = null;
     loopRef.current?.abort();
   }, []);
 
-  const resolveConfirm = useCallback((allowed: boolean) => {
-    confirmResolveRef.current?.(allowed);
+  const resolveConfirm = useCallback((decision: ToolApprovalResponse) => {
+    confirmResolveRef.current?.(decision);
     confirmResolveRef.current = null;
   }, []);
 

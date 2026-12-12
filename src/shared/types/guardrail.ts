@@ -2,6 +2,7 @@ import type { SensitiveDataGrants } from '../policy';
 import type { RiskLevel, SensitivityLevel } from './tool';
 import type { ToolResult } from './tool';
 import type { SiteContext } from '../site';
+import type { SitePolicy, SitePolicyVerdict } from './site-policy';
 
 // ==================== Guardrail Context ====================
 
@@ -22,6 +23,8 @@ export interface GuardrailContext {
   readOnlyMode?: boolean;
   /** 本次调用的站点上下文；siteScoped 工具由执行层解析后注入 */
   site?: SiteContext;
+  /** 站点策略快照；由运行起点加载，撤销后下一次运行生效 */
+  sitePolicy?: SitePolicy;
 }
 
 // ==================== Guardrail Check Result ====================
@@ -37,6 +40,8 @@ export interface GuardrailCheck {
   reason: string;
   /** 数据敏感级别 */
   dataSensitivity: SensitivityLevel;
+  /** 站点策略判定；仅 siteScoped 工具产生 */
+  sitePolicy?: SitePolicyVerdict;
 }
 
 // ==================== Guardrail 接口 ====================

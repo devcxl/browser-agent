@@ -82,7 +82,17 @@ export interface ConfirmRequest {
   warnings: string[];
   toolName: string;
   params: Record<string, unknown>;
+  /** 站点策略 ask 时的站点级决定；存在时弹窗展示站点行与三态按钮 */
+  site?: {
+    key: string | null;
+    host?: string;
+    axis: 'read' | 'act';
+    sensitive?: boolean;
+  };
 }
+
+/** 确认弹窗的用户决定；与 Agent 审批回调的返回结构一致。 */
+export type ConfirmDecision = 'approve' | 'deny' | 'allow-once' | 'allow-always' | 'block';
 
 export interface TokenUsage {
   prompt: number;

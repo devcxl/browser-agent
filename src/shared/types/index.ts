@@ -105,6 +105,16 @@ export type {
 export type { WebMcpSettings } from './webmcp';
 
 export type {
+  SitePolicy,
+  SitePolicyEntry,
+  SitePolicyAxis,
+  SitePolicyDecision,
+  SitePolicyVerdict,
+} from './site-policy';
+
+export { SITE_POLICY_AXES, SITE_POLICY_DECISIONS } from './site-policy';
+
+export type {
   AgentConfig,
   AgentRunInput,
   AgentRunOutput,
