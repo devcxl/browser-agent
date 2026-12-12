@@ -123,8 +123,11 @@ export class ToolExecutor {
     }
 
     const sensitivity = computeResultSensitivity(tool.resultSensitivity, result);
+    // 外发被拒（需授权/远程 critical）时页面正文已被过滤，不能再附带来源 URL/标题。
     const source =
-      tool.category === 'page' ? this.deps.resolveSource?.(tool, effectiveParams) : undefined;
+      tool.category === 'page' && filtered.success && !filtered.requiresDataGrant
+        ? this.deps.resolveSource?.(tool, effectiveParams)
+        : undefined;
     return truncateToolResult({
       ...filtered,
       ...(source ? { source } : {}),

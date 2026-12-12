@@ -429,7 +429,7 @@ describe('ToolLoopAdapter', () => {
     expect(JSON.stringify(result)).not.toContain('UNTRUSTED_TOOL_RESULT');
 
     const modelOutput = tools.page_read_content!.toModelOutput?.({ output: result });
-    expect(modelOutput?.value).toContain('<<<UNTRUSTED_TOOL_RESULT>>>');
+    expect(modelOutput?.value).toContain('<<<UNTRUSTED_TOOL_RESULT:');
     expect(modelOutput?.value).toContain('source_url: https://example.com/a');
     expect(modelOutput?.value).toContain('页面正文');
 
@@ -1233,8 +1233,8 @@ describe('ToolLoopAdapter', () => {
       ]),
     );
     expect(JSON.stringify(sentMessages)).not.toContain('old-0-');
-    // 上限 = 静态 system message（默认英文操作指南 + 不可信内容边界，约 1.8KB）+ 摘要 + 最近 4 轮原始上下文
-    expect(estimateTokens(JSON.stringify(sentMessages))).toBeLessThanOrEqual(2_000);
+    // 上限 = 静态 system message（默认英文操作指南 + 不可信内容边界，约 1.9KB）+ 摘要 + 最近 4 轮原始上下文
+    expect(estimateTokens(JSON.stringify(sentMessages))).toBeLessThanOrEqual(2_200);
 
     await compactingAdapter.run({ ...basicInput, userMessage: '继续' });
     expect(mockGenerateText).toHaveBeenCalledTimes(1);
@@ -3853,6 +3853,51 @@ describe('数据外发发送时策略', () => {
     expect(mockConversationManager.update).toHaveBeenCalledWith('conv-1', {
       sensitiveDataGrants: { 'test-provider': { grantedAt: expect.any(Number) } },
     });
+  });
+
+  it('外发被拒时不附带页面 source，避免 URL/标题离开浏览器', async () => {
+    const pageTool: ToolDefinition = {
+      ...createMockTool(
+        'page_read_content',
+        { success: true, data: { text: 'secret' } },
+        'none',
+        true,
+      ),
+      category: 'page',
+      resultSensitivity: 'sensitive',
+    };
+    mockToolRegistry = createMockToolRegistry([pageTool]);
+    vi.mocked(mockGuardrail.filterResultForRemote).mockReturnValue({
+      success: false,
+      error: '敏感数据需授权',
+      requiresDataGrant: true,
+    });
+    const deniedAdapter = new ToolLoopAdapter(
+      mockToolRegistry,
+      mockGuardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await deniedAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: { tabs: [] },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 1, title: 'Secret page', url: 'https://example.com/a', windowId: 1 },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: Record<string, unknown>, options: unknown) => Promise<ToolResult> }
+    >;
+    const result = await tools['page_read_content']!.execute({}, {});
+
+    expect(result.success).toBe(false);
+    expect(result.requiresDataGrant).toBe(true);
+    expect(result.source).toBeUndefined();
   });
 
   it('仅本次授权不写会话授权，但当前结果可发送', async () => {

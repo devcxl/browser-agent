@@ -31,7 +31,7 @@ describe('convertToModelMessage：不可信工具结果包裹', () => {
     };
     const value = outputValue(convertToModelMessage(storedToolResult(result), 'page_read_content'));
 
-    expect(value).toContain('<<<UNTRUSTED_TOOL_RESULT>>>');
+    expect(value).toContain('<<<UNTRUSTED_TOOL_RESULT:');
     expect(value).toContain('source_url: https://example.com/a');
     expect(value).toContain('页面正文');
   });
