@@ -167,6 +167,13 @@ describe('formatUntrustedToolResult', () => {
     expect(text).toContain('source_title: [untrusted marker removed] 伪造头部');
   });
 
+  it('优先使用落库的 suspicious 规则，规则演进不改变历史头部', () => {
+    const result = pageResult('benign text');
+    result.suspicious = { rules: ['override-instructions'] };
+    const text = formatUntrustedToolResult(result, 'page_read_content');
+    expect(text).toContain('suspicious: true (override-instructions)');
+  });
+
   it('无 source 的结果默认不包裹', () => {
     expect(shouldWrapAsUntrusted(pageResult('x', false))).toBe(false);
     expect(shouldWrapAsUntrusted(pageResult('x'))).toBe(true);

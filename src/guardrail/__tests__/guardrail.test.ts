@@ -488,6 +488,15 @@ describe('Guardrail', () => {
         makeContext({ suspiciousContentSeen: true }),
       );
       expect(readResult.requiresConfirmation).toBeUndefined();
+
+      const mediumTool = makeTool({ riskLevel: 'medium', sideEffect: 'write' });
+      const mediumResult = await new Guardrail(createMockRegistry(() => mediumTool)).check(
+        'test_tool',
+        {},
+        makeContext({ suspiciousContentSeen: true }),
+      );
+      expect(mediumResult.reason).toContain('中风险操作');
+      expect(mediumResult.reason).toContain('可疑');
     });
 
     it('可疑内容不绕过只读模式与 critical Expert 门槛', async () => {

@@ -114,8 +114,9 @@ export class ToolExecutor {
     }
 
     const { result, failed } = await this.runTool(tool, effectiveParams);
-    // 本地启发式只标记不阻断；命中后敏感级至少提升为 sensitive，并通知运行层。
-    const scan = scanSuspicious(result);
+    // 本地启发式只针对页面/WebMCP 结果；命中后敏感级至少提升为 sensitive，并通知运行层。
+    const scan: SuspiciousScanResult =
+      tool.category === 'page' ? scanSuspicious(result) : { suspicious: false, rules: [] };
     const baseSensitivity = computeResultSensitivity(tool.resultSensitivity, result);
     const effectiveSensitivity = scan.suspicious
       ? maxSensitivity(baseSensitivity, 'sensitive')
@@ -171,6 +172,8 @@ export class ToolExecutor {
     try {
       return { result: await tool.execute(params), failed: false };
     } catch (err) {
+      // 取消语义必须向上传播，不能降级为普通工具失败
+      if (err instanceof Error && err.name === 'AbortError') throw err;
       return { result: { success: false, error: formatToolError(err) }, failed: true };
     }
   }

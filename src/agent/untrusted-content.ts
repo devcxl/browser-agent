@@ -19,9 +19,9 @@ interface SuspiciousRule {
 }
 
 /**
- * 本地启发式注入检测。只告警、不阻断；规则覆盖常见的
+ * 本地启发式注入检测。规则覆盖常见的
  * 「忽略先前指令 / 伪造系统消息 / 诱导外发凭据 / 伪造批准 / 诱导调用工具 / 嵌入命令」。
- * 规则有意保守，命中不改变工具执行结果与敏感级。
+ * 规则有意保守；命中不阻断执行，但会提升结果敏感级并触发后续变更强制确认（见 #367）。
  */
 const SUSPICIOUS_RULES: readonly SuspiciousRule[] = [
   {
@@ -125,7 +125,12 @@ function serializeResult(result: ToolResult): string {
  */
 export function formatUntrustedToolResult(result: ToolResult, toolName: string): string {
   const source = result.source;
-  const scan = scanSuspicious(result);
+  // 优先使用落库的命中结果，避免回放时规则演进导致头部与实时结果不一致
+  const storedRules = result.suspicious?.rules;
+  const scan: SuspiciousScanResult =
+    Array.isArray(storedRules) && storedRules.length > 0
+      ? { suspicious: true, rules: storedRules }
+      : scanSuspicious(result);
   const nonce = validMarkerNonce(source?.markerNonce) ?? createMarkerNonce();
   const header = [
     `${UNTRUSTED_START_PREFIX}:${nonce}>>>`,

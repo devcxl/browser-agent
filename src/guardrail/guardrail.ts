@@ -118,7 +118,10 @@ export class Guardrail implements IGuardrail {
         ? {
             ...check,
             requiresConfirmation: true,
-            reason: '页面内容包含可疑指令，执行变更前需要确认',
+            reason:
+              check.reason === '允许执行'
+                ? '页面内容包含可疑指令，执行变更前需要确认'
+                : `${check.reason}；页面内容包含可疑指令，执行变更前需要确认`,
           }
         : check;
 
