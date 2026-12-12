@@ -22,6 +22,7 @@ export function createPageViewMarkdownTool(rpc: IJsonRpcClient): ToolDefinition 
     category: 'page',
     riskLevel: 'low',
     sideEffect: 'navigation',
+    siteScoped: true,
     confirmationRequired: false,
     resultSensitivity: 'low',
     requireBackground: true,

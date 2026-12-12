@@ -22,6 +22,7 @@ export function createPageGetScreenshotTool(rpc: IJsonRpcClient): ToolDefinition
     category: 'page',
     riskLevel: 'high',
     sideEffect: 'none',
+    siteScoped: true,
     confirmationRequired: true,
     resultSensitivity: 'sensitive',
     requireBackground: true,

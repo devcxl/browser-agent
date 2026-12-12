@@ -7,6 +7,7 @@ export function createCookiesGetTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'cookies',
     riskLevel: 'critical',
     sideEffect: 'none',
+    siteScoped: true,
     confirmationRequired: true,
     resultSensitivity: 'critical',
     schema: {
@@ -33,6 +34,7 @@ export function createCookiesGetAllTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'cookies',
     riskLevel: 'critical',
     sideEffect: 'none',
+    siteScoped: true,
     confirmationRequired: true,
     resultSensitivity: 'critical',
     schema: {
@@ -62,6 +64,7 @@ export function createCookiesSetTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'cookies',
     riskLevel: 'critical',
     sideEffect: 'write',
+    siteScoped: true,
     confirmationRequired: true,
     resultSensitivity: 'critical',
     schema: {
@@ -113,6 +116,7 @@ export function createCookiesRemoveTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'cookies',
     riskLevel: 'critical',
     sideEffect: 'destructive',
+    siteScoped: true,
     confirmationRequired: true,
     resultSensitivity: 'critical',
     schema: {
@@ -140,6 +144,7 @@ export function createCookiesGetAllCookieStoresTool(rpc: IJsonRpcClient): ToolDe
     category: 'cookies',
     riskLevel: 'critical',
     sideEffect: 'none',
+    siteScoped: false,
     confirmationRequired: true,
     resultSensitivity: 'critical',
     schema: {

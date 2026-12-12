@@ -1,6 +1,7 @@
 import type { SensitiveDataGrants } from '../policy';
 import type { RiskLevel, SensitivityLevel } from './tool';
 import type { ToolResult } from './tool';
+import type { SiteContext } from '../site';
 
 // ==================== Guardrail Context ====================
 
@@ -19,6 +20,8 @@ export interface GuardrailContext {
   sensitiveDataGrants: SensitiveDataGrants;
   /** 只读模式：只允许 sideEffect=none 的工具；缺省按 false */
   readOnlyMode?: boolean;
+  /** 本次调用的站点上下文；siteScoped 工具由执行层解析后注入 */
+  site?: SiteContext;
 }
 
 // ==================== Guardrail Check Result ====================

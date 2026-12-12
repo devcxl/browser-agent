@@ -10,6 +10,7 @@ export function createDownloadSearchTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'downloads',
     riskLevel: 'low',
     sideEffect: 'none',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -66,6 +67,7 @@ export function createDownloadStartTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'downloads',
     riskLevel: 'high',
     sideEffect: 'write',
+    siteScoped: false,
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
@@ -127,6 +129,7 @@ export function createDownloadClearTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'downloads',
     riskLevel: 'high',
     sideEffect: 'destructive',
+    siteScoped: false,
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
@@ -162,6 +165,7 @@ export function createDownloadOpenTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'downloads',
     riskLevel: 'low',
     sideEffect: 'destructive',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -193,6 +197,7 @@ export function createDownloadCancelTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'downloads',
     riskLevel: 'low',
     sideEffect: 'write',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -224,6 +229,7 @@ export function createDownloadPauseTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'downloads',
     riskLevel: 'low',
     sideEffect: 'write',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -255,6 +261,7 @@ export function createDownloadResumeTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'downloads',
     riskLevel: 'low',
     sideEffect: 'write',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {

@@ -19,6 +19,7 @@ function makeTool(
     category,
     riskLevel: 'low',
     sideEffect: 'none',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     execute: vi.fn(),

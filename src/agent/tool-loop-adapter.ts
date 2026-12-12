@@ -7,7 +7,7 @@ import type {
   DataGrantRequest,
   OnRequestDataGrant,
 } from '@/shared/types/agent';
-import type { IToolRegistry } from '@/registry/types';
+import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
 import {
   SUMMARY_FORMAT_VERSION,
@@ -48,6 +48,8 @@ import {
   buildReadOnlyMessage,
   buildSystemMessageContent,
 } from './system-message';
+import { resolveSiteFromUrl, type SiteContext } from '@/shared/site';
+import type { LowSensitivityContext } from '@/shared/types/browser';
 import { convertToModelMessage as toModelMessage } from './message-conversion';
 import { recordStepToolCalls, persistStepMessages } from './step-persistence';
 import { collectConversationSensitivity, DataEgressBlockedError } from './data-egress';
@@ -78,6 +80,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private currentConversationId = '';
   private dataGrantCallback?: OnRequestDataGrant;
   private boundTabId?: number;
+  /** 运行起点的低敏浏览器上下文；用于 tabId → URL 的站点解析 */
+  private currentBrowserContext?: LowSensitivityContext;
   /** 缓存的 LanguageModel；provider 或模型变化时由调用方重建 adapter */
   private _model: Promise<LanguageModelV4> | null = null;
   private readonly modelConfig: ProviderModelConfig | undefined;
@@ -111,6 +115,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       getGuardrailContext: () => this.guardrailContext,
       duplicateGuard: this.duplicateGuard,
       getBoundTabId: () => this.boundTabId,
+      resolveSite: (tool, params) => this.resolveSiteForTool(tool, params),
       onSensitiveResult: async (sensitivity) => {
         try {
           await this.ensureDataEgressAllowed(sensitivity, 'tool');
@@ -127,6 +132,45 @@ export class ToolLoopAdapter implements IAgentRuntime {
       getJevSettings: () => this.jevSettings,
       getAbortSignal: () => this.abortController?.signal,
     });
+  }
+
+  /**
+   * 解析 siteScoped 工具的目标站点：
+   * url 参数优先；否则显式 tabId → bound tab → active tab。
+   * 显式 tabId 不在运行起点快照中时返回 undefined（交给策略层 fail closed），
+   * 不回退到 active tab，避免把 A 标签页的操作记到 B 站点。
+   */
+  private resolveSiteForTool(
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ): SiteContext | undefined {
+    if (!tool.siteScoped) return undefined;
+
+    if (typeof params.url === 'string') {
+      return resolveSiteFromUrl(params.url);
+    }
+
+    const context = this.currentBrowserContext;
+    if (!context) return undefined;
+
+    const findTab = (id: number) => {
+      const tab = context.currentWindow.tabs.find((item) => item.id === id);
+      if (tab?.url) return tab;
+      if (context.activeTab?.id === id && context.activeTab.url) return context.activeTab;
+      return undefined;
+    };
+
+    if (typeof params.tabId === 'number') {
+      const tab = findTab(params.tabId);
+      return tab ? resolveSiteFromUrl(tab.url) : undefined;
+    }
+
+    if (this.boundTabId !== undefined) {
+      const tab = findTab(this.boundTabId);
+      if (tab) return resolveSiteFromUrl(tab.url);
+    }
+
+    return context.activeTab?.url ? resolveSiteFromUrl(context.activeTab.url) : undefined;
   }
 
   private get tools(): AdapterTools {
@@ -174,6 +218,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.currentConversationId = input.conversationId;
     this.dataGrantCallback = input.callbacks?.onRequestDataGrant;
     this.boundTabId = input.browserContext.activeTab?.id;
+    this.currentBrowserContext = input.browserContext;
     this.circuitBreaker.reset();
     this.duplicateGuard.reset();
     this.toolSelector.reset();

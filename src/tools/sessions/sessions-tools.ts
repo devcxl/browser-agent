@@ -15,6 +15,7 @@ export function createSessionRestoreTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'sessions',
     riskLevel: 'medium',
     sideEffect: 'navigation',
+    siteScoped: false,
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
@@ -43,6 +44,7 @@ export function createSessionListTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'sessions',
     riskLevel: 'low',
     sideEffect: 'none',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {

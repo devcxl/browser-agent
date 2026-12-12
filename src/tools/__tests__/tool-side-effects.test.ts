@@ -127,4 +127,27 @@ describe('工具 sideEffect 分类快照', () => {
   it('常驻元工具分类为 none，不随只读模式隐藏', () => {
     expect(META_TOOL_SIDE_EFFECTS).toEqual({ tool_request_categories: 'none' });
   });
+
+  it('siteScoped 分类快照：页面、WebMCP 与带 URL 的 Cookie 工具', () => {
+    const SITE_SCOPED = new Set([
+      'page_read_content',
+      'page_read_markdown',
+      'page_read_metadata',
+      'page_read_selection',
+      'page_view_markdown',
+      'page_scroll',
+      'page_take_screenshot',
+      'page_click',
+      'webmcp_list_tools',
+      'webmcp_call',
+      'cookies_get',
+      'cookies_getAll',
+      'cookies_set',
+      'cookies_remove',
+    ]);
+
+    for (const tool of buildRegistry().getAllTools()) {
+      expect(tool.siteScoped, tool.name).toBe(SITE_SCOPED.has(tool.name));
+    }
+  });
 });

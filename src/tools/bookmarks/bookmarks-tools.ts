@@ -10,6 +10,7 @@ export function createBookmarkSearchTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'bookmarks',
     riskLevel: 'low',
     sideEffect: 'none',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -42,6 +43,7 @@ export function createBookmarkAddTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'bookmarks',
     riskLevel: 'low',
     sideEffect: 'write',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -76,6 +78,7 @@ export function createBookmarkEditTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'bookmarks',
     riskLevel: 'medium',
     sideEffect: 'write',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -111,6 +114,7 @@ export function createBookmarkMoveTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'bookmarks',
     riskLevel: 'medium',
     sideEffect: 'write',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {
@@ -181,6 +185,7 @@ export function createBookmarkRemoveTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'bookmarks',
     riskLevel: 'high',
     sideEffect: 'destructive',
+    siteScoped: false,
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
@@ -217,6 +222,7 @@ export function createBookmarkTreeTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'bookmarks',
     riskLevel: 'low',
     sideEffect: 'none',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'sensitive',
     schema: {

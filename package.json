@@ -48,6 +48,7 @@
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
+    "tldts": "^7.6.7",
     "turndown": "^7.2.4",
     "turndown-plugin-gfm": "^1.0.2"
   },

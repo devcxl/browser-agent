@@ -91,6 +91,7 @@ function createTool(name: string): ToolDefinition {
     category: 'tabs',
     riskLevel: 'low',
     sideEffect: 'none',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'low',
     schema: {

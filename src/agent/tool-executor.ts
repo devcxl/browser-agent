@@ -2,6 +2,7 @@ import type { Tool as AISdkTool } from 'ai';
 import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
 import type { SensitivityLevel, ToolResult } from '@/shared/types/tool';
+import type { SiteContext } from '@/shared/site';
 import { computeResultSensitivity } from '@/shared/policy';
 import { jsonSchemaToZod } from '@/shared/json-schema-to-zod';
 import { DuplicateCallGuard, duplicateBlockResult } from './duplicate-call-guard';
@@ -18,6 +19,8 @@ interface Deps {
   onSensitiveResult?: (sensitivity: SensitivityLevel) => Promise<boolean>;
   /** 运行起点绑定的标签页；工具缺省 tabId 时注入 */
   getBoundTabId?: () => number | undefined;
+  /** 解析 siteScoped 工具的目标站点；解析失败返回 undefined，由策略层 fail closed */
+  resolveSite?: (tool: ToolDefinition, params: Record<string, unknown>) => SiteContext | undefined;
 }
 
 /** 把 ToolDefinition 转成 AI SDK 工具，并负责 guardrail → preflight → execute → 过滤/截断。 */
@@ -57,7 +60,9 @@ export class ToolExecutor {
     params: Record<string, unknown>,
   ): Promise<ToolResult> {
     const effectiveParams = this.applyBoundTab(tool, params);
-    const context = this.deps.getGuardrailContext();
+    const baseContext = this.deps.getGuardrailContext();
+    const site = tool.siteScoped ? this.deps.resolveSite?.(tool, effectiveParams) : undefined;
+    const context = site ? { ...baseContext, site } : baseContext;
     const check = await this.deps.guardrail.check(tool.name, effectiveParams, context);
 
     if (!check.allowed) {

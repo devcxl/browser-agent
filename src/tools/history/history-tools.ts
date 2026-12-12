@@ -10,6 +10,7 @@ export function createHistorySearchTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'history',
     riskLevel: 'low',
     sideEffect: 'none',
+    siteScoped: false,
     confirmationRequired: false,
     resultSensitivity: 'sensitive',
     schema: {
@@ -69,6 +70,7 @@ export function createHistoryRemoveTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'history',
     riskLevel: 'high',
     sideEffect: 'destructive',
+    siteScoped: false,
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
@@ -114,6 +116,7 @@ export function createHistoryClearTool(rpc: IJsonRpcClient): ToolDefinition {
     category: 'history',
     riskLevel: 'critical',
     sideEffect: 'destructive',
+    siteScoped: false,
     confirmationRequired: true,
     resultSensitivity: 'low',
     schema: {
