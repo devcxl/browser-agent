@@ -461,6 +461,62 @@ describe('Guardrail', () => {
       expect(result.allowed).toBe(false);
       expect(result.sitePolicy?.sensitive).toBeUndefined();
     });
+
+    it('可疑内容出现后 write/destructive 强制确认，navigation 不受影响', async () => {
+      const writeTool = makeTool({ riskLevel: 'low', sideEffect: 'write' });
+      const writeResult = await new Guardrail(createMockRegistry(() => writeTool)).check(
+        'test_tool',
+        {},
+        makeContext({ suspiciousContentSeen: true }),
+      );
+      expect(writeResult.allowed).toBe(true);
+      expect(writeResult.requiresConfirmation).toBe(true);
+      expect(writeResult.reason).toContain('可疑');
+
+      const navTool = makeTool({ riskLevel: 'low', sideEffect: 'navigation' });
+      const navResult = await new Guardrail(createMockRegistry(() => navTool)).check(
+        'test_tool',
+        {},
+        makeContext({ suspiciousContentSeen: true }),
+      );
+      expect(navResult.requiresConfirmation).toBeUndefined();
+
+      const readTool = makeTool({ riskLevel: 'low', sideEffect: 'none' });
+      const readResult = await new Guardrail(createMockRegistry(() => readTool)).check(
+        'test_tool',
+        {},
+        makeContext({ suspiciousContentSeen: true }),
+      );
+      expect(readResult.requiresConfirmation).toBeUndefined();
+
+      const mediumTool = makeTool({ riskLevel: 'medium', sideEffect: 'write' });
+      const mediumResult = await new Guardrail(createMockRegistry(() => mediumTool)).check(
+        'test_tool',
+        {},
+        makeContext({ suspiciousContentSeen: true }),
+      );
+      expect(mediumResult.reason).toContain('中风险操作');
+      expect(mediumResult.reason).toContain('可疑');
+    });
+
+    it('可疑内容不绕过只读模式与 critical Expert 门槛', async () => {
+      const writeTool = makeTool({ sideEffect: 'write' });
+      const readOnly = await new Guardrail(createMockRegistry(() => writeTool)).check(
+        'test_tool',
+        {},
+        makeContext({ readOnlyMode: true, suspiciousContentSeen: true }),
+      );
+      expect(readOnly.allowed).toBe(false);
+
+      const criticalTool = makeTool({ riskLevel: 'critical', sideEffect: 'write' });
+      const critical = await new Guardrail(createMockRegistry(() => criticalTool)).check(
+        'test_tool',
+        {},
+        makeContext({ suspiciousContentSeen: true }),
+      );
+      expect(critical.allowed).toBe(false);
+      expect(critical.reason).toContain('Expert Mode');
+    });
   });
 
   describe('filterResultForRemote()', () => {

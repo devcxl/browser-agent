@@ -111,17 +111,30 @@ export class Guardrail implements IGuardrail {
       dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
       ...(siteVerdict ? { sitePolicy: siteVerdict } : {}),
     };
+    // 可疑页面内容出现后，变更类工具强制确认；只覆盖 write/destructive，不影响 navigation。
+    const applySuspiciousConfirmation = (check: GuardrailCheck): GuardrailCheck =>
+      context.suspiciousContentSeen === true &&
+      (tool.sideEffect === 'write' || tool.sideEffect === 'destructive')
+        ? {
+            ...check,
+            requiresConfirmation: true,
+            reason:
+              check.reason === '允许执行'
+                ? '页面内容包含可疑指令，执行变更前需要确认'
+                : `${check.reason}；页面内容包含可疑指令，执行变更前需要确认`,
+          }
+        : check;
 
     switch (riskLevel) {
       case 'low':
-        return base;
+        return applySuspiciousConfirmation(base);
       case 'medium':
         base.reason = '中风险操作，记录日志';
-        return base;
+        return applySuspiciousConfirmation(base);
       case 'high':
         base.requiresPreflight = true;
         base.reason = '高风险操作';
-        return base;
+        return applySuspiciousConfirmation(base);
       case 'critical':
         if (!context.expertModeEnabled) {
           return { ...base, allowed: false, reason: 'Critical 操作需要 Expert Mode' };
@@ -135,7 +148,7 @@ export class Guardrail implements IGuardrail {
         }
         base.requiresPreflight = true;
         base.reason = 'Critical 操作，需要 Expert Mode';
-        return base;
+        return applySuspiciousConfirmation(base);
       default:
         // normalizeRiskLevel 已把未知值归为 critical；此分支仅作类型兜底。
         return { ...base, allowed: false, reason: '未知风险等级' };

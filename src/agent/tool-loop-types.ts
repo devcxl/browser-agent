@@ -30,6 +30,8 @@ export interface ToolApprovalRequest {
    * 用于高风险动作的审批票据绑定（后台校验目标站点一致）。
    */
   siteKey?: string;
+  /** 页面可疑内容导致本次变更必须确认 */
+  suspiciousContent?: boolean;
 }
 
 /**

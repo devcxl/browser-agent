@@ -25,6 +25,8 @@ export interface GuardrailContext {
   site?: SiteContext;
   /** 站点策略快照；由运行起点加载，撤销后下一次运行生效 */
   sitePolicy?: SitePolicy;
+  /** 本次运行是否已出现可疑页面内容；出现后 write/destructive 强制确认 */
+  suspiciousContentSeen?: boolean;
 }
 
 // ==================== Guardrail Check Result ====================
@@ -36,6 +38,8 @@ export interface GuardrailCheck {
   riskLevel: RiskLevel;
   /** 是否需要 preflight */
   requiresPreflight: boolean;
+  /** 页面可疑内容导致必须用户确认；即使风险等级本不需要 */
+  requiresConfirmation?: boolean;
   /** 原因描述（用于 UI 展示） */
   reason: string;
   /** 数据敏感级别 */

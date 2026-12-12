@@ -65,8 +65,9 @@ export function createToolApprovalHandler({
     const riskLevel = normalizeRiskLevel(check.riskLevel);
     const siteVerdict = check.sitePolicy;
     const needsSiteApproval = siteVerdict?.decision === 'ask';
+    const needsSuspiciousConfirmation = check.requiresConfirmation === true;
     const needsRiskApproval = requiresUserConfirmation(riskLevel);
-    if (!needsRiskApproval && !needsSiteApproval) {
+    if (!needsRiskApproval && !needsSiteApproval && !needsSuspiciousConfirmation) {
       return { type: 'approved' };
     }
 
@@ -96,6 +97,7 @@ export function createToolApprovalHandler({
       riskLevel,
       affectedObjects,
       ...(site ? { siteKey: site.key } : {}),
+      ...(needsSuspiciousConfirmation ? { suspiciousContent: true } : {}),
       ...(needsSiteApproval && siteVerdict
         ? {
             site: {
