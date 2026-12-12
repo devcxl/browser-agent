@@ -1,18 +1,36 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { DataGrantRequest } from '@/shared/types/agent';
+import type { EgressCategory } from '@/shared/types/egress';
 import { useI18n } from '../i18n/useI18n';
 import { overlayBackdrop, overlayCard } from '../motion';
+import { cn } from '../utils';
 
 interface Props {
   request: DataGrantRequest | null;
-  onConfirm: () => void;
+  onConfirm: (scope: 'once' | 'session') => void;
   onCancel: () => void;
 }
 
-/** 敏感数据外发授权弹窗：明确展示目的地与数据类别，只有用户批准才继续。 */
+const CATEGORY_LABEL_KEYS: Record<EgressCategory, string> = {
+  'page-content': 'dialog.dataGrantCategoryPageContent',
+  'page-selection': 'dialog.dataGrantCategoryPageSelection',
+  'page-metadata': 'dialog.dataGrantCategoryPageMetadata',
+  tabs: 'dialog.dataGrantCategoryTabs',
+  history: 'dialog.dataGrantCategoryHistory',
+  bookmarks: 'dialog.dataGrantCategoryBookmarks',
+  cookies: 'dialog.dataGrantCategoryCookies',
+  downloads: 'dialog.dataGrantCategoryDownloads',
+  clipboard: 'dialog.dataGrantCategoryClipboard',
+  storage: 'dialog.dataGrantCategoryStorage',
+  webmcp: 'dialog.dataGrantCategoryWebmcp',
+  other: 'dialog.dataGrantCategoryOther',
+};
+
+/** 敏感数据外发授权弹窗：展示类别级预览，用户选择仅本次 / 本会话 / 拒绝。 */
 export function DataGrantDialog({ request, onConfirm, onCancel }: Props) {
   const { t } = useI18n();
+  const preview = request?.preview;
 
   return (
     <AnimatePresence>
@@ -56,9 +74,63 @@ export function DataGrantDialog({ request, onConfirm, onCancel }: Props) {
               <p className="text-xs text-mute">
                 {t('dialog.dataGrantReason')}: {request.reason}
               </p>
+
+              <div data-testid="data-grant-preview" className="space-y-2">
+                <h4 className="text-xs font-medium text-ink">
+                  {t('dialog.dataGrantPreviewTitle')}
+                </h4>
+                {preview && preview.items.length > 0 ? (
+                  <ul className="space-y-1.5">
+                    {preview.items.map((item, index) => (
+                      <li
+                        key={`${item.category}-${item.toolName}-${index}`}
+                        className="rounded-lg border border-hairline bg-surface-soft px-2.5 py-2 text-xs text-body"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-ink">
+                            {t(CATEGORY_LABEL_KEYS[item.category])}
+                          </span>
+                          <code className="font-mono text-[10px] text-mute">{item.toolName}</code>
+                          <span
+                            className={cn(
+                              'rounded px-1 py-0.5 text-[10px] font-semibold uppercase',
+                              item.sensitivity === 'critical'
+                                ? 'bg-danger/10 text-danger'
+                                : 'bg-warning/10 text-warning',
+                            )}
+                          >
+                            {item.sensitivity}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-mute">
+                          {item.sourceUrl && (
+                            <span className="max-w-full truncate" title={item.sourceUrl}>
+                              {item.sourceUrl}
+                            </span>
+                          )}
+                          {item.charCount !== undefined && (
+                            <span>
+                              {t('dialog.dataGrantCharCount', { count: String(item.charCount) })}
+                            </span>
+                          )}
+                          {!!item.criticalStripped && (
+                            <span className="text-danger">
+                              {t('dialog.dataGrantCriticalStripped', {
+                                count: String(item.criticalStripped),
+                              })}
+                            </span>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-mute">{t('dialog.dataGrantNoPreview')}</p>
+                )}
+              </div>
             </div>
 
-            <div className="px-5 py-3.5 border-t border-hairline flex justify-end gap-2">
+            <div className="px-5 py-3.5 border-t border-hairline flex flex-wrap justify-end gap-2">
               <button
                 type="button"
                 data-testid="data-grant-cancel"
@@ -69,11 +141,19 @@ export function DataGrantDialog({ request, onConfirm, onCancel }: Props) {
               </button>
               <button
                 type="button"
-                data-testid="data-grant-confirm"
-                onClick={onConfirm}
+                data-testid="data-grant-once"
+                onClick={() => onConfirm('once')}
+                className="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-surface-card text-body hover:bg-surface-soft transition-colors"
+              >
+                {t('dialog.dataGrantOnce')}
+              </button>
+              <button
+                type="button"
+                data-testid="data-grant-session"
+                onClick={() => onConfirm('session')}
                 className="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-primary text-on-primary hover:bg-primary-active transition-colors"
               >
-                {t('dialog.dataGrantAllow')}
+                {t('dialog.dataGrantSession')}
               </button>
             </div>
           </motion.div>

@@ -743,6 +743,60 @@
   "dialog_dataGrantAllow": {
     "message": "允许并继续"
   },
+  "dialog_dataGrantPreviewTitle": {
+    "message": "将发送以下内容"
+  },
+  "dialog_dataGrantNoPreview": {
+    "message": "将发送对话中的敏感内容。"
+  },
+  "dialog_dataGrantOnce": {
+    "message": "仅本次"
+  },
+  "dialog_dataGrantSession": {
+    "message": "本会话"
+  },
+  "dialog_dataGrantCharCount": {
+    "message": "约 {count} 字符"
+  },
+  "dialog_dataGrantCriticalStripped": {
+    "message": "已剥离 {count} 个 critical 字段"
+  },
+  "dialog_dataGrantCategoryPageContent": {
+    "message": "页面正文"
+  },
+  "dialog_dataGrantCategoryPageSelection": {
+    "message": "选中文本"
+  },
+  "dialog_dataGrantCategoryPageMetadata": {
+    "message": "页面元数据"
+  },
+  "dialog_dataGrantCategoryTabs": {
+    "message": "标签页"
+  },
+  "dialog_dataGrantCategoryHistory": {
+    "message": "历史记录"
+  },
+  "dialog_dataGrantCategoryBookmarks": {
+    "message": "书签"
+  },
+  "dialog_dataGrantCategoryCookies": {
+    "message": "Cookie"
+  },
+  "dialog_dataGrantCategoryDownloads": {
+    "message": "下载"
+  },
+  "dialog_dataGrantCategoryClipboard": {
+    "message": "剪贴板"
+  },
+  "dialog_dataGrantCategoryStorage": {
+    "message": "扩展存储"
+  },
+  "dialog_dataGrantCategoryWebmcp": {
+    "message": "WebMCP 结果"
+  },
+  "dialog_dataGrantCategoryOther": {
+    "message": "其他"
+  },
   "data_revokeGrants": {
     "message": "撤销敏感数据授权"
   },

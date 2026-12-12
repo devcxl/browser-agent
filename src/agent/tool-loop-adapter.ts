@@ -126,10 +126,10 @@ export class ToolLoopAdapter implements IAgentRuntime {
             providerName: this.providerConfig.name,
             isLocal: this.providerConfig.isLocal,
           });
-          await this.ensureDataEgressAllowed(sensitivity, 'tool', preview);
-          return true;
+          const scope = await this.ensureDataEgressAllowed(sensitivity, 'tool', preview);
+          return { approved: true, once: scope === 'once' };
         } catch {
-          return false;
+          return { approved: false };
         }
       },
     });
@@ -458,8 +458,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
     sensitivity: SensitivityLevel,
     purpose: DataGrantRequest['purpose'],
     preview?: EgressPreview,
-  ): Promise<void> {
-    if (sensitivity === 'low') return;
+  ): Promise<'once' | 'session'> {
+    if (sensitivity === 'low') return 'session';
 
     const conversation = await this.conversationManager.get(this.currentConversationId);
     if (!conversation) {
@@ -474,7 +474,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       },
       grants,
     });
-    if (decision.allowed) return;
+    if (decision.allowed) return 'session';
     if (!decision.requiresGrant) {
       throw new DataEgressBlockedError(decision.reason);
     }
@@ -490,9 +490,10 @@ export class ToolLoopAdapter implements IAgentRuntime {
       purpose,
       ...(preview ? { preview } : {}),
     });
-    if (answer !== 'approve') {
+    if (answer === 'deny') {
       throw new DataEgressBlockedError('已拒绝向远程 Provider 发送敏感数据');
     }
+    if (answer === 'once') return 'once';
 
     const nextGrants = {
       ...grants,
@@ -502,6 +503,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       sensitiveDataGrants: nextGrants,
     });
     this.guardrailContext.sensitiveDataGrants = nextGrants;
+    return 'session';
   }
 
   /** 构建初始 messages */

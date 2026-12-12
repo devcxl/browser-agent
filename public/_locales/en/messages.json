@@ -743,6 +743,60 @@
   "dialog_dataGrantAllow": {
     "message": "Allow and continue"
   },
+  "dialog_dataGrantPreviewTitle": {
+    "message": "Data to be sent"
+  },
+  "dialog_dataGrantNoPreview": {
+    "message": "Sensitive conversation content will be sent."
+  },
+  "dialog_dataGrantOnce": {
+    "message": "This time only"
+  },
+  "dialog_dataGrantSession": {
+    "message": "This session"
+  },
+  "dialog_dataGrantCharCount": {
+    "message": "~{count} characters"
+  },
+  "dialog_dataGrantCriticalStripped": {
+    "message": "{count} critical fields stripped"
+  },
+  "dialog_dataGrantCategoryPageContent": {
+    "message": "Page content"
+  },
+  "dialog_dataGrantCategoryPageSelection": {
+    "message": "Selected text"
+  },
+  "dialog_dataGrantCategoryPageMetadata": {
+    "message": "Page metadata"
+  },
+  "dialog_dataGrantCategoryTabs": {
+    "message": "Tabs"
+  },
+  "dialog_dataGrantCategoryHistory": {
+    "message": "History"
+  },
+  "dialog_dataGrantCategoryBookmarks": {
+    "message": "Bookmarks"
+  },
+  "dialog_dataGrantCategoryCookies": {
+    "message": "Cookies"
+  },
+  "dialog_dataGrantCategoryDownloads": {
+    "message": "Downloads"
+  },
+  "dialog_dataGrantCategoryClipboard": {
+    "message": "Clipboard"
+  },
+  "dialog_dataGrantCategoryStorage": {
+    "message": "Extension storage"
+  },
+  "dialog_dataGrantCategoryWebmcp": {
+    "message": "WebMCP result"
+  },
+  "dialog_dataGrantCategoryOther": {
+    "message": "Other"
+  },
   "data_revokeGrants": {
     "message": "Revoke sensitive-data grants"
   },
