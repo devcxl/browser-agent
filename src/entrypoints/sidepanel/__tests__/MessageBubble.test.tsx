@@ -9,7 +9,9 @@ function wrappedRender(ui: React.ReactElement) {
   return render(ui);
 }
 
-beforeEach(() => { mockBrowserStorage(); });
+beforeEach(() => {
+  mockBrowserStorage();
+});
 
 describe('MessageBubble', () => {
   it('wrappedRenders user message right-aligned', () => {
@@ -305,6 +307,69 @@ describe('MessageBubble', () => {
       expect(screen.getByText('bad_tool')).toBeDefined();
       // error 状态显示危险色状态点
       expect(container.querySelector('.bg-danger')).toBeDefined();
+    });
+  });
+
+  // === 对话显示详细度 ===
+  describe('对话显示详细度', () => {
+    function detailMessage(): UIMessage {
+      return {
+        id: 'detail-1',
+        role: 'assistant',
+        parts: [
+          { type: 'reasoning', text: '内部推理内容' },
+          { type: 'text', text: '最终回复' },
+          {
+            type: 'dynamic-tool',
+            toolCallId: 'detail-tool-1',
+            toolName: 'tabs_query',
+            state: 'output-available',
+            input: { active: true },
+            output: { count: 2 },
+          },
+        ] as any,
+        timestamp: Date.now(),
+      };
+    }
+
+    it('minimal 只展示回复，隐藏工具与思考过程', () => {
+      wrappedRender(<MessageBubble message={detailMessage()} detailLevel="minimal" />);
+      expect(screen.getByText('最终回复')).toBeDefined();
+      expect(screen.queryByText('tabs_query')).toBeNull();
+      expect(screen.queryByText('查看思考过程')).toBeNull();
+      expect(screen.queryByText('内部推理内容')).toBeNull();
+    });
+
+    it('standard 展示工具操作，思考过程默认折叠', () => {
+      wrappedRender(<MessageBubble message={detailMessage()} detailLevel="standard" />);
+      expect(screen.getByText('tabs_query')).toBeDefined();
+      expect(screen.getByText('查看思考过程')).toBeDefined();
+      expect(screen.queryByText('内部推理内容')).toBeNull();
+    });
+
+    it('detailed 默认展开思考过程', () => {
+      wrappedRender(<MessageBubble message={detailMessage()} detailLevel="detailed" />);
+      expect(screen.getByText('内部推理内容')).toBeDefined();
+      expect(screen.getByText('收起思考过程')).toBeDefined();
+    });
+
+    it('minimal 隐藏旧格式工具消息', () => {
+      const msg: UIMessage = {
+        id: 'detail-legacy-tool',
+        role: 'tool',
+        content: 'tabs_query',
+        timestamp: Date.now(),
+        toolCallDisplay: {
+          id: 'detail-legacy-tool',
+          name: 'tabs_query',
+          params: {},
+          status: 'success',
+          riskLevel: 'low',
+          confirmed: true,
+        },
+      };
+      const { container } = wrappedRender(<MessageBubble message={msg} detailLevel="minimal" />);
+      expect(container.textContent).toBe('');
     });
   });
 

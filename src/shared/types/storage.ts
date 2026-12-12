@@ -86,6 +86,19 @@ export const EXPERT_API_DOMAINS = [
 
 export type ExpertApiDomain = (typeof EXPERT_API_DOMAINS)[number];
 
+/** 对话显示详细度：minimal 仅回复；standard 显示工具操作；detailed 展开思考过程 */
+export const CHAT_DETAIL_LEVELS = ['minimal', 'standard', 'detailed'] as const;
+
+export type ChatDetailLevel = (typeof CHAT_DETAIL_LEVELS)[number];
+
+export const DEFAULT_CHAT_DETAIL_LEVEL: ChatDetailLevel = 'standard';
+
+export function normalizeChatDetailLevel(value: unknown): ChatDetailLevel {
+  return CHAT_DETAIL_LEVELS.includes(value as ChatDetailLevel)
+    ? (value as ChatDetailLevel)
+    : DEFAULT_CHAT_DETAIL_LEVEL;
+}
+
 export interface UserPreferences {
   /** UI 主题 */
   theme: 'light' | 'dark' | 'system';
@@ -93,8 +106,8 @@ export interface UserPreferences {
   accentColor?: string;
   /** 侧边栏默认展开 */
   sidebarExpanded: boolean;
-  /** 推理内容自动展开（流式输出时），默认 false */
-  reasoningAutoExpand: boolean;
+  /** 对话显示详细度，默认 standard */
+  chatDetailLevel: ChatDetailLevel;
   /** 只读模式：只暴露 sideEffect=none 的工具，默认 false */
   readOnlyMode: boolean;
 }

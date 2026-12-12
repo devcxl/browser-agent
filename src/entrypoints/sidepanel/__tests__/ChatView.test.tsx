@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ChatView } from '../components/ChatView';
 import { mockBrowserStorage } from './test-utils';
@@ -62,10 +62,47 @@ describe('ChatView', () => {
   it('renders multiple messages', () => {
     const msgs: UIMessage[] = [
       { id: '1', role: 'user', content: 'hi', timestamp: Date.now(), status: 'complete' },
-      { id: '2', role: 'assistant', content: 'hello there', timestamp: Date.now(), status: 'complete' },
+      {
+        id: '2',
+        role: 'assistant',
+        content: 'hello there',
+        timestamp: Date.now(),
+        status: 'complete',
+      },
     ];
     wrappedRender(<ChatView messages={msgs} />);
     expect(screen.getByText('hi')).toBeDefined();
     expect(screen.getByText('hello there')).toBeDefined();
+  });
+
+  it('按偏好 minimal 隐藏工具调用，只保留回复', async () => {
+    const { storage } = mockBrowserStorage();
+    storage.preferences = {
+      theme: 'system',
+      sidebarExpanded: true,
+      chatDetailLevel: 'minimal',
+    };
+
+    const msg: UIMessage = {
+      id: 'pref-1',
+      role: 'assistant',
+      parts: [
+        { type: 'text', text: '已完成' },
+        {
+          type: 'dynamic-tool',
+          toolCallId: 'pref-tool-1',
+          toolName: 'tabs_query',
+          state: 'output-available',
+          input: {},
+          output: {},
+        },
+      ] as any,
+      timestamp: Date.now(),
+    };
+
+    wrappedRender(<ChatView messages={[msg]} />);
+
+    await waitFor(() => expect(screen.queryByText('tabs_query')).toBeNull());
+    expect(screen.getByText('已完成')).toBeDefined();
   });
 });

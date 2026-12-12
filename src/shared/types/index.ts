@@ -119,12 +119,20 @@ export type {
   JevSettings,
   ExpertApiDomain,
   UserPreferences,
+  ChatDetailLevel,
   FloatingButtonSettings,
   DbConversation,
   DbMessage,
   IConfigStore,
 } from './storage';
 
-export { DB_NAME, DB_VERSION, EXPERT_API_DOMAINS } from './storage';
+export {
+  DB_NAME,
+  DB_VERSION,
+  EXPERT_API_DOMAINS,
+  CHAT_DETAIL_LEVELS,
+  DEFAULT_CHAT_DETAIL_LEVEL,
+  normalizeChatDetailLevel,
+} from './storage';
 
 export type { Skill, ISkillStore, SkillResource, SkillSubscription } from './skill';

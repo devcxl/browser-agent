@@ -218,6 +218,21 @@
   "settings_accent_preset": {
     "message": "使用 {color}"
   },
+  "settings_detailLevel_label": {
+    "message": "对话详细度"
+  },
+  "settings_detailLevel_description": {
+    "message": "控制对话中展示的 Agent 执行细节。"
+  },
+  "settings_detailLevel_minimal": {
+    "message": "仅回复"
+  },
+  "settings_detailLevel_standard": {
+    "message": "工具操作"
+  },
+  "settings_detailLevel_detailed": {
+    "message": "思考过程"
+  },
   "settings_tabs_provider": {
     "message": "Provider"
   },

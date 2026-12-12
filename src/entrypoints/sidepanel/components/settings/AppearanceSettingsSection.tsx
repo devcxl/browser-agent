@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { UserPreferences } from '@/shared/types';
+import type { ChatDetailLevel, UserPreferences } from '@/shared/types';
+import { CHAT_DETAIL_LEVELS, DEFAULT_CHAT_DETAIL_LEVEL } from '@/shared/types';
 import { ConfigStore } from '@/shared/storage';
 import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from '@/shared/accent-palette';
 import { useI18n } from '../../i18n/useI18n';
@@ -22,6 +23,7 @@ export function AppearanceSettingsSection() {
   const { t } = useI18n();
   const [theme, setTheme] = useState<UserPreferences['theme']>('system');
   const [accentColor, setAccentColor] = useState(DEFAULT_ACCENT_COLOR);
+  const [detailLevel, setDetailLevel] = useState<ChatDetailLevel>(DEFAULT_CHAT_DETAIL_LEVEL);
   const [openSelectId, setOpenSelectId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -30,6 +32,7 @@ export function AppearanceSettingsSection() {
       .then((prefs) => {
         setTheme(prefs.theme ?? 'system');
         setAccentColor(normalizeAccentColor(prefs.accentColor));
+        setDetailLevel(prefs.chatDetailLevel ?? DEFAULT_CHAT_DETAIL_LEVEL);
       });
   }, []);
 
@@ -52,6 +55,13 @@ export function AppearanceSettingsSection() {
     applyTheme(theme, normalized);
     await updatePreferences({ accentColor: normalized });
   };
+
+  const handleDetailLevelChange = async (nextLevel: ChatDetailLevel) => {
+    setDetailLevel(nextLevel);
+    await updatePreferences({ chatDetailLevel: nextLevel });
+  };
+
+  const detailLevelIndex = CHAT_DETAIL_LEVELS.indexOf(detailLevel);
 
   return (
     <div className="space-y-3">
@@ -115,6 +125,34 @@ export function AppearanceSettingsSection() {
           >
             {accentColor}
           </code>
+        </div>
+      </div>
+
+      <div className="border-t border-hairline pt-3">
+        <span className="text-sm font-medium text-ink">{t('settings.detailLevel.label')}</span>
+        <p className="mt-0.5 text-xs text-mute">{t('settings.detailLevel.description')}</p>
+
+        <input
+          type="range"
+          data-testid="chat-detail-level-slider"
+          aria-label={t('settings.detailLevel.label')}
+          aria-valuetext={t(`settings.detailLevel.${detailLevel}`)}
+          min={0}
+          max={CHAT_DETAIL_LEVELS.length - 1}
+          step={1}
+          value={detailLevelIndex}
+          onChange={(e) =>
+            handleDetailLevelChange(CHAT_DETAIL_LEVELS[Number(e.target.value)] ?? detailLevel)
+          }
+          className="mt-2 w-full accent-primary"
+        />
+
+        <div className="mt-1 flex justify-between text-[11px] text-mute">
+          {CHAT_DETAIL_LEVELS.map((level) => (
+            <span key={level} className={cn(level === detailLevel && 'font-medium text-ink')}>
+              {t(`settings.detailLevel.${level}`)}
+            </span>
+          ))}
         </div>
       </div>
     </div>
