@@ -449,6 +449,80 @@ describe('useAgent', () => {
     expect(result.current.status).toBe('idle');
   });
 
+  it('运行末尾为可疑结果生成一次汇总提示', async () => {
+    mockRun.mockResolvedValue({
+      finalMessage: '完成',
+      toolCalls: [
+        {
+          toolName: 'page_read_content',
+          params: {},
+          result: {
+            success: true,
+            suspicious: { rules: ['override-instructions'] },
+            source: { url: 'https://example.com/a', fetchedAt: 1 },
+          },
+          riskLevel: 'high',
+          confirmed: true,
+          timestamp: 1,
+        },
+      ],
+    });
+    const { result } = renderHook(() => useAgent());
+    const onMessage = vi.fn();
+    result.current.setCallbacks({ onMessage });
+
+    await act(async () => {
+      await result.current.run(
+        'conv-1',
+        '读取页面',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocal: false,
+        },
+        'gpt-4o',
+      );
+    });
+
+    const summaries = onMessage.mock.calls
+      .map(([message]) => message as UIMessage)
+      .filter((message) => message.content?.includes('可疑页面内容'));
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]!.content).toContain('1 条');
+  });
+
+  it('没有可疑结果时不生成汇总', async () => {
+    mockRun.mockResolvedValue({ finalMessage: '完成', toolCalls: [] });
+    const { result } = renderHook(() => useAgent());
+    const onMessage = vi.fn();
+    result.current.setCallbacks({ onMessage });
+
+    await act(async () => {
+      await result.current.run(
+        'conv-1',
+        '你好',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocal: false,
+        },
+        'gpt-4o',
+      );
+    });
+
+    expect(
+      onMessage.mock.calls.some(([message]) =>
+        (message as UIMessage).content?.includes('可疑页面内容'),
+      ),
+    ).toBe(false);
+  });
+
   it('abort 在运行后调用 ToolLoopAdapter.abort', async () => {
     const { result } = renderHook(() => useAgent());
     const onMessage = vi.fn();

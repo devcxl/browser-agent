@@ -442,6 +442,86 @@ describe('MessageBubble', () => {
       expect(screen.queryByText(new RegExp(copySnippet))).toBeNull();
     });
 
+    it('无可疑结果时不展示徽标', () => {
+      const msg: UIMessage = {
+        id: 'tb-clean',
+        role: 'tool',
+        content: 'page_read_content',
+        timestamp: Date.now(),
+        toolCallDisplay: {
+          id: 'tb-clean',
+          name: 'page_read_content',
+          params: {},
+          result: { success: true, data: {} },
+          status: 'success',
+          riskLevel: 'low',
+          confirmed: true,
+        },
+      };
+      wrappedRender(<MessageBubble message={msg} />);
+      expect(screen.queryByTestId('tool-suspicious-badge')).toBeNull();
+    });
+
+    it('可疑结果显示徽标，展开后展示命中规则与来源', () => {
+      const msg: UIMessage = {
+        id: 'tb-suspicious',
+        role: 'tool',
+        content: 'page_read_content',
+        timestamp: Date.now(),
+        toolCallDisplay: {
+          id: 'tb-suspicious',
+          name: 'page_read_content',
+          params: {},
+          result: {
+            success: true,
+            data: { textContent: '正文' },
+            suspicious: { rules: ['override-instructions', 'exfiltrate-credentials'] },
+            source: { url: 'https://example.com/a', fetchedAt: 1 },
+          },
+          status: 'success',
+          riskLevel: 'high',
+          confirmed: true,
+        },
+      };
+
+      const { container } = wrappedRender(<MessageBubble message={msg} />);
+      expect(screen.getByTestId('tool-suspicious-badge')).toBeDefined();
+
+      fireEvent.click(container.querySelector('button')!);
+      const detail = screen.getByTestId('tool-suspicious-detail');
+      expect(detail.textContent).toContain('override-instructions');
+      expect(detail.textContent).toContain('exfiltrate-credentials');
+      expect(detail.textContent).toContain('https://example.com/a');
+    });
+
+    it('SDK 工具气泡同样展示可疑徽标与详情', () => {
+      const msg: UIMessage = {
+        id: 'tb-sdk-suspicious',
+        role: 'assistant',
+        parts: [
+          {
+            type: 'tool-page_read_content',
+            toolCallId: 'tc-suspicious',
+            state: 'output-available',
+            input: { tabId: 1 },
+            output: {
+              success: true,
+              data: { textContent: '正文' },
+              suspicious: { rules: ['fake-approval'] },
+              source: { url: 'https://example.com/b', fetchedAt: 1 },
+            },
+          } as never,
+        ],
+        timestamp: Date.now(),
+      };
+
+      const { container } = wrappedRender(<MessageBubble message={msg} />);
+      expect(screen.getByTestId('tool-suspicious-badge')).toBeDefined();
+
+      fireEvent.click(container.querySelector('button')!);
+      expect(screen.getByTestId('tool-suspicious-detail').textContent).toContain('fake-approval');
+    });
+
     it('对比：成功态、失败态与未知态展示严格区分', () => {
       const successMsg: UIMessage = {
         id: 'tb-success',

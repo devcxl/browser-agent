@@ -25,6 +25,7 @@ import type { IConversationManager } from '@/shared/types/conversation';
 import type { IJsonRpcClient } from '@/shared/types';
 import { uid } from '../utils';
 import { ConfigStore } from '@/shared/storage';
+import { translate } from '@/shared/i18n';
 import { normalizeSitePolicy, setSitePolicyDecision } from '@/shared/site-policy';
 import { collectBrowserEnv } from '@/shared/browser-env';
 import { getAdapter } from '@/adapters';
@@ -484,6 +485,23 @@ export function useAgent() {
           if (record.toolCallId && displayedToolCallIds.has(record.toolCallId)) continue;
           const display = recordToDisplay(record);
           cbRef.current.onMessage?.(createToolMessage(record, display), conversationId);
+        }
+
+        // 运行末尾的可疑内容汇总：只在有命中时出现一次
+        const suspiciousCount = output.toolCalls.filter(
+          (record) => record.result?.suspicious?.rules.length,
+        ).length;
+        if (suspiciousCount > 0) {
+          cbRef.current.onMessage?.(
+            {
+              id: uid(),
+              role: 'assistant',
+              content: `> ⚠ ${translate('agent.suspiciousSummary', { count: suspiciousCount })}`,
+              timestamp: Date.now(),
+              status: 'complete',
+            },
+            conversationId,
+          );
         }
 
         // 仅终结最后的文本气泡
