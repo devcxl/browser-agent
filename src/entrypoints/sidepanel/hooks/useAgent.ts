@@ -379,6 +379,7 @@ export function useAgent() {
                   (request.riskLevel === 'high' || request.riskLevel === 'critical')
                     ? [request.reason]
                     : [],
+                ...(request.siteKey ? { siteKey: request.siteKey } : {}),
                 ...(request.site
                   ? {
                       site: {

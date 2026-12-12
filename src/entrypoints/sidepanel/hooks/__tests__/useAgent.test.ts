@@ -977,7 +977,10 @@ describe('useAgent', () => {
       });
 
       await waitFor(() => expect(onConfirm).toHaveBeenCalled());
-      expect(onConfirm.mock.calls[0]![0]).toMatchObject({ site: siteApproval.site });
+      expect(onConfirm.mock.calls[0]![0]).toMatchObject({
+        site: siteApproval.site,
+        siteKey: 'example.com',
+      });
 
       await act(async () => {
         result.current.resolveConfirm(decision);

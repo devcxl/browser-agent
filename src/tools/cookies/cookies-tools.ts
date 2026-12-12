@@ -3,7 +3,7 @@ import type { IJsonRpcClient, ToolDefinition, PreflightResult } from '@/shared/t
 export function createCookiesGetTool(rpc: IJsonRpcClient): ToolDefinition {
   return {
     name: 'cookies_get',
-    description: '获取指定 URL 的 Cookie（不返回 value 字段）',
+    description: '获取指定 URL 的 Cookie。结果按 critical 处理，不会被发送给远程 Provider。',
     category: 'cookies',
     riskLevel: 'critical',
     sideEffect: 'none',
@@ -31,7 +31,7 @@ export function createCookiesGetAllTool(rpc: IJsonRpcClient): ToolDefinition {
   return {
     name: 'cookies_getAll',
     description:
-      '获取匹配条件的 Cookie（不返回 value 字段）。必须通过 url 或 domain 指定目标站点；不支持无目标的全量读取。',
+      '获取匹配条件的 Cookie。必须通过 url 或 domain 指定目标站点；不支持无目标的全量读取。结果按 critical 处理，不会被发送给远程 Provider。',
     category: 'cookies',
     riskLevel: 'critical',
     sideEffect: 'none',

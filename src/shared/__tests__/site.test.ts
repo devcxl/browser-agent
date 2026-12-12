@@ -61,6 +61,15 @@ describe('resolveCookieSiteFromParams', () => {
     ).toBeUndefined();
   });
 
+  it('localhost/IP 的 url 与 domain 忽略 scheme/端口差异', () => {
+    expect(
+      resolveCookieSiteFromParams({ url: 'http://localhost:3000', domain: 'localhost' })?.key,
+    ).toBe('http://localhost:3000');
+    expect(
+      resolveCookieSiteFromParams({ url: 'http://127.0.0.1:8080', domain: '127.0.0.1' })?.key,
+    ).toBe('http://127.0.0.1:8080');
+  });
+
   it('domain 去掉前导点后按 eTLD+1 解析', () => {
     expect(resolveCookieSiteFromParams({ domain: '.example.co.uk' })?.key).toBe('example.co.uk');
     expect(resolveCookieSiteFromParams({ domain: 'example.com' })?.key).toBe('example.com');

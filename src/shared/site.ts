@@ -56,9 +56,19 @@ export function resolveCookieSiteFromParams(
   const domainSite = hasDomain ? resolveCookieDomainSite(rawDomain) : undefined;
   if (hasDomain && !domainSite) return undefined;
 
-  // url 与 domain 同时存在时，二者必须指向同一注册域，否则实际读取范围可能超出批准范围。
-  if (urlSite && domainSite && urlSite.key !== domainSite.key) return undefined;
+  // url 与 domain 同时存在时，二者必须指向同一 Cookie 作用域，否则实际读取范围可能超出批准范围。
+  // localhost/IP 用精确 host 比较，避免 scheme/端口差异造成误判。
+  if (urlSite && domainSite && cookieScopeKey(urlSite) !== cookieScopeKey(domainSite)) {
+    return undefined;
+  }
   return urlSite ?? domainSite;
+}
+
+function cookieScopeKey(site: SiteContext): string {
+  const parsed = parse(site.host, { allowPrivateDomains: true });
+  const isLocalHost =
+    site.host === 'localhost' || site.host.endsWith('.localhost') || parsed.isIp === true;
+  return isLocalHost ? site.host : site.key;
 }
 
 function resolveCookieUrlSite(url: string): SiteContext | undefined {

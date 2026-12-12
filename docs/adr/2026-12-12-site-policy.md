@@ -38,6 +38,7 @@ SitePolicy = { version: 1; sites: Record<string, SitePolicyEntry> }
 - 后台只对高风险 siteScoped RPC（`cookies.*`）校验票据 `siteKey` 与本次目标站点一致；不重复实现站点策略规则。目标无法解析、落在公共后缀或票据未绑定站点时 fail closed。
 - cookies 的站点只从显式 `url`/`domain` 解析，二者同时存在时必须指向同一注册域；无目标、公共后缀或二者冲突时直接拒绝，绝不回退到活动标签页。`cookies_getAll` 不再支持无目标的全量读取。
 - `tabs.captureScreenshot` 不绑定站点：其目标是实时活动标签页，而审批使用运行起点快照，两者无法保证同源；首版保留风险确认与数据外发授权，不承诺站点级票据绑定。
+- 首版未做站点票据绑定的相关 RPC 还有 `debugger.attach`（非 siteScoped）与 `content.execute`（medium，由工具级 Guardrail 审批）；它们仍受风险确认、Expert Mode 与数据外发规则约束。
 - 票据仍按风险等级 + 目标 ID/站点键匹配，不绑定具体方法：一次 critical 批准在 60 秒内仍可覆盖其他 critical 方法。这是既有票据语义的残留边界。
 - 站点询问与风险确认合并为同一次弹窗；用户选择「本次允许 / 本站点始终允许 / 仅本次拒绝 / 阻止」即视为对本次操作的批准或拒绝。
   - 「本次允许」不持久化；
