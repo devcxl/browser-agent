@@ -112,8 +112,6 @@ export type {
   SitePolicyVerdict,
 } from './site-policy';
 
-export { SITE_POLICY_AXES, SITE_POLICY_DECISIONS } from './site-policy';
-
 export type {
   AgentConfig,
   AgentRunInput,

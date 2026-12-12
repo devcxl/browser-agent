@@ -317,28 +317,24 @@ export function useAgent() {
             return new Promise<ToolApprovalResponse>((resolve) => {
               setStatus('waitingConfirmation');
               confirmResolveRef.current = (decision: ToolApprovalResponse) => {
-                // 用户已给出决定：立即离开「等待确认」，票据签发/站点策略落库在后台异步完成。
+                // 用户已给出决定：立即离开「等待确认」。
                 setStatus('running');
                 void (async () => {
-                  if (decision === 'allow-always' || decision === 'block') {
-                    if (request.site) {
+                  // 拒绝/阻止：不签发风险票据；block 额外记住站点。
+                  if (decision === 'deny' || decision === 'block') {
+                    if (decision === 'block' && request.site) {
                       try {
-                        await persistSiteDecision(
-                          request.site,
-                          decision === 'block' ? 'block' : 'allow',
-                        );
+                        await persistSiteDecision(request.site, 'block');
                       } catch (err) {
-                        // 保存失败不影响本次决定：阻止仍然拒绝，允许仅对本次生效。
+                        // 保存失败不影响本次拒绝。
                         console.warn('[SitePolicy] 保存站点决定失败', err);
                       }
                     }
                     resolve(decision);
                     return;
                   }
-                  if (decision === 'deny') {
-                    resolve('deny');
-                    return;
-                  }
+
+                  // 任何形式的批准都必须先签发风险票据，站点 allow 不替代风险级确认。
                   if (request.riskLevel === 'high' || request.riskLevel === 'critical') {
                     try {
                       const targetIds = collectApprovalTargetIds(
@@ -352,6 +348,15 @@ export function useAgent() {
                     } catch (err) {
                       // 票据签发失败时后台会拒绝动作（fail closed），这里保留工具执行以便拿到明确错误。
                       console.warn('[Policy] 审批票据签发失败', err);
+                    }
+                  }
+
+                  if (decision === 'allow-always' && request.site) {
+                    try {
+                      await persistSiteDecision(request.site, 'allow');
+                    } catch (err) {
+                      // 保存失败时本次批准仍然有效，但站点不会被记住。
+                      console.warn('[SitePolicy] 保存站点决定失败', err);
                     }
                   }
                   resolve(decision);

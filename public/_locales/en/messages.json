@@ -659,6 +659,9 @@
   "dialog_siteBlock": {
     "message": "Block"
   },
+  "dialog_siteDenyOnce": {
+    "message": "Deny once"
+  },
   "error_renderError": {
     "message": "Render Error"
   },

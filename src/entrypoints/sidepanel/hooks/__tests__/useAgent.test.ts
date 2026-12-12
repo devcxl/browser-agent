@@ -948,14 +948,17 @@ describe('useAgent', () => {
       site: { key: 'example.com', host: 'www.example.com', axis: 'read' as const },
     };
 
-    async function startSiteApproval(decision: 'allow-once' | 'allow-always' | 'block') {
+    async function startSiteApproval(
+      decision: 'allow-once' | 'allow-always' | 'block',
+      riskLevel: 'low' | 'high' = 'low',
+    ) {
       const { result } = renderHook(() => useAgent());
       const onConfirm = vi.fn();
       result.current.setCallbacks({ onConfirm, onMessage: vi.fn() });
 
       mockRun.mockImplementation(async () => {
         if (state.capturedApprovalFn) {
-          await state.capturedApprovalFn(siteApproval);
+          await state.capturedApprovalFn({ ...siteApproval, riskLevel });
         }
         return { finalMessage: '完成', toolCalls: [] };
       });
@@ -987,6 +990,17 @@ describe('useAgent', () => {
       });
       // 低风险只有站点询问，不需要后台审批票据
       expect(mockRpcRequest).not.toHaveBeenCalledWith('policy.approve', expect.anything());
+    });
+
+    it('高风险站点操作选择「始终允许」仍签发风险票据', async () => {
+      await startSiteApproval('allow-always', 'high');
+
+      // 站点 allow 不替代风险级确认：票据必须先签发，后台才允许执行
+      expect(mockRpcRequest).toHaveBeenCalledWith('policy.approve', { riskLevel: 'high' });
+      expect(mockConfigStoreSet).toHaveBeenCalledWith('sitePolicy', {
+        version: 1,
+        sites: { 'example.com': { read: 'allow', act: 'ask', updatedAt: expect.any(Number) } },
+      });
     });
 
     it('「阻止」写入对应轴 block 并拒绝', async () => {

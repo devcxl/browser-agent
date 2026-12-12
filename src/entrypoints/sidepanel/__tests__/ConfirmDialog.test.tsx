@@ -156,6 +156,7 @@ describe('ConfirmDialog', () => {
       expect(screen.getByTestId('site-allow-once')).toBeDefined();
       expect(screen.getByTestId('site-allow-always')).toBeDefined();
       expect(screen.getByTestId('site-block')).toBeDefined();
+      expect(screen.getByTestId('site-deny-once')).toBeDefined();
       expect(screen.queryByTestId('confirm-button')).toBeNull();
     });
 
@@ -178,6 +179,25 @@ describe('ConfirmDialog', () => {
       expect(onSiteDecision).toHaveBeenNthCalledWith(1, 'allow-once');
       expect(onSiteDecision).toHaveBeenNthCalledWith(2, 'allow-always');
       expect(onSiteDecision).toHaveBeenNthCalledWith(3, 'block');
+    });
+
+    it('仅本次拒绝不写入策略，走取消回调', async () => {
+      const onCancel = vi.fn();
+      const onSiteDecision = vi.fn();
+      render(
+        <ConfirmDialog
+          request={siteRequest}
+          onConfirm={vi.fn()}
+          onCancel={onCancel}
+          onSiteDecision={onSiteDecision}
+        />,
+        { wrapper: TestWrapper },
+      );
+
+      await userEvent.click(screen.getByTestId('site-deny-once'));
+
+      expect(onCancel).toHaveBeenCalledOnce();
+      expect(onSiteDecision).not.toHaveBeenCalled();
     });
 
     it('敏感站点不提供始终允许', () => {

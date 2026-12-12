@@ -164,6 +164,14 @@ export function ConfirmDialog({ request, onConfirm, onCancel, onSiteDecision }: 
                   >
                     {t('dialog.siteBlock')}
                   </button>
+                  <button
+                    type="button"
+                    data-testid="site-deny-once"
+                    onClick={onCancel}
+                    className="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-surface-card text-body hover:bg-surface-soft transition-colors"
+                  >
+                    {t('dialog.siteDenyOnce')}
+                  </button>
                   {canAlwaysAllow && (
                     <button
                       type="button"
