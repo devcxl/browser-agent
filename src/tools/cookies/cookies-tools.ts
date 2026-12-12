@@ -30,7 +30,8 @@ export function createCookiesGetTool(rpc: IJsonRpcClient): ToolDefinition {
 export function createCookiesGetAllTool(rpc: IJsonRpcClient): ToolDefinition {
   return {
     name: 'cookies_getAll',
-    description: '获取所有匹配条件的 Cookie',
+    description:
+      '获取匹配条件的 Cookie（不返回 value 字段）。必须通过 url 或 domain 指定目标站点；不支持无目标的全量读取。',
     category: 'cookies',
     riskLevel: 'critical',
     sideEffect: 'none',

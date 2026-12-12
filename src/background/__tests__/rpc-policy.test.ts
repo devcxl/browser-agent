@@ -201,6 +201,19 @@ describe('RpcPolicy', () => {
     });
   });
 
+  it('cookies url 与 domain 指向不同站点时拒绝', async () => {
+    stubBrowser({ expert: true });
+    const p = policy();
+    p.approve({ riskLevel: 'critical', siteKey: 'example.com' });
+
+    expect(
+      await p.check('cookies.getAll', {
+        url: 'https://example.com',
+        domain: '.other.com',
+      }),
+    ).toMatchObject({ allowed: false, reason: expect.stringContaining('无法解析目标站点') });
+  });
+
   it('非站点绑定方法不受票据站点字段影响', async () => {
     const p = policy();
     p.approve({ riskLevel: 'high', targetIds: [1], siteKey: 'example.com' });

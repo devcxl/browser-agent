@@ -947,7 +947,7 @@ describe('useAgent', () => {
       reason: '',
       riskLevel: 'low' as const,
       site: { key: 'example.com', host: 'www.example.com', axis: 'read' } as ToolApprovalSite,
-      siteBinding: { key: 'example.com' },
+      siteKey: 'example.com',
     };
 
     async function startSiteApproval(

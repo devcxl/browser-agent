@@ -46,21 +46,33 @@ export function resolveSiteFromUrl(rawUrl: string | undefined): SiteContext | un
 export function resolveCookieSiteFromParams(
   params: Record<string, unknown> | undefined,
 ): SiteContext | undefined {
-  const url = params?.url;
-  if (typeof url === 'string') {
-    const site = resolveSiteFromUrl(url);
-    if (!site) return undefined;
-    if (site.scheme !== 'http' && site.scheme !== 'https') return undefined;
-    return isRegistrableCookieHost(site.host) ? site : undefined;
-  }
-  const domain = params?.domain;
-  if (typeof domain === 'string' && domain.trim()) {
-    const rawHost = domain.trim().replace(/^\.+/, '').toLowerCase();
-    const site = resolveSiteFromUrl(`https://${rawHost}`);
-    if (!site) return undefined;
-    return isRegistrableCookieHost(site.host) ? site : undefined;
-  }
-  return undefined;
+  const rawUrl = params?.url;
+  const rawDomain = params?.domain;
+  const hasUrl = typeof rawUrl === 'string';
+  const hasDomain = typeof rawDomain === 'string' && rawDomain.trim().length > 0;
+
+  const urlSite = hasUrl ? resolveCookieUrlSite(rawUrl) : undefined;
+  if (hasUrl && !urlSite) return undefined;
+  const domainSite = hasDomain ? resolveCookieDomainSite(rawDomain) : undefined;
+  if (hasDomain && !domainSite) return undefined;
+
+  // url 与 domain 同时存在时，二者必须指向同一注册域，否则实际读取范围可能超出批准范围。
+  if (urlSite && domainSite && urlSite.key !== domainSite.key) return undefined;
+  return urlSite ?? domainSite;
+}
+
+function resolveCookieUrlSite(url: string): SiteContext | undefined {
+  const site = resolveSiteFromUrl(url);
+  if (!site) return undefined;
+  if (site.scheme !== 'http' && site.scheme !== 'https') return undefined;
+  return isRegistrableCookieHost(site.host) ? site : undefined;
+}
+
+function resolveCookieDomainSite(domain: string): SiteContext | undefined {
+  const rawHost = domain.trim().replace(/^\.+/, '').toLowerCase();
+  const site = resolveSiteFromUrl(`https://${rawHost}`);
+  if (!site) return undefined;
+  return isRegistrableCookieHost(site.host) ? site : undefined;
 }
 
 /** Cookie 目标必须是可注册域（eTLD+1）或 localhost/IP，禁止公共后缀与单标签主机。 */

@@ -119,8 +119,8 @@ export const privacyCleanup: SkillDef = {
 询问要保留哪些网站。或从书签中分析常用网站、从最近活跃标签页推测。
 
 ### 步骤 2：清理 Cookie
-用 \`cookies_getAll\` 获取所有 cookie，按域名分组。
-白名单外的域名用 \`cookies_remove\` 逐个删除。
+\`cookies_getAll\` 必须指定 url 或 domain，不支持无目标的全量读取。
+请用户给出要清理的站点域名，逐个用 \`cookies_getAll\`（带 domain）读取，白名单外用 \`cookies_remove\` 删除。
 
 ### 步骤 3：清理历史记录
 用 \`history_search\` 搜索，白名单外的用 \`history_remove\` 删除（高风险，需确认）。

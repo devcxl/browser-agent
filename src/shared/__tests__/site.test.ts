@@ -43,13 +43,22 @@ describe('resolveSiteFromUrl', () => {
 });
 
 describe('resolveCookieSiteFromParams', () => {
-  it('url 优先于 domain', () => {
+  it('url 与 domain 同站点时接受，冲突时 fail closed', () => {
     expect(
       resolveCookieSiteFromParams({
         url: 'https://sub.example.com/a',
-        domain: '.other.com',
+        domain: '.example.com',
       })?.key,
     ).toBe('example.com');
+    expect(
+      resolveCookieSiteFromParams({
+        url: 'https://example.com/a',
+        domain: '.other.com',
+      }),
+    ).toBeUndefined();
+    expect(
+      resolveCookieSiteFromParams({ url: 'not a url', domain: '.example.com' }),
+    ).toBeUndefined();
   });
 
   it('domain 去掉前导点后按 eTLD+1 解析', () => {
