@@ -439,6 +439,16 @@ describe('ToolLoopAdapter', () => {
     });
     expect(plain?.value).toBe('{"success":true,"data":{"ok":true}}');
     expect(tools.page_read_content!.toModelOutput?.({ output: null })?.value).toBe('null');
+
+    // 包裹本身抛错时退回原始 JSON，不中断工具循环
+    const broken = {
+      success: true,
+      data: { ok: true },
+      source: { url: 'https://example.com/a', fetchedAt: Number.MAX_SAFE_INTEGER },
+    };
+    expect(tools.page_read_content!.toModelOutput?.({ output: broken })?.value).toBe(
+      JSON.stringify(broken),
+    );
   });
 
   it('超长页面结果先截断再包裹', async () => {
@@ -485,6 +495,48 @@ describe('ToolLoopAdapter', () => {
     const modelOutput = tools.page_read_content!.toModelOutput?.({ output: result });
     expect(modelOutput?.value).toContain('UNTRUSTED_TOOL_RESULT');
     expect(modelOutput?.value).toContain('结果过长已截断');
+  });
+
+  it('页面工具即使 siteScoped=false 也附带 source 并被包裹', async () => {
+    const tool = {
+      ...createMockTool(
+        'page_probe',
+        { success: true, data: { textContent: '页面正文' } },
+        'none',
+        false,
+      ),
+      category: 'page' as const,
+    };
+    const registry = createMockToolRegistry([tool]);
+    const pageAdapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await pageAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: { tabs: [] },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 1, title: 'Example', url: 'https://example.com/a', windowId: 1 },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      {
+        execute: (input: unknown, options: unknown) => Promise<ToolResult>;
+        toModelOutput?: (options: { output: unknown }) => { value: string };
+      }
+    >;
+    const result = await tools.page_probe!.execute({}, {});
+    expect(result.source?.url).toBe('https://example.com/a');
+    expect(tools.page_probe!.toModelOutput?.({ output: result })?.value).toContain(
+      '<<<UNTRUSTED_TOOL_RESULT:',
+    );
   });
 
   it('非页面工具不附带 source', async () => {

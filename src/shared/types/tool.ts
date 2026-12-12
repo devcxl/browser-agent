@@ -82,7 +82,10 @@ export interface ToolResult {
   sensitivity?: SensitivityLevel;
   /** 需要用户授权敏感数据外发；执行层据此触发授权流程 */
   requiresDataGrant?: boolean;
-  /** 不可信内容来源；页面/WebMCP 等工具填充，用于模型侧包裹与 UI 溯源 */
+  /**
+   * 不可信内容来源；页面/WebMCP 等工具填充，用于模型侧包裹与 UI 溯源。
+   * 与 `data` 内可能出现的任何 `source` 字段无关，不得用作授权判定。
+   */
   source?: ToolResultSource;
 }
 

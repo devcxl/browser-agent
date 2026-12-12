@@ -171,10 +171,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
    * 不回退到 active tab，避免把 A 标签页的操作记到 B 站点。
    */
   private resolveTabForTool(
-    tool: ToolDefinition,
     params: Record<string, unknown>,
   ): { id?: number; url?: string; title?: string } | undefined {
-    if (!tool.siteScoped) return undefined;
     if (typeof params.url === 'string') return undefined;
 
     const context = this.currentBrowserContext;
@@ -215,7 +213,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       return resolveSiteFromUrl(params.url);
     }
 
-    const tab = this.resolveTabForTool(tool, params);
+    const tab = this.resolveTabForTool(params);
     return tab?.url ? resolveSiteFromUrl(tab.url) : undefined;
   }
 
@@ -227,7 +225,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     if (tool.category !== 'page') return undefined;
 
     const directUrl = typeof params.url === 'string' ? params.url : undefined;
-    const tab = directUrl ? undefined : this.resolveTabForTool(tool, params);
+    const tab = directUrl ? undefined : this.resolveTabForTool(params);
     const url = directUrl ?? tab?.url;
     if (!url) return undefined;
 

@@ -1,6 +1,6 @@
 import type { ModelMessage, ToolModelMessage } from 'ai';
 import type { ToolResult } from '@/shared/types/tool';
-import { formatUntrustedToolResult } from './untrusted-content';
+import { formatUntrustedToolResult, shouldWrapAsUntrusted } from './untrusted-content';
 
 interface StoredMessageLike {
   id: string;
@@ -62,7 +62,7 @@ export function convertToModelMessage(msg: StoredMessageLike, toolName?: string)
 function toolResultForModel(content: string, toolName: string): string {
   try {
     const parsed = JSON.parse(content) as ToolResult;
-    if (parsed && typeof parsed === 'object' && parsed.source) {
+    if (shouldWrapAsUntrusted(parsed)) {
       return formatUntrustedToolResult(parsed, toolName);
     }
   } catch {

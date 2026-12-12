@@ -62,12 +62,16 @@ export class ToolExecutor {
         ...(t.category === 'page'
           ? {
               toModelOutput: ({ output }: { output: unknown }) => {
-                const result = output as ToolResult | undefined;
-                if (result && typeof result === 'object' && shouldWrapAsUntrusted(result)) {
-                  return {
-                    type: 'text' as const,
-                    value: formatUntrustedToolResult(result, t.name),
-                  };
+                try {
+                  const result = output as ToolResult | undefined;
+                  if (result && typeof result === 'object' && shouldWrapAsUntrusted(result)) {
+                    return {
+                      type: 'text' as const,
+                      value: formatUntrustedToolResult(result, t.name),
+                    };
+                  }
+                } catch {
+                  // 包裹失败时退回原始 JSON，不能中断工具循环
                 }
                 return { type: 'text' as const, value: JSON.stringify(output ?? null) };
               },
