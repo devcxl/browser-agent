@@ -200,6 +200,22 @@ describe('ConfirmDialog', () => {
       expect(onSiteDecision).not.toHaveBeenCalled();
     });
 
+    it('站点已允许时只读展示目标站点与作用范围', () => {
+      render(
+        <ConfirmDialog
+          request={{ ...baseRequest, siteKey: 'example.com' }}
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+        />,
+        { wrapper: TestWrapper },
+      );
+
+      expect(screen.getByTestId('confirm-site-target-key').textContent).toBe('example.com');
+      expect(screen.getByTestId('confirm-site-target').textContent).toContain('本次审批有效');
+      expect(screen.getByTestId('confirm-button')).toBeDefined();
+      expect(screen.queryByTestId('site-allow-once')).toBeNull();
+    });
+
     it('敏感站点不提供始终允许', () => {
       render(
         <ConfirmDialog

@@ -25,6 +25,11 @@ export interface ToolApprovalRequest {
   }>;
   /** 站点策略为 ask 时携带；存在时必须由用户给出站点级决定 */
   site?: ToolApprovalSite;
+  /**
+   * siteScoped 工具的目标站点键；即使站点策略为 allow 也会携带，
+   * 用于高风险动作的审批票据绑定（后台校验目标站点一致）。
+   */
+  siteKey?: string;
 }
 
 /**

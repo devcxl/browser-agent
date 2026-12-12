@@ -1,6 +1,9 @@
 /**
  * 隐私深度清洁 — 保留白名单站点，按站点粒度清扫 cookie / 历史
  *
+ * @deprecated 历史设计草稿：运行时以 `src/shared/skills/builtin/workflow-skills.ts` 为准。
+ * 本文件不参与构建；cookies_getAll 现在必须指定 url/domain，不再支持无目标全量读取。
+ *
  * 适用场景：
  * - 用户说“帮我把除了常用网站外的浏览记录都清了”
  * - 只想清理特定域名的隐私数据
@@ -21,10 +24,8 @@ export const privacyCleanupSkill: Omit<Skill, 'id' | 'createdAt' | 'updatedAt' |
 - 提供预定义分类：“保留工作相关，清理其他”、“保留所有 .edu 域名”
 
 ### 步骤 2：清理 Cookie
-使用 \`cookies_getAll\` 获取所有 cookie，按域名分组。
-对白名单外的域名：
-1. 使用 \`cookies_remove\` 逐个删除该域名下的 cookie
-2. 汇报每个域名删除了多少个 cookie
+\`cookies_getAll\` 必须指定 url 或 domain，不支持无目标全量读取。
+请用户给出要清理的站点域名，逐个读取并删除白名单外的 cookie。
 
 ### 步骤 3：清理历史记录
 使用 \`history_search\` 搜索历史记录。

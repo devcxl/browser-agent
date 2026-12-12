@@ -344,6 +344,7 @@ export function useAgent() {
                       await rpc.request('policy.approve', {
                         riskLevel: request.riskLevel,
                         ...(targetIds.length > 0 ? { targetIds } : {}),
+                        ...(request.siteKey ? { siteKey: request.siteKey } : {}),
                       });
                     } catch (err) {
                       // 票据签发失败时后台会拒绝动作（fail closed），这里保留工具执行以便拿到明确错误。
@@ -378,6 +379,7 @@ export function useAgent() {
                   (request.riskLevel === 'high' || request.riskLevel === 'critical')
                     ? [request.reason]
                     : [],
+                ...(request.siteKey ? { siteKey: request.siteKey } : {}),
                 ...(request.site
                   ? {
                       site: {

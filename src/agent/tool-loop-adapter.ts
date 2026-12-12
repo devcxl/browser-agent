@@ -50,7 +50,7 @@ import {
   buildReadOnlyMessage,
   buildSystemMessageContent,
 } from './system-message';
-import { resolveSiteFromUrl, type SiteContext } from '@/shared/site';
+import { resolveCookieSiteFromParams, resolveSiteFromUrl, type SiteContext } from '@/shared/site';
 import type { LowSensitivityContext } from '@/shared/types/browser';
 import { convertToModelMessage as toModelMessage } from './message-conversion';
 import { recordStepToolCalls, persistStepMessages } from './step-persistence';
@@ -175,6 +175,11 @@ export class ToolLoopAdapter implements IAgentRuntime {
     params: Record<string, unknown>,
   ): SiteContext | undefined {
     if (!tool.siteScoped) return undefined;
+
+    // cookies 只按显式 url/domain 解析，不回退到标签页：批准站点必须等于实际读取范围。
+    if (tool.category === 'cookies') {
+      return resolveCookieSiteFromParams(params);
+    }
 
     if (typeof params.url === 'string') {
       return resolveSiteFromUrl(params.url);

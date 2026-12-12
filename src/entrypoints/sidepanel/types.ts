@@ -82,6 +82,8 @@ export interface ConfirmRequest {
   warnings: string[];
   toolName: string;
   params: Record<string, unknown>;
+  /** 目标站点键；即使站点策略为 allow 也携带，用于确认弹窗展示批准范围 */
+  siteKey?: string;
   /** 站点策略 ask 时的站点级决定；存在时弹窗展示站点行与三态按钮 */
   site?: {
     key: string | null;

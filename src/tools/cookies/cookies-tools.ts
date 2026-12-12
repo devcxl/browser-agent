@@ -1,9 +1,11 @@
 import type { IJsonRpcClient, ToolDefinition, PreflightResult } from '@/shared/types';
 
+const COOKIE_CRITICAL_NOTE = 'Cookie 结果按 critical 处理，不会被发送给远程 Provider';
+
 export function createCookiesGetTool(rpc: IJsonRpcClient): ToolDefinition {
   return {
     name: 'cookies_get',
-    description: '获取指定 URL 的 Cookie（不返回 value 字段）',
+    description: `获取指定 URL 的 Cookie。${COOKIE_CRITICAL_NOTE}。`,
     category: 'cookies',
     riskLevel: 'critical',
     sideEffect: 'none',
@@ -20,6 +22,17 @@ export function createCookiesGetTool(rpc: IJsonRpcClient): ToolDefinition {
       required: ['url', 'name'],
     },
     requireBackground: true,
+    preflight: async (params) => ({
+      affectedObjects: [
+        {
+          type: 'cookie',
+          id: typeof params.name === 'string' ? params.name : undefined,
+          url: typeof params.url === 'string' ? params.url : undefined,
+          reason: '读取该 URL 的 Cookie',
+        },
+      ],
+      warnings: [COOKIE_CRITICAL_NOTE],
+    }),
     execute: async (params) => {
       const data = await rpc.request('cookies.get', params);
       return { success: true, data };
@@ -30,7 +43,7 @@ export function createCookiesGetTool(rpc: IJsonRpcClient): ToolDefinition {
 export function createCookiesGetAllTool(rpc: IJsonRpcClient): ToolDefinition {
   return {
     name: 'cookies_getAll',
-    description: '获取所有匹配条件的 Cookie',
+    description: `获取匹配条件的 Cookie。必须通过 url 或 domain 指定目标站点；不支持无目标的全量读取。${COOKIE_CRITICAL_NOTE}。`,
     category: 'cookies',
     riskLevel: 'critical',
     sideEffect: 'none',
@@ -50,6 +63,17 @@ export function createCookiesGetAllTool(rpc: IJsonRpcClient): ToolDefinition {
       },
     },
     requireBackground: true,
+    preflight: async (params) => ({
+      affectedObjects: [
+        {
+          type: 'cookie',
+          url: typeof params.url === 'string' ? params.url : undefined,
+          title: typeof params.domain === 'string' ? `domain: ${params.domain}` : undefined,
+          reason: '读取匹配范围的 Cookie',
+        },
+      ],
+      warnings: ['必须指定 url 或 domain', COOKIE_CRITICAL_NOTE],
+    }),
     execute: async (params) => {
       const data = await rpc.request('cookies.getAll', params);
       return { success: true, data };
@@ -88,6 +112,17 @@ export function createCookiesSetTool(rpc: IJsonRpcClient): ToolDefinition {
       required: ['url', 'name', 'value'],
     },
     requireBackground: true,
+    preflight: async (params) => ({
+      affectedObjects: [
+        {
+          type: 'cookie',
+          id: typeof params.name === 'string' ? params.name : undefined,
+          url: typeof params.url === 'string' ? params.url : undefined,
+          reason: '将写入或覆盖该 Cookie',
+        },
+      ],
+      warnings: ['将写入敏感 Cookie 值', COOKIE_CRITICAL_NOTE],
+    }),
     execute: async (params) => {
       const data = await rpc.request('cookies.set', params);
       return { success: true, data };
@@ -152,6 +187,10 @@ export function createCookiesGetAllCookieStoresTool(rpc: IJsonRpcClient): ToolDe
       properties: {},
     },
     requireBackground: true,
+    preflight: async () => ({
+      affectedObjects: [],
+      warnings: ['仅返回 Cookie Store 元数据，不读取 Cookie 值'],
+    }),
     execute: async () => {
       const data = await rpc.request('cookies.getAllCookieStores', {});
       return { success: true, data };

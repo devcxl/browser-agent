@@ -91,13 +91,13 @@ Browser Agent 提供 **47 个内置工具**（含 `skill` 特殊工具），涵�
 
 所有 Cookies 工具均为 `critical` 级别，涉及用户敏感数据，所有操作均需用户确认。
 
-| 工具名                       | 描述                                   | 风险等级 | 需确认 | 执行环境   |
-| ---------------------------- | -------------------------------------- | -------- | ------ | ---------- |
-| `cookies_get`                | 获取指定 URL 的 Cookie（不返回 value） | critical | 是     | Background |
-| `cookies_getAll`             | 获取所有匹配条件的 Cookie              | critical | 是     | Background |
-| `cookies_set`                | 设置 Cookie，可写入敏感信息            | critical | 是     | Background |
-| `cookies_remove`             | 删除指定 Cookie                        | critical | 是     | Background |
-| `cookies_getAllCookieStores` | 获取所有可用的 Cookie Store            | critical | 是     | Background |
+| 工具名                       | 描述                                                                | 风险等级 | 需确认 | 执行环境   |
+| ---------------------------- | ------------------------------------------------------------------- | -------- | ------ | ---------- |
+| `cookies_get`                | 获取指定 URL 的 Cookie；结果按 critical 处理，不发送给远程 Provider | critical | 是     | Background |
+| `cookies_getAll`             | 获取匹配条件的 Cookie；必须指定 url 或 domain，不支持无目标全量读取 | critical | 是     | Background |
+| `cookies_set`                | 设置 Cookie，可写入敏感信息                                         | critical | 是     | Background |
+| `cookies_remove`             | 删除指定 Cookie                                                     | critical | 是     | Background |
+| `cookies_getAllCookieStores` | 获取所有可用的 Cookie Store                                         | critical | 是     | Background |
 
 ## 页面操作 (Page) — 7 个工具
 

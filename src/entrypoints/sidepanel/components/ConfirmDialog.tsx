@@ -99,6 +99,26 @@ export function ConfirmDialog({ request, onConfirm, onCancel, onSiteDecision }: 
                 </div>
               )}
 
+              {!site && request.siteKey && (
+                <div
+                  data-testid="confirm-site-target"
+                  className="rounded-xl border border-hairline px-3 py-2.5 space-y-1.5"
+                >
+                  <p className="text-[11px] font-medium text-mute uppercase tracking-wider">
+                    {t('dialog.sitePolicyTitle')}
+                  </p>
+                  <code
+                    data-testid="confirm-site-target-key"
+                    className="inline-block rounded bg-surface-soft px-1.5 py-0.5 font-mono text-xs text-ink"
+                  >
+                    {request.siteKey}
+                  </code>
+                  <p className="text-xs text-mute">
+                    {t('dialog.siteTargetScope', { site: request.siteKey })}
+                  </p>
+                </div>
+              )}
+
               {request.affectedObjects.length > 0 && (
                 <div>
                   <p className="text-[11px] font-medium text-mute mb-1.5 uppercase tracking-wider">
