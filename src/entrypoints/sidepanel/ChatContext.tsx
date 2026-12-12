@@ -1,6 +1,14 @@
-import React, { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from 'react';
 import type { AgentStatus, UIMessage, ConfirmRequest, TokenUsage } from './types';
-import type { DataGrantRequest } from '@/shared/types/agent';
+import type { DataGrantRequest, DataGrantScope } from '@/shared/types/agent';
 import { useConversations } from './hooks/useConversations';
 import { useAgent } from './hooks/useAgent';
 import { ConversationManager } from '@/conversation';
@@ -22,7 +30,7 @@ interface ChatContextValue {
   confirmRequest: ConfirmRequest | null;
   resolveConfirm: (allowed: boolean) => void;
   dataGrantRequest: DataGrantRequest | null;
-  resolveDataGrant: (allowed: boolean) => void;
+  resolveDataGrant: (scope: DataGrantScope) => void;
   conversationStatuses: Record<string, AgentStatus>;
 }
 
@@ -117,8 +125,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   );
 
   const resolveDataGrant = useCallback(
-    (allowed: boolean) => {
-      agent.resolveDataGrant(allowed);
+    (scope: DataGrantScope) => {
+      agent.resolveDataGrant(scope);
       setDataGrantRequest(null);
     },
     [agent],

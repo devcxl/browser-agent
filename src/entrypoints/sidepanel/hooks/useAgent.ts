@@ -15,7 +15,7 @@ import type {
   UserPreferences,
   WidgetStatusReason,
 } from '@/shared/types';
-import type { DataGrantRequest, ToolCallRecord } from '@/shared/types/agent';
+import type { DataGrantRequest, DataGrantScope, ToolCallRecord } from '@/shared/types/agent';
 import type { IAgentRuntime, AgentConfig } from '@/shared/types/agent';
 import type { IToolRegistry } from '@/registry/types';
 import type { IGuardrail } from '@/shared/types/guardrail';
@@ -214,7 +214,7 @@ export function useAgent() {
   const cbRef = useRef<AgentCallbacks>({});
   const loopRef = useRef<IAgentRuntime | null>(null);
   const confirmResolveRef = useRef<((value: boolean) => void) | null>(null);
-  const dataGrantResolveRef = useRef<((value: boolean) => void) | null>(null);
+  const dataGrantResolveRef = useRef<((value: DataGrantScope) => void) | null>(null);
 
   const setCallbacks = useCallback((cb: AgentCallbacks) => {
     cbRef.current = cb;
@@ -354,11 +354,11 @@ export function useAgent() {
           browserEnv: await collectBrowserEnv(),
           callbacks: {
             onRequestDataGrant: (request) =>
-              new Promise<'approve' | 'deny'>((resolve) => {
+              new Promise<DataGrantScope>((resolve) => {
                 setStatus('waitingConfirmation');
-                dataGrantResolveRef.current = (allowed: boolean) => {
+                dataGrantResolveRef.current = (scope: DataGrantScope) => {
                   setStatus('running');
-                  resolve(allowed ? 'approve' : 'deny');
+                  resolve(scope);
                 };
                 if (!cbRef.current.onDataGrant) {
                   dataGrantResolveRef.current = null;
@@ -463,7 +463,7 @@ export function useAgent() {
     // 停止时把待确认请求结算为拒绝，避免工具在用户确认后继续执行
     confirmResolveRef.current?.(false);
     confirmResolveRef.current = null;
-    dataGrantResolveRef.current?.(false);
+    dataGrantResolveRef.current?.('deny');
     dataGrantResolveRef.current = null;
     loopRef.current?.abort();
   }, []);
@@ -473,8 +473,8 @@ export function useAgent() {
     confirmResolveRef.current = null;
   }, []);
 
-  const resolveDataGrant = useCallback((allowed: boolean) => {
-    dataGrantResolveRef.current?.(allowed);
+  const resolveDataGrant = useCallback((scope: DataGrantScope) => {
+    dataGrantResolveRef.current?.(scope);
     dataGrantResolveRef.current = null;
   }, []);
 

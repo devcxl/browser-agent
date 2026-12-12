@@ -35,7 +35,9 @@ export interface DataGrantRequest {
   preview?: EgressPreview;
 }
 
-export type OnRequestDataGrant = (request: DataGrantRequest) => Promise<'approve' | 'deny'>;
+export type DataGrantScope = 'once' | 'session' | 'deny';
+
+export type OnRequestDataGrant = (request: DataGrantRequest) => Promise<DataGrantScope>;
 
 export interface AgentRunCallbacks {
   onStreamChunk?: (chunk: string) => void;

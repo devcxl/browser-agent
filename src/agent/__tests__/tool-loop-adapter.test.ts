@@ -3234,7 +3234,7 @@ describe('数据外发发送时策略', () => {
   it('远程 + 敏感历史 + 无授权：请求授权，批准后持久化并继续', async () => {
     const conversation = makeConversation();
     useConversation(conversation);
-    const onRequestDataGrant = vi.fn().mockResolvedValue('approve');
+    const onRequestDataGrant = vi.fn().mockResolvedValue('session');
 
     await adapter.run({ ...basicInput, callbacks: { onRequestDataGrant } });
 
@@ -3268,7 +3268,7 @@ describe('数据外发发送时策略', () => {
       sensitiveDataGrants: { 'other-provider': { grantedAt: 1 } },
     });
     useConversation(conversation);
-    const onRequestDataGrant = vi.fn().mockResolvedValue('approve');
+    const onRequestDataGrant = vi.fn().mockResolvedValue('session');
 
     await adapter.run({ ...basicInput, callbacks: { onRequestDataGrant } });
 
@@ -3320,7 +3320,7 @@ describe('数据外发发送时策略', () => {
   it('工具执行中途遇到敏感结果可请求授权并重试过滤', async () => {
     const conversation = makeConversation({ messages: [] });
     useConversation(conversation);
-    const onRequestDataGrant = vi.fn().mockResolvedValue('approve');
+    const onRequestDataGrant = vi.fn().mockResolvedValue('session');
 
     const sensitiveTool: ToolDefinition = {
       ...createMockTool('page_read', { success: true, data: { text: 'secret' } }),
@@ -3361,5 +3361,60 @@ describe('数据外发发送时策略', () => {
     expect(mockConversationManager.update).toHaveBeenCalledWith('conv-1', {
       sensitiveDataGrants: { 'test-provider': { grantedAt: expect.any(Number) } },
     });
+  });
+
+  it('仅本次授权不写会话授权，但当前结果可发送', async () => {
+    const conversation = makeConversation({ messages: [] });
+    useConversation(conversation);
+    const onRequestDataGrant = vi.fn().mockResolvedValue('once');
+
+    const sensitiveTool: ToolDefinition = {
+      ...createMockTool('page_read_content', { success: true, data: { text: 'secret' } }),
+      resultSensitivity: 'sensitive',
+    };
+    mockToolRegistry = createMockToolRegistry([sensitiveTool]);
+    let firstFilter = true;
+    vi.mocked(mockGuardrail.filterResultForRemote).mockImplementation((_tool, result) => {
+      if (firstFilter) {
+        firstFilter = false;
+        return { success: false, error: '敏感数据需授权', requiresDataGrant: true };
+      }
+      return result;
+    });
+    const executorAdapter = new ToolLoopAdapter(
+      mockToolRegistry,
+      mockGuardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await executorAdapter.run({ ...basicInput, callbacks: { onRequestDataGrant } });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: Record<string, unknown>, options: unknown) => Promise<ToolResult> }
+    >;
+    const result = await tools['page_read_content']!.execute({}, {});
+
+    expect(result).toMatchObject({
+      success: true,
+      data: { text: 'secret' },
+      sensitivity: 'sensitive',
+    });
+    expect(mockConversationManager.update).not.toHaveBeenCalled();
+    expect(onRequestDataGrant).toHaveBeenCalledWith(
+      expect.objectContaining({
+        purpose: 'tool',
+        preview: expect.objectContaining({
+          items: [
+            expect.objectContaining({
+              category: 'page-content',
+              toolName: 'page_read_content',
+              criticalStripped: 0,
+            }),
+          ],
+        }),
+      }),
+    );
   });
 });

@@ -569,8 +569,8 @@ function ChatLayout() {
 
         <DataGrantDialog
           request={dataGrantRequest}
-          onConfirm={() => resolveDataGrant(true)}
-          onCancel={() => resolveDataGrant(false)}
+          onConfirm={(scope) => resolveDataGrant(scope)}
+          onCancel={() => resolveDataGrant('deny')}
         />
       </div>
     </MotionConfig>
