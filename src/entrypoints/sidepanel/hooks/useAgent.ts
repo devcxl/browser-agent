@@ -17,6 +17,8 @@ import type {
   WidgetStatusReason,
 } from '@/shared/types';
 import type { DataGrantRequest, DataGrantScope, ToolCallRecord } from '@/shared/types/agent';
+import type { AgentPlan } from '@/shared/types/plan';
+import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
 import type { ToolApprovalResponse } from '@/agent/tool-loop-adapter';
 import type { IAgentRuntime, AgentConfig } from '@/shared/types/agent';
 import type { IToolRegistry } from '@/registry/types';
@@ -210,11 +212,17 @@ function recordToDisplay(record: ToolCallRecord): ToolCallDisplay {
  * 两者混用会让类型靠不住，也会让气泡渲染拿错字段。
  */
 function createToolMessage(record: ToolCallRecord, display: ToolCallDisplay): UIMessage {
+  const plan =
+    record.toolName === TASK_PROPOSE_PLAN_TOOL_NAME
+      ? ((record.result?.data as { plan?: AgentPlan } | undefined)?.plan ?? undefined)
+      : undefined;
   return {
-    id: uid(),
+    // 计划消息复用计划 ID，与落库的消息 ID 一致，便于批准/修订后更新同一条计划
+    id: plan?.id ?? uid(),
     role: 'tool',
     content: record.toolName,
     toolCallDisplay: display,
+    ...(plan ? { plan } : {}),
     timestamp: Date.now(),
     status: 'complete',
   };

@@ -1,5 +1,6 @@
 import type { SensitiveDataGrants } from '../policy';
 import type { AsrSettings } from './asr';
+import type { AgentPlan } from './plan';
 import type { SitePolicy } from './site-policy';
 import type { WebMcpSettings } from './webmcp';
 import type { ProviderConfig } from './llm';
@@ -158,6 +159,8 @@ export interface DbMessage {
   parentMessageId?: string;
   /** 工具结果的敏感级（仅 tool 消息）；用于发送时策略 */
   sensitivity?: SensitivityLevel;
+  /** 模型提交并经用户审阅的执行计划（仅 task_propose_plan 工具结果） */
+  plan?: AgentPlan;
   timestamp: number;
 }
 

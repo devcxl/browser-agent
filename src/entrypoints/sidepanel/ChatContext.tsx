@@ -8,6 +8,7 @@ import React, {
   useRef,
 } from 'react';
 import type { AgentStatus, UIMessage, ConfirmRequest, ConfirmDecision, TokenUsage } from './types';
+import type { AgentPlan } from '@/shared/types/plan';
 import type { DataGrantRequest, DataGrantScope } from '@/shared/types/agent';
 import { useConversations } from './hooks/useConversations';
 import { useAgent } from './hooks/useAgent';
@@ -32,6 +33,8 @@ interface ChatContextValue {
   dataGrantRequest: DataGrantRequest | null;
   resolveDataGrant: (scope: DataGrantScope) => void;
   conversationStatuses: Record<string, AgentStatus>;
+  /** 更新计划状态/步骤（内存 + 持久化） */
+  updatePlan: (messageId: string, plan: AgentPlan) => void;
 }
 
 /** 一条消息及其归属会话 */
@@ -132,6 +135,18 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     [agent],
   );
 
+  const updatePlan = useCallback((messageId: string, plan: AgentPlan) => {
+    setMessageState((prev) => ({
+      ...prev,
+      entries: prev.entries.map((entry) =>
+        entry.msg.id === messageId ? { ...entry, msg: { ...entry.msg, plan } } : entry,
+      ),
+    }));
+    void manager.updateMessagePlan(messageId, plan).catch((err) => {
+      console.warn('[Plan] 保存计划状态失败', err);
+    });
+  }, []);
+
   /** 只展示当前会话的消息：切走时别的会话的条目不会挂在新会话下 */
   const messages = useMemo(
     () => messageState.entries.filter((e) => e.owner === activeId).map((e) => e.msg),
@@ -231,6 +246,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         dataGrantRequest,
         resolveDataGrant,
         conversationStatuses,
+        updatePlan,
       }}
     >
       {children}

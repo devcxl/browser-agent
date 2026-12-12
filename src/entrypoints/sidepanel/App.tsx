@@ -101,6 +101,7 @@ function ChatLayout() {
     dataGrantRequest,
     resolveDataGrant,
     conversationStatuses,
+    updatePlan,
   } = useChat();
 
   // 嵌入 iframe 时把 agent 状态同步给外层悬浮球（T3 协议，T4 消费）
@@ -525,6 +526,7 @@ function ChatLayout() {
           messagesLoading={messagesLoading}
           messagesError={messagesError}
           messages={messages}
+          onPlanChange={updatePlan}
         />
 
         {/* 会话浮层抽屉 */}

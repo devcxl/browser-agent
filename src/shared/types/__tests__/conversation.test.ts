@@ -1,9 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type {
-  StoredMessage,
-  Conversation,
-  IConversationManager,
-} from '../conversation';
+import type { StoredMessage, Conversation, IConversationManager } from '../conversation';
 
 describe('Conversation types', () => {
   describe('StoredMessage', () => {
@@ -22,12 +18,14 @@ describe('Conversation types', () => {
         id: 'msg-2',
         role: 'assistant',
         content: '',
-        toolCalls: [{
-          id: 'call_1',
-          name: 'tabs_query',
-          params: {},
-          result: '2 tabs found',
-        }],
+        toolCalls: [
+          {
+            id: 'call_1',
+            name: 'tabs_query',
+            params: {},
+            result: '2 tabs found',
+          },
+        ],
         timestamp: Date.now(),
       };
       expect(msg.toolCalls).toHaveLength(1);
@@ -53,7 +51,13 @@ describe('Conversation types', () => {
     it('should define the manager interface', () => {
       const manager: IConversationManager = {
         create: async () => ({
-          id: '', title: '', titleGenerated: false, createdAt: 0, updatedAt: 0, messages: [], sensitiveDataGranted: false,
+          id: '',
+          title: '',
+          titleGenerated: false,
+          createdAt: 0,
+          updatedAt: 0,
+          messages: [],
+          sensitiveDataGranted: false,
         }),
         get: async () => undefined,
         list: async () => [],
@@ -63,6 +67,7 @@ describe('Conversation types', () => {
         addMessages: async () => {},
         getRecentMessages: async () => [],
         generateTitle: async () => undefined,
+        updateMessagePlan: async () => {},
       };
       expect(typeof manager.create).toBe('function');
     });

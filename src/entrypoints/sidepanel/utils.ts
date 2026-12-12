@@ -32,9 +32,7 @@ export function formatNum(n: number, locale: string = 'zh-CN'): string {
 }
 
 /** 条件 class 合并 */
-export function cn(
-  ...classes: (string | false | undefined | null)[]
-): string {
+export function cn(...classes: (string | false | undefined | null)[]): string {
   return classes.filter(Boolean).join(' ');
 }
 
@@ -152,7 +150,8 @@ export function storedMessagesToUIMessages(messages: StoredMessage[]): UIMessage
 
     toolCalls.forEach((toolCall, callIndex) => {
       const row = resultRows[callIndex];
-      const id = toolOccurrenceId(msg.id, callIndex);
+      // 计划卡复用计划 ID，与 UI/落库更新保持一致；普通工具沿用调用发生次序号
+      const id = row?.plan?.id ?? toolOccurrenceId(msg.id, callIndex);
       const isSyntheticUnknown = !row || syntheticUnknown.has(row.id);
 
       let parsedResult: ToolCallDisplay['result'];
@@ -174,14 +173,11 @@ export function storedMessagesToUIMessages(messages: StoredMessage[]): UIMessage
           name: toolCall.name,
           params: toolCall.params,
           result: parsedResult,
-          status: isSyntheticUnknown
-            ? 'unknown'
-            : parsedResult?.success
-              ? 'success'
-              : 'error',
+          status: isSyntheticUnknown ? 'unknown' : parsedResult?.success ? 'success' : 'error',
           riskLevel: 'low' as RiskLevel,
           confirmed: true,
         },
+        plan: row?.plan,
         timestamp: msg.timestamp,
         status: 'complete',
       });

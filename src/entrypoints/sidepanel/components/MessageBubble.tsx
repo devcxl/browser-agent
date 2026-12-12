@@ -5,15 +5,18 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { isTextUIPart, isReasoningUIPart, isToolUIPart } from 'ai';
 import type { UIMessage } from '../types';
-import type { ChatDetailLevel } from '@/shared/types';
+import type { AgentPlan, ChatDetailLevel } from '@/shared/types';
 import { cn, formatTime } from '../utils';
 import { useI18n } from '../i18n/useI18n';
 import { SDKToolBubble, ToolBubble } from './ToolBubble';
+import { PlanCard } from './PlanCard';
 
 interface Props {
   message: UIMessage;
   /** 对话显示详细度；缺省按 standard，兼容独立渲染场景 */
   detailLevel?: ChatDetailLevel;
+  /** 计划卡变更（批准/拒绝/删步骤/只读）；缺省时计划卡只读 */
+  onPlanChange?: (messageId: string, plan: AgentPlan) => void;
 }
 
 const SAFE_URL_RE = /^(https?:|mailto:|tel:|#|\/)/i;
@@ -91,8 +94,19 @@ function partsIsStreaming(parts: UIMessage['parts']): boolean {
 
 // ─── 主组件 ──────────────────────────────────────────────
 
-export function MessageBubble({ message, detailLevel = 'standard' }: Props) {
+export function MessageBubble({ message, detailLevel = 'standard', onPlanChange }: Props) {
   const { t } = useI18n();
+
+  if (message.plan) {
+    return (
+      <div className="flex justify-start">
+        <PlanCard
+          plan={message.plan}
+          {...(onPlanChange ? { onChange: (next) => onPlanChange(message.id, next) } : {})}
+        />
+      </div>
+    );
+  }
 
   // AI SDK 格式：message.parts 存在时走 SDK 渲染路径
   if (message.parts) {

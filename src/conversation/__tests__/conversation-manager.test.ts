@@ -3,6 +3,7 @@ import { ConversationManager } from '../conversation-manager';
 import { Database } from '@/shared/db/database';
 import type { DbConversation, DbMessage } from '@/shared/types';
 import type { StoredMessage } from '@/shared/types/conversation';
+import type { AgentPlan } from '@/shared/types/plan';
 import type { ILlmClient, ChatCompletionRequest, ChatCompletionResponse } from '@/shared/types/llm';
 
 // ── Mock helpers ──
@@ -22,10 +23,7 @@ function mockConv(overrides: Partial<DbConversation> = {}): DbConversation {
   };
 }
 
-function mockMsg(
-  conversationId: string,
-  overrides: Partial<DbMessage> = {},
-): DbMessage {
+function mockMsg(conversationId: string, overrides: Partial<DbMessage> = {}): DbMessage {
   const now = Date.now();
   return {
     id: `msg-${now}-${Math.random().toString(36).slice(2, 8)}`,
@@ -36,7 +34,6 @@ function mockMsg(
     ...overrides,
   };
 }
-
 
 function createMockDb(): Database {
   return {
@@ -87,9 +84,11 @@ describe('ConversationManager', () => {
     expect(conv.messages).toEqual([]);
     expect(conv.sensitiveDataGrants).toEqual({});
     expect(db.putConversation).toHaveBeenCalledOnce();
-    expect(db.putConversation).toHaveBeenCalledWith(expect.objectContaining({
-      titleGenerated: false,
-    }));
+    expect(db.putConversation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        titleGenerated: false,
+      }),
+    );
   });
 
   // #2
@@ -98,11 +97,13 @@ describe('ConversationManager', () => {
     expect(conv.title).toBe('我的会话');
     expect(conv.titleGenerated).toBe(true);
     expect(db.putConversation).toHaveBeenCalledOnce();
-    expect(db.putConversation).toHaveBeenCalledWith(expect.objectContaining({
-      title: '我的会话',
-      titleGenerated: true,
-      sensitiveDataGrants: {},
-    }));
+    expect(db.putConversation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: '我的会话',
+        titleGenerated: true,
+        sensitiveDataGrants: {},
+      }),
+    );
   });
 
   // #3
@@ -315,7 +316,8 @@ describe('ConversationManager', () => {
 
     expect(db.appendMessages).toHaveBeenCalledWith([
       expect.objectContaining({
-        toolCalls: '[{"id":"call_1","name":"getWeather","params":{"city":"Beijing"},"result":"Sunny"}]',
+        toolCalls:
+          '[{"id":"call_1","name":"getWeather","params":{"city":"Beijing"},"result":"Sunny"}]',
         toolCallId: undefined,
       }),
     ]);
@@ -370,11 +372,13 @@ describe('ConversationManager', () => {
     expect(db.appendMessages).toHaveBeenCalledOnce();
     const rows = vi.mocked(db.appendMessages).mock.calls[0]![0];
     expect(rows.map((row) => row.id)).toEqual(['call-row', 'result-row']);
-    expect(rows[1]).toEqual(expect.objectContaining({
-      conversationId: 'c1',
-      parentMessageId: 'call-row',
-      timestamp: expect.any(Number),
-    }));
+    expect(rows[1]).toEqual(
+      expect.objectContaining({
+        conversationId: 'c1',
+        parentMessageId: 'call-row',
+        timestamp: expect.any(Number),
+      }),
+    );
     expect(db.putMessage).not.toHaveBeenCalled();
     expect(db.putConversation).toHaveBeenCalledOnce();
   });
@@ -392,11 +396,15 @@ describe('ConversationManager', () => {
     vi.mocked(db.getConversation).mockResolvedValue(mockConv({ id: 'c1' }));
     vi.mocked(db.appendMessages).mockRejectedValueOnce(new Error('write failed'));
 
-    await expect(mgr.addMessages('c1', [{
-      id: 'm-fail',
-      role: 'user',
-      content: 'x',
-    }])).rejects.toThrow('write failed');
+    await expect(
+      mgr.addMessages('c1', [
+        {
+          id: 'm-fail',
+          role: 'user',
+          content: 'x',
+        },
+      ]),
+    ).rejects.toThrow('write failed');
     expect(db.putConversation).not.toHaveBeenCalled();
   });
 
@@ -484,30 +492,34 @@ describe('ConversationManager', () => {
     vi.mocked(db.getConversation).mockResolvedValue(conv);
     vi.mocked(db.getMessagesByConversation).mockResolvedValue(msgs);
     const llm = createMockLlm();
-    vi.mocked(llm.chat).mockImplementation(async (request: ChatCompletionRequest): Promise<ChatCompletionResponse> => ({
-      id: 'r-title',
-      choices: [{
-        message: {
-          role: 'assistant',
-          content: request.reasoning_effort === 'none' && (request.max_tokens ?? 0) >= 512
-            ? '“本周会议纪要整理”'
-            : null,
-        },
-        finish_reason: 'stop',
-      }],
-      usage: undefined,
-    }));
+    vi.mocked(llm.chat).mockImplementation(
+      async (request: ChatCompletionRequest): Promise<ChatCompletionResponse> => ({
+        id: 'r-title',
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              content:
+                request.reasoning_effort === 'none' && (request.max_tokens ?? 0) >= 512
+                  ? '“本周会议纪要整理”'
+                  : null,
+            },
+            finish_reason: 'stop',
+          },
+        ],
+        usage: undefined,
+      }),
+    );
 
     await expect(mgr.generateTitle('c1', llm, 'gpt-4o')).resolves.toBe('本周会议纪要整理');
-    expect(llm.chat).toHaveBeenCalledWith(expect.objectContaining({
-      model: 'gpt-4o',
-      max_tokens: 512,
-      reasoning_effort: 'none',
-    }));
-    expect(db.updateConversationTitleIfPending).toHaveBeenCalledWith(
-      'c1',
-      '本周会议纪要整理',
+    expect(llm.chat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'gpt-4o',
+        max_tokens: 512,
+        reasoning_effort: 'none',
+      }),
     );
+    expect(db.updateConversationTitleIfPending).toHaveBeenCalledWith('c1', '本周会议纪要整理');
   });
 
   it.each([
@@ -589,11 +601,15 @@ describe('ConversationManager', () => {
 
     await expect(mgr.generateTitle('c1', llm, 'gpt-4o')).resolves.toBeUndefined();
     await expect(mgr.generateTitle('c1', llm, 'gpt-4o')).resolves.toBe('首轮主题');
-    expect(llm.chat).toHaveBeenLastCalledWith(expect.objectContaining({
-      messages: [expect.objectContaining({
-        content: expect.stringContaining('用户：第一轮问题\n\n助手：第一轮回答'),
-      })],
-    }));
+    expect(llm.chat).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        messages: [
+          expect.objectContaining({
+            content: expect.stringContaining('用户：第一轮问题\n\n助手：第一轮回答'),
+          }),
+        ],
+      }),
+    );
   });
 
   it('generateTitle() 写入前发现标题已更新时不覆盖', async () => {
@@ -637,9 +653,12 @@ describe('ConversationManager', () => {
 
       let resolveTitle!: (response: ChatCompletionResponse) => void;
       const llm = createMockLlm();
-      vi.mocked(llm.chat).mockImplementation(() => new Promise((resolve) => {
-        resolveTitle = resolve;
-      }));
+      vi.mocked(llm.chat).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveTitle = resolve;
+          }),
+      );
 
       const generatedTitle = realManager.generateTitle(conversation.id, llm, 'gpt-4o');
       await vi.waitFor(() => expect(llm.chat).toHaveBeenCalledOnce());
@@ -650,10 +669,12 @@ describe('ConversationManager', () => {
       });
 
       await expect(generatedTitle).resolves.toBeUndefined();
-      await expect(realManager.get(conversation.id)).resolves.toEqual(expect.objectContaining({
-        title: '用户标题',
-        titleGenerated: true,
-      }));
+      await expect(realManager.get(conversation.id)).resolves.toEqual(
+        expect.objectContaining({
+          title: '用户标题',
+          titleGenerated: true,
+        }),
+      );
     } finally {
       await realDb.deleteDatabase();
       Database.resetInstance();
@@ -715,9 +736,46 @@ describe('ConversationManager', () => {
     const llm = createMockLlm();
     vi.mocked(llm.chat).mockResolvedValue({
       id: 'r-title',
-      choices: [{ message: { role: 'assistant', content: '😀'.repeat(41) }, finish_reason: 'stop' }],
+      choices: [
+        { message: { role: 'assistant', content: '😀'.repeat(41) }, finish_reason: 'stop' },
+      ],
     });
 
     await expect(mgr.generateTitle('c1', llm, 'gpt-4o')).resolves.toBe('😀'.repeat(40));
+  });
+
+  it('updateMessagePlan() 读取现有行并写回计划', async () => {
+    const existing = mockMsg('c1', { role: 'tool', toolCallId: 'tc-1', content: '{}' });
+    vi.mocked(db.getMessage).mockResolvedValue(existing);
+    const plan: AgentPlan = {
+      id: existing.id,
+      goal: '目标',
+      sites: [],
+      allowedTools: [],
+      steps: [{ description: '步骤', sideEffect: 'none' }],
+      expectedChanges: [],
+      status: 'approved',
+      createdAt: 1,
+    };
+
+    await mgr.updateMessagePlan(existing.id, plan);
+
+    expect(db.putMessage).toHaveBeenCalledWith({ ...existing, plan });
+  });
+
+  it('updateMessagePlan() 消息不存在时抛错', async () => {
+    vi.mocked(db.getMessage).mockResolvedValue(undefined);
+    await expect(
+      mgr.updateMessagePlan('missing', {
+        id: 'missing',
+        goal: '',
+        sites: [],
+        allowedTools: [],
+        steps: [],
+        expectedChanges: [],
+        status: 'proposed',
+        createdAt: 0,
+      }),
+    ).rejects.toThrow('不存在');
   });
 });

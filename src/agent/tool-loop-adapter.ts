@@ -31,6 +31,8 @@ import {
 } from './conversation-compaction';
 import { ToolClassifier } from './tool-classifier';
 import { DISCOVERY_TOOL_NAME, ToolSelector } from './tool-selection';
+import { createTaskProposePlanTool } from './plan-tool';
+import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
 import { createToolApprovalHandler } from './tool-approval';
 import { ToolExecutor, type AdapterTools } from './tool-executor';
 import { createStopConditions } from './tool-loop-stop-conditions';
@@ -252,6 +254,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     return {
       ...this.toolExecutor.getTools(),
       [DISCOVERY_TOOL_NAME]: this.createDiscoveryTool(),
+      [TASK_PROPOSE_PLAN_TOOL_NAME]: createTaskProposePlanTool(),
     };
   }
 

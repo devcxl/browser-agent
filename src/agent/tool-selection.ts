@@ -3,6 +3,7 @@ import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import type { GuardrailContext } from '@/shared/types/guardrail';
 import type { JevSettings } from '@/shared/types/storage';
 import type { ToolCategory, ToolSideEffect } from '@/shared/types/tool';
+import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
 import { getRequiredPermissions } from '@/shared/permissions';
 import { isToolCategory } from '@/shared/tool-categories';
 import { ToolClassifier } from './tool-classifier';
@@ -16,7 +17,11 @@ export const DISCOVERY_TOOL_NAME = 'tool_request_categories';
 /** 常驻元工具不改变浏览器状态；只读模式放行。 */
 export const META_TOOL_SIDE_EFFECTS: Record<string, ToolSideEffect> = {
   [DISCOVERY_TOOL_NAME]: 'none',
+  [TASK_PROPOSE_PLAN_TOOL_NAME]: 'none',
 };
+
+/** 始终暴露给模型的元工具（不参与类别匹配）。 */
+const ALWAYS_ON_META_TOOLS = [DISCOVERY_TOOL_NAME, TASK_PROPOSE_PLAN_TOOL_NAME];
 
 export interface CategoryRequestResult {
   success: boolean;
@@ -100,9 +105,10 @@ export class ToolSelector {
       if (matchedTools.length === 0) {
         return this.fallbackToAvailableTools();
       }
-      const activeTools = matchedTools.includes(DISCOVERY_TOOL_NAME)
-        ? matchedTools
-        : [...matchedTools, DISCOVERY_TOOL_NAME];
+      const activeTools = [...matchedTools];
+      for (const meta of ALWAYS_ON_META_TOOLS) {
+        if (!activeTools.includes(meta)) activeTools.push(meta);
+      }
 
       console.debug('[ToolSelector] classify: 过滤结果', {
         totalTools: baseTools.length,
@@ -210,7 +216,7 @@ export class ToolSelector {
 
   private getAvailableToolNames(): string[] {
     return Array.from(
-      new Set([...this.getBaseTools().map((tool) => tool.name), DISCOVERY_TOOL_NAME]),
+      new Set([...this.getBaseTools().map((tool) => tool.name), ...ALWAYS_ON_META_TOOLS]),
     );
   }
 
