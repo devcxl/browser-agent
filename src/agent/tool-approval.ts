@@ -108,9 +108,10 @@ export function createToolApprovalHandler({
     }
     return {
       type: 'denied',
-      reason: siteVerdict
-        ? `用户拒绝了站点 ${siteVerdict.key ?? '（未知站点）'} 的本次操作`
-        : check.reason,
+      reason:
+        needsSiteApproval && siteVerdict
+          ? `用户拒绝了站点 ${siteVerdict.key ?? '（未知站点）'} 的本次操作`
+          : '用户拒绝了本次操作',
     };
   };
 }

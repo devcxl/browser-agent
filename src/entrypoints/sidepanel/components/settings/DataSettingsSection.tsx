@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { exportFullSnapshot, importFullSnapshot } from '@/shared/data-transfer';
 import type { ImportResult } from '@/shared/data-transfer';
 import { ConversationManager } from '@/conversation';
@@ -59,25 +59,32 @@ export function DataSettingsSection() {
   const reloadSitePolicy = async (): Promise<SitePolicy> =>
     normalizeSitePolicy(await ConfigStore.getInstance().get<SitePolicy>('sitePolicy'));
 
+  // 读改写串行化：连续删除/清空时避免后一次写入覆盖前一次结果。
+  const siteMutationQueue = useRef<Promise<void>>(Promise.resolve());
+
   /**
    * 单条变更前重新读取最新策略：设置页与确认弹窗共用同一 key，
    * 基于挂载快照整体覆盖会丢失另一入口刚写入的站点。
    */
-  const mutateSitePolicy = async (mutate: (policy: SitePolicy) => SitePolicy) => {
-    setSitePolicyError(null);
-    try {
-      const next = mutate(await reloadSitePolicy());
-      setSitePolicy(next);
-      await ConfigStore.getInstance().set('sitePolicy', next);
-    } catch (err) {
-      // 写入失败：回到存储中的真实状态，避免 UI 显示已生效。
+  const mutateSitePolicy = (mutate: (policy: SitePolicy) => SitePolicy): Promise<void> => {
+    const task = siteMutationQueue.current.then(async () => {
+      setSitePolicyError(null);
       try {
-        setSitePolicy(await reloadSitePolicy());
-      } catch {
-        // 读取也失败时保留乐观状态，至少错误提示可见。
+        const next = mutate(await reloadSitePolicy());
+        setSitePolicy(next);
+        await ConfigStore.getInstance().set('sitePolicy', next);
+      } catch (err) {
+        // 写入失败：回到存储中的真实状态，避免 UI 显示已生效。
+        try {
+          setSitePolicy(await reloadSitePolicy());
+        } catch {
+          // 读取也失败时保留乐观状态，至少错误提示可见。
+        }
+        setSitePolicyError(err instanceof Error ? err.message : String(err));
       }
-      setSitePolicyError(err instanceof Error ? err.message : String(err));
-    }
+    });
+    siteMutationQueue.current = task.catch(() => {});
+    return task;
   };
 
   const removeSitePolicy = (key: string) => {

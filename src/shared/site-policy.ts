@@ -23,6 +23,11 @@ function normalizeDecision(value: unknown): SitePolicyDecision {
     : 'ask';
 }
 
+/** 淘汰优先级：优先丢弃没有 block 的条目，block 记录尽量保留。 */
+function evictionRank(entry: SitePolicyEntry): number {
+  return (entry.read === 'block' ? 1 : 0) + (entry.act === 'block' ? 1 : 0);
+}
+
 function isSafeKey(key: string): boolean {
   return key.length > 0 && key.length <= MAX_KEY_LENGTH && !UNSAFE_KEYS.has(key);
 }
@@ -94,13 +99,19 @@ export function setSitePolicyDecision(
   next[axis] = normalizeDecision(decision);
 
   const sites: Record<string, SitePolicyEntry> = { ...policy.sites, [key]: next };
-  // 达到上限时淘汰最久未更新的其他站点，而不是让读取归一化静默截断新决定。
-  while (Object.keys(sites).length > MAX_SITES) {
-    const oldest = Object.keys(sites)
+  // 达到上限时淘汰最久未更新、且不含 block 的其他站点；block 记录尽量保留。
+  const keys = Object.keys(sites);
+  if (keys.length > MAX_SITES) {
+    const victims = keys
       .filter((candidate) => candidate !== key)
-      .sort((a, b) => sites[a]!.updatedAt - sites[b]!.updatedAt)[0];
-    if (!oldest) break;
-    delete sites[oldest];
+      .sort((a, b) => {
+        const rank = evictionRank(sites[a]!) - evictionRank(sites[b]!);
+        if (rank !== 0) return rank;
+        const age = sites[a]!.updatedAt - sites[b]!.updatedAt;
+        return age !== 0 ? age : a.localeCompare(b);
+      })
+      .slice(0, keys.length - MAX_SITES);
+    for (const victim of victims) delete sites[victim];
   }
   return { version: 1, sites };
 }
