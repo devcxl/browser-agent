@@ -3,11 +3,17 @@ import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
 import type { SensitivityLevel, ToolResult, ToolResultSource } from '@/shared/types/tool';
 import type { SiteContext } from '@/shared/site';
-import { computeResultSensitivity } from '@/shared/policy';
+import { computeResultSensitivity, maxSensitivity } from '@/shared/policy';
 import { jsonSchemaToZod } from '@/shared/json-schema-to-zod';
 import { DuplicateCallGuard, duplicateBlockResult } from './duplicate-call-guard';
+import { formatToolError } from './step-persistence';
 import { truncateToolResult } from './tool-result-utils';
-import { formatUntrustedToolResult, shouldWrapAsUntrusted } from './untrusted-content';
+import {
+  formatUntrustedToolResult,
+  scanSuspicious,
+  shouldWrapAsUntrusted,
+  type SuspiciousScanResult,
+} from './untrusted-content';
 
 export type AdapterTools = Record<string, AISdkTool>;
 
@@ -30,6 +36,8 @@ interface Deps {
     tool: ToolDefinition,
     params: Record<string, unknown>,
   ) => ToolResultSource | undefined;
+  /** 本地启发式命中可疑内容时通知运行层（置位运行级标记） */
+  onSuspiciousResult?: (scan: SuspiciousScanResult) => void;
 }
 
 /** 把 ToolDefinition 转成 AI SDK 工具，并负责 guardrail → preflight → execute → 过滤/截断。 */
@@ -71,7 +79,11 @@ export class ToolExecutor {
                     };
                   }
                 } catch {
-                  // 包裹失败时退回原始 JSON，不能中断工具循环
+                  // 包裹失败时 fail closed：不把未包裹的页面正文喂给模型
+                  return {
+                    type: 'text' as const,
+                    value: '[untrusted tool result omitted: formatting failed]',
+                  };
                 }
                 return { type: 'text' as const, value: JSON.stringify(output ?? null) };
               },
@@ -101,13 +113,22 @@ export class ToolExecutor {
       await tool.preflight(effectiveParams);
     }
 
-    const result = await tool.execute(effectiveParams);
-    let filtered = this.deps.guardrail.filterResultForRemote(tool, result, context);
+    const { result, failed } = await this.runTool(tool, effectiveParams);
+    // 本地启发式只标记不阻断；命中后敏感级至少提升为 sensitive，并通知运行层。
+    const scan = scanSuspicious(result);
+    const baseSensitivity = computeResultSensitivity(tool.resultSensitivity, result);
+    const effectiveSensitivity = scan.suspicious
+      ? maxSensitivity(baseSensitivity, 'sensitive')
+      : baseSensitivity;
+    if (scan.suspicious) this.deps.onSuspiciousResult?.(scan);
+    const filterTool = scan.suspicious
+      ? { ...tool, resultSensitivity: effectiveSensitivity }
+      : tool;
+    let filtered = this.deps.guardrail.filterResultForRemote(filterTool, result, context);
 
     // 远程 Provider 下敏感结果需要授权：先触发一次授权流程，批准后用新上下文重试。
     if (filtered.requiresDataGrant) {
-      const sensitivity = computeResultSensitivity(tool.resultSensitivity, result);
-      const approval = await this.deps.onSensitiveResult?.(sensitivity, {
+      const approval = await this.deps.onSensitiveResult?.(effectiveSensitivity, {
         tool,
         result,
       });
@@ -122,21 +143,36 @@ export class ToolExecutor {
               },
             }
           : baseContext;
-        filtered = this.deps.guardrail.filterResultForRemote(tool, result, filterContext);
+        filtered = this.deps.guardrail.filterResultForRemote(filterTool, result, filterContext);
       }
     }
 
-    const sensitivity = computeResultSensitivity(tool.resultSensitivity, result);
-    // 外发被拒（需授权/远程 critical）时页面正文已被过滤，不能再附带来源 URL/标题。
+    const sensitivity = effectiveSensitivity;
+    // 外发被拒（需授权/远程 critical）时页面正文已被过滤，不能再附带来源 URL/标题；
+    // 执行失败仍附带 source，让错误文本也进入不可信包裹。
+    const canCarrySource = !filtered.requiresDataGrant && (filtered.success || failed);
     const source =
-      tool.category === 'page' && filtered.success && !filtered.requiresDataGrant
+      tool.category === 'page' && canCarrySource
         ? this.deps.resolveSource?.(tool, effectiveParams)
         : undefined;
     return truncateToolResult({
       ...filtered,
       ...(source ? { source } : {}),
+      ...(scan.suspicious ? { suspicious: { rules: scan.rules } } : {}),
       sensitivity,
     });
+  }
+
+  /** 执行工具并把异常转成结构化失败结果，避免 tool-error 绕过不可信包裹。 */
+  private async runTool(
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ): Promise<{ result: ToolResult; failed: boolean }> {
+    try {
+      return { result: await tool.execute(params), failed: false };
+    } catch (err) {
+      return { result: { success: false, error: formatToolError(err) }, failed: true };
+    }
   }
 
   /** 页面工具未显式传 tabId 时，落到运行起点绑定的标签页。 */

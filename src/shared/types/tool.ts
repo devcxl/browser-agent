@@ -89,6 +89,8 @@ export interface ToolResult {
    * 与 `data` 内可能出现的任何 `source` 字段无关，不得用作授权判定。
    */
   source?: ToolResultSource;
+  /** 本地启发式命中的可疑指令规则；仅告警，不阻断执行 */
+  suspicious?: { rules: string[] };
 }
 
 // ==================== 工具定义 ====================

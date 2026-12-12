@@ -376,7 +376,9 @@ export function useAgent() {
                 // 站点 ask 的低/中风险没有风险警告，站点卡片已说明作用范围。
                 warnings:
                   request.reason &&
-                  (request.riskLevel === 'high' || request.riskLevel === 'critical')
+                  (request.riskLevel === 'high' ||
+                    request.riskLevel === 'critical' ||
+                    request.suspiciousContent === true)
                     ? [request.reason]
                     : [],
                 ...(request.siteKey ? { siteKey: request.siteKey } : {}),

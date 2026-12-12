@@ -76,6 +76,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private toolSelector: ToolSelector;
   /** 本次运行（run）的熔断状态；每次 run 前重置 */
   private circuitBreaker = new CircuitBreaker();
+  /** 本次运行是否已出现可疑页面内容；出现后 write/destructive 强制确认 */
+  private suspiciousContentSeen = false;
   /** 本次运行的步数/耗时硬预算停止原因；每次 run 前重置 */
   private budgetStop: BudgetStop | null = null;
   /** 本次运行的总耗时截止时间 */
@@ -101,6 +103,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     grantedPermissions: [],
     sensitiveDataGrants: {},
     readOnlyMode: false,
+    suspiciousContentSeen: false,
   };
 
   constructor(
@@ -126,6 +129,10 @@ export class ToolLoopAdapter implements IAgentRuntime {
       getBoundTabId: () => this.boundTabId,
       resolveSite: (tool, params) => this.resolveSiteForTool(tool, params),
       resolveSource: (tool, params) => this.resolveSourceForTool(tool, params),
+      onSuspiciousResult: () => {
+        this.suspiciousContentSeen = true;
+        this.guardrailContext = { ...this.guardrailContext, suspiciousContentSeen: true };
+      },
       onSensitiveResult: async (sensitivity, details) => {
         try {
           const preview = buildToolEgressPreview({
@@ -290,6 +297,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.circuitBreaker.reset();
     this.duplicateGuard.reset();
     this.toolSelector.reset();
+    this.suspiciousContentSeen = false;
     this.budgetStop = null;
     this.runDeadline =
       Date.now() + (this.agentConfig.maxRunDurationMs ?? DEFAULT_MAX_RUN_DURATION_MS);
@@ -448,6 +456,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       sensitiveDataGrants: conversation?.sensitiveDataGrants ?? {},
       readOnlyMode: this.agentConfig.readOnlyMode === true,
       sitePolicy: this.agentConfig.sitePolicy,
+      suspiciousContentSeen: this.suspiciousContentSeen,
     };
     const toolCalls: ToolCallRecord[] = [];
     this.abortController = new AbortController();
