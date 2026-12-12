@@ -4,6 +4,7 @@ import {
   buildEgressPreview,
   buildToolEgressPreview,
   categoryForToolName,
+  countCriticalFields,
   filterCriticalFields,
 } from '@/shared/policy';
 
@@ -103,5 +104,36 @@ describe('外发预览', () => {
     expect(categoryForToolName('webmcp_call')).toBe('webmcp');
     expect(categoryForToolName('cookies_get')).toBe('cookies');
     expect(categoryForToolName('unknown_tool')).toBe('other');
+  });
+
+  it('所有工具前缀都映射到对应类别', () => {
+    expect(categoryForToolName('page_read_content')).toBe('page-content');
+    expect(categoryForToolName('page_read_markdown')).toBe('page-content');
+    expect(categoryForToolName('tab_search')).toBe('tabs');
+    expect(categoryForToolName('history_search')).toBe('history');
+    expect(categoryForToolName('bookmark_search')).toBe('bookmarks');
+    expect(categoryForToolName('download_search')).toBe('downloads');
+    expect(categoryForToolName('clipboard_read')).toBe('clipboard');
+    expect(categoryForToolName('storage_read')).toBe('storage');
+  });
+
+  it('无 data 的结果不产生 charCount', () => {
+    const preview = buildToolEgressPreview({
+      tool: { name: 'page_read_content', resultSensitivity: 'sensitive' },
+      result: { success: true },
+      providerId: 'p1',
+      providerName: 'P1',
+      isLocal: false,
+    });
+
+    expect(preview.items[0]?.charCount).toBeUndefined();
+    expect(preview.items[0]?.sourceUrl).toBeUndefined();
+    expect(preview.items[0]?.criticalStripped).toBe(0);
+  });
+
+  it('countCriticalFields 对缺失字段的结果返回 0', () => {
+    expect(countCriticalFields({ success: false })).toBe(0);
+    expect(countCriticalFields({ success: true, data: { a: 1 } })).toBe(0);
+    expect(countCriticalFields({ success: true })).toBe(0);
   });
 });
