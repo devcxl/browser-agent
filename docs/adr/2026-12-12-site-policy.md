@@ -25,7 +25,7 @@ SitePolicy = { version: 1; sites: Record<string, SitePolicyEntry> }
 ```
 
 - 存储于 `ConfigStore` 的 `sitePolicy` key；读取、写入、`patch`、变更事件与 `getAll` 都经过 `normalizeSitePolicy`。
-- 非法条目丢弃；缺省轴按 `ask`；键名与条目数量有上限，`__proto__` / `constructor` / `prototype` 一律丢弃。
+- 非法条目丢弃；缺省轴按 `ask`；键名与条目数量有上限，`__proto__` / `constructor` / `prototype` 一律丢弃。达到 500 条上限时优先淘汰不含 `block` 的旧条目，显式 `block` 尽量保留。
 - `sideEffect === 'none'` 使用 `read` 轴，其余使用 `act` 轴。
 - 未命中且为 http(s) 默认 `ask`（首次询问后记住）；非 http(s) 默认 `block`。
 

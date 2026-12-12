@@ -1488,7 +1488,7 @@ describe('ToolLoopAdapter', () => {
           toolCall: { toolName: 'tabs_remove', input: { tabId: 1 } },
         });
 
-        expect(result).toEqual({ type: 'denied', reason: '高风险操作' });
+        expect(result).toEqual({ type: 'denied', reason: '用户拒绝了本次操作' });
         expect(onApproval).toHaveBeenCalledTimes(1);
       });
 
@@ -1559,7 +1559,7 @@ describe('ToolLoopAdapter', () => {
           toolCall: { toolName: 'proxy_set', input: {} },
         });
 
-        expect(result).toEqual({ type: 'denied', reason: 'Critical 操作' });
+        expect(result).toEqual({ type: 'denied', reason: '用户拒绝了本次操作' });
       });
 
       it('无 onRequestApproval 时 high 风险仍返回 user-approval（向后兼容）', async () => {
@@ -2746,7 +2746,7 @@ describe('toolApproval preflight 与兜底', () => {
     const result = await approval({
       toolCall: { toolName: 'tabs_remove', input: { tabIds: [1] } },
     });
-    expect(result).toEqual({ type: 'denied', reason: '关闭标签页' });
+    expect(result).toEqual({ type: 'denied', reason: '用户拒绝了本次操作' });
     expect(onApproval).toHaveBeenCalledWith(
       expect.objectContaining({ affectedObjects: undefined }),
     );
@@ -3029,6 +3029,29 @@ describe('toolApproval 站点策略', () => {
       type: 'denied',
       reason: '用户拒绝了站点 example.com 的本次操作',
     });
+  });
+
+  it('站点已允许的高风险操作被拒绝时不下站点结论', async () => {
+    (mockGuardrail.check as ReturnType<typeof vi.fn>).mockResolvedValue({
+      allowed: true,
+      riskLevel: 'high',
+      requiresPreflight: false,
+      reason: '高风险操作',
+      dataSensitivity: 'low',
+      sitePolicy: { ...siteVerdict, decision: 'allow' },
+    } satisfies GuardrailCheck);
+    const onApproval = vi.fn().mockResolvedValue('deny');
+    const adapter = createAdapter(onApproval);
+    await adapter.run(basicInput);
+
+    const result = await getToolApproval()({
+      toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
+    });
+
+    expect(result).toEqual({ type: 'denied', reason: '用户拒绝了本次操作' });
+    expect(onApproval).toHaveBeenCalledWith(
+      expect.not.objectContaining({ site: expect.anything() }),
+    );
   });
 
   it('模型给出 null 入参时不抛错，按无站点上下文 fail closed', async () => {

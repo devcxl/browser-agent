@@ -112,6 +112,20 @@ describe('setSitePolicyDecision', () => {
     expect(next.sites['s1.com']).toBeDefined();
   });
 
+  it('淘汰时优先保留 block 记录，即使它更旧', () => {
+    const sites: SitePolicy['sites'] = {};
+    for (let i = 0; i < 500; i++) {
+      sites[`s${i}.com`] = { read: 'ask', act: 'ask', updatedAt: i };
+    }
+    sites['s0.com'] = { read: 'block', act: 'block', updatedAt: 0 };
+    const next = setSitePolicyDecision(policy(sites), 'new.com', 'read', 'allow', 1000);
+
+    expect(Object.keys(next.sites)).toHaveLength(500);
+    // s0.com 虽然最旧，但属于用户显式阻止，应保留；淘汰次旧的 s1.com
+    expect(next.sites['s0.com']).toEqual({ read: 'block', act: 'block', updatedAt: 0 });
+    expect(next.sites['s1.com']).toBeUndefined();
+  });
+
   it('写入结果能通过读取归一化保持不变', () => {
     const next = setSitePolicyDecision(policy(), 'example.com', 'act', 'block', 9);
     expect(normalizeSitePolicy(next)).toEqual(next);
