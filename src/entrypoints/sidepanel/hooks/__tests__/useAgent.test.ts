@@ -135,6 +135,7 @@ vi.mock('@/shared/storage', () => ({
 
 import { useAgent } from '../useAgent';
 import type { ConfirmRequest, UIMessage } from '../../types';
+import type { ToolApprovalSite } from '@/agent/tool-loop-types';
 
 describe('useAgent', () => {
   beforeEach(() => {
@@ -945,12 +946,13 @@ describe('useAgent', () => {
       affectedObjects: [],
       reason: '',
       riskLevel: 'low' as const,
-      site: { key: 'example.com', host: 'www.example.com', axis: 'read' as const },
+      site: { key: 'example.com', host: 'www.example.com', axis: 'read' } as ToolApprovalSite,
     };
 
     async function startSiteApproval(
       decision: 'allow-once' | 'allow-always' | 'block',
       riskLevel: 'low' | 'high' = 'low',
+      siteOverrides: Partial<typeof siteApproval.site> = {},
     ) {
       const { result } = renderHook(() => useAgent());
       const onConfirm = vi.fn();
@@ -958,7 +960,11 @@ describe('useAgent', () => {
 
       mockRun.mockImplementation(async () => {
         if (state.capturedApprovalFn) {
-          await state.capturedApprovalFn({ ...siteApproval, riskLevel });
+          await state.capturedApprovalFn({
+            ...siteApproval,
+            riskLevel,
+            site: { ...siteApproval.site, ...siteOverrides },
+          });
         }
         return { finalMessage: '完成', toolCalls: [] };
       });
@@ -1001,6 +1007,12 @@ describe('useAgent', () => {
         version: 1,
         sites: { 'example.com': { read: 'allow', act: 'ask', updatedAt: expect.any(Number) } },
       });
+    });
+
+    it('敏感站点即使收到「始终允许」也不落盘，按仅本次处理', async () => {
+      await startSiteApproval('allow-always', 'low', { sensitive: true });
+
+      expect(mockConfigStoreSet).not.toHaveBeenCalledWith('sitePolicy', expect.anything());
     });
 
     it('「阻止」写入对应轴 block 并拒绝', async () => {

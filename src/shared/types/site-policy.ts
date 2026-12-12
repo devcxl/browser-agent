@@ -32,6 +32,8 @@ export interface SitePolicyVerdict {
   decision: SitePolicyDecision;
   /** 是否命中用户保存的策略（false 表示默认值） */
   fromPolicy: boolean;
-  /** 敏感站点标记；由敏感 host 清单（#361）填充 */
+  /** 命中内置敏感 host 清单：两轴至少 ask，不提供始终允许 */
   sensitive?: boolean;
+  /** 命中的敏感清单版本；未命中时缺省 */
+  sensitiveHostsVersion?: number;
 }

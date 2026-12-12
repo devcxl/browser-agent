@@ -7,6 +7,7 @@ import {
 } from '../site-policy';
 import type { SitePolicy } from '../types/site-policy';
 import type { SiteContext } from '../site';
+import { SENSITIVE_HOSTS_VERSION } from '../sensitive-hosts';
 
 function site(overrides: Partial<SiteContext> = {}): SiteContext {
   return {
@@ -178,5 +179,69 @@ describe('evaluateSitePolicy', () => {
     expect(getSitePolicyEntry(undefined, 'example.com')).toBeUndefined();
     expect(getSitePolicyEntry(policy(), null)).toBeUndefined();
     expect(getSitePolicyEntry(policy(), 'missing.com')).toBeUndefined();
+  });
+
+  describe('敏感 host 覆盖', () => {
+    const allowAll = policy({
+      'google.com': { read: 'allow', act: 'allow', updatedAt: 1 },
+    });
+
+    it('敏感站点的操作轴即使保存了 allow 也强制 ask，并带 sensitive 标记', () => {
+      const verdict = evaluateSitePolicy({
+        policy: allowAll,
+        site: site({ key: 'google.com', host: 'mail.google.com' }),
+        sideEffect: 'write',
+      });
+      expect(verdict).toMatchObject({
+        key: 'google.com',
+        axis: 'act',
+        decision: 'ask',
+        fromPolicy: true,
+        sensitive: true,
+        sensitiveHostsVersion: SENSITIVE_HOSTS_VERSION,
+      });
+    });
+
+    it('敏感站点的读取轴至少 ask', () => {
+      expect(
+        evaluateSitePolicy({
+          policy: allowAll,
+          site: site({ key: 'google.com', host: 'mail.google.com' }),
+          sideEffect: 'none',
+        }),
+      ).toMatchObject({ axis: 'read', decision: 'ask', sensitive: true });
+    });
+
+    it('用户保存的 block 不被敏感覆盖放宽', () => {
+      const blocked = policy({
+        'google.com': { read: 'block', act: 'block', updatedAt: 1 },
+      });
+      expect(
+        evaluateSitePolicy({
+          policy: blocked,
+          site: site({ key: 'google.com', host: 'mail.google.com' }),
+          sideEffect: 'write',
+        }),
+      ).toMatchObject({ decision: 'block', sensitive: true });
+    });
+
+    it('同一 eTLD+1 的普通子域不继承敏感标记', () => {
+      expect(
+        evaluateSitePolicy({
+          policy: allowAll,
+          site: site({ key: 'google.com', host: 'drive.google.com' }),
+          sideEffect: 'write',
+        }),
+      ).toMatchObject({ decision: 'allow', fromPolicy: true });
+    });
+
+    it('未保存策略的敏感站点默认 ask', () => {
+      expect(
+        evaluateSitePolicy({
+          site: site({ key: 'chase.com', host: 'secure.chase.com' }),
+          sideEffect: 'write',
+        }),
+      ).toMatchObject({ decision: 'ask', fromPolicy: false, sensitive: true });
+    });
   });
 });

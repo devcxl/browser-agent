@@ -926,6 +926,9 @@
   "data_sitePolicyBlock": {
     "message": "Block"
   },
+  "data_sitePolicySensitiveHint": {
+    "message": "Built-in sensitive sites (banking, payment, email, enterprise admin, etc.) always ask on both read and act, regardless of any allow stored here."
+  },
   "micPermission_title": {
     "message": "Microphone permission"
   },

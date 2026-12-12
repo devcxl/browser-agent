@@ -926,6 +926,9 @@
   "data_sitePolicyBlock": {
     "message": "阻止"
   },
+  "data_sitePolicySensitiveHint": {
+    "message": "内置敏感站点（银行、支付、邮箱、企业后台等）的读取与操作都按每次询问处理，不受此处「允许」影响。"
+  },
   "micPermission_title": {
     "message": "麦克风权限"
   },
