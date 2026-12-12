@@ -61,6 +61,10 @@ _Avoid_: treating a site allow as blanket permission for critical actions.
 Removing a site policy entry in Settings → Data; the next tool approval re-reads the policy and therefore asks first. Revocation never edits existing conversation history.
 _Avoid_: silent policy rewrite during an active run.
 
+**敏感 host 清单**:
+A built-in, versioned list of host suffixes (banking, payment, password managers, email, health, enterprise admin) whose site policy can only be tightened: both the read and act axes are forced to ask and always-allow is unavailable. Site keys remain eTLD+1, so a sensitive host never marks the whole registrable domain as sensitive.
+_Avoid_: treating the list as a permission grant, a general blocklist of platform registrable domains, or a substitute for risk-based confirmation.
+
 **按需工具发现**:
 An explicit, model-initiated request during a run for additional tool categories; the selector grants only categories within the current permission and Expert bounds.
 _Avoid_: automatic tool expansion.

@@ -178,6 +178,7 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
       render(<DataSettingsSection />);
 
       expect(await screen.findByTestId('site-policy-empty')).toBeDefined();
+      expect(screen.getByTestId('site-policy-sensitive-hint')).toBeDefined();
       expect((screen.getByTestId('site-policy-clear') as HTMLButtonElement).disabled).toBe(true);
     });
 

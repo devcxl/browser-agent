@@ -294,6 +294,12 @@ export function DataSettingsSection() {
           </button>
         </div>
         <p className="text-xs leading-relaxed text-mute">{t('data.sitePolicyDesc')}</p>
+        <p
+          data-testid="site-policy-sensitive-hint"
+          className="text-[11px] leading-relaxed text-mute"
+        >
+          {t('data.sitePolicySensitiveHint')}
+        </p>
         {Object.keys(sitePolicy.sites).length === 0 ? (
           <p data-testid="site-policy-empty" className="text-xs text-mute">
             {t('data.sitePolicyEmpty')}

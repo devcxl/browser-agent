@@ -419,6 +419,48 @@ describe('Guardrail', () => {
       expect(result.reason).toContain('Expert Mode');
       expect(result.sitePolicy).toMatchObject({ decision: 'allow' });
     });
+
+    it('敏感站点即使保存 allow 也回到 ask，并带 sensitive 标记', async () => {
+      const sensitiveSite = {
+        key: 'google.com',
+        host: 'mail.google.com',
+        origin: 'https://mail.google.com',
+        scheme: 'https',
+      };
+      const tool = makeTool({ siteScoped: true, sideEffect: 'write' });
+      const guardrail = new Guardrail(createMockRegistry(() => tool));
+
+      const result = await guardrail.check(
+        'test_tool',
+        {},
+        makeContext({
+          site: sensitiveSite,
+          sitePolicy: {
+            version: 1,
+            sites: { 'google.com': { read: 'allow', act: 'allow', updatedAt: 1 } },
+          },
+        }),
+      );
+
+      expect(result.allowed).toBe(true);
+      expect(result.sitePolicy).toMatchObject({ decision: 'ask', sensitive: true });
+    });
+
+    it('敏感站点默认 block 非 http(s) 时保持 block', async () => {
+      const tool = makeTool({ siteScoped: true });
+      const guardrail = new Guardrail(createMockRegistry(() => tool));
+
+      const result = await guardrail.check(
+        'test_tool',
+        {},
+        makeContext({
+          site: { key: 'file:///tmp/a.html', host: '', origin: 'file://', scheme: 'file' },
+        }),
+      );
+
+      expect(result.allowed).toBe(false);
+      expect(result.sitePolicy?.sensitive).toBeUndefined();
+    });
   });
 
   describe('filterResultForRemote()', () => {

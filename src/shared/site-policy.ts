@@ -6,6 +6,7 @@ import type {
   SitePolicyVerdict,
 } from './types/site-policy';
 import { SITE_POLICY_DECISIONS } from './types/site-policy';
+import { matchSensitiveHost, SENSITIVE_HOSTS_VERSION } from './sensitive-hosts';
 import type { SiteContext } from './site';
 import type { ToolSideEffect } from './types/tool';
 
@@ -121,7 +122,8 @@ export function setSitePolicyDecision(
  * - 命中用户策略：按对应轴取值（block > ask > allow 由用户显式选择保证）；
  * - 未命中且为 http(s)：默认 ask（首次询问后记住）；
  * - 未命中且非 http(s)：默认 block（file/chrome/about 等页面工具 fail closed）；
- * - 无站点上下文：ask，且无法提供 always-allow（key=null）。
+ * - 无站点上下文：ask，且无法提供 always-allow（key=null）；
+ * - 命中敏感 host：只收紧不放宽——block 保留，其余一律至少 ask，且携带 sensitive 标记。
  */
 export function evaluateSitePolicy(input: {
   policy?: SitePolicy;
@@ -135,23 +137,23 @@ export function evaluateSitePolicy(input: {
   }
 
   const entry = getSitePolicyEntry(input.policy, site.key);
-  if (entry) {
-    return {
-      key: site.key,
-      host: site.host,
-      axis,
-      decision: entry[axis],
-      fromPolicy: true,
-    };
-  }
-
   const scheme = site.scheme.toLowerCase();
   const isWeb = scheme === 'http' || scheme === 'https';
+  const baseDecision: SitePolicyDecision = entry ? entry[axis] : isWeb ? 'ask' : 'block';
+  const sensitiveRule = matchSensitiveHost(site.host);
+  // 敏感覆盖只收紧：用户已 block 保持 block；allow 与默认 ask 都提升为 ask。
+  const decision: SitePolicyDecision = sensitiveRule
+    ? baseDecision === 'block'
+      ? 'block'
+      : 'ask'
+    : baseDecision;
+
   return {
     key: site.key,
     host: site.host,
     axis,
-    decision: isWeb ? 'ask' : 'block',
-    fromPolicy: false,
+    decision,
+    fromPolicy: entry !== undefined,
+    ...(sensitiveRule ? { sensitive: true, sensitiveHostsVersion: SENSITIVE_HOSTS_VERSION } : {}),
   };
 }

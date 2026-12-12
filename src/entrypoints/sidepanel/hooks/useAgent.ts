@@ -352,11 +352,16 @@ export function useAgent() {
                   }
 
                   if (decision === 'allow-always' && request.site) {
-                    try {
-                      await persistSiteDecision(request.site, 'allow');
-                    } catch (err) {
-                      // 保存失败时本次批准仍然有效，但站点不会被记住。
-                      console.warn('[SitePolicy] 保存站点决定失败', err);
+                    if (request.site.sensitive === true) {
+                      // 不变量下沉到审批层：敏感站点即使收到 allow-always 也只按本次放行。
+                      console.warn('[SitePolicy] 敏感站点不支持始终允许，按仅本次处理');
+                    } else {
+                      try {
+                        await persistSiteDecision(request.site, 'allow');
+                      } catch (err) {
+                        // 保存失败时本次批准仍然有效，但站点不会被记住。
+                        console.warn('[SitePolicy] 保存站点决定失败', err);
+                      }
                     }
                   }
                   resolve(decision);
