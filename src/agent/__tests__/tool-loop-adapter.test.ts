@@ -12,6 +12,7 @@ import {
   type StoredMessage,
 } from '@/shared/types/conversation';
 import type { ProviderConfig } from '@/shared/types/llm';
+import type { SitePolicy } from '@/shared/types/site-policy';
 import { estimateTokens } from '@/shared/token-estimate';
 
 // ==================== Mocks ====================
@@ -2881,6 +2882,272 @@ describe('toolApproval preflight 与兜底', () => {
     const result = await approval({ toolCall: { toolName: 'tabs_remove', input: {} } });
     expect(result).toEqual({ type: 'approved' });
     expect(onApproval).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ==================== toolApproval 站点策略 ====================
+
+describe('toolApproval 站点策略', () => {
+  let mockToolRegistry: IToolRegistry;
+  let mockGuardrail: IGuardrail;
+  let mockConversationManager: IConversationManager;
+  let providerConfig: ProviderConfig;
+
+  const siteVerdict = {
+    key: 'example.com',
+    host: 'www.example.com',
+    axis: 'read' as const,
+    decision: 'ask' as const,
+    fromPolicy: false,
+  };
+
+  function createAdapter(
+    onApproval?: ReturnType<typeof vi.fn>,
+    sitePolicy?: unknown,
+    loadSitePolicy?: () => Promise<unknown>,
+  ) {
+    return new ToolLoopAdapter(
+      mockToolRegistry,
+      mockGuardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+      sitePolicy
+        ? ({
+            maxToolRounds: 99,
+            contextWindowTokens: 128000,
+            tokenBudgetMargin: 4096,
+            sitePolicy,
+          } as AgentConfig)
+        : undefined,
+      onApproval as never,
+      { enabled: false, apiKey: '' },
+      loadSitePolicy as never,
+    );
+  }
+
+  function getToolApproval() {
+    return capturedToolLoopAgentOptions?.['toolApproval'] as (opts: {
+      toolCall: { toolName: string; input: Record<string, unknown> };
+    }) => Promise<{ type: string; reason?: string }>;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capturedToolLoopAgentOptions = null;
+    mockToolRegistry = createMockToolRegistry([
+      createMockTool('page_read_content', undefined, 'none', true),
+    ]);
+    mockGuardrail = createMockGuardrail();
+    mockConversationManager = createMockConversationManager();
+    providerConfig = createMockProviderConfig();
+  });
+
+  function mockSiteCheck(decision: 'ask' | 'allow' | 'block' = 'ask') {
+    (mockGuardrail.check as ReturnType<typeof vi.fn>).mockResolvedValue({
+      allowed: decision !== 'block',
+      riskLevel: 'low',
+      requiresPreflight: false,
+      reason: decision === 'block' ? '站点已被阻止' : '允许执行',
+      dataSensitivity: 'low',
+      ...(decision === 'block'
+        ? { sitePolicy: { ...siteVerdict, decision: 'block' } }
+        : { sitePolicy: { ...siteVerdict, decision } }),
+    } satisfies GuardrailCheck);
+  }
+
+  it('低风险 siteScoped 工具的站点 ask 也触发确认，并携带 eTLD+1', async () => {
+    mockSiteCheck('ask');
+    const onApproval = vi.fn().mockResolvedValue('allow-once');
+    const adapter = createAdapter(onApproval);
+    await adapter.run(basicInput);
+
+    const result = await getToolApproval()({
+      toolCall: {
+        toolName: 'page_read_content',
+        input: { url: 'https://www.example.com/article' },
+      },
+    });
+
+    expect(result).toEqual({ type: 'approved' });
+    expect(onApproval).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolName: 'page_read_content',
+        riskLevel: 'low',
+        site: { key: 'example.com', host: 'www.example.com', axis: 'read' },
+      }),
+    );
+    // 审批阶段使用与实际执行相同的站点解析结果
+    expect(mockGuardrail.check).toHaveBeenCalledWith(
+      'page_read_content',
+      expect.any(Object),
+      expect.objectContaining({ site: expect.objectContaining({ key: 'example.com' }) }),
+    );
+  });
+
+  it('站点始终允许与仅本次都视为批准本次操作', async () => {
+    mockSiteCheck('ask');
+    for (const decision of ['allow-once', 'allow-always'] as const) {
+      const onApproval = vi.fn().mockResolvedValue(decision);
+      capturedToolLoopAgentOptions = null;
+      const adapter = createAdapter(onApproval);
+      await adapter.run(basicInput);
+
+      const result = await getToolApproval()({
+        toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
+      });
+      expect(result).toEqual({ type: 'approved' });
+    }
+  });
+
+  it('阻止站点时返回带站点键的拒绝原因', async () => {
+    mockSiteCheck('ask');
+    const onApproval = vi.fn().mockResolvedValue('block');
+    const adapter = createAdapter(onApproval);
+    await adapter.run(basicInput);
+
+    const result = await getToolApproval()({
+      toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
+    });
+
+    expect(result).toEqual({ type: 'denied', reason: '站点 example.com 已被用户阻止' });
+  });
+
+  it('敏感站点的站点信息传入审批请求（供弹窗隐藏始终允许）', async () => {
+    (mockGuardrail.check as ReturnType<typeof vi.fn>).mockResolvedValue({
+      allowed: true,
+      riskLevel: 'low',
+      requiresPreflight: false,
+      reason: '允许执行',
+      dataSensitivity: 'low',
+      sitePolicy: { ...siteVerdict, sensitive: true },
+    } satisfies GuardrailCheck);
+    const onApproval = vi.fn().mockResolvedValue('allow-once');
+    const adapter = createAdapter(onApproval);
+    await adapter.run(basicInput);
+
+    await getToolApproval()({
+      toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
+    });
+
+    expect(onApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ site: expect.objectContaining({ sensitive: true }) }),
+    );
+  });
+
+  it('站点 block 策略由 Guardrail 直接拒绝，不再询问用户', async () => {
+    mockSiteCheck('block');
+    const onApproval = vi.fn();
+    const adapter = createAdapter(onApproval);
+    await adapter.run(basicInput);
+
+    const result = await getToolApproval()({
+      toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
+    });
+
+    expect(result).toEqual({ type: 'denied', reason: '站点已被阻止' });
+    expect(onApproval).not.toHaveBeenCalled();
+  });
+
+  it('站点 allow 不触发站点询问', async () => {
+    mockSiteCheck('allow');
+    const onApproval = vi.fn();
+    const adapter = createAdapter(onApproval);
+    await adapter.run(basicInput);
+
+    const result = await getToolApproval()({
+      toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
+    });
+
+    expect(result).toEqual({ type: 'approved' });
+    expect(onApproval).not.toHaveBeenCalled();
+  });
+
+  it('没有 onRequestApproval 时站点 ask 返回 user-approval', async () => {
+    mockSiteCheck('ask');
+    const adapter = createAdapter();
+    await adapter.run(basicInput);
+
+    const result = await getToolApproval()({
+      toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
+    });
+
+    expect(result).toEqual({ type: 'user-approval' });
+  });
+
+  it('运行起点的站点策略会注入 Guardrail 上下文', async () => {
+    mockSiteCheck('allow');
+    const sitePolicy = {
+      version: 1,
+      sites: { 'example.com': { read: 'allow', act: 'block', updatedAt: 1 } },
+    };
+    const adapter = createAdapter(vi.fn(), sitePolicy);
+    await adapter.run(basicInput);
+
+    await getToolApproval()({
+      toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
+    });
+
+    expect(mockGuardrail.check).toHaveBeenCalledWith(
+      'page_read_content',
+      expect.any(Object),
+      expect.objectContaining({ sitePolicy }),
+    );
+  });
+
+  it('每次审批前重新读取站点策略，撤销后立即恢复询问', async () => {
+    mockSiteCheck('ask');
+    let current: SitePolicy = {
+      version: 1,
+      sites: {
+        'example.com': { read: 'allow', act: 'allow', updatedAt: 1 },
+      },
+    };
+    const loadSitePolicy = vi.fn(async () => current);
+    const adapter = createAdapter(vi.fn(), undefined, loadSitePolicy);
+    await adapter.run(basicInput);
+
+    // 第一次审批看到已允许的站点
+    await getToolApproval()({
+      toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
+    });
+    expect(mockGuardrail.check).toHaveBeenLastCalledWith(
+      'page_read_content',
+      expect.any(Object),
+      expect.objectContaining({
+        sitePolicy: expect.objectContaining({
+          sites: expect.objectContaining({ 'example.com': expect.anything() }),
+        }),
+      }),
+    );
+
+    // 模拟设置页撤销：下一次审批必须使用空策略并重新询问
+    current = { version: 1, sites: {} };
+    await getToolApproval()({
+      toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
+    });
+    expect(loadSitePolicy).toHaveBeenCalledTimes(2);
+    expect(mockGuardrail.check).toHaveBeenLastCalledWith(
+      'page_read_content',
+      expect.any(Object),
+      expect.objectContaining({ sitePolicy: { version: 1, sites: {} } }),
+    );
+  });
+
+  it('站点策略读取失败时沿用上次快照', async () => {
+    mockSiteCheck('allow');
+    const loadSitePolicy = vi.fn(async () => {
+      throw new Error('storage down');
+    });
+    const adapter = createAdapter(vi.fn(), undefined, loadSitePolicy);
+    await adapter.run(basicInput);
+
+    const result = await getToolApproval()({
+      toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
+    });
+
+    expect(result).toEqual({ type: 'approved' });
+    expect(loadSitePolicy).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -7,7 +7,7 @@ import React, {
   useMemo,
   useRef,
 } from 'react';
-import type { AgentStatus, UIMessage, ConfirmRequest, TokenUsage } from './types';
+import type { AgentStatus, UIMessage, ConfirmRequest, ConfirmDecision, TokenUsage } from './types';
 import type { DataGrantRequest, DataGrantScope } from '@/shared/types/agent';
 import { useConversations } from './hooks/useConversations';
 import { useAgent } from './hooks/useAgent';
@@ -28,7 +28,7 @@ interface ChatContextValue {
   messagesError: string | null;
   tokenUsage: TokenUsage;
   confirmRequest: ConfirmRequest | null;
-  resolveConfirm: (allowed: boolean) => void;
+  resolveConfirm: (decision: ConfirmDecision) => void;
   dataGrantRequest: DataGrantRequest | null;
   resolveDataGrant: (scope: DataGrantScope) => void;
   conversationStatuses: Record<string, AgentStatus>;
@@ -117,8 +117,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   }, [conversations.activeId]);
 
   const resolveConfirm = useCallback(
-    (allowed: boolean) => {
-      agent.resolveConfirm(allowed);
+    (decision: ConfirmDecision) => {
+      agent.resolveConfirm(decision);
       setConfirmRequest(null);
     },
     [agent],

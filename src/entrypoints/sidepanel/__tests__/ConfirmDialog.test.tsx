@@ -30,10 +30,10 @@ function createMockBrowser() {
   };
 
   const onChanged = {
-    addListener: vi.fn((listener: typeof listeners[0]) => {
+    addListener: vi.fn((listener: (typeof listeners)[0]) => {
       listeners.push(listener);
     }),
-    removeListener: vi.fn((listener: typeof listeners[0]) => {
+    removeListener: vi.fn((listener: (typeof listeners)[0]) => {
       const idx = listeners.indexOf(listener);
       if (idx >= 0) listeners.splice(idx, 1);
     }),
@@ -75,20 +75,18 @@ describe('ConfirmDialog', () => {
   };
 
   it('renders tool name', () => {
-    render(
-      <ConfirmDialog request={baseRequest} onConfirm={vi.fn()} onCancel={vi.fn()} />,
-      { wrapper: TestWrapper },
-    );
+    render(<ConfirmDialog request={baseRequest} onConfirm={vi.fn()} onCancel={vi.fn()} />, {
+      wrapper: TestWrapper,
+    });
 
     expect(screen.getByTestId('confirm-dialog')).toBeDefined();
     expect(screen.getByText(/tabs_remove/)).toBeDefined();
   });
 
   it('renders affected objects', () => {
-    render(
-      <ConfirmDialog request={baseRequest} onConfirm={vi.fn()} onCancel={vi.fn()} />,
-      { wrapper: TestWrapper },
-    );
+    render(<ConfirmDialog request={baseRequest} onConfirm={vi.fn()} onCancel={vi.fn()} />, {
+      wrapper: TestWrapper,
+    });
 
     const items = screen.getAllByTestId('affected-item');
     expect(items.length).toBe(1);
@@ -96,20 +94,18 @@ describe('ConfirmDialog', () => {
   });
 
   it('renders warnings', () => {
-    render(
-      <ConfirmDialog request={baseRequest} onConfirm={vi.fn()} onCancel={vi.fn()} />,
-      { wrapper: TestWrapper },
-    );
+    render(<ConfirmDialog request={baseRequest} onConfirm={vi.fn()} onCancel={vi.fn()} />, {
+      wrapper: TestWrapper,
+    });
 
     expect(screen.getByText(/不可撤销/)).toBeDefined();
   });
 
   it('calls onConfirm when confirm clicked', async () => {
     const onConfirm = vi.fn();
-    render(
-      <ConfirmDialog request={baseRequest} onConfirm={onConfirm} onCancel={vi.fn()} />,
-      { wrapper: TestWrapper },
-    );
+    render(<ConfirmDialog request={baseRequest} onConfirm={onConfirm} onCancel={vi.fn()} />, {
+      wrapper: TestWrapper,
+    });
 
     await userEvent.click(screen.getByTestId('confirm-button'));
     expect(onConfirm).toHaveBeenCalledOnce();
@@ -117,10 +113,9 @@ describe('ConfirmDialog', () => {
 
   it('calls onCancel when cancel clicked', async () => {
     const onCancel = vi.fn();
-    render(
-      <ConfirmDialog request={baseRequest} onConfirm={vi.fn()} onCancel={onCancel} />,
-      { wrapper: TestWrapper },
-    );
+    render(<ConfirmDialog request={baseRequest} onConfirm={vi.fn()} onCancel={onCancel} />, {
+      wrapper: TestWrapper,
+    });
 
     await userEvent.click(screen.getByTestId('cancel-button'));
     expect(onCancel).toHaveBeenCalledOnce();
@@ -137,5 +132,100 @@ describe('ConfirmDialog', () => {
     );
 
     expect(screen.getByTestId('confirm-dialog')).toBeDefined();
+  });
+
+  describe('站点策略 ask', () => {
+    const siteRequest = {
+      ...baseRequest,
+      site: { key: 'example.com', host: 'www.example.com', axis: 'act' as const },
+    };
+
+    it('展示 eTLD+1、作用范围与三态按钮', () => {
+      render(
+        <ConfirmDialog
+          request={siteRequest}
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+          onSiteDecision={vi.fn()}
+        />,
+        { wrapper: TestWrapper },
+      );
+
+      expect(screen.getByTestId('confirm-site-key').textContent).toBe('example.com');
+      expect(screen.getByTestId('confirm-site-scope').textContent).toContain('example.com');
+      expect(screen.getByTestId('site-allow-once')).toBeDefined();
+      expect(screen.getByTestId('site-allow-always')).toBeDefined();
+      expect(screen.getByTestId('site-block')).toBeDefined();
+      expect(screen.queryByTestId('confirm-button')).toBeNull();
+    });
+
+    it('本次允许 / 始终允许 / 阻止分别触发对应决定', async () => {
+      const onSiteDecision = vi.fn();
+      render(
+        <ConfirmDialog
+          request={siteRequest}
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+          onSiteDecision={onSiteDecision}
+        />,
+        { wrapper: TestWrapper },
+      );
+
+      await userEvent.click(screen.getByTestId('site-allow-once'));
+      await userEvent.click(screen.getByTestId('site-allow-always'));
+      await userEvent.click(screen.getByTestId('site-block'));
+
+      expect(onSiteDecision).toHaveBeenNthCalledWith(1, 'allow-once');
+      expect(onSiteDecision).toHaveBeenNthCalledWith(2, 'allow-always');
+      expect(onSiteDecision).toHaveBeenNthCalledWith(3, 'block');
+    });
+
+    it('敏感站点不提供始终允许', () => {
+      render(
+        <ConfirmDialog
+          request={{ ...siteRequest, site: { ...siteRequest.site, sensitive: true } }}
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+          onSiteDecision={vi.fn()}
+        />,
+        { wrapper: TestWrapper },
+      );
+
+      expect(screen.getByTestId('confirm-site-sensitive')).toBeDefined();
+      expect(screen.queryByTestId('site-allow-always')).toBeNull();
+      expect(screen.getByTestId('site-allow-once')).toBeDefined();
+      expect(screen.getByTestId('site-block')).toBeDefined();
+    });
+
+    it('无法解析站点时只能本次允许或阻止', () => {
+      render(
+        <ConfirmDialog
+          request={{ ...siteRequest, site: { key: null, axis: 'read' as const } }}
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+          onSiteDecision={vi.fn()}
+        />,
+        { wrapper: TestWrapper },
+      );
+
+      expect(screen.getByTestId('confirm-site-key').textContent).toContain('未知站点');
+      expect(screen.queryByTestId('site-allow-always')).toBeNull();
+      expect(screen.getByTestId('site-allow-once')).toBeDefined();
+    });
+
+    it('未提供 onSiteDecision 时回退为允许一次/拒绝', async () => {
+      const onConfirm = vi.fn();
+      const onCancel = vi.fn();
+      const { rerender } = render(
+        <ConfirmDialog request={siteRequest} onConfirm={onConfirm} onCancel={onCancel} />,
+        { wrapper: TestWrapper },
+      );
+      await userEvent.click(screen.getByTestId('site-allow-once'));
+      expect(onConfirm).toHaveBeenCalledOnce();
+
+      rerender(<ConfirmDialog request={siteRequest} onConfirm={onConfirm} onCancel={onCancel} />);
+      await userEvent.click(screen.getByTestId('site-block'));
+      expect(onCancel).toHaveBeenCalledOnce();
+    });
   });
 });

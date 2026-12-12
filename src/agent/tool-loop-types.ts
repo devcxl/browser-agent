@@ -1,9 +1,21 @@
+import type { RiskLevel } from '@/shared/types/tool';
+
+/** 站点 ask 时随审批请求一起展示的站点信息。 */
+export interface ToolApprovalSite {
+  /** 策略键（eTLD+1 或精确 origin）；无法解析目标站点时为 null */
+  key: string | null;
+  host?: string;
+  axis: 'read' | 'act';
+  /** 敏感站点不提供「始终允许」 */
+  sensitive?: boolean;
+}
+
 /** toolApproval 回调请求参数 */
 export interface ToolApprovalRequest {
   toolName: string;
   params: Record<string, unknown>;
   reason: string;
-  riskLevel: 'high' | 'critical';
+  riskLevel: RiskLevel;
   affectedObjects?: Array<{
     type: string;
     id?: string;
@@ -11,7 +23,18 @@ export interface ToolApprovalRequest {
     url?: string;
     reason?: string;
   }>;
+  /** 站点策略为 ask 时携带；存在时必须由用户给出站点级决定 */
+  site?: ToolApprovalSite;
 }
 
+/**
+ * 用户决定：
+ * - approve/deny：常规风险确认；
+ * - allow-once：本次允许（站点 ask，不持久化）；
+ * - allow-always：本站点始终允许（写入对应轴 allow）；
+ * - block：阻止并记住（写入对应轴 block）。
+ */
+export type ToolApprovalResponse = 'approve' | 'deny' | 'allow-once' | 'allow-always' | 'block';
+
 /** toolApproval 用户确认回调签名 */
-export type OnRequestApproval = (request: ToolApprovalRequest) => Promise<'approve' | 'deny'>;
+export type OnRequestApproval = (request: ToolApprovalRequest) => Promise<ToolApprovalResponse>;

@@ -17,6 +17,7 @@ import {
 } from '@/shared/types/conversation';
 import type { ProviderConfig, ProviderModelConfig } from '@/shared/types/llm';
 import type { SensitivityLevel } from '@/shared/types/tool';
+import type { SitePolicy } from '@/shared/types/site-policy';
 import { buildToolEgressPreview, evaluateDataEgress, normalizeSensitivity } from '@/shared/policy';
 import type { JevSettings } from '@/shared/types/storage';
 import { ToolLoopAgent, generateText } from 'ai';
@@ -60,7 +61,12 @@ const RECENT_TURNS_TO_KEEP = 4;
 const DEFAULT_MAX_RUN_DURATION_MS = 10 * 60_000;
 const conversationCompactions = new Map<string, Promise<boolean>>();
 
-export type { ToolApprovalRequest, OnRequestApproval } from './tool-loop-types';
+export type {
+  ToolApprovalRequest,
+  ToolApprovalResponse,
+  ToolApprovalSite,
+  OnRequestApproval,
+} from './tool-loop-types';
 
 export class ToolLoopAdapter implements IAgentRuntime {
   private abortController: AbortController | null = null;
@@ -106,6 +112,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
     private agentConfig: AgentConfig = DEFAULT_AGENT_CONFIG as AgentConfig,
     onRequestApproval?: OnRequestApproval,
     private jevSettings: JevSettings = { enabled: false, apiKey: '' },
+    /** 每轮工具审批前重新读取站点策略，保证设置页撤销立即生效 */
+    private loadSitePolicy?: () => Promise<SitePolicy>,
   ) {
     this.modelConfig = this.providerConfig.models?.[this.modelId];
     this.onRequestApproval = onRequestApproval;
@@ -140,6 +148,20 @@ export class ToolLoopAdapter implements IAgentRuntime {
       getJevSettings: () => this.jevSettings,
       getAbortSignal: () => this.abortController?.signal,
     });
+  }
+
+  /**
+   * 站点策略实时刷新：设置页撤销或新增站点权限后，下一次工具审批立即使用新策略。
+   * 读取失败时沿用上次快照；未命中策略的站点仍按默认 ask/block fail closed。
+   */
+  private async refreshSitePolicy(): Promise<void> {
+    if (!this.loadSitePolicy) return;
+    try {
+      const sitePolicy = await this.loadSitePolicy();
+      this.guardrailContext = { ...this.guardrailContext, sitePolicy };
+    } catch (err) {
+      console.warn('[SitePolicy] 读取站点策略失败，沿用上次快照', err);
+    }
   }
 
   /**
@@ -387,6 +409,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       grantedPermissions: input.grantedPermissions ?? ([] as string[]),
       sensitiveDataGrants: conversation?.sensitiveDataGrants ?? {},
       readOnlyMode: this.agentConfig.readOnlyMode === true,
+      sitePolicy: this.agentConfig.sitePolicy,
     };
     const toolCalls: ToolCallRecord[] = [];
     this.abortController = new AbortController();
@@ -410,6 +433,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
         registry: this.toolRegistry,
         getGuardrailContext: () => this.guardrailContext,
         onRequestApproval: this.onRequestApproval,
+        resolveSite: (tool, params) => this.resolveSiteForTool(tool, params),
+        refreshContext: () => this.refreshSitePolicy(),
       }),
       prepareStep: async ({ messages, stepNumber, model }) => {
         console.debug(

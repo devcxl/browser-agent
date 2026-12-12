@@ -215,6 +215,28 @@ describe('全量快照：providers 与 Jev 设置不进备份、导入忽略旧�
     expect(importedValue('agentSettings')).toEqual({ maxToolRounds: 5 });
   });
 
+  it('导入旧备份时忽略 sitePolicy，避免浏览足迹随备份迁移', async () => {
+    const snapshot = JSON.stringify({
+      format: 'browser-agent-snapshot',
+      version: 1,
+      exportedAt: 0,
+      conversations: [],
+      settings: {
+        sitePolicy: {
+          version: 1,
+          sites: { 'private.example': { read: 'allow', act: 'allow', updatedAt: 1 } },
+        },
+        agentSettings: { maxToolRounds: 5 },
+      },
+    });
+
+    const result = await importFullSnapshot(snapshot);
+
+    expect(setMock.mock.calls.some(([key]) => key === 'sitePolicy')).toBe(false);
+    expect(result.settingsKeys).not.toContain('sitePolicy');
+    expect(importedValue('agentSettings')).toEqual({ maxToolRounds: 5 });
+  });
+
   it('settings 缺失（undefined/null）时导入不抛错且 settingsKeys 为空，正常恢复会话', async () => {
     const rawNoSettings = JSON.stringify({
       format: 'browser-agent-snapshot',
@@ -346,6 +368,8 @@ describe('全量快照：providers 与 Jev 设置不进备份、导入忽略旧�
   it('SNAPSHOT_SETTINGS_KEYS 作为唯一事实来源，导出覆盖全部合法可配置键且不含敏感键', async () => {
     expect(SNAPSHOT_SETTINGS_KEYS).not.toContain('providers');
     expect(SNAPSHOT_SETTINGS_KEYS).not.toContain('jevSettings');
+    // 站点策略会泄露浏览足迹，且属于本机环境，不进备份
+    expect(SNAPSHOT_SETTINGS_KEYS).not.toContain('sitePolicy');
 
     storeMock.get.mockImplementation((async (key: string) => {
       if ((SNAPSHOT_SETTINGS_KEYS as readonly string[]).includes(key)) {

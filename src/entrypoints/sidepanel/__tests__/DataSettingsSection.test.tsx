@@ -35,10 +35,7 @@ vi.mock('@/shared/storage', () => ({
 
 import { DataSettingsSection } from '../components/settings/DataSettingsSection';
 
-function conversation(
-  id: string,
-  grants?: Record<string, { grantedAt: number }>,
-): Conversation {
+function conversation(id: string, grants?: Record<string, { grantedAt: number }>): Conversation {
   return {
     id,
     title: id,
@@ -127,15 +124,10 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
     });
     render(<DataSettingsSection />);
 
-    await userEvent.type(
-      await screen.findByTestId('webmcp-origin-input'),
-      'https://example.com',
-    );
+    await userEvent.type(await screen.findByTestId('webmcp-origin-input'), 'https://example.com');
     await userEvent.click(screen.getByTestId('webmcp-origin-add'));
 
-    await waitFor(() =>
-      expect(screen.getByTestId('webmcp-error').textContent).toContain('已授权'),
-    );
+    await waitFor(() => expect(screen.getByTestId('webmcp-error').textContent).toContain('已授权'));
     expect(hoisted.configSet).not.toHaveBeenCalled();
   });
 
@@ -164,12 +156,65 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
     await userEvent.type(await screen.findByTestId('webmcp-origin-input'), 'not-a-url');
     await userEvent.click(screen.getByTestId('webmcp-origin-add'));
 
-    await waitFor(() =>
-      expect(screen.getByTestId('webmcp-error').textContent).toContain('http'),
-    );
+    await waitFor(() => expect(screen.getByTestId('webmcp-error').textContent).toContain('http'));
     expect(hoisted.configSet).not.toHaveBeenCalledWith(
       'webmcpSettings',
       expect.objectContaining({ allowedOrigins: ['not-a-url'] }),
     );
+  });
+
+  describe('站点权限列表', () => {
+    function mockSitePolicy(sites: Record<string, unknown>) {
+      hoisted.configGet.mockImplementation(async (key: string) => {
+        if (key === 'webmcpSettings') return { enabled: false, allowedOrigins: [] };
+        if (key === 'sitePolicy') return { version: 1, sites };
+        return null;
+      });
+    }
+
+    it('空列表给出说明并禁用清空按钮', async () => {
+      hoisted.list.mockResolvedValue([]);
+      mockSitePolicy({});
+      render(<DataSettingsSection />);
+
+      expect(await screen.findByTestId('site-policy-empty')).toBeDefined();
+      expect((screen.getByTestId('site-policy-clear') as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('展示站点两轴状态并可单条删除', async () => {
+      hoisted.list.mockResolvedValue([]);
+      mockSitePolicy({
+        'example.com': { read: 'allow', act: 'ask', updatedAt: 1 },
+        'bank.example': { read: 'ask', act: 'block', updatedAt: 2 },
+      });
+      render(<DataSettingsSection />);
+
+      const first = await screen.findByTestId('site-policy-item-0');
+      expect(first.textContent).toContain('example.com');
+      expect(first.textContent).toContain('允许');
+      expect(first.textContent).toContain('每次询问');
+      expect(screen.getByTestId('site-policy-item-1').textContent).toContain('bank.example');
+
+      await userEvent.click(screen.getByTestId('site-policy-remove-0'));
+      await waitFor(() =>
+        expect(hoisted.configSet).toHaveBeenCalledWith('sitePolicy', {
+          version: 1,
+          sites: { 'bank.example': { read: 'ask', act: 'block', updatedAt: 2 } },
+        }),
+      );
+    });
+
+    it('清空全部站点权限', async () => {
+      hoisted.list.mockResolvedValue([]);
+      mockSitePolicy({ 'example.com': { read: 'allow', act: 'allow', updatedAt: 1 } });
+      render(<DataSettingsSection />);
+
+      await screen.findByTestId('site-policy-item-0');
+      await userEvent.click(screen.getByTestId('site-policy-clear'));
+
+      await waitFor(() =>
+        expect(hoisted.configSet).toHaveBeenCalledWith('sitePolicy', { version: 1, sites: {} }),
+      );
+    });
   });
 });

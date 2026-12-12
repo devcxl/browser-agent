@@ -2,19 +2,27 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
 // vi.hoisted: 确保 mock 对象在 vi.mock 提升前初始化
-const { mockRun, mockAbort, mockGenerateTitle, mockConfigStoreGet, mockRpcRequest, state } =
-  vi.hoisted(() => ({
-    mockRun: vi.fn(),
-    mockAbort: vi.fn(),
-    mockGenerateTitle: vi.fn(),
-    mockConfigStoreGet: vi.fn(),
-    mockRpcRequest: vi.fn(),
-    state: {
-      capturedApprovalFn: null as any,
-      capturedAdapterArgs: [] as any[][],
-      capturedPageExecuteFn: null as any,
-    },
-  }));
+const {
+  mockRun,
+  mockAbort,
+  mockGenerateTitle,
+  mockConfigStoreGet,
+  mockConfigStoreSet,
+  mockRpcRequest,
+  state,
+} = vi.hoisted(() => ({
+  mockRun: vi.fn(),
+  mockAbort: vi.fn(),
+  mockGenerateTitle: vi.fn(),
+  mockConfigStoreGet: vi.fn(),
+  mockConfigStoreSet: vi.fn(),
+  mockRpcRequest: vi.fn(),
+  state: {
+    capturedApprovalFn: null as any,
+    capturedAdapterArgs: [] as any[][],
+    capturedPageExecuteFn: null as any,
+  },
+}));
 
 // Mock ToolLoopAdapter module
 vi.mock('@/agent/tool-loop-adapter', () => ({
@@ -117,7 +125,7 @@ vi.mock('@/shared/storage', () => ({
   ConfigStore: {
     getInstance: vi.fn().mockReturnValue({
       get: mockConfigStoreGet,
-      set: vi.fn(),
+      set: mockConfigStoreSet,
       getAll: vi.fn(),
       patch: vi.fn(),
       onChange: vi.fn(),
@@ -140,15 +148,15 @@ describe('useAgent', () => {
     mockGenerateTitle.mockResolvedValue(undefined);
     mockConfigStoreGet.mockReset();
     mockConfigStoreGet.mockResolvedValue(null);
+    mockConfigStoreSet.mockReset();
+    mockConfigStoreSet.mockResolvedValue(undefined);
     mockRpcRequest.mockReset();
   });
 
   it('run 起点采集浏览器上下文并传给 adapter', async () => {
     const { result } = renderHook(() => useAgent());
     mockRpcRequest.mockResolvedValueOnce({
-      windows: [
-        { id: 1, focused: true, incognito: false, alwaysOnTop: false, title: 'Main' },
-      ],
+      windows: [{ id: 1, focused: true, incognito: false, alwaysOnTop: false, title: 'Main' }],
       tabs: [
         {
           id: 10,
@@ -589,7 +597,7 @@ describe('useAgent', () => {
     expect(confirmReq.warnings[0]!).toContain('未保存数据');
 
     await act(async () => {
-      result.current.resolveConfirm(true);
+      result.current.resolveConfirm('approve');
     });
 
     await act(async () => {
@@ -643,7 +651,7 @@ describe('useAgent', () => {
     });
 
     await act(async () => {
-      result.current.resolveConfirm(false);
+      result.current.resolveConfirm('deny');
     });
 
     await act(async () => {
@@ -910,7 +918,7 @@ describe('useAgent', () => {
     expect(result.current.status).toBe('waitingConfirmation');
 
     act(() => {
-      result.current.resolveConfirm(true);
+      result.current.resolveConfirm('approve');
     });
     expect(result.current.status).toBe('running');
     await expect(approval).resolves.toBe('approve');
@@ -919,6 +927,99 @@ describe('useAgent', () => {
     releaseRun();
     await act(async () => {
       await runPromise;
+    });
+  });
+
+  describe('站点策略决定', () => {
+    const provider = {
+      id: 'test',
+      name: 'Test',
+      endpoint: 'https://api.test.com',
+      apiKey: 'key',
+      models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+      isLocal: false,
+    };
+    const siteApproval = {
+      toolName: 'page_read_content',
+      params: { url: 'https://example.com/a' },
+      affectedObjects: [],
+      reason: '',
+      riskLevel: 'low' as const,
+      site: { key: 'example.com', host: 'www.example.com', axis: 'read' as const },
+    };
+
+    async function startSiteApproval(decision: 'allow-once' | 'allow-always' | 'block') {
+      const { result } = renderHook(() => useAgent());
+      const onConfirm = vi.fn();
+      result.current.setCallbacks({ onConfirm, onMessage: vi.fn() });
+
+      mockRun.mockImplementation(async () => {
+        if (state.capturedApprovalFn) {
+          await state.capturedApprovalFn(siteApproval);
+        }
+        return { finalMessage: '完成', toolCalls: [] };
+      });
+
+      let runPromise: Promise<void> = Promise.resolve();
+      await act(async () => {
+        runPromise = result.current.run('conv-1', '读取页面', provider, 'gpt-4o');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      await waitFor(() => expect(onConfirm).toHaveBeenCalled());
+      expect(onConfirm.mock.calls[0]![0]).toMatchObject({ site: siteApproval.site });
+
+      await act(async () => {
+        result.current.resolveConfirm(decision);
+      });
+      await act(async () => {
+        await runPromise;
+      });
+      return result;
+    }
+
+    it('「始终允许」写入对应轴 allow', async () => {
+      await startSiteApproval('allow-always');
+
+      expect(mockConfigStoreSet).toHaveBeenCalledWith('sitePolicy', {
+        version: 1,
+        sites: { 'example.com': { read: 'allow', act: 'ask', updatedAt: expect.any(Number) } },
+      });
+      // 低风险只有站点询问，不需要后台审批票据
+      expect(mockRpcRequest).not.toHaveBeenCalledWith('policy.approve', expect.anything());
+    });
+
+    it('「阻止」写入对应轴 block 并拒绝', async () => {
+      await startSiteApproval('block');
+
+      expect(mockConfigStoreSet).toHaveBeenCalledWith('sitePolicy', {
+        version: 1,
+        sites: { 'example.com': { read: 'block', act: 'ask', updatedAt: expect.any(Number) } },
+      });
+      expect(mockRpcRequest).not.toHaveBeenCalledWith('policy.approve', expect.anything());
+    });
+
+    it('「仅本次」不写站点策略', async () => {
+      await startSiteApproval('allow-once');
+
+      expect(mockConfigStoreSet).not.toHaveBeenCalledWith('sitePolicy', expect.anything());
+      expect(mockRpcRequest).not.toHaveBeenCalledWith('policy.approve', expect.anything());
+    });
+
+    it('运行起点加载的站点策略传给 adapter', async () => {
+      const sitePolicy = {
+        version: 1,
+        sites: { 'example.com': { read: 'allow', act: 'block', updatedAt: 1 } },
+      };
+      mockConfigStoreGet.mockImplementation(async (key: string) =>
+        key === 'sitePolicy' ? sitePolicy : null,
+      );
+      const { result } = renderHook(() => useAgent());
+      await act(async () => {
+        await result.current.run('conv-1', '你好', provider, 'gpt-4o');
+      });
+
+      expect(state.capturedAdapterArgs[0]![5]).toMatchObject({ sitePolicy });
     });
   });
 });

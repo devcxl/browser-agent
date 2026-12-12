@@ -1,6 +1,7 @@
 import type { ProviderConfig, ProviderModelConfig, ReasoningEffort } from './llm';
 import type { BrowserEnv, LowSensitivityContext } from './browser';
 import type { RiskLevel, SensitivityLevel, ToolResult } from './tool';
+import type { SitePolicy } from './site-policy';
 import type { Skill } from './skill';
 import type { ExpertModeSettings } from './storage';
 import type { EgressPreview } from './egress';
@@ -20,6 +21,8 @@ export interface AgentConfig {
   systemPrompt?: string;
   /** 只读模式：只暴露 sideEffect=none 的工具；run 起点快照 */
   readOnlyMode?: boolean;
+  /** 站点策略快照；run 起点加载，撤销后下一次运行生效 */
+  sitePolicy?: SitePolicy;
 }
 
 // ==================== Agent 运行输入/输出 ====================

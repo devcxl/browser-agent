@@ -7,6 +7,7 @@ import type {
 } from '@/shared/types';
 import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from '@/shared/accent-palette';
 import { DEFAULT_ASR_SETTINGS, normalizeAsrSettings } from '@/shared/asr-settings';
+import { DEFAULT_SITE_POLICY, normalizeSitePolicy } from '@/shared/site-policy';
 import { DEFAULT_WEBMCP_SETTINGS, normalizeWebMcpSettings } from '@/shared/webmcp-settings';
 import { PANEL_WIDTH_DEFAULT, clampPanelWidth } from '@/shared/panel-width';
 
@@ -35,6 +36,7 @@ const DEFAULTS: StorageSchema = {
   },
   asrSettings: DEFAULT_ASR_SETTINGS,
   webmcpSettings: DEFAULT_WEBMCP_SETTINGS,
+  sitePolicy: DEFAULT_SITE_POLICY,
   preferences: {
     theme: 'system',
     accentColor: DEFAULT_ACCENT_COLOR,
@@ -112,6 +114,9 @@ export class ConfigStore implements IConfigStore {
     if (key === 'webmcpSettings') {
       return normalizeWebMcpSettings(value) as unknown as T;
     }
+    if (key === 'sitePolicy') {
+      return normalizeSitePolicy(value) as unknown as T;
+    }
     if (value !== undefined) {
       return value as T;
     }
@@ -127,6 +132,7 @@ export class ConfigStore implements IConfigStore {
       preferences: normalizePreferences(stored.preferences),
       asrSettings: normalizeAsrSettings(stored.asrSettings),
       webmcpSettings: normalizeWebMcpSettings(stored.webmcpSettings),
+      sitePolicy: normalizeSitePolicy(stored.sitePolicy),
     };
     return {
       ...merged,
@@ -146,7 +152,9 @@ export class ConfigStore implements IConfigStore {
             ? normalizeAsrSettings(value)
             : key === 'webmcpSettings'
               ? normalizeWebMcpSettings(value)
-              : value;
+              : key === 'sitePolicy'
+                ? normalizeSitePolicy(value)
+                : value;
     await this.storage.set({ [key]: next });
   }
 
@@ -161,6 +169,9 @@ export class ConfigStore implements IConfigStore {
     }
     if (next.webmcpSettings) {
       next.webmcpSettings = normalizeWebMcpSettings(next.webmcpSettings);
+    }
+    if (next.sitePolicy) {
+      next.sitePolicy = normalizeSitePolicy(next.sitePolicy);
     }
     await this.storage.set(next as Record<string, unknown>);
   }
@@ -187,6 +198,8 @@ export class ConfigStore implements IConfigStore {
           nextValue = normalizeAsrSettings(nextValue);
         } else if (key === 'webmcpSettings') {
           nextValue = normalizeWebMcpSettings(nextValue);
+        } else if (key === 'sitePolicy') {
+          nextValue = normalizeSitePolicy(nextValue);
         }
         (typedChanges as Record<string, unknown>)[key] = nextValue;
       }

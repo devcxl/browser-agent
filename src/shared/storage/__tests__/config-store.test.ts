@@ -244,10 +244,20 @@ describe('ConfigStore', () => {
   it('should call chrome.storage.local.set with partial', async () => {
     const store = ConfigStore.getInstance();
     await store.patch({
-      preferences: { theme: 'dark', sidebarExpanded: false, chatDetailLevel: 'standard', readOnlyMode: false },
+      preferences: {
+        theme: 'dark',
+        sidebarExpanded: false,
+        chatDetailLevel: 'standard',
+        readOnlyMode: false,
+      },
     });
     expect(browserMock.mock.set).toHaveBeenCalledWith({
-      preferences: { theme: 'dark', sidebarExpanded: false, chatDetailLevel: 'standard', readOnlyMode: false },
+      preferences: {
+        theme: 'dark',
+        sidebarExpanded: false,
+        chatDetailLevel: 'standard',
+        readOnlyMode: false,
+      },
     });
   });
 
@@ -486,5 +496,74 @@ describe('ConfigStore', () => {
   it('getDefaults 包含默认主色', () => {
     const store = ConfigStore.getInstance();
     expect(store.getDefaults().preferences.accentColor).toBe('#c2410c');
+  });
+
+  it('sitePolicy 缺省为空策略，非法值按空处理', async () => {
+    const store = ConfigStore.getInstance();
+    browserMock.mock.get.mockResolvedValueOnce({});
+    expect(await store.get('sitePolicy')).toEqual({ version: 1, sites: {} });
+
+    browserMock.mock.get.mockResolvedValueOnce({ sitePolicy: { sites: 'bad' } });
+    expect(await store.get('sitePolicy')).toEqual({ version: 1, sites: {} });
+  });
+
+  it('sitePolicy 读取与写入都做归一化', async () => {
+    const store = ConfigStore.getInstance();
+    browserMock.mock.get.mockResolvedValueOnce({
+      sitePolicy: {
+        version: 3,
+        sites: { 'example.com': { read: 'ALLOW', act: 'block', updatedAt: 1 } },
+      },
+    });
+    expect(await store.get('sitePolicy')).toEqual({
+      version: 1,
+      sites: { 'example.com': { read: 'ask', act: 'block', updatedAt: 1 } },
+    });
+
+    await store.set('sitePolicy', {
+      sites: { 'example.com': { read: 'allow', act: 'nope', updatedAt: 2 } },
+    } as never);
+    expect(browserMock.mock.set).toHaveBeenLastCalledWith({
+      sitePolicy: {
+        version: 1,
+        sites: { 'example.com': { read: 'allow', act: 'ask', updatedAt: 2 } },
+      },
+    });
+  });
+
+  it('sitePolicy 通过 patch 与 getAll 归一化', async () => {
+    const store = ConfigStore.getInstance();
+    await store.patch({
+      sitePolicy: {
+        sites: { 'example.com': { read: 'block', act: 'allow', updatedAt: 3 } },
+      },
+    } as never);
+    expect(browserMock.mock.set).toHaveBeenLastCalledWith({
+      sitePolicy: {
+        version: 1,
+        sites: { 'example.com': { read: 'block', act: 'allow', updatedAt: 3 } },
+      },
+    });
+
+    browserMock.mock.get.mockResolvedValueOnce({
+      sitePolicy: { sites: { 'example.com': { read: 'allow', act: 'ask', updatedAt: 4 } } },
+    });
+    const all = await store.getAll();
+    expect(all.sitePolicy.sites['example.com']!.read).toBe('allow');
+  });
+
+  it('sitePolicy 变更事件同样归一化', async () => {
+    const store = ConfigStore.getInstance();
+    const callback = vi.fn();
+    store.onChange(callback);
+    for (const listener of browserMock.listeners) {
+      listener({ sitePolicy: { newValue: { sites: { 'a.com': { read: 'allow' } } } } });
+    }
+    expect(callback).toHaveBeenCalledWith({
+      sitePolicy: {
+        version: 1,
+        sites: { 'a.com': { read: 'allow', act: 'ask', updatedAt: 0 } },
+      },
+    });
   });
 });

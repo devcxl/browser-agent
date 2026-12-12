@@ -4,9 +4,17 @@ import type { ImportResult } from '@/shared/data-transfer';
 import { ConversationManager } from '@/conversation';
 import { Database } from '@/shared/db/database';
 import { ConfigStore } from '@/shared/storage';
+import { DEFAULT_SITE_POLICY, normalizeSitePolicy } from '@/shared/site-policy';
+import type { SitePolicy, SitePolicyDecision } from '@/shared/types';
 import type { WebMcpSettings } from '@/shared/types';
 import { DEFAULT_WEBMCP_SETTINGS, normalizeWebMcpOrigin } from '@/shared/webmcp-settings';
 import { useI18n } from '../../i18n/useI18n';
+
+const SITE_POLICY_LABEL_KEYS: Record<SitePolicyDecision, string> = {
+  allow: 'data.sitePolicyAllow',
+  ask: 'data.sitePolicyAsk',
+  block: 'data.sitePolicyBlock',
+};
 
 /** 数据 tab：全量导出与导入（含冲突/部分失败反馈）。 */
 export function DataSettingsSection() {
@@ -22,6 +30,8 @@ export function DataSettingsSection() {
   const [webmcp, setWebmcp] = useState<WebMcpSettings>(DEFAULT_WEBMCP_SETTINGS);
   const [webmcpOrigin, setWebmcpOrigin] = useState('');
   const [webmcpError, setWebmcpError] = useState<string | null>(null);
+  const [sitePolicy, setSitePolicy] = useState<SitePolicy>(DEFAULT_SITE_POLICY);
+  const [sitePolicyError, setSitePolicyError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -33,10 +43,34 @@ export function DataSettingsSection() {
       .catch((err) => {
         if (!cancelled) setWebmcpError(err instanceof Error ? err.message : String(err));
       });
+    ConfigStore.getInstance()
+      .get<SitePolicy>('sitePolicy')
+      .then((policy) => {
+        if (!cancelled) setSitePolicy(normalizeSitePolicy(policy));
+      })
+      .catch((err) => {
+        if (!cancelled) setSitePolicyError(err instanceof Error ? err.message : String(err));
+      });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const saveSitePolicy = async (next: SitePolicy) => {
+    setSitePolicy(next);
+    setSitePolicyError(null);
+    try {
+      await ConfigStore.getInstance().set('sitePolicy', next);
+    } catch (err) {
+      setSitePolicyError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const removeSitePolicy = (key: string) => {
+    const sites = { ...sitePolicy.sites };
+    delete sites[key];
+    void saveSitePolicy({ version: 1, sites });
+  };
 
   const saveWebMcp = async (next: WebMcpSettings) => {
     setWebmcp(next);
@@ -220,6 +254,58 @@ export function DataSettingsSection() {
       </div>
 
       <div className="rounded-xl border border-hairline p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-medium text-ink">{t('data.sitePolicyTitle')}</h3>
+          <button
+            type="button"
+            data-testid="site-policy-clear"
+            onClick={() => void saveSitePolicy({ version: 1, sites: {} })}
+            disabled={Object.keys(sitePolicy.sites).length === 0}
+            className="rounded-md border border-hairline px-2.5 py-1 text-[11px] text-mute hover:bg-surface-soft disabled:opacity-50"
+          >
+            {t('data.sitePolicyClear')}
+          </button>
+        </div>
+        <p className="text-xs leading-relaxed text-mute">{t('data.sitePolicyDesc')}</p>
+        {Object.keys(sitePolicy.sites).length === 0 ? (
+          <p data-testid="site-policy-empty" className="text-xs text-mute">
+            {t('data.sitePolicyEmpty')}
+          </p>
+        ) : (
+          <ul data-testid="site-policy-list" className="space-y-1">
+            {Object.entries(sitePolicy.sites).map(([key, entry], index) => (
+              <li
+                key={key}
+                data-testid={`site-policy-item-${index}`}
+                className="flex items-center justify-between gap-2 rounded-md border border-hairline px-2.5 py-1.5"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <code className="block truncate font-mono text-[11px] text-ink">{key}</code>
+                  <p className="text-[11px] text-mute">
+                    {t('data.sitePolicyRead')}: {t(SITE_POLICY_LABEL_KEYS[entry.read])} ·{' '}
+                    {t('data.sitePolicyAct')}: {t(SITE_POLICY_LABEL_KEYS[entry.act])}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid={`site-policy-remove-${index}`}
+                  onClick={() => removeSitePolicy(key)}
+                  className="shrink-0 text-[11px] text-danger hover:underline"
+                >
+                  {t('data.sitePolicyRemove')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {sitePolicyError && (
+          <p role="alert" data-testid="site-policy-error" className="text-xs text-danger">
+            {sitePolicyError}
+          </p>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-hairline p-4 space-y-3">
         <h3 className="text-sm font-medium text-ink">{t('data.webmcpTitle')}</h3>
         <p className="text-xs leading-relaxed text-mute">{t('data.webmcpDesc')}</p>
         <label className="flex cursor-pointer items-center gap-2 text-sm text-mute">
@@ -233,9 +319,7 @@ export function DataSettingsSection() {
           {t('data.webmcpEnable')}
         </label>
         <div className="space-y-2">
-          <p className="text-[11px] font-medium text-mute">
-            {t('data.webmcpAllowedOrigins')}
-          </p>
+          <p className="text-[11px] font-medium text-mute">{t('data.webmcpAllowedOrigins')}</p>
           <div className="flex gap-2">
             <input
               data-testid="webmcp-origin-input"
