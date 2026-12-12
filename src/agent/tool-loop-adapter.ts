@@ -8,6 +8,7 @@ import type {
   OnRequestDataGrant,
 } from '@/shared/types/agent';
 import type { IToolRegistry, ToolDefinition } from '@/registry/types';
+import type { EgressPreview } from '@/shared/types/egress';
 import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
 import {
   SUMMARY_FORMAT_VERSION,
@@ -16,7 +17,7 @@ import {
 } from '@/shared/types/conversation';
 import type { ProviderConfig, ProviderModelConfig } from '@/shared/types/llm';
 import type { SensitivityLevel } from '@/shared/types/tool';
-import { evaluateDataEgress, normalizeSensitivity } from '@/shared/policy';
+import { buildToolEgressPreview, evaluateDataEgress, normalizeSensitivity } from '@/shared/policy';
 import type { JevSettings } from '@/shared/types/storage';
 import { ToolLoopAgent, generateText } from 'ai';
 import type { ModelMessage, Tool as AISdkTool, StepResult } from 'ai';
@@ -116,9 +117,16 @@ export class ToolLoopAdapter implements IAgentRuntime {
       duplicateGuard: this.duplicateGuard,
       getBoundTabId: () => this.boundTabId,
       resolveSite: (tool, params) => this.resolveSiteForTool(tool, params),
-      onSensitiveResult: async (sensitivity) => {
+      onSensitiveResult: async (sensitivity, details) => {
         try {
-          await this.ensureDataEgressAllowed(sensitivity, 'tool');
+          const preview = buildToolEgressPreview({
+            tool: details.tool,
+            result: details.result,
+            providerId: this.providerConfig.id,
+            providerName: this.providerConfig.name,
+            isLocal: this.providerConfig.isLocal,
+          });
+          await this.ensureDataEgressAllowed(sensitivity, 'tool', preview);
           return true;
         } catch {
           return false;
@@ -449,6 +457,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private async ensureDataEgressAllowed(
     sensitivity: SensitivityLevel,
     purpose: DataGrantRequest['purpose'],
+    preview?: EgressPreview,
   ): Promise<void> {
     if (sensitivity === 'low') return;
 
@@ -479,6 +488,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       sensitivity: normalizeSensitivity(sensitivity),
       reason: decision.reason,
       purpose,
+      ...(preview ? { preview } : {}),
     });
     if (answer !== 'approve') {
       throw new DataEgressBlockedError('已拒绝向远程 Provider 发送敏感数据');
