@@ -155,6 +155,21 @@
   "chat_message_copy": {
     "message": "复制"
   },
+  "tool_suspiciousBadge": {
+    "message": "含可疑指令"
+  },
+  "tool_suspiciousHint": {
+    "message": "页面内容可能包含注入指令，已按不可信数据处理。"
+  },
+  "tool_suspiciousRules": {
+    "message": "命中规则：{rules}"
+  },
+  "tool_suspiciousSource": {
+    "message": "来源：{url}"
+  },
+  "agent_suspiciousSummary": {
+    "message": "本次检测到 {count} 条可疑页面内容，已按不可信数据处理，后续变更需确认。"
+  },
   "chat_readOnly_on": {
     "message": "只读中"
   },

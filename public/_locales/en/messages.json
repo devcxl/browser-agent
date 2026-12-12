@@ -155,6 +155,21 @@
   "chat_message_copy": {
     "message": "Copy"
   },
+  "tool_suspiciousBadge": {
+    "message": "Suspicious"
+  },
+  "tool_suspiciousHint": {
+    "message": "This page content may contain injected instructions and is treated as untrusted data."
+  },
+  "tool_suspiciousRules": {
+    "message": "Matched rules: {rules}"
+  },
+  "tool_suspiciousSource": {
+    "message": "Source: {url}"
+  },
+  "agent_suspiciousSummary": {
+    "message": "Detected {count} suspicious page result(s) in this run. They are treated as untrusted data; subsequent changes need confirmation."
+  },
   "chat_readOnly_on": {
     "message": "Read-only"
   },
