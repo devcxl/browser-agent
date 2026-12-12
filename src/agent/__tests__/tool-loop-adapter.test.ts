@@ -279,6 +279,259 @@ describe('ToolLoopAdapter', () => {
     ]);
     const guardrail = createMockGuardrail();
     const siteAdapter = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+
+    await siteAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: {
+          tabs: [
+            {
+              id: 1,
+              title: 'Example',
+              url: 'https://sub.example.com/a',
+              active: true,
+              pinned: false,
+              groupId: -1,
+            },
+          ],
+        },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: {
+          id: 1,
+          title: 'Example',
+          url: 'https://sub.example.com/a',
+          windowId: 1,
+        },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
+    >;
+    await tools.page_probe!.execute({ tabId: 1 }, {});
+
+    expect(vi.mocked(guardrail.check)).toHaveBeenLastCalledWith(
+      'page_probe',
+      { tabId: 1 },
+      expect.objectContaining({
+        site: expect.objectContaining({ key: 'example.com', host: 'sub.example.com' }),
+      }),
+    );
+  });
+
+  it('siteScoped 工具优先使用 url 参数解析站点', async () => {
+    const registry = createMockToolRegistry([
+      createMockTool('page_probe', { success: true, data: {} }, 'none', true),
+    ]);
+    const guardrail = createMockGuardrail();
+    const siteAdapter = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await siteAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: { tabs: [] },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 1, title: 'Example', url: 'https://example.com', windowId: 1 },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
+    >;
+    await tools.page_probe!.execute({ url: 'https://docs.example.co.uk/x' }, {});
+
+    expect(vi.mocked(guardrail.check)).toHaveBeenLastCalledWith(
+      'page_probe',
+      { url: 'https://docs.example.co.uk/x' },
+      expect.objectContaining({
+        site: expect.objectContaining({ key: 'example.co.uk' }),
+      }),
+    );
+  });
+
+  it('显式 tabId 不在运行快照时不回退到 active tab', async () => {
+    const registry = createMockToolRegistry([
+      createMockTool('page_probe', { success: true, data: {} }, 'none', true),
+    ]);
+    const guardrail = createMockGuardrail();
+    const siteAdapter = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await siteAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: { tabs: [] },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 1, title: 'Example', url: 'https://example.com', windowId: 1 },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
+    >;
+    await tools.page_probe!.execute({ tabId: 999 }, {});
+
+    const context = vi.mocked(guardrail.check).mock.calls.at(-1)?.[2];
+    expect(context?.site).toBeUndefined();
+  });
+
+  it('显式 tabId 命中 activeTab 时仍解析站点', async () => {
+    const registry = createMockToolRegistry([
+      createMockTool('page_probe', { success: true, data: {} }, 'none', true),
+    ]);
+    const guardrail = createMockGuardrail();
+    const siteAdapter = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await siteAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: { tabs: [] },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 9, title: 'Active', url: 'https://active.example.com', windowId: 1 },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
+    >;
+    await tools.page_probe!.execute({ tabId: 9 }, {});
+
+    expect(vi.mocked(guardrail.check)).toHaveBeenLastCalledWith(
+      'page_probe',
+      { tabId: 9 },
+      expect.objectContaining({
+        site: expect.objectContaining({ key: 'example.com' }),
+      }),
+    );
+  });
+
+  it('未显式传 tabId 时使用 bound tab 解析站点', async () => {
+    const registry = createMockToolRegistry([
+      createMockTool('page_probe', { success: true, data: {} }, 'none', true),
+    ]);
+    const guardrail = createMockGuardrail();
+    const siteAdapter = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await siteAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: { tabs: [] },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 7, title: 'Bound', url: 'https://bound.example.com', windowId: 1 },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
+    >;
+    await tools.page_probe!.execute({}, {});
+
+    expect(vi.mocked(guardrail.check)).toHaveBeenLastCalledWith(
+      'page_probe',
+      {},
+      expect.objectContaining({
+        site: expect.objectContaining({ key: 'example.com' }),
+      }),
+    );
+  });
+
+  it('没有 activeTab 且未传 tabId 时不注入 site', async () => {
+    const registry = createMockToolRegistry([
+      createMockTool('page_probe', { success: true, data: {} }, 'none', true),
+    ]);
+    const guardrail = createMockGuardrail();
+    const siteAdapter = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await siteAdapter.run({
+      ...basicInput,
+      browserContext: { currentWindow: { tabs: [] }, allWindows: [], tabGroups: [] },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
+    >;
+    await tools.page_probe!.execute({}, {});
+
+    const context = vi.mocked(guardrail.check).mock.calls.at(-1)?.[2];
+    expect(context?.site).toBeUndefined();
+  });
+
+  it('schema 没有 properties 时不注入 tabId', async () => {
+    const tool = createMockTool('page_probe', { success: true, data: {} }, 'none', true);
+    tool.schema = { type: 'object' } as ToolDefinition['schema'];
+    const registry = createMockToolRegistry([tool]);
+    const guardrail = createMockGuardrail();
+    const siteAdapter = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await siteAdapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: { tabs: [] },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 5, title: 'Active', url: 'https://example.com', windowId: 1 },
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
+    >;
+    await tools.page_probe!.execute({}, {});
+
+    expect(vi.mocked(guardrail.check)).toHaveBeenLastCalledWith(
+      'page_probe',
+      {},
+      expect.anything(),
+    );
+  });
+
   it('createOpenAICompatible 必须请求流式 usage（进度环数据来源）', async () => {
     await adapter.run(basicInput);
 

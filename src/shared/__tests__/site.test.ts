@@ -16,6 +16,17 @@ describe('resolveSiteFromUrl', () => {
   it('localhost 与 IP 使用精确 origin（端口敏感）', () => {
     expect(resolveSiteFromUrl('http://localhost:3000/app')?.key).toBe('http://localhost:3000');
     expect(resolveSiteFromUrl('http://127.0.0.1:8080')?.key).toBe('http://127.0.0.1:8080');
+    expect(resolveSiteFromUrl('http://app.localhost:3000')?.key).toBe('http://app.localhost:3000');
+  });
+
+  it('单标签主机名回退到 host，非 http(s) 保留 origin', () => {
+    expect(resolveSiteFromUrl('http://intranet/wiki')?.key).toBe('intranet');
+    expect(resolveSiteFromUrl('ftp://example.com/file')?.key).toBe('ftp://example.com');
+  });
+
+  it('非字符串与空白输入返回 undefined', () => {
+    expect(resolveSiteFromUrl(123 as unknown as string)).toBeUndefined();
+    expect(resolveSiteFromUrl('   ')).toBeUndefined();
   });
 
   it('非 http(s) 使用精确 origin 或原始 URL', () => {
