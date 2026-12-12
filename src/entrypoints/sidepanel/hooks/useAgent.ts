@@ -344,6 +344,7 @@ export function useAgent() {
                       await rpc.request('policy.approve', {
                         riskLevel: request.riskLevel,
                         ...(targetIds.length > 0 ? { targetIds } : {}),
+                        ...(request.siteBinding?.key ? { siteKey: request.siteBinding.key } : {}),
                       });
                     } catch (err) {
                       // 票据签发失败时后台会拒绝动作（fail closed），这里保留工具执行以便拿到明确错误。

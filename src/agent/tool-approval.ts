@@ -85,6 +85,7 @@ export function createToolApprovalHandler({
       reason: check.reason,
       riskLevel,
       affectedObjects,
+      ...(site ? { siteBinding: { key: site.key, host: site.host } } : {}),
       ...(needsSiteApproval && siteVerdict
         ? {
             site: {

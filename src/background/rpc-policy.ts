@@ -1,8 +1,12 @@
 import type { IBrowserAdapter } from '@/adapters/types';
 import { ConfigStore } from '@/shared/storage';
 import { getGrantedPermissions } from '@/shared/permissions';
+import { resolveSiteFromUrl } from '@/shared/site';
 import type { RiskLevel } from '@/shared/types/tool';
 import type { ExpertModeSettings } from '@/shared/types/storage';
+
+/** 站点绑定方式：审批票据必须与本次 RPC 实际目标站点一致。 */
+export type RpcSiteTarget = 'activeTab' | 'cookie';
 
 export interface RpcMethodPolicy {
   riskLevel: RiskLevel;
@@ -12,6 +16,8 @@ export interface RpcMethodPolicy {
   permissions?: string[];
   /** 需要校验的目标参数 */
   target?: 'tab' | 'tabs' | 'window';
+  /** siteScoped 高风险方法的站点绑定；后台只校验一致性，不实现站点策略规则 */
+  siteTarget?: RpcSiteTarget;
 }
 
 /**
@@ -66,10 +72,10 @@ export const RPC_METHOD_POLICIES: Record<string, RpcMethodPolicy> = {
   'downloads.resume': { riskLevel: 'low' },
 
   // Cookies
-  'cookies.get': { riskLevel: 'critical', expertOnly: true },
-  'cookies.getAll': { riskLevel: 'critical', expertOnly: true },
-  'cookies.set': { riskLevel: 'critical', expertOnly: true },
-  'cookies.remove': { riskLevel: 'critical', expertOnly: true },
+  'cookies.get': { riskLevel: 'critical', expertOnly: true, siteTarget: 'cookie' },
+  'cookies.getAll': { riskLevel: 'critical', expertOnly: true, siteTarget: 'cookie' },
+  'cookies.set': { riskLevel: 'critical', expertOnly: true, siteTarget: 'cookie' },
+  'cookies.remove': { riskLevel: 'critical', expertOnly: true, siteTarget: 'cookie' },
   'cookies.getAllCookieStores': { riskLevel: 'critical', expertOnly: true },
 
   // Sessions
@@ -87,7 +93,7 @@ export const RPC_METHOD_POLICIES: Record<string, RpcMethodPolicy> = {
   'capability.detect': { riskLevel: 'low' },
   'content.execute': { riskLevel: 'medium' },
   'asr.openaiClientSecret': { riskLevel: 'medium' },
-  'tabs.captureScreenshot': { riskLevel: 'high' },
+  'tabs.captureScreenshot': { riskLevel: 'high', siteTarget: 'activeTab' },
   'page.viewMarkdown': { riskLevel: 'low' },
 
   // Expert: management
@@ -147,10 +153,13 @@ const RISK_RANK: Record<RiskLevel, number> = {
 };
 
 const GRANT_TTL_MS = 60_000;
+const MAX_SITE_KEY_LENGTH = 512;
 
 interface ApprovalGrant {
   riskLevel: RiskLevel;
   targetIds: number[];
+  /** 站点绑定键（eTLD+1 或精确 origin）；非 siteScoped 动作缺省 */
+  siteKey?: string;
   expiresAt: number;
 }
 
@@ -162,6 +171,14 @@ export interface RpcPolicyDecision {
 function normalizeIds(value: unknown): number[] {
   if (!Array.isArray(value)) return [];
   return value.filter((id): id is number => typeof id === 'number' && Number.isFinite(id));
+}
+
+/** 站点键来自 sidepanel；无效值按未绑定处理，siteTarget 方法会因此 fail closed。 */
+function normalizeSiteKey(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > MAX_SITE_KEY_LENGTH) return undefined;
+  return trimmed;
 }
 
 function targetsFromParams(
@@ -203,17 +220,19 @@ export class RpcPolicy {
     return methods.filter((method) => !(method in RPC_METHOD_POLICIES));
   }
 
-  /** 用户确认后签发短期票据；票据绑定风险等级与目标 ID。 */
+  /** 用户确认后签发短期票据；票据绑定风险等级、目标 ID 与（可选）站点键。 */
   approve(params?: Record<string, unknown>): { success: true; expiresAt: number } {
     const riskLevel = params?.riskLevel;
     if (riskLevel !== 'high' && riskLevel !== 'critical') {
       throw new Error('审批票据风险等级无效');
     }
+    const siteKey = normalizeSiteKey(params?.siteKey);
     const expiresAt = this.now() + GRANT_TTL_MS;
     this.grants = this.grants.filter((grant) => grant.expiresAt > this.now()).slice(-9);
     this.grants.push({
       riskLevel,
       targetIds: normalizeIds(params?.targetIds),
+      ...(siteKey ? { siteKey } : {}),
       expiresAt,
     });
     return { success: true, expiresAt };
@@ -257,17 +276,62 @@ export class RpcPolicy {
       return { allowed: false, reason: `${method} 目标不存在` };
     }
 
+    const targetSiteKey =
+      policy.siteTarget !== undefined
+        ? await this.resolveTargetSiteKey(policy.siteTarget, params)
+        : undefined;
+    if (policy.siteTarget && !targetSiteKey) {
+      return { allowed: false, reason: `${method} 无法解析目标站点，审批票据无法校验` };
+    }
+
     const grant = this.grants.find(
       (item) =>
         item.expiresAt > this.now() &&
         RISK_RANK[item.riskLevel] >= RISK_RANK[policy.riskLevel] &&
-        grantCoversTargets(item, targetIds),
+        grantCoversTargets(item, targetIds) &&
+        (policy.siteTarget === undefined || item.siteKey === targetSiteKey),
     );
     if (!grant) {
-      return { allowed: false, reason: `${method} 需要近期用户审批` };
+      return {
+        allowed: false,
+        reason: targetSiteKey
+          ? `${method} 需要与站点 ${targetSiteKey} 匹配的近期用户审批`
+          : `${method} 需要近期用户审批`,
+      };
     }
 
     return { allowed: true };
+  }
+
+  /** 解析本次 RPC 的实际目标站点；失败返回 undefined，由调用方 fail closed。 */
+  private async resolveTargetSiteKey(
+    target: RpcSiteTarget,
+    params?: Record<string, unknown>,
+  ): Promise<string | undefined> {
+    if (target === 'activeTab') return this.activeTabSiteKey();
+
+    const url = params?.url;
+    if (typeof url === 'string') {
+      const site = resolveSiteFromUrl(url);
+      if (site) return site.key;
+    }
+    const domain = params?.domain;
+    if (typeof domain === 'string' && domain.trim()) {
+      const site = resolveSiteFromUrl(`https://${domain.trim().replace(/^\.+/, '')}`);
+      if (site) return site.key;
+    }
+    // cookies.getAll 可能只有过滤条件；与执行层一致回退到当前活动标签页。
+    return this.activeTabSiteKey();
+  }
+
+  private async activeTabSiteKey(): Promise<string | undefined> {
+    try {
+      const tabs = await this.adapter.tabs.query({ active: true, currentWindow: true });
+      const url = tabs[0]?.url;
+      return url ? resolveSiteFromUrl(url)?.key : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   private async targetsExist(

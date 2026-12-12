@@ -947,6 +947,7 @@ describe('useAgent', () => {
       reason: '',
       riskLevel: 'low' as const,
       site: { key: 'example.com', host: 'www.example.com', axis: 'read' } as ToolApprovalSite,
+      siteBinding: { key: 'example.com', host: 'www.example.com' },
     };
 
     async function startSiteApproval(
@@ -1001,8 +1002,11 @@ describe('useAgent', () => {
     it('高风险站点操作选择「始终允许」仍签发风险票据', async () => {
       await startSiteApproval('allow-always', 'high');
 
-      // 站点 allow 不替代风险级确认：票据必须先签发，后台才允许执行
-      expect(mockRpcRequest).toHaveBeenCalledWith('policy.approve', { riskLevel: 'high' });
+      // 站点 allow 不替代风险级确认：票据必须先签发，且绑定目标站点
+      expect(mockRpcRequest).toHaveBeenCalledWith('policy.approve', {
+        riskLevel: 'high',
+        siteKey: 'example.com',
+      });
       expect(mockConfigStoreSet).toHaveBeenCalledWith('sitePolicy', {
         version: 1,
         sites: { 'example.com': { read: 'allow', act: 'ask', updatedAt: expect.any(Number) } },
