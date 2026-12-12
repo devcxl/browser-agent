@@ -35,7 +35,7 @@
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.105",
     "@ai-sdk/cohere": "^4.0.84",
-    "@ai-sdk/google": "^4.0.121",
+    "@ai-sdk/google": "^4.0.134",
     "@ai-sdk/openai": "^4.0.118",
     "@ai-sdk/openai-compatible": "^3.0.92",
     "@mozilla/readability": "^0.6.0",
