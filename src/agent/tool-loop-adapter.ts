@@ -302,6 +302,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
   /** 计划批准/修订后更新 run 级上下文；不影响工具集与站点持久策略。 */
   setApprovedPlan(plan: AgentPlan | null): void {
     this.approvedPlan = plan;
+    // 新计划批准后重置「缺计划」重试计数，避免历史拦截触发停止
+    if (plan) this.planGateFailures = 0;
     this.guardrailContext = { ...this.guardrailContext, approvedPlan: plan };
   }
 
