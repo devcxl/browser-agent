@@ -1,12 +1,12 @@
 import type { IBrowserAdapter } from '@/adapters/types';
 import { ConfigStore } from '@/shared/storage';
 import { getGrantedPermissions } from '@/shared/permissions';
-import { resolveCookieSiteFromParams, resolveSiteFromUrl } from '@/shared/site';
+import { resolveCookieSiteFromParams } from '@/shared/site';
 import type { RiskLevel } from '@/shared/types/tool';
 import type { ExpertModeSettings } from '@/shared/types/storage';
 
 /** 站点绑定方式：审批票据必须与本次 RPC 实际目标站点一致。 */
-export type RpcSiteTarget = 'activeTab' | 'cookie';
+export type RpcSiteTarget = 'cookie';
 
 export interface RpcMethodPolicy {
   riskLevel: RiskLevel;
@@ -93,7 +93,7 @@ export const RPC_METHOD_POLICIES: Record<string, RpcMethodPolicy> = {
   'capability.detect': { riskLevel: 'low' },
   'content.execute': { riskLevel: 'medium' },
   'asr.openaiClientSecret': { riskLevel: 'medium' },
-  'tabs.captureScreenshot': { riskLevel: 'high', siteTarget: 'activeTab' },
+  'tabs.captureScreenshot': { riskLevel: 'high' },
   'page.viewMarkdown': { riskLevel: 'low' },
 
   // Expert: management
@@ -277,9 +277,7 @@ export class RpcPolicy {
     }
 
     const targetSiteKey =
-      policy.siteTarget !== undefined
-        ? await this.resolveTargetSiteKey(policy.siteTarget, params)
-        : undefined;
+      policy.siteTarget !== undefined ? await this.resolveTargetSiteKey(params) : undefined;
     if (policy.siteTarget !== undefined && !targetSiteKey) {
       return { allowed: false, reason: `${method} 无法解析目标站点，审批票据无法校验` };
     }
@@ -305,24 +303,11 @@ export class RpcPolicy {
 
   /** 解析本次 RPC 的实际目标站点；失败返回 undefined，由调用方 fail closed。 */
   private async resolveTargetSiteKey(
-    target: RpcSiteTarget,
     params?: Record<string, unknown>,
   ): Promise<string | undefined> {
-    if (target === 'activeTab') return this.activeTabSiteKey();
-
     // cookies 只接受参数里的 url/domain；无目标时 fail closed，绝不回退到活动标签页，
     // 否则一张绑定站点 A 的票据会放行全浏览器 Cookie 读取。
     return resolveCookieSiteFromParams(params)?.key;
-  }
-
-  private async activeTabSiteKey(): Promise<string | undefined> {
-    try {
-      const tabs = await this.adapter.tabs.query({ active: true, currentWindow: true });
-      const url = tabs[0]?.url;
-      return url ? resolveSiteFromUrl(url)?.key : undefined;
-    } catch {
-      return undefined;
-    }
   }
 
   private async targetsExist(

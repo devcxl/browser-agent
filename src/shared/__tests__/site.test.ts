@@ -55,6 +55,19 @@ describe('resolveCookieSiteFromParams', () => {
   it('domain 去掉前导点后按 eTLD+1 解析', () => {
     expect(resolveCookieSiteFromParams({ domain: '.example.co.uk' })?.key).toBe('example.co.uk');
     expect(resolveCookieSiteFromParams({ domain: 'example.com' })?.key).toBe('example.com');
+    expect(resolveCookieSiteFromParams({ domain: 'sub.example.com' })?.key).toBe('example.com');
+  });
+
+  it('公共后缀与单标签主机被拒绝，避免批准整个 TLD', () => {
+    expect(resolveCookieSiteFromParams({ domain: 'com' })).toBeUndefined();
+    expect(resolveCookieSiteFromParams({ domain: '.co.uk' })).toBeUndefined();
+    expect(resolveCookieSiteFromParams({ url: 'https://com' })).toBeUndefined();
+    expect(resolveCookieSiteFromParams({ url: 'https://co.uk' })).toBeUndefined();
+  });
+
+  it('localhost 与 IP 按精确 origin 放行', () => {
+    expect(resolveCookieSiteFromParams({ domain: 'localhost' })?.key).toBe('https://localhost');
+    expect(resolveCookieSiteFromParams({ domain: '127.0.0.1' })?.key).toBe('https://127.0.0.1');
   });
 
   it('没有 url/domain 或无法解析时返回 undefined（不回退标签页）', () => {

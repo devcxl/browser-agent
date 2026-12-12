@@ -187,42 +187,18 @@ describe('RpcPolicy', () => {
     expect(adapter.tabs.query).not.toHaveBeenCalled();
   });
 
-  it('tabs.captureScreenshot 绑定活动标签页站点，切换站点后拒绝', async () => {
+  it('cookies domain 为公共后缀时拒绝', async () => {
+    stubBrowser({ expert: true });
     const p = policy();
-    p.approve({ riskLevel: 'high', siteKey: 'example.com' });
+    p.approve({ riskLevel: 'critical', siteKey: 'com' });
 
-    expect(await p.check('tabs.captureScreenshot')).toEqual({ allowed: true });
-
-    // 审批后用户切到另一站点（或页面重定向）：票据不再匹配
-    (adapter.tabs.query as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
-      { id: 10, url: 'https://other.example.org/page' },
-    ]);
-    expect(await p.check('tabs.captureScreenshot')).toMatchObject({
-      allowed: false,
-      reason: expect.stringContaining('example.org'),
-    });
-  });
-
-  it('无法解析目标站点时拒绝站点绑定方法', async () => {
-    (adapter.tabs.query as ReturnType<typeof vi.fn>).mockResolvedValueOnce([]);
-    const p = policy();
-    p.approve({ riskLevel: 'high', siteKey: 'example.com' });
-
-    expect(await p.check('tabs.captureScreenshot')).toMatchObject({
+    expect(await p.check('cookies.getAll', { domain: 'com' })).toMatchObject({
       allowed: false,
       reason: expect.stringContaining('无法解析目标站点'),
     });
-  });
-
-  it('活动标签页缺少 URL 或查询失败时 fail closed', async () => {
-    const p = policy();
-    p.approve({ riskLevel: 'high', siteKey: 'example.com' });
-
-    (adapter.tabs.query as ReturnType<typeof vi.fn>).mockResolvedValueOnce([{ id: 9 }]);
-    expect(await p.check('tabs.captureScreenshot')).toMatchObject({ allowed: false });
-
-    (adapter.tabs.query as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('tabs down'));
-    expect(await p.check('tabs.captureScreenshot')).toMatchObject({ allowed: false });
+    expect(await p.check('cookies.get', { url: 'https://co.uk' })).toMatchObject({
+      allowed: false,
+    });
   });
 
   it('非站点绑定方法不受票据站点字段影响', async () => {

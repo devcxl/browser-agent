@@ -35,10 +35,10 @@ SitePolicy = { version: 1; sites: Record<string, SitePolicyEntry> }
 - `Guardrail.check` 对 `siteScoped` 工具合成站点判定：`block` 直接拒绝；`ask` 只标记、不拒绝，由审批层询问；`allow` 只表示站点层不拦。
 - 站点 `allow` **不替代**风险级确认、Expert Mode、权限、只读模式或数据外发授权；`block` 与任一闸门叠加时取拒绝。
 - 审批层（`tool-approval`）在每次工具调用前重新读取站点策略，使设置页撤销在运行中也能立即生效；读取失败沿用上次快照。
-- 后台只对高风险 siteScoped RPC（`cookies.*`、`tabs.captureScreenshot`）校验票据 `siteKey` 与本次目标站点一致；不重复实现站点策略规则。目标无法解析或票据未绑定站点时 fail closed。
-- cookies 的站点只从显式 `url`/`domain` 解析，无目标时直接拒绝，绝不回退到活动标签页；避免把全浏览器 Cookie 读取批准成某个站点。
+- 后台只对高风险 siteScoped RPC（`cookies.*`）校验票据 `siteKey` 与本次目标站点一致；不重复实现站点策略规则。目标无法解析、落在公共后缀或票据未绑定站点时 fail closed。
+- cookies 的站点只从显式 `url`/`domain` 解析，无目标或目标为公共后缀（`com`、`co.uk`）时直接拒绝，绝不回退到活动标签页；避免把全浏览器 Cookie 读取批准成某个站点。
+- `tabs.captureScreenshot` 不绑定站点：其目标是实时活动标签页，而审批使用运行起点快照，两者无法保证同源；首版保留风险确认与数据外发授权，不承诺站点级票据绑定。
 - 票据仍按风险等级 + 目标 ID/站点键匹配，不绑定具体方法：一次 critical 批准在 60 秒内仍可覆盖其他 critical 方法。这是既有票据语义的残留边界。
-- `tabs.captureScreenshot` 在票据校验与执行时各解析一次活动标签页；两次查询之间存在极小的 TOCTOU 窗口，首版以活动标签页语义为准。
 - 站点询问与风险确认合并为同一次弹窗；用户选择「本次允许 / 本站点始终允许 / 仅本次拒绝 / 阻止」即视为对本次操作的批准或拒绝。
   - 「本次允许」不持久化；
   - 「仅本次拒绝」只拒绝本次，不写策略；
@@ -63,5 +63,5 @@ SitePolicy = { version: 1; sites: Record<string, SitePolicyEntry> }
 ## 后果
 
 - 首次读取或操作一个新站点会出现一次站点确认；之后按保存的策略放行或阻止。
-- 站点策略是本地判断；后台只校验风险票据、目标与（高风险 siteScoped 动作的）站点键一致，不重复实现 allow/ask/block 规则。
+- 站点策略是本地判断；后台只校验风险票据、目标与（高风险 Cookie 动作的）站点键一致，不重复实现 allow/ask/block 规则。
 - 敏感 host 覆盖在判定层收紧：即使旧数据里存了 `allow`，命中敏感 host 仍会询问且不提供始终允许；敏感站点的读操作每次都会询问，无法记忆为允许。
