@@ -8,6 +8,7 @@ import type {
   TokenUsage,
 } from '../types';
 import type {
+  CitationSource,
   ExpertModeSettings,
   JevSettings,
   ProviderConfig,
@@ -50,6 +51,7 @@ import { getGrantedPermissions } from '@/shared/permissions';
 import { createWebMcpTools } from '@/tools/webmcp/webmcp-tools';
 import { buildLowSensitivityContext } from '@/shared/browser-context';
 import type { BrowserState, LowSensitivityContext } from '@/shared/types/browser';
+import { openCitationSource } from '../source-navigation';
 
 import type { ISkillStore } from '@/shared/types/skill';
 
@@ -693,9 +695,10 @@ export function useAgent() {
           );
         }
 
-        // 仅终结最后的文本气泡
+        // 仅终结最后的文本气泡；用 adapter 校验后的最终文本覆盖流式原文（无效 [n] 已降级）。
         if (assistantMsg.content || assistantMsg.reasoningContent || !output.toolCalls.length) {
-          assistantMsg.content = assistantMsg.content || output.finalMessage;
+          assistantMsg.content = output.finalMessage || assistantMsg.content;
+          if (output.sources?.length) assistantMsg.sources = output.sources;
           assistantMsg.status = 'complete';
           cbRef.current.onMessage?.({ ...assistantMsg }, conversationId);
         }
@@ -786,6 +789,20 @@ export function useAgent() {
       return true;
     } catch (err) {
       console.warn('[Handover] 切换到目标标签页失败', err);
+      return false;
+    }
+  }, []);
+
+  /**
+   * 打开来源卡：优先切回来源标签页，标签失效时回退到新标签打开 URL。
+   * 失败返回 false，由来源卡给出降级提示。
+   */
+  const openSource = useCallback(async (source: CitationSource): Promise<boolean> => {
+    try {
+      const { rpc } = await getDeps();
+      return await openCitationSource(rpc, source);
+    } catch (err) {
+      console.warn('[Sources] 打开来源失败', err);
       return false;
     }
   }, []);
@@ -909,6 +926,7 @@ export function useAgent() {
     resolveDataGrant,
     resolveHandover,
     focusHandoverTab,
+    openSource,
     setApprovedPlan,
     closeWorkspaceTabs,
     collapseWorkspaceGroup,

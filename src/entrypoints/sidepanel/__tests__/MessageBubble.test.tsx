@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { MessageBubble } from '../components/MessageBubble';
 import { mockBrowserStorage } from './test-utils';
 import type { UIMessage } from '../types';
@@ -673,5 +673,37 @@ describe('MessageBubble', () => {
       expect(screen.getByText(/first/)).toBeDefined();
       expect(screen.getByText(/切勿盲目重试/)).toBeDefined();
     });
+  });
+
+  it('assistant 消息末尾渲染被引用来源卡并支持点击打开', () => {
+    const onOpenSource = vi.fn().mockResolvedValue(true);
+    const msg: UIMessage = {
+      id: 'source-msg',
+      role: 'assistant',
+      content: '结论 [1]',
+      sources: [{ ref: 1, url: 'https://a.test/', title: 'A 页面', tabId: 7 }],
+      timestamp: Date.now(),
+      status: 'complete',
+    };
+
+    wrappedRender(<MessageBubble message={msg} onOpenSource={onOpenSource} />);
+
+    expect(screen.getByTestId('source-card')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('source-1'));
+    expect(onOpenSource).toHaveBeenCalledWith(msg.sources![0]);
+  });
+
+  it('非 assistant 消息不渲染来源卡', () => {
+    const msg: UIMessage = {
+      id: 'user-source',
+      role: 'user',
+      content: '我看过的 [1]',
+      sources: [{ ref: 1, url: 'https://a.test/' }],
+      timestamp: Date.now(),
+      status: 'complete',
+    };
+
+    wrappedRender(<MessageBubble message={msg} />);
+    expect(screen.queryByTestId('source-card')).not.toBeInTheDocument();
   });
 });

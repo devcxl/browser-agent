@@ -1535,9 +1535,9 @@ describe('ToolLoopAdapter', () => {
       ]),
     );
     expect(JSON.stringify(sentMessages)).not.toContain('old-0-');
-    // 上限 = 静态 system message（默认英文操作指南 + 不可信内容/计划边界，约 2.3KB）
-    // + 摘要 + 最近 4 轮原始上下文。F7 在操作指南里补充 page_read_many 后略高于旧上限。
-    expect(estimateTokens(JSON.stringify(sentMessages))).toBeLessThanOrEqual(2_600);
+    // 上限 = 静态 system message（默认英文操作指南 + 不可信内容/计划/引用边界，约 2.5KB）
+    // + 摘要 + 最近 4 轮原始上下文。F7/F11 在操作指南里补充多标签与引用规则后略高于旧上限。
+    expect(estimateTokens(JSON.stringify(sentMessages))).toBeLessThanOrEqual(3_000);
 
     await compactingAdapter.run({ ...basicInput, userMessage: '继续' });
     expect(mockGenerateText).toHaveBeenCalledTimes(1);
@@ -2085,8 +2085,8 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
 
     expect(chunks).toEqual(['你好', '，世界']);
     expect(reasoningChunks).toEqual(['想一想']);
-    // finalStep.text 为空时回退到累计的 stream 文本
-    expect(result.finalMessage).toBe('');
+    // finalStep.text 为空时回退到累计的 stream 文本；finalMessage 与落库/渲染使用同一份校验后文本
+    expect(result.finalMessage).toBe('你好，世界');
     const persisted = persistedMessages(mockConversationManager);
     const assistantMsg = persisted.find(
       (message) => message.role === 'assistant' && message.reasoningContent,
@@ -4595,5 +4595,253 @@ describe('ToolLoopAdapter 多标签上下文与多站点解析', () => {
     expect(result.success).toBe(true);
     expect(result.source).toMatchObject({ url: '' });
     expect(result.source?.tabId).toBeUndefined();
+  });
+
+  // ── 来源引用（F11 #407） ─────────────────────────
+
+  function makeCitationAdapter(): ToolLoopAdapter {
+    return new ToolLoopAdapter(
+      createMockToolRegistry([createMockTool('tabs_query'), createMockTool('page_read_many')]),
+      createMockGuardrail(),
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+  }
+
+  it('为唯一来源 URL 分配 [n]，校验最终文本并把被引用来源写入消息', async () => {
+    mockToolLoopAgentStream.mockImplementationOnce(async (options) => {
+      options.onStepFinish({
+        toolCalls: [{ toolCallId: 'src-1', toolName: 'tabs_query', input: {} }],
+        toolResults: [
+          {
+            toolCallId: 'src-1',
+            output: {
+              success: true,
+              data: {},
+              source: { url: 'https://a.test/', title: 'A 页面', tabId: 7, fetchedAt: 1 },
+            },
+          },
+        ],
+      });
+      return {
+        stream: (async function* () {})(),
+        finalStep: Promise.resolve({
+          text: '结论 [1]，伪造 [9]。',
+          usage: { inputTokens: 1, outputTokens: 1 },
+        }),
+        usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }),
+      };
+    });
+
+    const result = await makeCitationAdapter().run(basicInput);
+
+    expect(result.finalMessage).toBe('结论 [1]，伪造 9。');
+    expect(result.sources).toEqual([{ ref: 1, url: 'https://a.test/', title: 'A 页面', tabId: 7 }]);
+    const persisted = persistedMessages(mockConversationManager);
+    expect(persisted).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          role: 'assistant',
+          content: '结论 [1]，伪造 9。',
+          sources: [{ ref: 1, url: 'https://a.test/', title: 'A 页面', tabId: 7 }],
+        }),
+      ]),
+    );
+  });
+
+  it('page_read_many 逐项 source 注册编号并去重', async () => {
+    mockToolLoopAgentStream.mockImplementationOnce(async (options) => {
+      options.onStepFinish({
+        toolCalls: [
+          { toolCallId: 'many-1', toolName: 'page_read_many', input: { tabIds: [1, 2] } },
+        ],
+        toolResults: [
+          {
+            toolCallId: 'many-1',
+            output: {
+              success: true,
+              data: [
+                {
+                  tabId: 1,
+                  title: 'A',
+                  url: 'https://a.test/',
+                  content: 'a',
+                  source: { url: 'https://a.test/', title: 'A', tabId: 1, fetchedAt: 1 },
+                },
+                {
+                  tabId: 2,
+                  title: 'B',
+                  url: 'https://b.test/',
+                  content: 'b',
+                  source: { url: 'https://b.test/', title: 'B', tabId: 2, fetchedAt: 2 },
+                },
+                {
+                  tabId: 3,
+                  title: 'A again',
+                  url: 'https://a.test/',
+                  content: 'a',
+                  source: { url: 'https://a.test/', title: 'A again', tabId: 3, fetchedAt: 3 },
+                },
+              ],
+              source: { url: '', fetchedAt: 1 },
+            },
+          },
+        ],
+      });
+      return {
+        stream: (async function* () {})(),
+        finalStep: Promise.resolve({
+          text: '综合 A[1] 与 B[2]。',
+          usage: { inputTokens: 1, outputTokens: 1 },
+        }),
+        usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }),
+      };
+    });
+
+    const result = await makeCitationAdapter().run(basicInput);
+
+    expect(result.sources).toEqual([
+      { ref: 1, url: 'https://a.test/', title: 'A', tabId: 1 },
+      { ref: 2, url: 'https://b.test/', title: 'B', tabId: 2 },
+    ]);
+  });
+
+  it('prepareStep 注入本轮来源编号表，并随结果更新', async () => {
+    mockToolLoopAgentStream.mockImplementationOnce(async (options) => {
+      options.onStepFinish({
+        toolCalls: [{ toolCallId: 'src-2', toolName: 'tabs_query', input: {} }],
+        toolResults: [
+          {
+            toolCallId: 'src-2',
+            output: {
+              success: true,
+              data: {},
+              source: { url: 'https://a.test/', title: 'A', fetchedAt: 1 },
+            },
+          },
+        ],
+      });
+      return {
+        stream: (async function* () {})(),
+        finalStep: Promise.resolve({
+          text: '完成 [1]',
+          usage: { inputTokens: 1, outputTokens: 1 },
+        }),
+        usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }),
+      };
+    });
+
+    await makeCitationAdapter().run(basicInput);
+
+    const prepareStep = capturedToolLoopAgentOptions?.['prepareStep'] as (args: {
+      messages: Array<{ role: string; content: unknown }>;
+      stepNumber: number;
+      model: unknown;
+    }) => Promise<{ messages?: Array<{ role: string; content: unknown }> }>;
+    const prepared = await prepareStep({
+      messages: [
+        { role: 'system', content: 'static prompt' },
+        { role: 'user', content: '问题' },
+      ],
+      stepNumber: 1,
+      model: {},
+    });
+
+    const sourceMessage = prepared.messages?.find(
+      (message) =>
+        message.role === 'system' && String(message.content).startsWith('## Source references'),
+    );
+    expect(sourceMessage).toBeDefined();
+    expect(String(sourceMessage!.content)).toContain('- [1] A — https://a.test/');
+  });
+
+  it('没有来源时最终文本中的编号降级为普通文本且不产生来源卡', async () => {
+    mockToolLoopAgentStream.mockResolvedValueOnce({
+      stream: (async function* () {})(),
+      finalStep: Promise.resolve({
+        text: '模型知识 [1]',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      }),
+      usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }),
+    });
+
+    const result = await makeCitationAdapter().run(basicInput);
+
+    expect(result.finalMessage).toBe('模型知识 1');
+    expect(result.sources).toBeUndefined();
+  });
+
+  it('只把正文引用到的来源写入来源卡，未引用来源不泄露', async () => {
+    mockToolLoopAgentStream.mockImplementationOnce(async (options) => {
+      options.onStepFinish({
+        toolCalls: [
+          { toolCallId: 'src-a', toolName: 'tabs_query', input: {} },
+          { toolCallId: 'src-b', toolName: 'tabs_query', input: {} },
+        ],
+        toolResults: [
+          {
+            toolCallId: 'src-a',
+            output: {
+              success: true,
+              data: {},
+              source: { url: 'https://a.test/', title: 'A', fetchedAt: 1 },
+            },
+          },
+          {
+            toolCallId: 'src-b',
+            output: {
+              success: true,
+              data: {},
+              source: { url: 'https://b.test/', title: 'B', fetchedAt: 2 },
+            },
+          },
+        ],
+      });
+      return {
+        stream: (async function* () {})(),
+        finalStep: Promise.resolve({
+          text: '只需要 A[1]。',
+          usage: { inputTokens: 1, outputTokens: 1 },
+        }),
+        usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }),
+      };
+    });
+
+    const result = await makeCitationAdapter().run(basicInput);
+
+    expect(result.sources).toEqual([{ ref: 1, url: 'https://a.test/', title: 'A' }]);
+  });
+
+  it('敏感结果外发被拒、没有 source 时不注册编号', async () => {
+    mockToolLoopAgentStream.mockImplementationOnce(async (options) => {
+      options.onStepFinish({
+        toolCalls: [{ toolCallId: 'denied', toolName: 'page_read_content', input: {} }],
+        toolResults: [
+          {
+            toolCallId: 'denied',
+            output: {
+              success: false,
+              error: '敏感数据需授权',
+              requiresDataGrant: true,
+              sensitivity: 'sensitive',
+            },
+          },
+        ],
+      });
+      return {
+        stream: (async function* () {})(),
+        finalStep: Promise.resolve({
+          text: '敏感内容 [1]',
+          usage: { inputTokens: 1, outputTokens: 1 },
+        }),
+        usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }),
+      };
+    });
+
+    const result = await makeCitationAdapter().run(basicInput);
+
+    expect(result.finalMessage).toBe('敏感内容 1');
+    expect(result.sources).toBeUndefined();
   });
 });

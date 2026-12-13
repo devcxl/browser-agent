@@ -61,6 +61,22 @@ describe('storedMessagesToUIMessages', () => {
     expect(result[0]!.status).toBe('complete');
   });
 
+  it('恢复 assistant 消息的来源卡快照', () => {
+    const sources = [{ ref: 1, url: 'https://a.test/', title: 'A', tabId: 7 }];
+    const stored: StoredMessage[] = [
+      {
+        id: 'msg-src',
+        role: 'assistant',
+        content: '结论 [1]',
+        sources,
+        timestamp: 1000,
+      },
+    ];
+
+    const result = storedMessagesToUIMessages(stored);
+    expect(result[0]!.sources).toEqual(sources);
+  });
+
   it('计划行复用 plan.id 并携带 plan', () => {
     const plan = {
       id: 'plan-1',

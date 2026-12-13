@@ -1,4 +1,4 @@
-import type { AgentPlan, RiskLevel, ToolResult } from '@/shared/types';
+import type { AgentPlan, CitationSource, RiskLevel, ToolResult } from '@/shared/types';
 import type { UIMessage as AiUIMessage } from 'ai';
 
 export type AgentStatus =
@@ -51,6 +51,8 @@ export interface UIMessage {
   toolCallDisplay?: ToolCallDisplay;
   /** 执行计划卡（仅 task_propose_plan 工具消息） */
   plan?: AgentPlan;
+  /** 被正文引用到的来源卡（仅最终 assistant 消息） */
+  sources?: CitationSource[];
   /** 消息时间戳，默认 Date.now() */
   timestamp?: number;
   status?: 'streaming' | 'complete' | 'error';

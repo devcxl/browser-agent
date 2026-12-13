@@ -108,6 +108,7 @@ function ChatLayout() {
     workspace,
     closeWorkspaceTabs,
     collapseWorkspaceGroup,
+    openSource,
     conversationStatuses,
     updatePlan,
     markPlanConsumed,
@@ -569,6 +570,7 @@ function ChatLayout() {
           workspace={workspace}
           onCloseWorkspaceTabs={closeWorkspaceTabs}
           onCollapseWorkspaceGroup={collapseWorkspaceGroup}
+          onOpenSource={openSource}
         />
 
         {/* 会话浮层抽屉 */}

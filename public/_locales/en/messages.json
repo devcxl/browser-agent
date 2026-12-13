@@ -1528,5 +1528,17 @@
   },
   "workspace_actionFailed": {
     "message": "Cleanup failed. Please try again."
+  },
+  "sources_title": {
+    "message": "Sources"
+  },
+  "sources_hint": {
+    "message": "Click to switch to the source tab or open the link"
+  },
+  "sources_tab": {
+    "message": "Tab {tabId}"
+  },
+  "sources_openFailed": {
+    "message": "Could not open this source. The link may be invalid or unsupported."
   }
 }

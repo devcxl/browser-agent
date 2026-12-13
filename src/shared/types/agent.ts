@@ -1,5 +1,6 @@
 import type { ProviderConfig, ProviderModelConfig, ReasoningEffort } from './llm';
 import type { BrowserEnv, LowSensitivityContext } from './browser';
+import type { CitationSource } from './citation';
 import type { AgentPlan } from './plan';
 import type { RiskLevel, SensitivityLevel, ToolResult } from './tool';
 import type { SitePolicy } from './site-policy';
@@ -98,6 +99,8 @@ export interface AgentRunInput {
 export interface AgentRunOutput {
   finalMessage: string;
   toolCalls: ToolCallRecord[];
+  /** 被最终正文引用到的来源（按首次出现顺序）；无引用时省略 */
+  sources?: CitationSource[];
   tokenUsage?: { prompt: number; completion: number };
 }
 

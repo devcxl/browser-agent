@@ -5,11 +5,12 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { isTextUIPart, isReasoningUIPart, isToolUIPart } from 'ai';
 import type { UIMessage } from '../types';
-import type { AgentPlan, ChatDetailLevel } from '@/shared/types';
+import type { AgentPlan, ChatDetailLevel, CitationSource } from '@/shared/types';
 import { cn, formatTime } from '../utils';
 import { useI18n } from '../i18n/useI18n';
 import { SDKToolBubble, ToolBubble } from './ToolBubble';
 import { PlanCard } from './PlanCard';
+import { SourceCard } from './SourceCard';
 
 interface Props {
   message: UIMessage;
@@ -17,6 +18,8 @@ interface Props {
   detailLevel?: ChatDetailLevel;
   /** 计划卡变更（批准/拒绝/删步骤/只读）；缺省时计划卡只读 */
   onPlanChange?: (messageId: string, plan: AgentPlan) => void;
+  /** 打开来源卡中的来源；缺省时来源卡只读 */
+  onOpenSource?: (source: CitationSource) => boolean | void | Promise<boolean | void>;
 }
 
 const SAFE_URL_RE = /^(https?:|mailto:|tel:|#|\/)/i;
@@ -94,7 +97,12 @@ function partsIsStreaming(parts: UIMessage['parts']): boolean {
 
 // ─── 主组件 ──────────────────────────────────────────────
 
-export function MessageBubble({ message, detailLevel = 'standard', onPlanChange }: Props) {
+export function MessageBubble({
+  message,
+  detailLevel = 'standard',
+  onPlanChange,
+  onOpenSource,
+}: Props) {
   const { t } = useI18n();
 
   if (message.plan) {
@@ -110,11 +118,25 @@ export function MessageBubble({ message, detailLevel = 'standard', onPlanChange 
 
   // AI SDK 格式：message.parts 存在时走 SDK 渲染路径
   if (message.parts) {
-    return <MessageBubbleSDK message={message} detailLevel={detailLevel} t={t} />;
+    return (
+      <MessageBubbleSDK
+        message={message}
+        detailLevel={detailLevel}
+        t={t}
+        onOpenSource={onOpenSource}
+      />
+    );
   }
 
   // 旧格式路径
-  return <MessageBubbleLegacy message={message} detailLevel={detailLevel} t={t} />;
+  return (
+    <MessageBubbleLegacy
+      message={message}
+      detailLevel={detailLevel}
+      t={t}
+      onOpenSource={onOpenSource}
+    />
+  );
 }
 
 // ─── 旧格式渲染 ──────────────────────────────────────────
@@ -123,10 +145,12 @@ function MessageBubbleLegacy({
   message,
   detailLevel,
   t,
+  onOpenSource,
 }: {
   message: UIMessage;
   detailLevel: ChatDetailLevel;
   t: ReturnType<typeof useI18n>['t'];
+  onOpenSource?: Props['onOpenSource'];
 }) {
   const [showReasoning, setShowReasoning] = useState(detailLevel === 'detailed');
   const [copied, setCopied] = useState(false);
@@ -284,6 +308,9 @@ function MessageBubbleLegacy({
             <span className="block h-0.5 w-2/5 mt-2 bg-primary rounded-full animate-breathe" />
           )}
         </div>
+        {message.role === 'assistant' && !isStreaming && message.sources?.length ? (
+          <SourceCard sources={message.sources} onOpen={onOpenSource} />
+        ) : null}
         <div className={cn('text-[10px] mt-1', isUser ? 'text-on-primary/60' : 'text-mute')}>
           {formatTime(message.timestamp ?? Date.now())}
         </div>
@@ -298,10 +325,12 @@ function MessageBubbleSDK({
   message,
   detailLevel,
   t,
+  onOpenSource,
 }: {
   message: UIMessage;
   detailLevel: ChatDetailLevel;
   t: ReturnType<typeof useI18n>['t'];
+  onOpenSource?: Props['onOpenSource'];
 }) {
   const parts = message.parts!;
   const textContent = partsToText(parts);
@@ -449,6 +478,9 @@ function MessageBubbleSDK({
                 <span className="block h-0.5 w-2/5 mt-2 bg-primary rounded-full animate-breathe" />
               )}
             </div>
+            {message.role === 'assistant' && !isStreaming && message.sources?.length ? (
+              <SourceCard sources={message.sources} onOpen={onOpenSource} />
+            ) : null}
             <div className={cn('text-[10px] mt-1', isUser ? 'text-on-primary/60' : 'text-mute')}>
               {formatTime(message.timestamp ?? Date.now())}
             </div>

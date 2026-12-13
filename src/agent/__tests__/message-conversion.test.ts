@@ -89,4 +89,18 @@ describe('convertToModelMessage：不可信工具结果包裹', () => {
       .content;
     expect(content[0]).toMatchObject({ toolCallId: '', toolName: '' });
   });
+
+  it('assistant 消息的来源卡快照不进入模型上下文', () => {
+    const message = {
+      id: 'a',
+      role: 'assistant',
+      content: '回答 [1]',
+      sources: [{ ref: 1, url: 'https://a.test/', title: 'A', tabId: 7 }],
+    } as unknown as Parameters<typeof convertToModelMessage>[0];
+
+    const converted = convertToModelMessage(message);
+
+    expect(JSON.stringify(converted)).not.toContain('https://a.test/');
+    expect(JSON.stringify(converted)).not.toContain('sources');
+  });
 });

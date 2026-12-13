@@ -316,6 +316,28 @@ describe('ConversationManager', () => {
     ]);
   });
 
+  it('get() 映射消息来源卡快照，addMessage() 原样持久化 sources', async () => {
+    const sources = [{ ref: 1, url: 'https://a.test/', title: 'A', tabId: 7 }];
+    const conv = mockConv({ id: 'c1' });
+    vi.mocked(db.getConversation).mockResolvedValue(conv);
+    vi.mocked(db.getMessagesByConversation).mockResolvedValue([
+      mockMsg('c1', { role: 'assistant', content: '结论 [1]', sources }),
+    ]);
+
+    const result = await mgr.get('c1');
+    expect(result!.messages[0]!.sources).toEqual(sources);
+
+    await mgr.addMessage('c1', {
+      id: 'a1',
+      role: 'assistant',
+      content: '结论 [1]',
+      sources,
+    });
+    expect(db.appendMessages).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'a1', sources }),
+    ]);
+  });
+
   // #10
   it('addMessage() 含 toolCalls', async () => {
     const conv = mockConv({ id: 'c1' });
