@@ -87,6 +87,20 @@ export default defineConfig({
     return manifest;
   },
 
+  zip: {
+    // 源码包只需包含可复现构建所需内容；coverage/docs/e2e/历史技能草稿
+    // 既非构建输入，也会让 Firefox sources.zip 超出商店体积上限。
+    excludeSources: [
+      'coverage/**',
+      'docs/**',
+      'e2e/**',
+      'skills/**',
+      'test-results/**',
+      'playwright-report/**',
+      'reports/**',
+    ],
+  },
+
   hooks: {
     'build:manifestGenerated': (wxt, manifest) => {
       if (wxt.config.browser === 'firefox') {
