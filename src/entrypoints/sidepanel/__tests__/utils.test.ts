@@ -96,6 +96,25 @@ describe('storedMessagesToUIMessages', () => {
     expect(result[0]!.plan).toEqual(plan);
   });
 
+  it('孤立计划行即使没有配对调用也渲染计划卡', () => {
+    const plan = {
+      id: 'plan-orphan',
+      goal: '整理',
+      sites: [],
+      allowedTools: [],
+      steps: [{ description: '步骤', sideEffect: 'none' as const }],
+      expectedChanges: [],
+      status: 'approved' as const,
+      createdAt: 1,
+    };
+    const result = storedMessagesToUIMessages([
+      { id: 'plan-orphan', role: 'tool', content: '', plan, timestamp: 4000 },
+    ]);
+    expect(result).toHaveLength(1);
+    expect(result[0]!.id).toBe('plan-orphan');
+    expect(result[0]!.plan).toEqual(plan);
+  });
+
   it('splits assistant(tool_calls) with text into text + tool bubbles', () => {
     const stored: StoredMessage[] = [
       {

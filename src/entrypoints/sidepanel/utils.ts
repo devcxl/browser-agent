@@ -98,20 +98,8 @@ export function storedMessagesToUIMessages(messages: StoredMessage[]): UIMessage
     const msg = ordered[index]!;
     index += 1;
 
-    // 工具结果只跟随其调用渲染；计划行即使暂时孤立也保留卡片，避免批准后刷新丢失
-    if (msg.role === 'tool') {
-      if (msg.plan) {
-        result.push({
-          id: msg.plan.id,
-          role: 'tool',
-          content: 'task_propose_plan',
-          plan: msg.plan,
-          timestamp: msg.timestamp,
-          status: 'complete',
-        });
-      }
-      continue;
-    }
+    // 工具结果只跟随其调用渲染；计划行由后续补扫兜底
+    if (msg.role === 'tool') continue;
 
     if (msg.role === 'user') {
       result.push({
@@ -193,6 +181,22 @@ export function storedMessagesToUIMessages(messages: StoredMessage[]): UIMessage
         timestamp: msg.timestamp,
         status: 'complete',
       });
+    });
+  }
+
+  // 计划行可能因运行中断而没有配对调用；保留卡片，避免批准后刷新消失
+  const renderedPlanIds = new Set(
+    result.filter((message) => message.plan).map((message) => message.plan!.id),
+  );
+  for (const message of messages) {
+    if (message.role !== 'tool' || !message.plan || renderedPlanIds.has(message.plan.id)) continue;
+    result.push({
+      id: message.plan.id,
+      role: 'tool',
+      content: 'task_propose_plan',
+      plan: message.plan,
+      timestamp: message.timestamp,
+      status: 'complete',
     });
   }
 
