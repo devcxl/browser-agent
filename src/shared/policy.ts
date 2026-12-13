@@ -133,6 +133,7 @@ export function categoryForToolName(toolName: string): EgressCategory {
   if (
     toolName === 'page_read_content' ||
     toolName === 'page_read_markdown' ||
+    toolName === 'page_read_many' ||
     toolName === 'page_snapshot'
   ) {
     return 'page-content';

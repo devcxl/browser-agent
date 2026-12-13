@@ -146,6 +146,12 @@ export interface ToolDefinition {
   requireBackground?: boolean;
   /** 是否需要 Content Script 代理执行 */
   requireContentScript?: boolean;
+  /**
+   * 单次结果进入上下文的 JSON 长度上限；缺省使用全局上限。
+   * 仅用于工具自己已按内容预算截断、但结果信封（多目标元数据）会超过全局上限的场景，
+   * 避免全局截断把结构化结果整体退化成字符串。
+   */
+  maxResultChars?: number;
 }
 
 // ==================== Tool Registry 接口 ====================

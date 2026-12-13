@@ -28,6 +28,28 @@ export function planCoversSite(
   );
 }
 
+/** 多目标工具：计划必须覆盖全部目标站点（任一无法解析或未列出都不算覆盖）。 */
+export function planCoversAllSites(
+  plan: AgentPlan | undefined | null,
+  sites: Array<SiteContext | undefined>,
+): boolean {
+  if (!isApprovedPlan(plan)) return false;
+  if (sites.length === 0) return false;
+  return sites.every((site) => site != null && planCoversSite(plan, site));
+}
+
+/** 返回计划未覆盖的第一个目标站点；全部覆盖或无法解析时返回 undefined 或对应项。 */
+export function firstUncoveredSite(
+  plan: AgentPlan | undefined | null,
+  sites: Array<SiteContext | undefined>,
+): SiteContext | undefined | null {
+  if (!isApprovedPlan(plan)) return null;
+  for (const site of sites) {
+    if (!site || !planCoversSite(plan, site)) return site;
+  }
+  return undefined;
+}
+
 /** 计划是否覆盖某次动作（工具 + 站点）；非 siteScoped 工具只看工具。 */
 export function planCoversAction(
   plan: AgentPlan | undefined | null,

@@ -24,6 +24,12 @@ export interface GuardrailContext {
   readOnlyMode?: boolean;
   /** 本次调用的站点上下文；siteScoped 工具由执行层解析后注入 */
   site?: SiteContext;
+  /**
+   * 多目标工具的站点上下文（如 page_read_many 的多个 tabIds）。
+   * 存在时优先于 `site`：任一目标 block 即拒绝，任一 ask 合并为一次站点确认，
+   * 计划必须覆盖全部目标才可免站点确认。无法解析的目标以 undefined 表示，fail closed 为 ask。
+   */
+  sites?: Array<SiteContext | undefined>;
   /** 站点策略快照；由运行起点加载，撤销后下一次运行生效 */
   sitePolicy?: SitePolicy;
   /** 本次运行是否已出现可疑页面内容；出现后 write/destructive 强制确认 */
@@ -56,8 +62,10 @@ export interface GuardrailCheck {
   reason: string;
   /** 数据敏感级别 */
   dataSensitivity: SensitivityLevel;
-  /** 站点策略判定；仅 siteScoped 工具产生 */
+  /** 站点策略判定（多目标时为合并结果）；仅 siteScoped 工具产生 */
   sitePolicy?: SitePolicyVerdict;
+  /** 多目标工具每个站点各自的判定；单目标工具不产生 */
+  sitePolicies?: SitePolicyVerdict[];
 }
 
 // ==================== Guardrail 接口 ====================

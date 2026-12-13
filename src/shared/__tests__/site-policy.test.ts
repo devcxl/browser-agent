@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   evaluateSitePolicy,
+  evaluateSitePolicyForTargets,
   getSitePolicyEntry,
   normalizeSitePolicy,
   setSitePolicyDecision,
@@ -224,6 +225,67 @@ describe('evaluateSitePolicy', () => {
           sideEffect: 'none',
         }),
       ).toMatchObject({ axis: 'read', decision: 'ask', sensitive: true });
+    });
+
+    it('多目标合并：block > ask > allow，且 allow 不覆盖 ask', () => {
+      const a = site({ key: 'a.com', host: 'a.com' });
+      const b = site({ key: 'b.com', host: 'b.com' });
+      const c = site({ key: 'c.com', host: 'c.com' });
+      const merged = evaluateSitePolicyForTargets({
+        policy: policy({
+          'a.com': { read: 'allow', act: 'allow', updatedAt: 1 },
+          'b.com': { read: 'ask', act: 'ask', updatedAt: 1 },
+        }),
+        sites: [a, b, c],
+        sideEffect: 'none',
+      });
+
+      expect(merged.decision).toBe('ask');
+      expect(merged.key).toBe('b.com');
+      expect(merged.axis).toBe('read');
+      expect(merged.verdicts.map((verdict) => verdict.decision)).toEqual(['allow', 'ask', 'ask']);
+
+      const blocked = evaluateSitePolicyForTargets({
+        policy: policy({
+          'a.com': { read: 'allow', act: 'allow', updatedAt: 1 },
+          'b.com': { read: 'block', act: 'block', updatedAt: 1 },
+        }),
+        sites: [a, b],
+        sideEffect: 'none',
+      });
+      expect(blocked).toMatchObject({ decision: 'block', key: 'b.com', sensitive: false });
+
+      const allAllowed = evaluateSitePolicyForTargets({
+        policy: policy({
+          'a.com': { read: 'allow', act: 'allow', updatedAt: 1 },
+          'b.com': { read: 'allow', act: 'allow', updatedAt: 1 },
+        }),
+        sites: [a, b],
+        sideEffect: 'write',
+      });
+      expect(allAllowed).toMatchObject({
+        decision: 'allow',
+        key: null,
+        fromPolicy: true,
+        axis: 'act',
+      });
+    });
+
+    it('多目标空列表或含无法解析目标时 fail closed 为 ask', () => {
+      expect(evaluateSitePolicyForTargets({ sites: [], sideEffect: 'none' })).toMatchObject({
+        decision: 'ask',
+        key: null,
+        hasUnresolved: true,
+      });
+
+      const unresolved = evaluateSitePolicyForTargets({
+        policy: policy({ 'a.com': { read: 'allow', act: 'allow', updatedAt: 1 } }),
+        sites: [site({ key: 'a.com', host: 'a.com' }), undefined],
+        sideEffect: 'none',
+      });
+      expect(unresolved.decision).toBe('ask');
+      expect(unresolved.hasUnresolved).toBe(true);
+      expect(unresolved.verdicts[1]).toMatchObject({ key: null, decision: 'ask' });
     });
 
     it('用户保存的 block 不被敏感覆盖放宽', () => {

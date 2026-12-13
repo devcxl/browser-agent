@@ -3,7 +3,7 @@ import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import { resolveCookieSiteFromParams, type SiteContext } from '@/shared/site';
 import { normalizeRiskLevel, requiresUserConfirmation } from '@/shared/policy';
 import { ALWAYS_ON_META_TOOL_NAMES } from './tool-selection';
-import type { OnRequestApproval, ToolApprovalRequest } from './tool-loop-types';
+import type { OnRequestApproval, ToolApprovalRequest, ToolApprovalSite } from './tool-loop-types';
 
 export type ToolApprovalDecision =
   { type: 'approved' } | { type: 'denied'; reason: string } | { type: 'user-approval' };
@@ -15,6 +15,11 @@ interface Deps {
   onRequestApproval?: OnRequestApproval;
   /** 与执行层共用同一套站点解析，确认弹窗展示的站点必须就是实际目标 */
   resolveSite?: (tool: ToolDefinition, params: Record<string, unknown>) => SiteContext | undefined;
+  /** 多目标工具的站点列表；与执行层共用，任一站点 ask 时合并为一次确认 */
+  resolveSites?: (
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ) => Array<SiteContext | undefined> | undefined;
   /** 审批前刷新运行上下文（站点策略撤销即时生效） */
   refreshContext?: () => Promise<void>;
   /** 变更动作因缺少计划被拦截时通知运行层（累计重试次数） */
@@ -31,6 +36,7 @@ export function createToolApprovalHandler({
   getGuardrailContext,
   onRequestApproval,
   resolveSite,
+  resolveSites,
   refreshContext,
   onPlanRequired,
 }: Deps) {
@@ -51,24 +57,39 @@ export function createToolApprovalHandler({
         : {};
     const baseContext = getGuardrailContext();
     const tool = registry.getTool(toolCall.toolName);
-    const site = tool?.siteScoped
-      ? (resolveSite?.(tool, params) ??
-        (tool.category === 'cookies' ? resolveCookieSiteFromParams(params) : undefined))
-      : undefined;
+    const sites = tool?.siteScoped ? resolveSites?.(tool, params) : undefined;
+    const site =
+      !sites && tool?.siteScoped
+        ? (resolveSite?.(tool, params) ??
+          (tool.category === 'cookies' ? resolveCookieSiteFromParams(params) : undefined))
+        : undefined;
     // cookies 的批准范围必须等于实际读取范围：没有 url/domain 时不能回退到标签页。
-    if (tool?.category === 'cookies' && tool.siteScoped && !site) {
+    if (!sites && tool?.category === 'cookies' && tool.siteScoped && !site) {
       return {
         type: 'denied',
         reason: `${tool.name} 缺少可解析的 url/domain，无法确定目标站点`,
       };
     }
-    const guardrailCtx = site ? { ...baseContext, site } : baseContext;
+    const guardrailCtx: GuardrailContext = sites
+      ? { ...baseContext, sites, site: undefined }
+      : site
+        ? { ...baseContext, site }
+        : baseContext;
 
     const check = await guardrail.check(toolCall.toolName, params, guardrailCtx);
 
     if (!check.allowed) {
       if (check.requiresPlan || check.planDrift) onPlanRequired?.();
       return { type: 'denied', reason: check.reason };
+    }
+
+    // 索引契约：per-site 判定必须与目标数量一一对应，否则会静默把站点 A 的决定贴到站点 B。
+    // 多目标工具出现数量不一致时 fail closed，而不是继续拼装 request.sites。
+    if (sites && (sites.length === 0 || check.sitePolicies?.length !== sites.length)) {
+      return {
+        type: 'denied',
+        reason: '多站点判定与目标数量不一致，已拒绝本次操作（内部错误）',
+      };
     }
 
     const riskLevel = normalizeRiskLevel(check.riskLevel);
@@ -99,6 +120,28 @@ export function createToolApprovalHandler({
       }
     }
 
+    // 多站点：只把本次真正需要用户决定的站点放进 `sites`（per-site ask）。
+    // 已 allow 的目标仍参与 Guardrail 判定与 preflight 列表，但不出现在站点决定里，
+    // 避免一次合并确认把用户此前的 allow 静默改写成 block。
+    const siteApprovalList: ToolApprovalSite[] | undefined = sites
+      ? sites
+          .map((target, index) => {
+            const verdict = check.sitePolicies?.[index];
+            // 缺少逐站点判定时保守回退到合并决策：只有整体 ask 才展示目标。
+            const decision = verdict?.decision ?? siteVerdict?.decision;
+            if (decision !== 'ask') return undefined;
+            return {
+              key: verdict?.key ?? target?.key ?? null,
+              ...((verdict?.host ?? target?.host) ? { host: verdict?.host ?? target?.host } : {}),
+              axis: verdict?.axis ?? siteVerdict?.axis ?? 'read',
+              ...(verdict?.sensitive === true ? { sensitive: true } : {}),
+            };
+          })
+          .filter((site): site is ToolApprovalSite => site !== undefined)
+      : undefined;
+    const pendingSiteApprovals =
+      siteApprovalList && siteApprovalList.length > 0 ? siteApprovalList : undefined;
+
     const request: ToolApprovalRequest = {
       toolName: toolCall.toolName,
       params,
@@ -106,8 +149,9 @@ export function createToolApprovalHandler({
       riskLevel,
       affectedObjects,
       ...(site ? { siteKey: site.key } : {}),
+      ...(pendingSiteApprovals ? { sites: pendingSiteApprovals } : {}),
       ...(needsSuspiciousConfirmation ? { suspiciousContent: true } : {}),
-      ...(needsSiteApproval && siteVerdict
+      ...(needsSiteApproval && siteVerdict && !pendingSiteApprovals
         ? {
             site: {
               key: siteVerdict.key,

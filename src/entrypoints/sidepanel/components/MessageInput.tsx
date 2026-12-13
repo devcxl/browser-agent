@@ -8,12 +8,12 @@ import { openMicPermissionPage } from '@/shared/mic-permission';
 import { useI18n } from '../i18n/useI18n';
 import { AnimatePresence, motion } from 'motion/react';
 import { heightCollapse } from '../motion';
-import type { TokenUsage } from '../types';
+import type { MentionableTab, TokenUsage } from '../types';
 import { ChatSelect } from './ChatSelect';
 import { ContextUsageRing } from './ContextUsageRing';
 
 interface Props {
-  onSend: (text: string) => void;
+  onSend: (text: string, tabs?: MentionableTab[]) => void;
   onAbort: () => void;
   disabled: boolean;
   isRunning: boolean;
@@ -39,6 +39,12 @@ interface Props {
   /** 只读模式偏好；输入框徽标/开关 */
   readOnlyMode?: boolean;
   onToggleReadOnlyMode?: () => void;
+  /** 输入框 @ 可选择的当前窗口标签页 */
+  availableTabs?: MentionableTab[];
+  /** 打开 @ 选择器时刷新标签列表 */
+  onMentionOpen?: () => void;
+  /** @ 最多可选标签数，默认 5 */
+  maxMentionTabs?: number;
 }
 
 const SpinnerIcon = (
@@ -76,9 +82,14 @@ export function MessageInput({
   asrSettings = DEFAULT_ASR_SETTINGS,
   readOnlyMode = false,
   onToggleReadOnlyMode = () => {},
+  availableTabs = [],
+  onMentionOpen = () => {},
+  maxMentionTabs = 5,
 }: Props) {
   const { t } = useI18n();
   const [text, setText] = useState('');
+  const [selectedTabs, setSelectedTabs] = useState<MentionableTab[]>([]);
+  const [mentionOpen, setMentionOpen] = useState(false);
   const [readOnlyHint, setReadOnlyHint] = useState(false);
   const prevReadOnlyRef = useRef(readOnlyMode);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -128,16 +139,57 @@ export function MessageInput({
   const handleSend = () => {
     const trimmed = text.trim();
     if (!trimmed || disabled || (activeProvider && !activeModel)) return;
-    onSend(trimmed);
+    // 显式选择随本轮发送；发送后清空，不保留隐式上下文。
+    if (selectedTabs.length > 0) onSend(trimmed, selectedTabs);
+    else onSend(trimmed);
     setText('');
+    setSelectedTabs([]);
+    setMentionOpen(false);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape' && mentionOpen) {
+      e.preventDefault();
+      setMentionOpen(false);
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
     }
   };
+
+  const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const next = e.target.value;
+    setText(next);
+    if (disabled) return;
+    // 仅在本次输入新增结尾 “@” 时打开选择器；继续输入普通文本则收起。
+    const openedByAt = next.length > text.length && next.endsWith('@');
+    if (openedByAt) {
+      onMentionOpen();
+      setMentionOpen(true);
+    } else if (mentionOpen && !next.endsWith('@')) {
+      setMentionOpen(false);
+    }
+  };
+
+  const handleSelectMention = (tab: MentionableTab) => {
+    if (selectedTabs.some((selected) => selected.id === tab.id)) {
+      setMentionOpen(false);
+      return;
+    }
+    if (selectedTabs.length >= maxMentionTabs) return;
+    setSelectedTabs((prev) => [...prev, tab]);
+    // 移除触发选择器的 “@”，避免它被当成消息正文发送。
+    setText((prev) => (prev.endsWith('@') ? prev.slice(0, -1) : prev));
+    setMentionOpen(false);
+  };
+
+  const handleRemoveMention = (tabId: number) => {
+    setSelectedTabs((prev) => prev.filter((tab) => tab.id !== tabId));
+  };
+
+  const mentionLabel = (tab: MentionableTab) => tab.title || tab.url || `#${tab.id}`;
 
   useEffect(() => {
     if (textareaRef.current) {
@@ -383,11 +435,81 @@ export function MessageInput({
           'focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--accent-soft)]',
         )}
       >
+        {(selectedTabs.length > 0 || mentionOpen) && (
+          <div className="px-3 pt-2">
+            {selectedTabs.length > 0 && (
+              <div data-testid="mention-chips" className="flex flex-wrap gap-1.5 pb-1">
+                {selectedTabs.map((tab) => (
+                  <span
+                    key={tab.id}
+                    data-testid="mention-tab-chip"
+                    className="flex items-center gap-1 rounded-full border border-hairline bg-surface-soft px-2 py-0.5 text-[11px] text-ink"
+                  >
+                    <span className="max-w-[150px] truncate">{mentionLabel(tab)}</span>
+                    <button
+                      type="button"
+                      data-testid="mention-tab-remove"
+                      aria-label={t('chat.input.mentionRemove', { title: mentionLabel(tab) })}
+                      onClick={() => handleRemoveMention(tab.id)}
+                      className="rounded px-0.5 text-mute hover:text-danger"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            {mentionOpen && (
+              <div
+                data-testid="mention-tab-picker"
+                role="listbox"
+                aria-label={t('chat.input.mentionTabsTitle')}
+                className="mb-1 max-h-48 overflow-y-auto rounded-xl border border-hairline bg-surface-card p-1 shadow-sm"
+              >
+                <p className="px-1.5 py-1 text-[11px] font-medium uppercase tracking-wider text-mute">
+                  {t('chat.input.mentionTabsTitle')}
+                </p>
+                {availableTabs.length === 0 ? (
+                  <p data-testid="mention-tabs-empty" className="px-1.5 py-1 text-xs text-mute">
+                    {t('chat.input.mentionTabsEmpty')}
+                  </p>
+                ) : (
+                  availableTabs.map((tab) => {
+                    const selected = selectedTabs.some((item) => item.id === tab.id);
+                    const limitReached = selectedTabs.length >= maxMentionTabs;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        data-testid="mention-tab-option"
+                        disabled={selected || limitReached}
+                        onClick={() => handleSelectMention(tab)}
+                        className={cn(
+                          'flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-xs text-ink hover:bg-surface-soft',
+                          (selected || limitReached) && 'cursor-not-allowed opacity-40',
+                        )}
+                      >
+                        <span className="max-w-[220px] truncate">{mentionLabel(tab)}</span>
+                      </button>
+                    );
+                  })
+                )}
+                {selectedTabs.length >= maxMentionTabs && (
+                  <p data-testid="mention-limit" className="px-1.5 py-1 text-[11px] text-warning">
+                    {t('chat.input.mentionTabsLimit', { max: maxMentionTabs })}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         <textarea
           ref={textareaRef}
           data-testid="message-input"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={handleTextChange}
           onKeyDown={handleKeyDown}
           disabled={disabled}
           placeholder={

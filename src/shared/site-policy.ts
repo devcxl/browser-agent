@@ -125,6 +125,52 @@ export function setSitePolicyDecision(
  * - 无站点上下文：ask，且无法提供 always-allow（key=null）；
  * - 命中敏感 host：只收紧不放宽——block 保留，其余一律至少 ask，且携带 sensitive 标记。
  */
+/** 多目标站点判定的合并结果；block > ask > allow，任一目标无法解析按 ask 处理。 */
+export interface MultiSitePolicyVerdict {
+  decision: SitePolicyDecision;
+  axis: SitePolicyAxis;
+  /** 合并展示键：block/ask 取对应站点；全部 allow 或没有目标时为 null */
+  key: string | null;
+  host?: string;
+  fromPolicy: boolean;
+  sensitive: boolean;
+  /** 每个目标各自的判定，顺序与输入一致 */
+  verdicts: SitePolicyVerdict[];
+  /** 至少一个目标站点无法解析（fail closed 为 ask） */
+  hasUnresolved: boolean;
+}
+
+/**
+ * 多目标站点判定：每个目标独立评估后合并。
+ * 一个站点的 allow 不会覆盖另一个站点的 ask/block；计划授权是否生效由调用方按「覆盖全部目标」判断。
+ */
+export function evaluateSitePolicyForTargets(input: {
+  policy?: SitePolicy;
+  sites: Array<SiteContext | undefined>;
+  sideEffect?: ToolSideEffect;
+}): MultiSitePolicyVerdict {
+  const axis: SitePolicyAxis = input.sideEffect === 'none' ? 'read' : 'act';
+  // 空目标列表必须 fail closed 为 ask，而不是默认放行。
+  const targets = input.sites.length > 0 ? input.sites : [undefined];
+  const verdicts = targets.map((site) =>
+    evaluateSitePolicy({ policy: input.policy, site, sideEffect: input.sideEffect }),
+  );
+  const hasUnresolved = targets.some((site) => !site);
+  const block = verdicts.find((verdict) => verdict.decision === 'block');
+  const ask = verdicts.find((verdict) => verdict.decision === 'ask');
+  const decisive = block ?? ask;
+  return {
+    decision: block ? 'block' : ask ? 'ask' : 'allow',
+    axis,
+    key: decisive?.key ?? null,
+    ...(decisive?.host ? { host: decisive.host } : {}),
+    fromPolicy: verdicts.every((verdict) => verdict.fromPolicy),
+    sensitive: verdicts.some((verdict) => verdict.sensitive === true),
+    verdicts,
+    hasUnresolved,
+  };
+}
+
 export function evaluateSitePolicy(input: {
   policy?: SitePolicy;
   site?: SiteContext;

@@ -77,6 +77,11 @@ export interface AgentRunInput {
   /** 当前会话对模型默认思考等级的临时覆盖。 */
   reasoningEffort?: ReasoningEffort;
   browserContext: LowSensitivityContext;
+  /**
+   * 输入框 @ 显式选择的标签页：仅本轮上下文，不跨轮保留。
+   * 供模型据此调用 page_read_many；不构成操作批准，站点策略与风险确认仍然生效。
+   */
+  selectedTabs?: Array<{ tabId: number; title?: string; url?: string }>;
   /** 浏览器运行环境（版本/语言/时区/平台），注入 system prompt */
   browserEnv?: BrowserEnv;
   abortSignal?: AbortSignal;
