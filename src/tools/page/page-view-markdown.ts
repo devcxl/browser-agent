@@ -12,10 +12,6 @@ export function createPageViewMarkdownTool(rpc: IJsonRpcClient): ToolDefinition 
           type: 'string',
           description: '要渲染的 Markdown 文本',
         },
-        title: {
-          type: 'string',
-          description: '标签页标题（可选）',
-        },
       },
       required: ['markdown'],
     },
@@ -28,9 +24,7 @@ export function createPageViewMarkdownTool(rpc: IJsonRpcClient): ToolDefinition 
     requireBackground: true,
     execute: async (params) => {
       const markdown = params.markdown as string;
-      const title = (params.title as string) ?? 'Markdown Preview';
-
-      const result = await rpc.request('page.viewMarkdown', { markdown, title });
+      const result = await rpc.request('page.viewMarkdown', { markdown });
       return result as ToolResult;
     },
   };

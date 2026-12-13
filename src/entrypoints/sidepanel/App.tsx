@@ -561,7 +561,6 @@ function ChatLayout() {
           providersLoaded={providersLoaded}
           completeProvidersCount={completeProviders.length}
           onReopenWizard={handleReopenWizard}
-          onSend={handleSend}
           activeProvider={activeProvider}
           messagesLoading={messagesLoading}
           messagesError={messagesError}

@@ -1457,9 +1457,6 @@
   "handover_title": {
     "message": "Needs you in the browser"
   },
-  "handover_reasonLabel": {
-    "message": "Reason"
-  },
   "handover_reason_login": {
     "message": "Sign in"
   },

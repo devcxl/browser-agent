@@ -16,21 +16,12 @@ export const DUPLICATE_BLOCK_THRESHOLD = CIRCUIT_BREAKER_THRESHOLD;
 
 /** 拦截提示：作为工具错误结果返回给模型 */
 export const DUPLICATE_BLOCK_MESSAGE =
-  '该工具已连续 3 次以完全相同的参数调用，本次调用已被拦截、未实际执行。'
-  + '请改变策略：调整参数、换用其他工具，或先向用户说明当前障碍。'
-  + '若继续以相同参数重复调用，任务将被强制终止。';
+  '该工具已连续 3 次以完全相同的参数调用，本次调用已被拦截、未实际执行。' +
+  '请改变策略：调整参数、换用其他工具，或先向用户说明当前障碍。' +
+  '若继续以相同参数重复调用，任务将被强制终止。';
 
 /** 合成失败结果上的内部标记，供熔断器跳过失败计数（见 circuit-breaker.isFailedOutput） */
 export type DuplicateBlockedMarker = { duplicateBlocked: true };
-export const DUPLICATE_BLOCK_MARKER_KEY = 'duplicateBlocked';
-
-export function isDuplicateBlocked(output: unknown): boolean {
-  return (
-    output !== null
-    && typeof output === 'object'
-    && (output as DuplicateBlockedMarker).duplicateBlocked === true
-  );
-}
 
 /** 构造注入给模型的拦截结果 */
 export function duplicateBlockResult(): ToolResult & DuplicateBlockedMarker {

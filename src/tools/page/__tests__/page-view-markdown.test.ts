@@ -24,7 +24,7 @@ describe('page_view_markdown tool', () => {
     expect(tool.resultSensitivity).toBe('low');
   });
 
-  it('should forward markdown and default title to rpc', async () => {
+  it('should forward markdown to rpc', async () => {
     const rpc = createMockRpc();
     const tool = createPageViewMarkdownTool(rpc);
 
@@ -32,20 +32,7 @@ describe('page_view_markdown tool', () => {
 
     expect(rpc.request).toHaveBeenCalledWith('page.viewMarkdown', {
       markdown: '# Hello',
-      title: 'Markdown Preview',
     });
     expect(result).toEqual({ success: true });
-  });
-
-  it('should forward custom title when provided', async () => {
-    const rpc = createMockRpc();
-    const tool = createPageViewMarkdownTool(rpc);
-
-    await tool.execute({ markdown: 'body', title: '自定义标题' });
-
-    expect(rpc.request).toHaveBeenCalledWith('page.viewMarkdown', {
-      markdown: 'body',
-      title: '自定义标题',
-    });
   });
 });

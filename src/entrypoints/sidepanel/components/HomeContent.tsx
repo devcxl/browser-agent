@@ -35,7 +35,6 @@ interface Props {
   providersLoaded: boolean;
   completeProvidersCount: number;
   onReopenWizard: () => void;
-  onSend: (text: string) => void;
   activeProvider: ProviderConfig | null;
   messagesLoading: boolean;
   messagesError: string | null;
@@ -58,7 +57,6 @@ export function HomeContent({
   providersLoaded,
   completeProvidersCount,
   onReopenWizard,
-  onSend,
   activeProvider,
   messagesLoading,
   messagesError,
@@ -135,7 +133,7 @@ export function HomeContent({
                 key={s.titleKey}
                 type="button"
                 data-testid="suggestion-card"
-                onClick={() => onSend(t(s.promptKey))}
+                onClick={() => inputProps.onSend(t(s.promptKey))}
                 disabled={!activeProvider}
                 variants={riseIn}
                 className="text-left bg-surface-card border border-hairline rounded-xl p-3 shadow-sm hover:-translate-y-0.5 hover:shadow-lg transition-all duration-150 disabled:opacity-50 disabled:hover:translate-y-0"
@@ -195,11 +193,7 @@ export function HomeContent({
             </div>
           )}
           <ChatContentContainer className="flex-1 flex flex-col min-w-0 overflow-hidden">
-            <ChatView
-              messages={messages}
-              onPlanChange={onPlanChange}
-              onOpenSource={onOpenSource}
-            />
+            <ChatView messages={messages} onPlanChange={onPlanChange} onOpenSource={onOpenSource} />
             <WorkspaceCard
               workspace={workspace}
               onCloseTabs={onCloseWorkspaceTabs}

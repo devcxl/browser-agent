@@ -4,9 +4,8 @@ import {
   duplicateBlockResult,
   DUPLICATE_BLOCK_THRESHOLD,
   DUPLICATE_BLOCK_MESSAGE,
-  isDuplicateBlocked,
 } from '../duplicate-call-guard';
-import { DUPLICATE_TRIP_THRESHOLD } from '../circuit-breaker';
+import { DUPLICATE_TRIP_THRESHOLD, isDuplicateBlocked } from '../circuit-breaker';
 
 describe('DuplicateCallGuard', () => {
   it('拦截阈值为 3，且早于熔断终止阈值 6', () => {

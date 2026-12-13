@@ -15,26 +15,6 @@ export interface ToolCallDisplay {
   confirmed: boolean;
 }
 
-/** AI SDK 工具调用状态映射到 UI 状态 */
-export type ToolCallSDKState =
-  | 'input-streaming'
-  | 'input-available'
-  | 'approval-requested'
-  | 'approval-responded'
-  | 'output-available'
-  | 'output-error'
-  | 'output-denied';
-
-/** AI SDK 工具调用 UI 数据 */
-export interface ToolCallSDK {
-  toolCallId: string;
-  toolName: string;
-  state: ToolCallSDKState;
-  input?: unknown;
-  output?: unknown;
-  errorText?: string;
-}
-
 /**
  * UI 消息类型。
  * 兼容两种格式：

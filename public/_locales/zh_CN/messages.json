@@ -1457,9 +1457,6 @@
   "handover_title": {
     "message": "需要你在页面完成一步"
   },
-  "handover_reasonLabel": {
-    "message": "原因"
-  },
   "handover_reason_login": {
     "message": "登录"
   },
