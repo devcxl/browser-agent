@@ -863,9 +863,14 @@ describe('Guardrail', () => {
 
       expect(result.allowed).toBe(true);
       expect(result.sitePolicy).toMatchObject({ decision: 'allow', viaPlan: true });
+      // 逐站点结论必须同步改写，否则审批层会按索引再次要求站点确认。
+      expect(result.sitePolicies?.map((verdict) => [verdict.decision, verdict.viaPlan])).toEqual([
+        ['allow', true],
+        ['allow', true],
+      ]);
     });
 
-    it('计划只覆盖部分站点时仍保持 ask', async () => {
+    it('计划只覆盖部分站点时只放宽覆盖站点，未覆盖站点仍 ask', async () => {
       const result = await new Guardrail(createMockRegistry(() => multiTool)).check(
         'test_tool',
         {},
@@ -876,9 +881,15 @@ describe('Guardrail', () => {
       );
 
       expect(result.allowed).toBe(true);
-      // 两个站点都未在计划/策略内，合并 key 取第一个 ask 站点；关键是不产生计划授权。
-      expect(result.sitePolicy).toMatchObject({ decision: 'ask' });
+      // 整体仍需要一次站点确认，但只为未覆盖的 b.com 询问。
+      expect(result.sitePolicy).toMatchObject({ decision: 'ask', key: 'b.com' });
       expect(result.sitePolicy?.viaPlan).toBeUndefined();
+      expect(
+        result.sitePolicies?.map((verdict) => [verdict.key, verdict.decision, verdict.viaPlan]),
+      ).toEqual([
+        ['a.com', 'allow', true],
+        ['b.com', 'ask', undefined],
+      ]);
     });
 
     it('任一目标无法解析时 fail closed 为 ask', async () => {

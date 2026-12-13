@@ -83,6 +83,15 @@ export function createToolApprovalHandler({
       return { type: 'denied', reason: check.reason };
     }
 
+    // 索引契约：per-site 判定必须与目标数量一一对应，否则会静默把站点 A 的决定贴到站点 B。
+    // 多目标工具出现数量不一致时 fail closed，而不是继续拼装 request.sites。
+    if (sites && (sites.length === 0 || check.sitePolicies?.length !== sites.length)) {
+      return {
+        type: 'denied',
+        reason: '多站点判定与目标数量不一致，已拒绝本次操作（内部错误）',
+      };
+    }
+
     const riskLevel = normalizeRiskLevel(check.riskLevel);
     const siteVerdict = check.sitePolicy;
     const needsSiteApproval = siteVerdict?.decision === 'ask';
