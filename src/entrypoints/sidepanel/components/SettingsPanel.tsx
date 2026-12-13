@@ -1,4 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  CircleDot,
+  Contrast,
+  Cpu,
+  Database,
+  GitBranch,
+  Layers,
+  Mic,
+  Plus,
+  Shield,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import type { ProviderConfig } from '@/shared/types';
 import type { AgentSettings, ExpertModeSettings } from '../types';
 import type { ConnectionTestFailureReason, ConnectionTestResult } from '@/provider/connection-test';
@@ -15,6 +30,79 @@ import { JevSettingsSection } from './settings/JevSettingsSection';
 import { SkillsSettingsSection } from './settings/SkillsSettingsSection';
 import { DataSettingsSection } from './settings/DataSettingsSection';
 import { AsrSettingsSection } from './settings/AsrSettingsSection';
+
+type SettingsTabKey =
+  | 'appearance'
+  | 'floatingButton'
+  | 'provider'
+  | 'asr'
+  | 'jev'
+  | 'skills'
+  | 'agent'
+  | 'expert'
+  | 'data';
+
+const SETTINGS_GROUPS: ReadonlyArray<{
+  groupKey: string;
+  items: ReadonlyArray<{
+    key: SettingsTabKey;
+    Icon: React.ComponentType<{
+      className?: string;
+      strokeWidth?: number;
+      'aria-hidden'?: boolean;
+    }>;
+  }>;
+}> = [
+  {
+    groupKey: 'settings.groups.interface',
+    items: [
+      { key: 'appearance', Icon: Contrast },
+      { key: 'floatingButton', Icon: CircleDot },
+    ],
+  },
+  {
+    groupKey: 'settings.groups.models',
+    items: [
+      { key: 'provider', Icon: Cpu },
+      { key: 'asr', Icon: Mic },
+      { key: 'jev', Icon: GitBranch },
+      { key: 'skills', Icon: Layers },
+    ],
+  },
+  {
+    groupKey: 'settings.groups.agentSecurity',
+    items: [
+      { key: 'agent', Icon: SlidersHorizontal },
+      { key: 'expert', Icon: Shield },
+    ],
+  },
+  {
+    groupKey: 'settings.groups.dataPrivacy',
+    items: [{ key: 'data', Icon: Database }],
+  },
+];
+
+/** 监听是否处于宽屏双栏断点（≥640px）；受限环境（如无 matchMedia 的 jsdom）回退宽屏双栏 */
+function useIsWideSettings(): boolean {
+  const [isWide, setIsWide] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+    return window.matchMedia('(min-width: 640px)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 640px)');
+    setIsWide(mq.matches);
+    const handler = (event: MediaQueryListEvent) => setIsWide(event.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', handler);
+      return () => mq.removeEventListener('change', handler);
+    }
+    return undefined;
+  }, []);
+
+  return isWide;
+}
 
 /** 把失败原因转换为简明排查提示（不泄露上游报文、headers 或密钥） */
 function getConnectionTestReasonMessage(
@@ -69,10 +157,9 @@ interface Props {
 }
 
 /**
- * 设置面板外壳：负责 tab 切换、Provider 列表与连接测试。
- *
- * 各 tab 的状态与 IO 已拆到 `settings/` 子组件，避免单文件继续膨胀；
- * 外观、Agent、Expert、Jev、技能、数据各自独立挂载。
+ * 响应式设置中心（4 组 9 项）：
+ * - 窄屏（<640px，侧边栏 / 浮窗）：分组列表 + Push 二级详情页，避免横向 Tab 溢出。
+ * - 宽屏（≥640px）：左侧 216px 分组导航 + 右侧配置详情双栏布局。
  */
 export function SettingsPanel({
   open,
@@ -88,23 +175,17 @@ export function SettingsPanel({
   onSaveReadOnlyMode = () => {},
 }: Props) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<
-    | 'appearance'
-    | 'provider'
-    | 'agent'
-    | 'expert'
-    | 'jev'
-    | 'skills'
-    | 'floatingButton'
-    | 'asr'
-    | 'data'
-  >('appearance');
+  const isWide = useIsWideSettings();
+  const [tab, setTab] = useState<SettingsTabKey>('appearance');
+  /** 窄屏模式是否处于二级详情页 */
+  const [narrowInDetail, setNarrowInDetail] = useState(false);
   const [openSession, setOpenSession] = useState(0);
   const wasOpenRef = useRef(open);
 
   useEffect(() => {
     if (open && !wasOpenRef.current) {
       setOpenSession((session) => session + 1);
+      setNarrowInDetail(false);
     }
     wasOpenRef.current = open;
   }, [open]);
@@ -208,13 +289,23 @@ export function SettingsPanel({
     }
   };
 
+  const handleSelectTab = (nextTab: SettingsTabKey) => {
+    setTab(nextTab);
+    if (!isWide) {
+      setNarrowInDetail(true);
+    }
+  };
+
+  const showNav = isWide || !narrowInDetail;
+  const showDetail = isWide || narrowInDetail;
+
   return (
     <AnimatePresence>
       {open && (
         <motion.div
           key="settings-backdrop"
           data-testid="settings-panel"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+          className="fixed inset-0 z-50 flex items-center justify-center sm:bg-black/45 sm:backdrop-blur-[2px]"
           variants={overlayBackdrop}
           initial="hidden"
           animate="visible"
@@ -222,179 +313,246 @@ export function SettingsPanel({
         >
           <motion.div
             key="settings-card"
-            className="bg-canvas rounded-xl shadow-xl w-[90vw] max-w-[750px] h-[85vh] flex flex-col"
+            className="bg-canvas w-full h-full sm:w-[92vw] sm:max-w-[780px] sm:h-[86vh] sm:rounded-2xl sm:border sm:border-hairline-strong sm:shadow-2xl flex flex-col overflow-hidden"
             variants={overlayCard}
             initial="hidden"
             animate="visible"
             exit="exit"
           >
-            <div className="flex items-center justify-between px-5 py-3 border-b border-hairline shrink-0">
-              <h2 className="text-base font-semibold text-ink">{t('settings.title')}</h2>
+            {/* 顶栏 */}
+            <div className="h-11 flex items-center justify-between px-3 sm:px-4 border-b border-hairline shrink-0">
+              <div className="flex items-center gap-1 min-w-0">
+                {!isWide && narrowInDetail && (
+                  <button
+                    type="button"
+                    data-testid="settings-back-button"
+                    onClick={() => setNarrowInDetail(false)}
+                    aria-label={t('settings.back')}
+                    className="w-7 h-7 -ml-1 inline-flex items-center justify-center rounded-md text-mute hover:text-ink hover:bg-surface-soft transition-colors shrink-0"
+                  >
+                    <ChevronLeft className="w-4 h-4" strokeWidth={1.8} aria-hidden="true" />
+                  </button>
+                )}
+                <h2 className="text-[13.5px] font-semibold text-ink tracking-[-0.01em] truncate">
+                  {!isWide && narrowInDetail ? t(`settings.tabs.${tab}`) : t('settings.title')}
+                </h2>
+              </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="text-mute hover:text-ink text-lg leading-none"
+                aria-label={t('common.close')}
+                className="w-7 h-7 inline-flex items-center justify-center rounded-md text-mute hover:text-ink hover:bg-surface-soft transition-colors shrink-0"
               >
-                ✕
+                <X className="w-4 h-4" strokeWidth={1.8} aria-hidden="true" />
               </button>
             </div>
 
-            <div className="flex border-b border-hairline px-5 shrink-0">
-              {(
-                [
-                  'appearance',
-                  'provider',
-                  'agent',
-                  'expert',
-                  'jev',
-                  'skills',
-                  'floatingButton',
-                  'asr',
-                  'data',
-                ] as const
-              ).map((tabKey) => (
-                <button
-                  key={tabKey}
-                  type="button"
-                  data-testid={
-                    tabKey === 'appearance'
-                      ? 'settings-appearance-tab'
-                      : tabKey === 'provider'
-                        ? 'settings-provider-tab'
-                        : undefined
-                  }
-                  onClick={() => setTab(tabKey)}
+            {/* 主体：窄屏 Push / 宽屏左右双栏 */}
+            <div className="flex-1 flex min-h-0 overflow-hidden">
+              {showNav && (
+                <nav
+                  aria-label={t('settings.title')}
+                  data-testid="settings-nav"
                   className={cn(
-                    'px-3 py-2 text-sm font-medium border-b-2 transition-colors',
-                    tab === tabKey
-                      ? 'border-primary text-ink'
-                      : 'border-transparent text-mute hover:text-ink',
+                    'overflow-y-auto p-3 space-y-4 shrink-0',
+                    isWide ? 'w-[216px] border-r border-hairline bg-surface-card/40' : 'w-full',
                   )}
                 >
-                  {t(`settings.tabs.${tabKey}`)}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex-1 overflow-y-auto px-5 py-4">
-              {tab === 'provider' &&
-                (editingProvider !== undefined ? (
-                  <ProviderQuickSetup
-                    key={editingProvider?.id ?? 'new'}
-                    provider={editingProvider ?? undefined}
-                    onSave={handleSaveProvider}
-                    onClose={() => setEditingProvider(undefined)}
-                  />
-                ) : (
-                  <div className="space-y-3">
-                    {providers.map((provider) => {
-                      const models = Object.values(provider.models ?? {});
-                      const defaultModel = provider.models?.[provider.defaultModelId ?? ''];
-                      const isTesting = testingProviderId === provider.id;
-                      const result = testResults[provider.id];
-                      return (
-                        <div
-                          key={provider.id}
-                          className="border border-hairline rounded-xl p-3 space-y-2"
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="text-sm font-medium text-ink">{provider.name}</div>
-                              <div className="text-xs text-mute truncate">
-                                {provider.api ?? provider.endpoint}
-                              </div>
-                              <div className="text-xs text-mute mt-1">
-                                Default: {defaultModel?.name ?? 'Not configured'} · {models.length}{' '}
-                                model(s)
-                              </div>
-                            </div>
-                            <div className="flex gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => setEditingProvider(provider)}
-                                className="px-2 py-1 text-xs rounded-full border border-hairline text-mute hover:bg-surface-soft"
-                              >
-                                Manage
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleTestConnection(provider)}
-                                disabled={isTesting}
-                                aria-busy={isTesting ? 'true' : 'false'}
-                                data-testid={`test-provider-button-${provider.id}`}
-                                className="px-2 py-1 text-xs rounded-full border border-hairline text-mute hover:bg-surface-soft disabled:opacity-50"
-                              >
-                                {isTesting
-                                  ? t('settings.provider.testing')
-                                  : t('settings.provider.test')}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteProvider(provider.id)}
-                                className="px-2 py-1 text-xs rounded-full border border-danger/30 text-danger hover:bg-red-50"
-                              >
-                                {t('settings.provider.delete')}
-                              </button>
-                            </div>
-                          </div>
-                          {result && (
-                            <div
-                              data-testid={`connection-test-result-${provider.id}`}
-                              role={result.ok ? 'status' : 'alert'}
-                              aria-live={result.ok ? 'polite' : 'assertive'}
-                              className={result.ok ? 'text-xs text-success' : 'text-xs text-danger'}
+                  {SETTINGS_GROUPS.map((group) => (
+                    <div key={group.groupKey}>
+                      <div className="px-2 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-mute">
+                        {t(group.groupKey)}
+                      </div>
+                      <div
+                        className={cn(
+                          isWide
+                            ? 'space-y-0.5'
+                            : 'rounded-xl border border-hairline bg-surface-card divide-y divide-hairline overflow-hidden',
+                        )}
+                      >
+                        {group.items.map(({ key, Icon }) => {
+                          const isActive = isWide && tab === key;
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              data-testid={`settings-${key}-tab`}
+                              aria-current={isActive ? 'page' : undefined}
+                              onClick={() => handleSelectTab(key)}
+                              className={cn(
+                                'w-full flex items-center justify-between gap-2 text-left transition-colors',
+                                isWide
+                                  ? 'px-2.5 py-1.5 rounded-lg text-xs font-medium'
+                                  : 'px-3 py-2.5 text-[13px] font-medium',
+                                isActive
+                                  ? 'bg-accent-soft text-ink'
+                                  : 'text-body hover:bg-surface-soft hover:text-ink',
+                              )}
                             >
-                              {result.ok
-                                ? t('settings.provider.testSuccess')
-                                : `${t('settings.provider.testFailed')}: ${getConnectionTestReasonMessage(result.reason, t)}`}
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                <span
+                                  className={cn(
+                                    'inline-flex items-center justify-center rounded-md shrink-0',
+                                    isWide
+                                      ? 'w-5 h-5 text-mute'
+                                      : 'w-6 h-6 bg-surface-soft text-body',
+                                    isActive && 'text-primary',
+                                  )}
+                                  aria-hidden="true"
+                                >
+                                  <Icon className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden />
+                                </span>
+                                <span className="truncate">{t(`settings.tabs.${key}`)}</span>
+                              </span>
+                              {!isWide && (
+                                <ChevronRight
+                                  className="w-3.5 h-3.5 text-mute shrink-0"
+                                  strokeWidth={1.75}
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </nav>
+              )}
+
+              {showDetail && (
+                <div
+                  data-testid="settings-detail"
+                  className="flex-1 overflow-y-auto px-4 py-4 min-w-0"
+                >
+                  {tab === 'provider' &&
+                    (editingProvider !== undefined ? (
+                      <ProviderQuickSetup
+                        key={editingProvider?.id ?? 'new'}
+                        provider={editingProvider ?? undefined}
+                        onSave={handleSaveProvider}
+                        onClose={() => setEditingProvider(undefined)}
+                      />
+                    ) : (
+                      <div className="space-y-3">
+                        {providers.map((provider) => {
+                          const models = Object.values(provider.models ?? {});
+                          const defaultModel = provider.models?.[provider.defaultModelId ?? ''];
+                          const isTesting = testingProviderId === provider.id;
+                          const result = testResults[provider.id];
+                          return (
+                            <div
+                              key={provider.id}
+                              className="bg-surface-card border border-hairline rounded-xl p-3 space-y-2"
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-ink">
+                                    {provider.name}
+                                  </div>
+                                  <div className="font-mono text-[11px] text-mute truncate mt-0.5">
+                                    {provider.api ?? provider.endpoint}
+                                  </div>
+                                  <div className="text-[11px] text-mute mt-1">
+                                    {t('settings.provider.defaultSummary', {
+                                      model:
+                                        defaultModel?.name ?? t('settings.provider.notConfigured'),
+                                      count: models.length,
+                                    })}
+                                  </div>
+                                </div>
+                                <div className="flex gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingProvider(provider)}
+                                    className="px-2.5 py-1 text-xs font-medium rounded-lg border border-hairline bg-surface-soft text-ink hover:border-hairline-strong transition-colors"
+                                  >
+                                    {t('settings.provider.manage')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleTestConnection(provider)}
+                                    disabled={isTesting}
+                                    aria-busy={isTesting ? 'true' : 'false'}
+                                    data-testid={`test-provider-button-${provider.id}`}
+                                    className="px-2.5 py-1 text-xs font-medium rounded-lg border border-hairline bg-surface-soft text-ink hover:border-hairline-strong transition-colors disabled:opacity-50"
+                                  >
+                                    {isTesting
+                                      ? t('settings.provider.testing')
+                                      : t('settings.provider.test')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteProvider(provider.id)}
+                                    className="px-2.5 py-1 text-xs font-medium rounded-lg bg-danger/10 text-danger hover:bg-danger/20 transition-colors"
+                                  >
+                                    {t('settings.provider.delete')}
+                                  </button>
+                                </div>
+                              </div>
+                              {result && (
+                                <div
+                                  data-testid={`connection-test-result-${provider.id}`}
+                                  role={result.ok ? 'status' : 'alert'}
+                                  aria-live={result.ok ? 'polite' : 'assertive'}
+                                  className={
+                                    result.ok ? 'text-xs text-success' : 'text-xs text-danger'
+                                  }
+                                >
+                                  {result.ok
+                                    ? t('settings.provider.testSuccess')
+                                    : `${t('settings.provider.testFailed')}: ${getConnectionTestReasonMessage(result.reason, t)}`}
+                                </div>
+                              )}
                             </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                    {providers.length === 0 && (
-                      <p className="text-sm text-mute text-center py-4">
-                        {t('settings.provider.noProviders')}
-                      </p>
-                    )}
-                    <button
-                      type="button"
-                      data-testid="add-provider-button"
-                      onClick={() => setEditingProvider(null)}
-                      className="w-full py-2.5 text-sm rounded-xl border-2 border-dashed border-primary/40 text-primary hover:border-primary hover:bg-primary/5 font-medium"
-                    >
-                      + {t('settings.provider.add')}
-                    </button>
-                  </div>
-                ))}
+                          );
+                        })}
+                        {providers.length === 0 && (
+                          <p className="text-xs text-mute text-center py-4">
+                            {t('settings.provider.noProviders')}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          data-testid="add-provider-button"
+                          onClick={() => setEditingProvider(null)}
+                          className="w-full py-2 text-xs rounded-xl border border-dashed border-primary/50 text-primary hover:border-primary hover:bg-accent-soft font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                          {t('settings.provider.add')}
+                        </button>
+                      </div>
+                    ))}
 
-              {tab === 'agent' && (
-                <AgentSettingsSection
-                  resetToken={openSession}
-                  agentSettings={agentSettings}
-                  onSaveAgentSettings={onSaveAgentSettings}
-                  readOnlyMode={readOnlyMode}
-                  onSaveReadOnlyMode={onSaveReadOnlyMode}
-                />
+                  {tab === 'agent' && (
+                    <AgentSettingsSection
+                      resetToken={openSession}
+                      agentSettings={agentSettings}
+                      onSaveAgentSettings={onSaveAgentSettings}
+                      readOnlyMode={readOnlyMode}
+                      onSaveReadOnlyMode={onSaveReadOnlyMode}
+                    />
+                  )}
+
+                  {tab === 'expert' && (
+                    <ExpertSettingsSection
+                      expertMode={expertMode}
+                      onSaveExpertMode={onSaveExpertMode}
+                    />
+                  )}
+
+                  {tab === 'jev' && <JevSettingsSection />}
+
+                  {tab === 'skills' && <SkillsSettingsSection />}
+
+                  {tab === 'floatingButton' && <FloatingButtonSection />}
+
+                  {tab === 'asr' && <AsrSettingsSection />}
+                  {tab === 'data' && <DataSettingsSection />}
+
+                  {tab === 'appearance' && <AppearanceSettingsSection />}
+                </div>
               )}
-
-              {tab === 'expert' && (
-                <ExpertSettingsSection
-                  expertMode={expertMode}
-                  onSaveExpertMode={onSaveExpertMode}
-                />
-              )}
-
-              {tab === 'jev' && <JevSettingsSection />}
-
-              {tab === 'skills' && <SkillsSettingsSection />}
-
-              {tab === 'floatingButton' && <FloatingButtonSection />}
-
-              {tab === 'asr' && <AsrSettingsSection />}
-              {tab === 'data' && <DataSettingsSection />}
-
-              {tab === 'appearance' && <AppearanceSettingsSection />}
             </div>
           </motion.div>
         </motion.div>

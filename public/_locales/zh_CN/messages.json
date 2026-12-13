@@ -1588,5 +1588,29 @@
   },
   "runSummary_sensitivity_critical": {
     "message": "关键"
+  },
+  "settings_groups_interface": {
+    "message": "界面与入口"
+  },
+  "settings_groups_models": {
+    "message": "模型与能力"
+  },
+  "settings_groups_agentSecurity": {
+    "message": "代理与安全"
+  },
+  "settings_groups_dataPrivacy": {
+    "message": "数据与隐私"
+  },
+  "settings_back": {
+    "message": "返回设置"
+  },
+  "settings_provider_manage": {
+    "message": "管理"
+  },
+  "settings_provider_defaultSummary": {
+    "message": "默认：{model} · {count} 个模型"
+  },
+  "settings_provider_notConfigured": {
+    "message": "未配置"
   }
 }

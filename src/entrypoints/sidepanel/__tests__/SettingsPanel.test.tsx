@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { SettingsPanel } from '../components/SettingsPanel';
@@ -137,6 +137,41 @@ function renderWithI18n(ui: React.ReactElement) {
   return render(ui);
 }
 
+/**
+ * jsdom 没有 matchMedia，设置中心会回退到宽屏双栏。
+ * 这里用可控的 MediaQueryList 模拟 ≥640px 断点，便于分别验证宽屏与窄屏（浮窗/侧边栏）形态。
+ */
+function stubViewport(initiallyWide: boolean) {
+  const listeners = new Set<(event: MediaQueryListEvent) => void>();
+  const mql = {
+    matches: initiallyWide,
+    media: '(min-width: 640px)',
+    onchange: null,
+    addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+      listeners.delete(listener);
+    },
+    addListener: (listener: (event: MediaQueryListEvent) => void) => listeners.add(listener),
+    removeListener: (listener: (event: MediaQueryListEvent) => void) => listeners.delete(listener),
+    dispatchEvent: () => false,
+  };
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn().mockImplementation(() => mql),
+  );
+
+  return {
+    /** 触发断点变化，模拟窗口缩放 */
+    resize(nextWide: boolean) {
+      mql.matches = nextWide;
+      const event = { matches: nextWide, media: mql.media } as MediaQueryListEvent;
+      for (const listener of [...listeners]) listener(event);
+    },
+  };
+}
+
 async function openProviderSettings() {
   await userEvent.click(screen.getByTestId('settings-provider-tab'));
 }
@@ -149,12 +184,17 @@ describe('SettingsPanel', () => {
     await mockBrowser.local.set({ preferences: { language: 'zh-CN' } });
   });
 
-  it('默认将外观放在首个 Tab 并使用互斥的自定义下拉', async () => {
+  it('不再渲染顶部横向 Tab 栏，9 个设置项收在分组导航里', async () => {
     const props = makeProps();
     renderWithI18n(<SettingsPanel {...props} />);
 
-    const appearanceTab = screen.getByTestId('settings-appearance-tab');
-    expect(appearanceTab.parentElement?.firstElementChild).toBe(appearanceTab);
+    const nav = screen.getByTestId('settings-nav');
+    // 全部入口都在导航里，顶部不再有横向 Tab 栏
+    expect(within(nav).getAllByTestId(/^settings-.*-tab$/)).toHaveLength(9);
+    expect(screen.getAllByTestId(/^settings-.*-tab$/)).toHaveLength(9);
+
+    // 默认停留在外观设置
+    expect(screen.getByTestId('settings-appearance-tab')).toHaveAttribute('aria-current', 'page');
     const themeSelect = screen.getByRole('combobox', { name: '主题' });
     expect(themeSelect).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: '界面语言' })).toBeNull();
@@ -162,6 +202,109 @@ describe('SettingsPanel', () => {
 
     await userEvent.click(themeSelect);
     expect(screen.getByRole('listbox', { name: '主题' })).toBeTruthy();
+  });
+
+  it('宽屏（≥640px）展示左侧分组导航与右侧详情的双栏布局', async () => {
+    const originalMatchMedia = window.matchMedia;
+    stubViewport(true);
+    try {
+      renderWithI18n(<SettingsPanel {...makeProps()} />);
+
+      const nav = screen.getByTestId('settings-nav');
+      expect(nav).toHaveAttribute('aria-label', '设置');
+      const detail = screen.getByTestId('settings-detail');
+
+      // 4 个分组 + 9 个入口
+      for (const group of ['界面与入口', '模型与能力', '代理与安全', '数据与隐私']) {
+        expect(within(nav).getByText(group)).toBeTruthy();
+      }
+      expect(within(nav).getAllByTestId(/^settings-.*-tab$/)).toHaveLength(9);
+
+      // 双栏：导航与详情同时可见
+      expect(within(nav).getByTestId('settings-appearance-tab')).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      expect(within(detail).getByTestId('accent-color-value')).toBeTruthy();
+
+      // 切换分组条目后详情更新，导航仍保留
+      await userEvent.click(within(nav).getByTestId('settings-data-tab'));
+      expect(screen.getByTestId('settings-nav')).toBeTruthy();
+      expect(screen.getByTestId('settings-data-tab')).toHaveAttribute('aria-current', 'page');
+      expect(
+        within(screen.getByTestId('settings-detail')).getByTestId('export-all-button'),
+      ).toBeTruthy();
+      expect(screen.queryByTestId('accent-color-value')).toBeNull();
+    } finally {
+      vi.stubGlobal('matchMedia', originalMatchMedia);
+    }
+  });
+
+  it('4 组 9 项设置都能通过分组导航进入对应详情', async () => {
+    renderWithI18n(<SettingsPanel {...makeProps()} />);
+
+    const cases: Array<{ tab: string; expectDetail: () => void }> = [
+      {
+        tab: 'appearance',
+        expectDetail: () => expect(screen.getByTestId('accent-color-value')).toBeTruthy(),
+      },
+      {
+        tab: 'floatingButton',
+        expectDetail: () => expect(screen.getByTestId('floating-button-section')).toBeTruthy(),
+      },
+      {
+        tab: 'provider',
+        expectDetail: () => expect(screen.getByTestId('add-provider-button')).toBeTruthy(),
+      },
+      {
+        tab: 'asr',
+        expectDetail: () => expect(screen.getByTestId('asr-engine')).toBeTruthy(),
+      },
+      {
+        tab: 'jev',
+        expectDetail: () => expect(screen.getByTestId('jev-api-key-input')).toBeTruthy(),
+      },
+      {
+        tab: 'skills',
+        expectDetail: () =>
+          expect(screen.getByPlaceholderText('输入 GitHub 仓库，如 owner/repo')).toBeTruthy(),
+      },
+      {
+        tab: 'agent',
+        expectDetail: () => expect(screen.getByTestId('agent-system-prompt-input')).toBeTruthy(),
+      },
+      {
+        tab: 'expert',
+        expectDetail: () =>
+          expect(
+            within(screen.getByTestId('settings-detail')).getByText('Expert Mode'),
+          ).toBeTruthy(),
+      },
+      {
+        tab: 'data',
+        expectDetail: () => expect(screen.getByTestId('export-all-button')).toBeTruthy(),
+      },
+    ];
+
+    for (const { tab, expectDetail } of cases) {
+      const entry = screen.getByTestId(`settings-${tab}-tab`);
+      await userEvent.click(entry);
+      expect(entry).toHaveAttribute('aria-current', 'page');
+      expect(screen.getByTestId('settings-detail')).toBeTruthy();
+      expectDetail();
+    }
+  });
+
+  it('Agent 设置继续收到只读模式状态并可回写', async () => {
+    const onSaveReadOnlyMode = vi.fn();
+    renderWithI18n(<SettingsPanel {...makeProps({ readOnlyMode: true, onSaveReadOnlyMode })} />);
+
+    await userEvent.click(screen.getByTestId('settings-agent-tab'));
+    const readOnlySwitch = screen.getByTestId('read-only-mode-switch');
+    expect(readOnlySwitch).toBeChecked();
+
+    await userEvent.click(readOnlySwitch);
+    expect(onSaveReadOnlyMode).toHaveBeenCalledWith(false);
   });
 
   it('保存系统提示词会调用 onSaveAgentSettings（曾因漏解构 props 而抛 ReferenceError）', async () => {
@@ -331,6 +474,8 @@ describe('SettingsPanel', () => {
 
     expect(screen.getByTestId('export-all-button')).toBeTruthy();
     expect(screen.getByTestId('import-label')).toBeTruthy();
+    // F2 的站点策略仍挂在数据分组下
+    expect(screen.getByText('站点权限')).toBeTruthy();
   });
 
   it('Agent 设置展示智能执行保护且不再暴露固定步数输入', async () => {
@@ -389,7 +534,7 @@ describe('SettingsPanel', () => {
     await openProviderSettings();
 
     expect(screen.getByText('Test Provider')).toBeTruthy();
-    expect(screen.getByText(/Default: GPT Test/)).toBeTruthy();
+    expect(screen.getByText(/默认：GPT Test/)).toBeTruthy();
   });
 
   it('可删除已有 provider', async () => {
@@ -764,5 +909,57 @@ describe('SettingsPanel', () => {
         expect(testBtn).toHaveAttribute('aria-busy', 'false');
       });
     });
+  });
+
+  it('窄屏（<640px，浮窗/侧栏）展示分组列表并支持 Push 导航与返回', async () => {
+    const originalMatchMedia = window.matchMedia;
+    stubViewport(false);
+    try {
+      renderWithI18n(<SettingsPanel {...makeProps()} />);
+
+      const nav = screen.getByTestId('settings-nav');
+      expect(nav).toHaveAttribute('aria-label', '设置');
+      expect(within(nav).getAllByTestId(/^settings-.*-tab$/)).toHaveLength(9);
+      // Push 导航：初始只有分组列表，没有二级详情与返回按钮
+      expect(screen.queryByTestId('settings-detail')).toBeNull();
+      expect(screen.queryByTestId('settings-back-button')).toBeNull();
+      expect(screen.queryByTestId('add-provider-button')).toBeNull();
+
+      // 选择具体设置项后进入二级详情页，标题跟随当前项
+      await userEvent.click(screen.getByTestId('settings-provider-tab'));
+      expect(screen.queryByTestId('settings-nav')).toBeNull();
+      expect(screen.getByTestId('settings-detail')).toBeTruthy();
+      expect(screen.getByTestId('add-provider-button')).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Provider' })).toBeTruthy();
+      const backButton = screen.getByTestId('settings-back-button');
+      expect(backButton).toHaveAttribute('aria-label', '返回设置');
+
+      // 返回后恢复分组列表
+      await userEvent.click(backButton);
+      expect(screen.getByTestId('settings-nav')).toBeTruthy();
+      expect(screen.queryByTestId('settings-detail')).toBeNull();
+      expect(screen.queryByTestId('add-provider-button')).toBeNull();
+    } finally {
+      vi.stubGlobal('matchMedia', originalMatchMedia);
+    }
+  });
+
+  it('窗口从宽屏缩到窄屏时回到分组列表，不残留双栏', async () => {
+    const originalMatchMedia = window.matchMedia;
+    const viewport = stubViewport(true);
+    try {
+      renderWithI18n(<SettingsPanel {...makeProps()} />);
+      expect(screen.getByTestId('settings-nav')).toBeTruthy();
+      expect(screen.getByTestId('settings-detail')).toBeTruthy();
+
+      await act(async () => {
+        viewport.resize(false);
+      });
+
+      expect(screen.getByTestId('settings-nav')).toBeTruthy();
+      expect(screen.queryByTestId('settings-detail')).toBeNull();
+    } finally {
+      vi.stubGlobal('matchMedia', originalMatchMedia);
+    }
   });
 });
