@@ -1,0 +1,928 @@
+<!doctype html>
+<!-- 一次性原型：?variant=A 常驻三栏 / B 网页优先抽屉 / C 独立双窗。所有操作均为本页模拟。 -->
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Browser Agent · 会话与设置交互原型</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font:
+        14px/1.65 system-ui,
+        'Source Han Sans CN',
+        sans-serif;
+      color: #22272b;
+      background: #dfe4e7;
+      --accent: #bd3b08;
+      --soft: #ffede4;
+    }
+    button,
+    input,
+    textarea,
+    select {
+      font: inherit;
+      color: inherit;
+      border: 0;
+      background: transparent;
+      min-width: 0;
+    }
+    button,
+    select {
+      cursor: pointer;
+      padding: 7px 10px;
+      border-radius: 9px;
+    }
+    button:hover,
+    select:hover {
+      background: #80889018;
+    }
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible {
+      outline: 2px solid #2f8997;
+    }
+    button:disabled {
+      cursor: default;
+      opacity: 0.45;
+    }
+    .bar,
+    header,
+    footer,
+    .line,
+    aside,
+    .tools,
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .grow {
+      flex: 1;
+      min-width: 0;
+    }
+    .bar {
+      height: 47px;
+      padding: 0 17px;
+      font-size: 13px;
+    }
+    .bar span {
+      background: white;
+      border-radius: 24px;
+      padding: 4px 18px;
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .dots {
+      color: #6e787c;
+      letter-spacing: 3px;
+    }
+    main {
+      display: flex;
+      gap: 5px;
+      height: calc(100dvh - 104px);
+      padding: 0 6px;
+    }
+    #agent,
+    #page {
+      border-radius: 14px;
+      overflow: hidden;
+      background: white;
+      position: relative;
+    }
+    #agent {
+      display: flex;
+      width: 52%;
+      min-width: 0;
+    }
+    #page {
+      flex: 1;
+      overflow: auto;
+      color: #19313b;
+      background: #f9faf8;
+    }
+    nav {
+      width: 31%;
+      min-width: 176px;
+      background: #f6f6f5;
+      display: flex;
+      flex-direction: column;
+      padding: 0 10px 12px;
+      border-right: 1px solid #e9e9e6;
+    }
+    .brand {
+      height: 78px;
+      padding: 0 7px;
+      font-size: 15px;
+      letter-spacing: -0.45px;
+      flex: none;
+    }
+    .brand img {
+      width: 30px;
+      border-radius: 8px;
+    }
+    .brand b {
+      white-space: nowrap;
+    }
+    nav button {
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+    }
+    #newChat {
+      background: white;
+      box-shadow: 0 1px 3px #0001;
+      border: 1px solid #e6e5e1;
+      font-weight: 550;
+    }
+    #menu {
+      overflow: auto;
+      flex: 1;
+    }
+    small,
+    .muted {
+      color: #687177;
+      font-size: 12px;
+    }
+    nav small {
+      display: block;
+      margin: 19px 12px 6px;
+    }
+    nav .active {
+      background: #e6e6e3;
+      font-weight: 600;
+    }
+    nav .active:before {
+      content: '';
+      position: absolute;
+      left: 4px;
+      width: 3px;
+      height: 21px;
+      background: var(--accent);
+      border-radius: 5px;
+    }
+    .site {
+      display: inline-grid;
+      place-items: center;
+      width: 17px;
+      height: 17px;
+      background: #255765;
+      color: white;
+      border-radius: 5px;
+      font: 600 11px/1 system-ui;
+      font-style: normal;
+      flex: none;
+    }
+    .sites {
+      display: flex;
+      gap: 4px;
+      margin-top: 5px;
+    }
+    .sites i:nth-child(2) {
+      background: #a24824;
+    }
+    section {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1;
+    }
+    header {
+      padding: 12px 20px;
+      min-height: 78px;
+      border-bottom: 1px solid #ececec;
+    }
+    header b {
+      font-size: 17px;
+    }
+    #locate {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 0;
+      font-size: 12px;
+      color: #516169;
+    }
+    #ring {
+      border-radius: 50%;
+      background: conic-gradient(var(--accent) 35%, #e6e8e8 0);
+      width: 23px;
+      height: 23px;
+      padding: 4px;
+    }
+    #ring:after {
+      content: '';
+      display: block;
+      background: white;
+      height: 100%;
+      border-radius: 50%;
+    }
+    #chat,
+    #settings {
+      overflow: auto;
+      flex: 1;
+      padding: 22px clamp(14px, 1.7vw, 30px);
+      overscroll-behavior: contain;
+    }
+    #chat {
+      font-size: 15px;
+      line-height: 1.8;
+    }
+    .bubble {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      margin: 0 0 24px;
+    }
+    .mine {
+      margin-left: auto;
+      width: fit-content;
+      max-width: 88%;
+      padding: 10px 15px;
+      background: #f1f2f4;
+      border-radius: 17px 17px 3px 17px;
+    }
+    .by {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 650;
+      margin-bottom: 9px;
+    }
+    .by img {
+      width: 21px;
+      border-radius: 6px;
+    }
+    #target {
+      padding: 8px 16px;
+      background: var(--soft);
+      font-size: 13px;
+    }
+    #target button,
+    #chip {
+      color: var(--accent);
+      font-weight: 600;
+    }
+    form {
+      border: 1px solid #d9dcdf;
+      margin: 12px 17px 18px;
+      border-radius: 19px;
+      padding: 10px;
+      box-shadow: 0 3px 12px #19252908;
+    }
+    form:focus-within {
+      border-color: #a6afb0;
+    }
+    textarea {
+      resize: none;
+      display: block;
+      width: 100%;
+      padding: 4px 8px;
+    }
+    form textarea:focus-visible {
+      outline: none;
+    }
+    footer {
+      font-size: 13px;
+    }
+    footer button {
+      font-size: 21px;
+      line-height: 21px;
+    }
+    #send {
+      background: var(--accent);
+      color: white;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      margin-left: auto;
+    }
+    #settings h3 {
+      margin: 0 0 12px;
+    }
+    .field {
+      padding: 18px 0;
+      border-bottom: 1px solid #eceeed;
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .field input:not([type='checkbox']),
+    .field select,
+    #page input {
+      border: 1px solid #d9dedd;
+      border-radius: 9px;
+      padding: 9px 12px;
+      background: white;
+      max-width: 100%;
+    }
+    .field input:not([type='checkbox']) {
+      width: 100%;
+    }
+    .field input[type='checkbox'] {
+      accent-color: var(--accent);
+      width: 19px;
+      height: 19px;
+    }
+    #error {
+      color: #ac2e12;
+      padding: 10px;
+    }
+    #status {
+      font-size: 12px;
+      color: #567165;
+    }
+    #page header {
+      justify-content: space-between;
+      padding: 0 6%;
+      background: #fff;
+      min-height: 68px;
+    }
+    #page header b {
+      letter-spacing: 4px;
+    }
+    #page header span {
+      font: italic 24px Georgia;
+    }
+    .product {
+      width: 85%;
+      max-width: 680px;
+      margin: 4% auto 8%;
+    }
+    .photo {
+      background: linear-gradient(140deg, #dce7e7, #c1d0ce);
+      border-radius: 6px;
+      margin: 14px 0 24px;
+      display: grid;
+      place-items: center;
+      height: clamp(150px, 32vh, 370px);
+    }
+    svg {
+      width: 68%;
+      height: 90%;
+      filter: drop-shadow(0 10px 9px #102c3840);
+    }
+    h1 {
+      font: 500 clamp(24px, 2.6vw, 44px)/1.2 Georgia;
+      margin: 0;
+    }
+    .price {
+      font-size: 22px;
+    }
+    #page p {
+      color: #51646a;
+    }
+    #page button {
+      border: 1px solid #c8d1d2;
+      margin: 5px 5px 17px 0;
+      padding: 8px 18px;
+    }
+    #page .chosen {
+      background: #18383d;
+      color: white;
+    }
+    #page input {
+      width: 100%;
+      margin-top: 6px;
+    }
+    aside {
+      position: fixed;
+      left: 50%;
+      bottom: 7px;
+      transform: translateX(-50%);
+      border-radius: 25px;
+      background: #232832;
+      color: white;
+      padding: 2px 8px;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    aside button {
+      font-size: 18px;
+      padding: 2px 12px;
+    }
+    aside small {
+      color: #bec8d0;
+    }
+    #hint {
+      position: fixed;
+      bottom: 68px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 9px 16px;
+      border-radius: 10px;
+      background: #263b43;
+      color: white;
+      z-index: 5;
+    }
+    [hidden],
+    #drawer,
+    .win,
+    .close {
+      display: none !important;
+    }
+    .B #agent {
+      width: 36%;
+    }
+    .C main {
+      gap: 24px;
+      padding: 10px 20px;
+      height: calc(100dvh - 58px);
+    }
+    .C #agent {
+      width: 46%;
+    }
+    .C #agent,
+    .C #page {
+      box-shadow: 0 5px 17px #28394c26;
+    }
+    .C #native {
+      display: none;
+    }
+    .C .win {
+      display: flex !important;
+      background: #eee;
+      height: 40px;
+      padding: 5px 14px;
+      align-items: center;
+      font-size: 12px;
+    }
+    .C section {
+      padding-top: 40px;
+    }
+    .C #agent > .win {
+      position: absolute;
+      inset: 0 0 auto;
+      z-index: 3;
+    }
+    .C nav {
+      padding-top: 40px;
+    }
+    .C #page .win {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    body.fold #drawer,
+    body.fold .close {
+      display: block !important;
+    }
+    .fold nav {
+      display: none;
+      position: absolute;
+      inset: 0 auto 0 0;
+      z-index: 2;
+      width: min(260px, 95%);
+      box-shadow: 12px 0 50px #12192522;
+    }
+    .fold.open nav {
+      display: flex;
+    }
+    .fold .brand {
+      justify-content: space-between;
+    }
+    @media (max-width: 950px) {
+      #agent,
+      .B #agent,
+      .C #agent {
+        width: 48%;
+      }
+      .C main {
+        padding: 4px;
+        gap: 8px;
+      }
+      header {
+        padding: 10px;
+        gap: 5px;
+      }
+      .product .line {
+        flex-wrap: wrap;
+      }
+    }
+    @media (max-width: 680px) {
+      main,
+      .C main {
+        flex-direction: column;
+        overflow: auto;
+        scroll-snap-type: y proximity;
+      }
+      #agent,
+      .B #agent,
+      .C #agent,
+      #page {
+        width: 100%;
+        flex: none;
+        height: 100%;
+        scroll-snap-align: start;
+      }
+      aside small,
+      .dots {
+        display: none;
+      }
+      .bar {
+        padding: 0 8px;
+      }
+    }
+  </style>
+  <div class="bar" id="native">
+    <b class="dots">● ● ●</b> <small>原生地址栏模拟</small
+    ><span id="address">▣　映像馆　/　camera.example/products/s1</span>
+  </div>
+  <main>
+    <div id="agent">
+      <div class="win">●　●　●　　 Browser Agent　·　独立窗口模拟</div>
+      <nav>
+        <div class="brand">
+          <img id="logo" src="data:image/png;base64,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" /><b>Browser Agent</b
+          ><button class="close" onclick="document.body.classList.remove('open')">×</button>
+        </div>
+        <button id="newChat">＋　新建会话</button>
+        <div id="menu"></div>
+        <button id="toggle"></button>
+      </nav>
+      <section>
+        <header>
+          <button id="drawer" aria-label="打开导航">☰</button>
+          <div class="grow">
+            <b id="heading"></b
+            ><button id="locate"><i class="site">映</i> 映像馆　定位网页 ↗</button>
+          </div>
+          <span id="status" role="status"></span
+          ><button
+            id="ring"
+            title="上下文占用 45,200 / 128,000"
+            aria-label="上下文占用 35%"
+          ></button>
+        </header>
+        <div id="target" hidden>
+          当前显示映像馆，尚未选为操作目标。<button id="use">使用此页</button>
+        </div>
+        <div id="chat"></div>
+        <div id="settings" hidden></div>
+        <div id="error" hidden>请输入有效的 HTTPS 地址。<button id="discard">放弃修改</button></div>
+        <form id="composer">
+          <button type="button" id="chip" hidden>映像馆 · 当前页 ×</button
+          ><textarea id="draft" rows="2" placeholder="继续聊聊…" aria-label="聊天草稿"></textarea>
+          <footer>
+            <button type="button" id="attach" aria-label="添加页面">＋</button
+            ><select id="model" aria-label="模型">
+              <option>GPT-5</option>
+              <option>Claude</option>
+              <option>Qwen</option></select
+            ><button id="send" aria-label="发送">↑</button>
+          </footer>
+        </form>
+      </section>
+    </div>
+    <div id="page" tabindex="-1">
+      <div class="win">●　●　●　　 camera.example/products/s1</div>
+      <header><b>映像馆</b><span>Camera Store</span></header>
+      <div class="product">
+        <small>首页　 /　 微单相机　 /　 旅行系列</small>
+        <div class="photo"><svg viewBox="0 0 440 260" aria-label="银黑色相机插画">
+      <defs>
+        <linearGradient id="metal">
+          <stop stop-color="#93a09d" />
+          <stop offset=".32" stop-color="#fafcf9" />
+          <stop offset="1" stop-color="#a5b4b2" />
+        </linearGradient>
+        <radialGradient id="glass">
+          <stop stop-color="#071923" />
+          <stop offset=".5" stop-color="#293654" />
+          <stop offset=".7" stop-color="#3b827a" />
+          <stop offset=".86" stop-color="#192836" />
+          <stop offset="1" stop-color="#10141c" />
+        </radialGradient>
+      </defs>
+      <rect x="56" y="28" width="68" height="30" rx="7" fill="#293134" />
+      <rect x="320" y="26" width="50" height="26" rx="6" fill="url(#metal)" />
+      <rect x="24" y="42" width="390" height="190" rx="19" fill="url(#metal)" />
+      <path d="M24 93H414V216H24Z" fill="#272e30" />
+      <text x="46" y="77" font-family="monospace" font-size="22">LUMA</text>
+      <rect x="340" y="56" width="52" height="23" rx="4" fill="#252c30" />
+      <circle cx="241" cy="149" r="98" fill="#161e20" stroke="url(#metal)" stroke-width="6" />
+      <circle cx="241" cy="149" r="83" fill="none" stroke="#525a5e" stroke-width="9" />
+      <circle cx="241" cy="149" r="66" fill="url(#glass)" />
+      <circle cx="220" cy="124" r="15" fill="#ffffff40" />
+      <circle cx="118" cy="121" r="8" fill="#ed7649" />
+    </svg></div>
+        <div class="line">
+          <h1 class="grow">LUMA S1</h1>
+          <b class="price" id="price">¥ 4,699</b>
+        </div>
+        <p>约 380 克　 /　 24–70 mm　 /　 机身防抖</p>
+        <b>选择套装</b><br /><button class="chosen" id="base">标准套机</button
+        ><button id="extra">旅行套装　+ ¥ 200</button>
+        <div>
+          <label>订单备注<input id="note" placeholder="试着填写备注，再切换会话或设置" /></label>
+        </div>
+      </div>
+    </div>
+  </main>
+  <aside>
+    <button id="prev" aria-label="上一版">←</button><span id="label"></span
+    ><button id="next" aria-label="下一版">→</button><small>原型 · 仅内存模拟</small>
+  </aside>
+  <div id="hint" role="status" hidden></div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const chats = [
+      [
+        '挑选相机',
+        '映比',
+        [
+          '预算 5000 元，想买一台适合旅行的相机。',
+          '更在意视频画质，还是带着轻便？',
+          '轻便，主要拍街景和人像。',
+          '这台 LUMA S1 套机约 380 克，适合旅行。24 mm 拍街景，70 mm 拍人像，一支镜头就够了。\n\n标准套机 4,699 元，旅行套装 4,899 元。要对比一下两套的配件吗？',
+        ],
+      ],
+      ['查航班', '航', ['帮我查周五到杭州的航班。', '从哪里出发？有偏好的时间段吗？']],
+      ['整理收藏夹', '', ['帮我整理最近的摄影书签。', '可以先按器材评测、拍摄技巧和作品集分类。']],
+      ['周末徒步路线', '图', ['推荐一条轻松的徒步路线。', '你希望走多长时间？']],
+    ].map(([title, sites, messages], index) => ({ title, sites, messages, linked: index === 0 }));
+    const groups = {
+      界面与入口: ['外观', '悬浮球'],
+      模型与能力: ['模型服务', '语音识别', 'Jev', '技能'],
+      代理与安全: ['Agent 设置', '专家模式'],
+      数据与隐私: ['数据管理'],
+    };
+    const fields = {
+      外观: [
+        ['消息字号', ['标准', '大', '小']],
+        ['界面强调色', ['品牌橙', '松石绿', '靛蓝']],
+      ],
+      悬浮球: [
+        ['显示悬浮球', true],
+        ['默认位置', ['右下角', '左下角']],
+      ],
+      模型服务: [
+        ['服务地址', 'https://api.example/v1'],
+        ['默认模型', ['GPT-5', 'Claude', 'Qwen']],
+      ],
+      语音识别: [
+        ['语音引擎', ['浏览器', '独立语音服务']],
+        ['识别语言', ['中文', '英文']],
+      ],
+      Jev: [['启用 Jev 决策', false]],
+      技能: [['启用内置技能', true]],
+      'Agent 设置': [
+        ['系统提示词', '优先使用简洁的中文回答。'],
+        ['只读模式', true],
+      ],
+      专家模式: [['专家模式（仅展示）', false]],
+      数据管理: [['站点策略（仅展示）', ['按需询问']]],
+    };
+    let pos = 0,
+      settings = false,
+      category = '外观',
+      variant = Math.max(0, 'ABC'.indexOf(new URLSearchParams(location.search).get('variant'))),
+      toast,
+      saveTimer,
+      pending;
+    const values = {},
+      current = () => chats[pos];
+    function hint(t) {
+      $('hint').hidden = false;
+      $('hint').textContent = t;
+      clearTimeout(toast);
+      toast = setTimeout(() => ($('hint').hidden = true), 2200);
+    }
+    function cycle(delta) {
+      variant = (variant + delta + 3) % 3;
+      document.body.classList.remove('A', 'B', 'C', 'open');
+      document.body.classList.add('ABC'[variant]);
+      $('label').textContent = ['A　常驻三栏', 'B　网页优先', 'C　独立双窗'][variant];
+      history.replaceState(null, '', '?variant=' + 'ABC'[variant]);
+      fold();
+    }
+    function fold() {
+      document.body.classList.toggle('fold', variant === 1 || $('agent').clientWidth < 565);
+    }
+    window.onresize = fold;
+    $('prev').onclick = () => cycle(-1);
+    $('next').onclick = () => cycle(1);
+    document.onkeydown = (e) => {
+      if (e.key === 'Escape') document.body.classList.remove('open');
+      if (e.target.closest('input,textarea,select,[contenteditable]')) return;
+      if (['ArrowLeft', 'ArrowRight'].includes(e.key)) cycle(e.key === 'ArrowLeft' ? -1 : 1);
+    };
+    function focusPage() {
+      $('address').textContent = '▣　映像馆　/　camera.example/products/s1';
+      $('page').focus({ preventScroll: true });
+      $('page').scrollIntoView({ block: 'nearest' });
+      hint('已模拟聚焦网页 · 可使用浏览器地址栏');
+    }
+    $('locate').onclick = focusPage;
+    $('agent').onfocusin = () => ($('address').textContent = 'Browser Agent　/　扩展视图');
+    $('page').onfocusin = $('page').onpointerdown = () =>
+      ($('address').textContent = '▣　映像馆　/　camera.example/products/s1');
+    $('drawer').onclick = () => document.body.classList.add('open');
+    for (const id of ['base', 'extra'])
+      $(id).onclick = () => {
+        for (const key of ['base', 'extra']) $(key).classList.toggle('chosen', key === id);
+        $('price').textContent = id === 'base' ? '¥ 4,699' : '¥ 4,899';
+      };
+    function item(title, active, click, sites) {
+      const btn = document.createElement('button');
+      btn.textContent = title;
+      btn.classList.toggle('active', active);
+      btn.onclick = click;
+      if (sites) {
+        const s = document.createElement('div');
+        s.className = 'sites';
+        for (const x of sites) {
+          const i = document.createElement('i');
+          i.className = 'site';
+          i.textContent = x;
+          s.append(i);
+        }
+        btn.append(s);
+      }
+      $('menu').append(btn);
+    }
+    function group(t) {
+      const el = document.createElement('small');
+      el.textContent = t;
+      $('menu').append(el);
+    }
+    function save() {
+      clearTimeout(saveTimer);
+      if (!pending) return true;
+      const { el, name } = pending,
+        v = el.type === 'checkbox' ? el.checked : el.value;
+      if (name === '服务地址' && !/^https:\/\/[^\s/]+/.test(v)) {
+        $('status').textContent = '未保存';
+        $('error').hidden = false;
+        el.focus();
+        return false;
+      }
+      values[name] = v;
+      pending = null;
+      $('error').hidden = true;
+      $('status').textContent = '✓ 已保存';
+      $('chat').style.fontSize = ({ 大: 17, 小: 13 }[values['消息字号']] || 15) + 'px';
+      document.body.style.setProperty(
+        '--accent',
+        { 松石绿: '#067468', 靛蓝: '#4852aa' }[values['界面强调色']] || '#bd3b08',
+      );
+      return true;
+    }
+    $('discard').onclick = () => {
+      pending = null;
+      $('error').hidden = true;
+      render();
+    };
+    function showSettings() {
+      $('settings').innerHTML =
+        '<h3>偏好设置</h3><small>普通设置自动保存。本原型仅模拟，刷新后重置。</small>';
+      for (const [name, def] of fields[category]) {
+        const label = document.createElement('label');
+        label.className = 'field';
+        label.textContent = name;
+        const el = document.createElement(Array.isArray(def) ? 'select' : 'input');
+        if (Array.isArray(def)) {
+          for (const x of def) el.add(new Option(x));
+          el.value = values[name] ?? def[0];
+        } else if (typeof def === 'boolean') {
+          el.type = 'checkbox';
+          el.checked = values[name] ?? def;
+        } else el.value = values[name] ?? def;
+        el.disabled = name.includes('仅展示');
+        el.oninput = (e) => {
+          if (e.isComposing) return;
+          pending = { el, name };
+          $('status').textContent = '保存中…';
+          clearTimeout(saveTimer);
+          if (el.type === 'text') saveTimer = setTimeout(save, 650);
+          else save();
+        };
+        el.onblur = () => {
+          if (pending?.el === el && $('error').hidden) save();
+        };
+        label.append(el);
+        $('settings').append(label);
+      }
+    }
+    function remember() {
+      if (settings) return;
+      Object.assign(current(), {
+        draft: $('draft').value,
+        scroll: $('chat').scrollTop,
+        model: $('model').value,
+        chip: !$('chip').hidden,
+      });
+    }
+    function render() {
+      document.body.classList.remove('open');
+      $('menu').replaceChildren();
+      $('status').textContent = '';
+      for (const id of ['chat', 'composer', 'newChat']) $(id).hidden = settings;
+      $('settings').hidden = !settings;
+      $('toggle').textContent = settings ? '←　返回会话' : '⚙　设置';
+      const c = current();
+      $('heading').textContent = settings ? category : c.title;
+      $('ring').hidden = settings || pos !== 0 || !c.messages.length;
+      $('target').hidden = settings || c.linked;
+      if (settings) {
+        for (const [g, items] of Object.entries(groups)) {
+          group(g);
+          for (const key of items)
+            item(key, key === category, () => {
+              if (save()) {
+                category = key;
+                render();
+              }
+            });
+        }
+        showSettings();
+        return;
+      }
+      chats.forEach((a, j) => {
+        if (!j) group('今天');
+        if (j === chats.length - 2) group('昨天');
+        item(
+          a.title,
+          j === pos,
+          () => {
+            remember();
+            pos = j;
+            render();
+          },
+          a.sites,
+        );
+      });
+      $('draft').value = c.draft || '';
+      $('model').value = c.model || values['默认模型'] || 'GPT-5';
+      $('chip').hidden = !c.chip;
+      $('chat').replaceChildren();
+      c.messages.forEach((text, j) => {
+        const line = document.createElement('div');
+        line.className = 'bubble' + (j % 2 ? '' : ' mine');
+        if (j % 2) {
+          const by = document.createElement('div');
+          by.className = 'by';
+          by.append($('logo').cloneNode());
+          by.firstChild.removeAttribute('id');
+          by.append('Browser Agent');
+          line.append(by);
+        }
+        line.append(text);
+        $('chat').append(line);
+      });
+      $('chat').scrollTop = c.scroll ?? $('chat').scrollHeight;
+    }
+    $('toggle').onclick = () => {
+      if (!save()) return;
+      remember();
+      settings = !settings;
+      render();
+    };
+    $('use').onclick = () => {
+      remember();
+      current().linked = true;
+      render();
+      hint('已选映像馆 · 未授予新的权限');
+    };
+    $('newChat').onclick = () => {
+      remember();
+      chats.unshift({ title: '新会话', sites: '', messages: [] });
+      pos = 0;
+      render();
+      $('draft').focus();
+    };
+    $('ring').onclick = () => hint('上下文占用 45,200 / 128,000');
+    $('attach').onclick = () => {
+      if (!current().linked) return hint('请先选择使用此页');
+      $('chip').hidden = false;
+    };
+    $('chip').onclick = () => ($('chip').hidden = true);
+    $('composer').onsubmit = (e) => {
+      e.preventDefault();
+      remember();
+      const c = current();
+      if (!c.draft.trim()) return;
+      c.messages.push((c.chip ? '[映像馆] ' : '') + c.draft, '这是模拟回复，未向模型发送内容。');
+      if (c.title === '新会话') c.title = c.draft.slice(0, 10);
+      c.draft = '';
+      c.chip = false;
+      c.scroll = undefined;
+      render();
+      $('draft').focus();
+    };
+    $('draft').onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.isComposing && !e.shiftKey) {
+        e.preventDefault();
+        $('composer').requestSubmit();
+      }
+    };
+    cycle(0);
+    render();
+  </script>
+</html>
