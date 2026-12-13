@@ -23,12 +23,8 @@ export const META_TOOL_SIDE_EFFECTS: Record<string, ToolSideEffect> = {
   [TASK_REQUEST_HANDOVER_TOOL_NAME]: 'none',
 };
 
-/** 始终暴露给模型的元工具（不参与类别匹配）。 */
-const ALWAYS_ON_META_TOOLS = [
-  DISCOVERY_TOOL_NAME,
-  TASK_PROPOSE_PLAN_TOOL_NAME,
-  TASK_REQUEST_HANDOVER_TOOL_NAME,
-];
+/** 始终暴露给模型的元工具（不参与类别匹配），以元数据表为唯一来源。 */
+const ALWAYS_ON_META_TOOLS = Object.keys(META_TOOL_SIDE_EFFECTS);
 
 /**
  * 元工具不是注册表工具，Guardrail 无法按名称查定义；
