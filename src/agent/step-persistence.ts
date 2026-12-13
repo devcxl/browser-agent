@@ -133,7 +133,17 @@ export async function persistStepMessages(
     const content = plan
       ? JSON.stringify({
           success: result.success,
-          data: { planId: plan.id },
+          data: {
+            planId: plan.id,
+            goal: plan.goal,
+            sites: plan.sites,
+            allowedTools: plan.allowedTools,
+            steps: plan.steps.map((step) => ({
+              description: step.description,
+              ...(step.tool ? { tool: step.tool } : {}),
+              sideEffect: step.sideEffect,
+            })),
+          },
           ...(result.sensitivity ? { sensitivity: result.sensitivity } : {}),
         })
       : JSON.stringify(result);

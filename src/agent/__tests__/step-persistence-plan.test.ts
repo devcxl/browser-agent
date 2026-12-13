@@ -36,9 +36,9 @@ describe('persistStepMessages：计划消息', () => {
     const resultRow = rows.find((row) => row.toolCallId === 'tc-1')!;
     expect(resultRow.id).toBe('plan-1');
     expect(resultRow.plan).toEqual(plan);
-    expect(JSON.parse(resultRow.content)).toEqual({
+    expect(JSON.parse(resultRow.content)).toMatchObject({
       success: true,
-      data: { planId: 'plan-1' },
+      data: { planId: 'plan-1', goal: '整理标签页' },
     });
   });
 

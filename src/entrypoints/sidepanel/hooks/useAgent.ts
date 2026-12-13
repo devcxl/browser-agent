@@ -253,6 +253,7 @@ export function useAgent() {
       reasoningEffort?: import('@/shared/types').ReasoningEffort,
       modelConfig?: ProviderModelConfig,
       approvedPlan?: AgentPlan,
+      onPlanConsumed?: () => void,
     ) => {
       setRunningConversationId(conversationId);
       setError(null);
@@ -446,7 +447,9 @@ export function useAgent() {
             onStreamChunk: (chunk: string) => {
               // 工具执行结束、文本恢复输出：从 running 回到 streaming（思考/生成中）
               setStatus((current) =>
-                current === 'streaming' || current === 'idle' ? current : 'streaming',
+                current === 'streaming' || current === 'idle' || current === 'planReview'
+                  ? current
+                  : 'streaming',
               );
               // 工具调用后开启新的文本气泡
               if (assistantMsg.status === 'complete') {
@@ -467,7 +470,8 @@ export function useAgent() {
               cbRef.current.onMessage?.({ ...assistantMsg }, conversationId);
             },
             onToolCall: (record: ToolCallRecord) => {
-              // 计划提交后进入 planReview：等待用户批准/拒绝，不继续向模型请求下一步
+              // 计划提交后进入 planReview，等待用户批准/拒绝；应用层不会暂停循环，
+              // 后续变更动作会被 Guardrail 硬门槛拦截，批准后恢复执行
               const submittedPlan =
                 record.toolName === TASK_PROPOSE_PLAN_TOOL_NAME
                   ? ((record.result?.data as { plan?: AgentPlan } | undefined)?.plan ?? undefined)
@@ -561,6 +565,9 @@ export function useAgent() {
         runActiveRef.current = false;
         loopRef.current = null;
         setStatus('idle');
+      } finally {
+        // 已批准计划只对本次运行生效；结束后标记消费，下一次运行不再复用
+        if (approvedPlan) onPlanConsumed?.();
       }
     },
     [],

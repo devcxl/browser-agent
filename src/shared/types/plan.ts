@@ -46,6 +46,8 @@ export interface AgentPlan {
   status: PlanStatus;
   /** 用户选择的只读执行；计划卡上的开关，由后续运行上下文消费 */
   readOnly?: boolean;
+  /** 已被某次运行消费的时间；消费后不再作为下一次运行的授权来源 */
+  consumedAt?: number;
   createdAt: number;
 }
 

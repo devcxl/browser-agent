@@ -35,6 +35,8 @@ interface ChatContextValue {
   conversationStatuses: Record<string, AgentStatus>;
   /** 更新计划状态/步骤（内存 + 持久化） */
   updatePlan: (messageId: string, plan: AgentPlan) => void;
+  /** 标记计划已被一次运行消费，避免跨 run 永久复用 */
+  markPlanConsumed: (planId: string) => void;
 }
 
 /** 一条消息及其归属会话 */
@@ -148,8 +150,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       if (owner !== undefined && owner === agent.runningConversationId) {
         agent.setApprovedPlan(plan.status === 'approved' ? plan : null);
       }
-      if (activeId) {
-        void manager.updateMessagePlan(activeId, messageId, plan).catch((err) => {
+      const targetConversation = owner ?? activeId;
+      if (targetConversation) {
+        void manager.updateMessagePlan(targetConversation, messageId, plan).catch((err) => {
           console.warn('[Plan] 保存计划状态失败', err);
         });
       }
@@ -157,7 +160,25 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     [agent, activeId, messageState.entries],
   );
 
-  /** 只展示当前会话的消息：切走时别的会话的条目不会挂在新会话下 */
+  const markPlanConsumed = useCallback(
+    (planId: string) => {
+      const entry = messageState.entries.find((item) => item.msg.id === planId && item.msg.plan);
+      if (!entry?.msg.plan || entry.msg.plan.consumedAt) return;
+      const next = { ...entry.msg.plan, consumedAt: Date.now() };
+      setMessageState((prev) => ({
+        ...prev,
+        entries: prev.entries.map((item) =>
+          item.msg.id === planId ? { ...item, msg: { ...item.msg, plan: next } } : item,
+        ),
+      }));
+      if (entry.owner) {
+        void manager.updateMessagePlan(entry.owner, planId, next).catch((err) => {
+          console.warn('[Plan] 标记计划已消费失败', err);
+        });
+      }
+    },
+    [messageState.entries],
+  );
   const messages = useMemo(
     () => messageState.entries.filter((e) => e.owner === activeId).map((e) => e.msg),
     [messageState.entries, activeId],
@@ -257,6 +278,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         resolveDataGrant,
         conversationStatuses,
         updatePlan,
+        markPlanConsumed,
       }}
     >
       {children}

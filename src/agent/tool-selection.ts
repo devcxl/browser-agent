@@ -4,6 +4,7 @@ import type { GuardrailContext } from '@/shared/types/guardrail';
 import type { JevSettings } from '@/shared/types/storage';
 import type { ToolCategory, ToolSideEffect } from '@/shared/types/tool';
 import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
+import { isApprovedPlan } from '@/shared/plan-policy';
 import { getRequiredPermissions } from '@/shared/permissions';
 import { isToolCategory } from '@/shared/tool-categories';
 import { ToolClassifier } from './tool-classifier';
@@ -132,7 +133,8 @@ export class ToolSelector {
     const ctx = this.deps.getGuardrailContext();
     const granted = new Set(ctx.grantedPermissions);
     return this.deps.registry.getAllTools().filter((t) => {
-      const planReadOnly = ctx.approvedPlan?.readOnly === true;
+      const plan = ctx.approvedPlan;
+      const planReadOnly = isApprovedPlan(plan) && plan.readOnly === true;
       if ((ctx.readOnlyMode || planReadOnly) && t.sideEffect !== 'none') return false;
       if ((t.expertOnly || t.category === 'expert') && !ctx.expertModeEnabled) return false;
       return getRequiredPermissions(t.category).every((permission) => granted.has(permission));

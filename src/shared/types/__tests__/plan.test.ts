@@ -151,6 +151,15 @@ describe('normalizeAgentPlan', () => {
     expect(result.errors.join('\n')).toContain('无法归一化');
   });
 
+  it('缺少 steps 报错，risks 非空时保留', () => {
+    const missingSteps = normalizeAgentPlan({ ...validPlan(), steps: undefined });
+    expect(missingSteps.ok).toBe(false);
+
+    const withRisks = normalizeAgentPlan(validPlan({ risks: ['注意数据丢失'] }));
+    expect(withRisks.ok).toBe(true);
+    if (withRisks.ok) expect(withRisks.plan.risks).toEqual(['注意数据丢失']);
+  });
+
   it('工具名称常量用于常驻元工具', () => {
     expect(TASK_PROPOSE_PLAN_TOOL_NAME).toBe('task_propose_plan');
   });

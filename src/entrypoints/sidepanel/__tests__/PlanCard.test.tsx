@@ -78,6 +78,11 @@ describe('PlanCard', () => {
     expect(screen.queryByTestId('plan-delete-step-0')).toBeNull();
   });
 
+  it('已消费的批准计划显示已使用', () => {
+    render(<PlanCard plan={makePlan({ status: 'approved', consumedAt: 2 })} />);
+    expect(screen.getByTestId('plan-status').textContent).toContain('已使用');
+  });
+
   it('只读渲染（无 onChange）时不展示操作按钮', () => {
     render(<PlanCard plan={makePlan({ status: 'approved' })} />);
     expect(screen.queryByTestId('plan-approve')).toBeNull();

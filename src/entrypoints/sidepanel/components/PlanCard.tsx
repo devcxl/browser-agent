@@ -20,20 +20,25 @@ export function PlanCard({ plan, onChange }: Props) {
   const { t } = useI18n();
   const editable =
     onChange !== undefined && (plan.status === 'proposed' || plan.status === 'amended');
+  const statusKey =
+    plan.status === 'approved' && plan.consumedAt ? 'plan.statusConsumed' : STATUS_KEY[plan.status];
 
   const approve = () => onChange?.({ ...plan, status: 'approved' });
   const reject = () => onChange?.({ ...plan, status: 'rejected' });
   const removeStep = (index: number) => {
     if (!onChange) return;
+    const removed = plan.steps[index];
     const steps = plan.steps.filter((_step, i) => i !== index);
-    const remainingTools = new Set(
-      steps.map((step) => step.tool).filter((tool): tool is string => !!tool),
-    );
+    const stillUsesTool =
+      removed?.tool !== undefined && steps.some((step) => step.tool === removed.tool);
     onChange({
       ...plan,
       status: 'amended',
       steps,
-      allowedTools: plan.allowedTools.filter((tool) => remainingTools.has(tool)),
+      allowedTools:
+        removed?.tool && !stillUsesTool
+          ? plan.allowedTools.filter((tool) => tool !== removed.tool)
+          : plan.allowedTools,
     });
   };
   const toggleReadOnly = () => onChange?.({ ...plan, status: 'amended', readOnly: !plan.readOnly });
@@ -49,7 +54,7 @@ export function PlanCard({ plan, onChange }: Props) {
           data-testid="plan-status"
           className="rounded-full border border-hairline px-2 py-0.5 text-[10px] text-mute"
         >
-          {t(STATUS_KEY[plan.status])}
+          {t(statusKey)}
         </span>
         {plan.readOnly && (
           <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[10px] text-warning">

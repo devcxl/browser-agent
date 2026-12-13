@@ -19,6 +19,7 @@ import type { ProviderConfig, ProviderModelConfig } from '@/shared/types/llm';
 import type { SensitivityLevel, ToolResultSource } from '@/shared/types/tool';
 import type { SitePolicy } from '@/shared/types/site-policy';
 import type { AgentPlan } from '@/shared/types/plan';
+import { isApprovedPlan } from '@/shared/plan-policy';
 import { buildToolEgressPreview, evaluateDataEgress, normalizeSensitivity } from '@/shared/policy';
 import type { JevSettings } from '@/shared/types/storage';
 import { ToolLoopAgent, generateText } from 'ai';
@@ -301,10 +302,11 @@ export class ToolLoopAdapter implements IAgentRuntime {
 
   /** 计划批准/修订后更新 run 级上下文；不影响工具集与站点持久策略。 */
   setApprovedPlan(plan: AgentPlan | null): void {
-    this.approvedPlan = plan;
+    const next = isApprovedPlan(plan) ? plan : null;
+    this.approvedPlan = next;
     // 新计划批准后重置「缺计划」重试计数，避免历史拦截触发停止
-    if (plan) this.planGateFailures = 0;
-    this.guardrailContext = { ...this.guardrailContext, approvedPlan: plan };
+    if (next) this.planGateFailures = 0;
+    this.guardrailContext = { ...this.guardrailContext, approvedPlan: next };
   }
 
   async run(input: AgentRunInput): Promise<AgentRunOutput & AgentRunInterruption> {
@@ -318,7 +320,9 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.duplicateGuard.reset();
     this.toolSelector.reset();
     this.suspiciousContentSeen = false;
-    this.approvedPlan = this.agentConfig.approvedPlan ?? null;
+    this.approvedPlan = isApprovedPlan(this.agentConfig.approvedPlan)
+      ? this.agentConfig.approvedPlan
+      : null;
     this.planGateFailures = 0;
     this.budgetStop = null;
     this.runDeadline =

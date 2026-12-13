@@ -48,7 +48,11 @@ export class Guardrail implements IGuardrail {
     }
 
     // 计划只读执行是 run 级附加闸门：批准计划勾选只读后，变更类工具一律拒绝。
-    if (context.approvedPlan?.readOnly === true && tool.sideEffect !== 'none') {
+    if (
+      isApprovedPlan(context.approvedPlan) &&
+      context.approvedPlan.readOnly === true &&
+      tool.sideEffect !== 'none'
+    ) {
       return {
         allowed: false,
         riskLevel: normalizeRiskLevel(tool.riskLevel),

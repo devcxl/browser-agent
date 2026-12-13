@@ -1429,5 +1429,8 @@
   },
   "plan_sideEffect_destructive": {
     "message": "Destructive"
+  },
+  "plan_statusConsumed": {
+    "message": "Used"
   }
 }

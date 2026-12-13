@@ -1429,5 +1429,8 @@
   },
   "plan_sideEffect_destructive": {
     "message": "删除/外部执行"
+  },
+  "plan_statusConsumed": {
+    "message": "已使用"
   }
 }

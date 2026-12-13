@@ -109,6 +109,13 @@ function PlanInspector() {
       <button type="button" data-testid="approve-plan" onClick={() => chat.updatePlan('plan-1', plan)}>
         approve
       </button>
+      <button
+        type="button"
+        data-testid="consume-plan"
+        onClick={() => chat.markPlanConsumed('plan-1')}
+      >
+        consume
+      </button>
     </>
   );
 }
@@ -882,6 +889,13 @@ describe('ChatContext message loading', () => {
     await user.click(screen.getByTestId('approve-plan'));
     expect(mockAgent.setApprovedPlan).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'plan-1', status: 'approved' }),
+    );
+
+    await user.click(screen.getByTestId('consume-plan'));
+    expect(mockConversationManager.updateMessagePlan).toHaveBeenLastCalledWith(
+      'conv-A',
+      'plan-1',
+      expect.objectContaining({ consumedAt: expect.any(Number) }),
     );
   });
 });
