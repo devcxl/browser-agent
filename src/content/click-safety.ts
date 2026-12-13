@@ -51,10 +51,40 @@ export function isElementVisible(el: Element): boolean {
   return getVisibilityIssue(el) === null;
 }
 
+/** 会受 fieldset[disabled] 影响的原生表单控件 */
+const FIELDSET_DISABLED_TAGS = new Set([
+  'button',
+  'input',
+  'select',
+  'textarea',
+  'fieldset',
+  'object',
+  'output',
+]);
+
 /** 元素是否被自身或祖先的 disabled / aria-disabled 标记为不可用 */
 export function isElementDisabled(el: Element): boolean {
-  const nativeDisabled = (el as { disabled?: boolean }).disabled === true;
-  return nativeDisabled || el.getAttribute('aria-disabled') === 'true';
+  let node: Element | null = el;
+  while (node) {
+    if (node.getAttribute('aria-disabled') === 'true') return true;
+
+    if ((node as { disabled?: boolean }).disabled === true) {
+      if (node.tagName.toLowerCase() !== 'fieldset') return true;
+
+      // HTML 规范：fieldset[disabled] 只影响表单控件，且第一个 legend 的后代豁免。
+      const disablesTarget =
+        FIELDSET_DISABLED_TAGS.has(el.tagName.toLowerCase()) && !isInsideFirstLegend(el, node);
+      if (disablesTarget) return true;
+    }
+
+    node = composedParentElement(node);
+  }
+  return false;
+}
+
+function isInsideFirstLegend(target: Element, fieldset: Element): boolean {
+  const legend = fieldset.querySelector(':scope > legend');
+  return Boolean(legend && isComposedDescendantOrSelf(legend, target));
 }
 
 /**

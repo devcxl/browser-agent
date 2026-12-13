@@ -30,25 +30,28 @@
   2. 页面导航（`location.href` 与快照时不同，覆盖 SPA 的 pushState）；
   3. DOM 节点增删累计超过阈值（默认 50 个节点）；
   4. 元素从文档移除（`isConnected === false`）。
-- DOM 失效使用 `MutationObserver` 只观察 `childList` + `subtree`，**不观察属性变化**：样式或 class 切换不应轻易作废旧 ref。由于 MutationObserver 不跨 shadow 边界，快照时覆盖到的 open shadow root 会逐个被观察。阈值按节点数累计，做到「大变更失效、轻微变更不误伤」。
-- 失效时 `page_click` 返回结构化失败（`reason` 为 `no-snapshot` / `invalid-ref` / `stale-ref` / `dom-changed` / `navigated` / `not-found` / `detached`），错误文本统一包含「请重新快照」。
+- **元素身份校验**：快照为每个 ref 记录 `tag` / `role` / `name`，点击前重新推导并比对。React/Vue 等原地复用 DOM 只改文本、`aria-label` 或 `role` 时，节点增删和属性变化都可能低于失效阈值；身份不一致时返回 `identity-changed` 并要求重新快照，避免点到与用户确认时不同的语义元素。
+- DOM 失效使用 `MutationObserver` 只观察 `childList` + `subtree`，**不观察属性变化**：样式或 class 切换不应轻易作废旧 ref。由于 MutationObserver 不跨 shadow 边界，快照时覆盖到的 open shadow root 会逐个被观察。阈值按节点数累计，做到「大变更失效、轻微变更不误伤」；属性造成的语义漂移由上面的身份校验兜底。
+- 失效时 `page_click` 返回结构化失败。**快照相关原因**（`no-snapshot` / `invalid-ref` / `stale-ref` / `dom-changed` / `navigated` / `not-found` / `detached` / `identity-changed`）需要重新快照，错误文本统一包含「请重新快照」。
 - **绝不猜测替代元素**：不按 name/tag 重新匹配，不回退到 selector，也不自动刷新快照。
 
 ### 3. ref 点击前检查
 
 按顺序检查，命中即拒绝并返回原因，不执行点击：
 
-1. ref 是否来自当前有效快照；
-2. `disabled` 属性或 `aria-disabled="true"`；
+1. ref 是否来自当前有效快照，且元素身份（tag / role / name）未变化；
+2. `disabled` 或 `aria-disabled="true"`（沿组合树祖先检查，`fieldset[disabled]` 内第一个 `legend` 按 HTML 规范豁免）；
 3. 可见性（自身与组合树祖先的 `display` / `visibility`，以及尺寸是否为 0）；
 4. `pointer-events: none`；
 5. `scrollIntoView` 后以元素中心点做 `elementFromPoint` 命中测试，穿透 open shadow root；命中元素必须是目标本身或其后代。
+
+`reason` 是 `SnapshotRefFailureReason | ClickBlockReason` 的联合类型：前者表示需要重新快照（见 §2），后者为 `disabled` / `hidden` / `pointer-events` / `occluded`，表示元素在当前页面状态下不可点击，不得据此猜测或改用其它元素。
 
 `elementFromPoint` 在环境不支持（如 jsdom）时返回 `unverifiable` 并继续点击，不把它当作遮挡；真实浏览器不存在该降级。selector / xpath / text 的旧定位方式保持原行为，不做快照安全检查。
 
 ### 4. 工具元数据
 
-- `page_snapshot`：`sideEffect=none`、`riskLevel=low`、`siteScoped=true`、`confirmationRequired=false`、`resultSensitivity=sensitive`，结果由执行层附带 `source` 并进入不可信内容包裹。
+- `page_snapshot`：`sideEffect=none`、`riskLevel=low`、`siteScoped=true`、`confirmationRequired=false`、`resultSensitivity=sensitive`，结果由执行层附带 `source` 并进入不可信内容包裹；外发预览归入 `page-content` 类别，避免被展示为「其他」。
 - `page_click`：保持 `riskLevel=high`、`sideEffect=write`、`confirmationRequired=true` 与 preflight；新增 `ref`，优先级 `ref > selector > xpath > text`。
 - 不新增 manifest 权限，不引入 `debugger`，不改截图默认行为。
 
@@ -58,4 +61,5 @@
 - `resultSensitivity=sensitive` 意味着远程 Provider 需要数据外发授权；本地 Provider 不受影响。
 - MutationObserver 阈值是一个经验值：极小的重渲染不会失效，大列表替换会失效；阈值可在后续根据实际误伤率调整，但调整会改变 ref 失效行为，需要同步更新本 ADR。
 - 快照只覆盖 open shadow root 与顶层文档，覆盖不到 iframe、closed shadow root 与跨文档内容；模型与用户需要知道这一边界。
+- 单次快照设有节点预算（默认 20,000 个元素），超大页面会提前结束并标记 `truncated=true`、`nodeLimitReached=true`；代价是页面靠后的交互元素可能不在本次快照中，需要滚动或缩小范围后重新快照。
 - 失效策略选择 fail closed：宁可要求重新快照，也不冒误点风险。

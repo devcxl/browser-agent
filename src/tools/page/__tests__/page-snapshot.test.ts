@@ -24,6 +24,8 @@ describe('page_snapshot tool', () => {
     expect(description).toContain('最多 200 项');
     expect(description).toContain('100 字符');
     expect(description).toContain('重新快照');
+    expect(description).toContain('身份变化');
+    expect(description).toContain('nodeLimitReached');
   });
 
   it('通过 content.execute 调用 page.snapshot 并透传 tabId', async () => {

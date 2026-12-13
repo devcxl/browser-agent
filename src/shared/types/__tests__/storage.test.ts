@@ -8,7 +8,7 @@ import type {
   DbMessage,
   IConfigStore,
 } from '../storage';
-import { DB_NAME, DB_VERSION } from '../storage';
+import { DB_NAME, DB_VERSION, DEFAULT_SYSTEM_PROMPT } from '../storage';
 
 describe('Storage types', () => {
   describe('StorageSchema', () => {
@@ -21,7 +21,12 @@ describe('Storage types', () => {
           systemPrompt: '',
         },
         expertModeSettings: { enabled: false, switches: {} },
-        preferences: { theme: 'system', sidebarExpanded: true, chatDetailLevel: 'standard', readOnlyMode: false },
+        preferences: {
+          theme: 'system',
+          sidebarExpanded: true,
+          chatDetailLevel: 'standard',
+          readOnlyMode: false,
+        },
         skills: [],
         skillSubscriptions: [],
         jevSettings: { enabled: false, apiKey: '' },
@@ -71,6 +76,15 @@ describe('Storage types', () => {
     });
   });
 
+  describe('DEFAULT_SYSTEM_PROMPT', () => {
+    it('引导 page_snapshot → page_click ref 流程，并保留 selector 兜底', () => {
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('page_snapshot');
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('page_click');
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('ref');
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('selector');
+    });
+  });
+
   describe('DbConversation', () => {
     it('should accept db conversation', () => {
       const c: DbConversation = {
@@ -113,7 +127,12 @@ describe('Storage types', () => {
             systemPrompt: '',
           },
           expertModeSettings: { enabled: false, switches: {} },
-          preferences: { theme: 'system', sidebarExpanded: true, chatDetailLevel: 'standard', readOnlyMode: false },
+          preferences: {
+            theme: 'system',
+            sidebarExpanded: true,
+            chatDetailLevel: 'standard',
+            readOnlyMode: false,
+          },
           skills: [],
           skillSubscriptions: [],
           jevSettings: { enabled: false, apiKey: '' },
