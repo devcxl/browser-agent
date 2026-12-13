@@ -31,6 +31,18 @@ export function formatNum(n: number, locale: string = 'zh-CN'): string {
   return n.toLocaleString(locale);
 }
 
+/**
+ * 毫秒 → 紧凑时长：<1s 保留毫秒，<60s 显示一位小数秒，更长显示分秒。
+ * 用于运行摘要卡与工具时间线，避免长数字挤占空间。
+ */
+export function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return '0ms';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  const totalSeconds = Math.round(ms / 1000);
+  return `${Math.floor(totalSeconds / 60)}m ${totalSeconds % 60}s`;
+}
+
 /** 条件 class 合并 */
 export function cn(...classes: (string | false | undefined | null)[]): string {
   return classes.filter(Boolean).join(' ');
@@ -116,13 +128,14 @@ export function storedMessagesToUIMessages(messages: StoredMessage[]): UIMessage
 
     // assistant(纯文本)
     if (toolCalls.length === 0) {
-      if (msg.content) {
+      if (msg.content || msg.runSummary) {
         result.push({
           id: msg.id,
           role: msg.role,
           content: msg.content,
           reasoningContent: msg.reasoningContent,
           ...(msg.sources?.length ? { sources: msg.sources } : {}),
+          runSummary: msg.runSummary,
           timestamp: msg.timestamp,
           status: 'complete',
         });
@@ -138,6 +151,7 @@ export function storedMessagesToUIMessages(messages: StoredMessage[]): UIMessage
         content: msg.content,
         reasoningContent: msg.reasoningContent,
         ...(msg.sources?.length ? { sources: msg.sources } : {}),
+        runSummary: msg.runSummary,
         timestamp: msg.timestamp,
         status: 'complete',
       });

@@ -18,6 +18,7 @@ import type {
   WidgetStatusReason,
 } from '@/shared/types';
 import type { DataGrantRequest, DataGrantScope, ToolCallRecord } from '@/shared/types/agent';
+import type { RunSummary } from '@/shared/types/run-summary';
 import type { AgentPlan } from '@/shared/types/plan';
 import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
 import type { HandoverOutcome, HandoverRequest } from '@/shared/types/handover';
@@ -330,6 +331,9 @@ export function useAgent() {
       };
       cbRef.current.onMessage?.({ ...assistantMsg }, conversationId);
 
+      /** 运行层回传的低敏摘要；完成/中止/出错都可能在 run() 返回前写入 */
+      let runSummary: RunSummary | undefined;
+
       try {
         setStatus('streaming');
 
@@ -564,6 +568,9 @@ export function useAgent() {
               }
             : {}),
           callbacks: {
+            onRunSummary: (summary) => {
+              runSummary = summary;
+            },
             onRequestDataGrant: (request) =>
               new Promise<DataGrantScope>((resolve) => {
                 setStatus('waitingConfirmation');
@@ -696,9 +703,16 @@ export function useAgent() {
         }
 
         // 仅终结最后的文本气泡；用 adapter 校验后的最终文本覆盖流式原文（无效 [n] 已降级）。
-        if (assistantMsg.content || assistantMsg.reasoningContent || !output.toolCalls.length) {
+        // 带运行摘要时即使没有文本也要落到最终气泡上。
+        if (
+          assistantMsg.content ||
+          assistantMsg.reasoningContent ||
+          output.runSummary ||
+          !output.toolCalls.length
+        ) {
           assistantMsg.content = output.finalMessage || assistantMsg.content;
           if (output.sources?.length) assistantMsg.sources = output.sources;
+          if (output.runSummary) assistantMsg.runSummary = output.runSummary;
           assistantMsg.status = 'complete';
           cbRef.current.onMessage?.({ ...assistantMsg }, conversationId);
         }
@@ -714,6 +728,7 @@ export function useAgent() {
       } catch (err) {
         if ((err as Error).name === 'AbortError') {
           assistantMsg.content += '\n\n*操作已中止*';
+          if (runSummary) assistantMsg.runSummary = runSummary;
           assistantMsg.status = 'complete';
           cbRef.current.onMessage?.({ ...assistantMsg }, conversationId);
           setRunningConversationId(null);
@@ -725,6 +740,7 @@ export function useAgent() {
         }
         assistantMsg.status = 'error';
         assistantMsg.content = `错误: ${(err as Error).message}`;
+        if (runSummary) assistantMsg.runSummary = runSummary;
         cbRef.current.onMessage?.({ ...assistantMsg }, conversationId);
         setError((err as Error).message);
         setRunningConversationId(null);

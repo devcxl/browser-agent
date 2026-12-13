@@ -249,7 +249,7 @@
     "message": "Chat detail"
   },
   "settings_detailLevel_description": {
-    "message": "Choose how much of the agent's work appears in the conversation."
+    "message": "Controls how much agent execution detail appears in chat. The minimal level keeps only replies and one line of run summary, without the tool timeline."
   },
   "settings_detailLevel_minimal": {
     "message": "Replies only"
@@ -1540,5 +1540,53 @@
   },
   "sources_openFailed": {
     "message": "Could not open this source. The link may be invalid or unsupported."
+  },
+  "runSummary_title": {
+    "message": "This run"
+  },
+  "runSummary_steps": {
+    "message": "{count} steps"
+  },
+  "runSummary_duration": {
+    "message": "Took {duration}"
+  },
+  "runSummary_tokens": {
+    "message": "{count} tokens"
+  },
+  "runSummary_failures": {
+    "message": "{count} failed"
+  },
+  "runSummary_changes": {
+    "message": "{count} changes"
+  },
+  "runSummary_handovers": {
+    "message": "{count} handovers"
+  },
+  "runSummary_showTimeline": {
+    "message": "Show timeline"
+  },
+  "runSummary_hideTimeline": {
+    "message": "Hide timeline"
+  },
+  "runSummary_timelineLabel": {
+    "message": "Tool timeline"
+  },
+  "runSummary_status_success": {
+    "message": "Succeeded"
+  },
+  "runSummary_status_failure": {
+    "message": "Failed"
+  },
+  "runSummary_status_unknown": {
+    "message": "Unknown"
+  },
+  "runSummary_sensitivity_low": {
+    "message": "Low"
+  },
+  "runSummary_sensitivity_sensitive": {
+    "message": "Sensitive"
+  },
+  "runSummary_sensitivity_critical": {
+    "message": "Critical"
   }
 }

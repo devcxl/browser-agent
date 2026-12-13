@@ -5,6 +5,7 @@ import type {
 } from '@/shared/types/conversation';
 import type { CitationSource } from '@/shared/types/citation';
 import type { AgentPlan } from '@/shared/types/plan';
+import type { RunSummary } from '@/shared/types/run-summary';
 import type { SensitivityLevel } from '@/shared/types/tool';
 import type { ILlmClient } from '@/shared/types/llm';
 import type { Database } from '@/shared/db/database';
@@ -32,6 +33,7 @@ function dbMsgToStored(msg: {
   sensitivity?: SensitivityLevel;
   plan?: AgentPlan;
   sources?: CitationSource[];
+  runSummary?: RunSummary;
   timestamp: number;
 }): StoredMessage {
   return {
@@ -46,6 +48,7 @@ function dbMsgToStored(msg: {
     sensitivity: msg.sensitivity,
     plan: msg.plan,
     sources: msg.sources,
+    runSummary: msg.runSummary,
     timestamp: msg.timestamp,
   };
 }
@@ -165,6 +168,7 @@ export class ConversationManager implements IConversationManager {
         sensitivity: message.sensitivity,
         plan: message.plan,
         sources: message.sources,
+        runSummary: message.runSummary,
         timestamp: message.timestamp ?? Date.now(),
       })),
     );

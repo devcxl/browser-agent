@@ -98,6 +98,13 @@ export type { CitationSource } from './citation';
 export type { StoredMessage, Conversation, IConversationManager } from './conversation';
 
 export type {
+  RunSummary,
+  RunSummaryOutcome,
+  RunSummaryTarget,
+  RunSummaryTimelineEntry,
+} from './run-summary';
+
+export type {
   AsrEngine,
   AsrProviderKind,
   AsrProviderType,

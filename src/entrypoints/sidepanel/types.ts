@@ -1,4 +1,5 @@
 import type { AgentPlan, CitationSource, RiskLevel, ToolResult } from '@/shared/types';
+import type { RunSummary } from '@/shared/types/run-summary';
 import type { UIMessage as AiUIMessage } from 'ai';
 
 export type AgentStatus =
@@ -53,6 +54,8 @@ export interface UIMessage {
   plan?: AgentPlan;
   /** 被正文引用到的来源卡（仅最终 assistant 消息） */
   sources?: CitationSource[];
+  /** 运行摘要（仅最终 assistant 消息）；缺失时不渲染摘要卡 */
+  runSummary?: RunSummary;
   /** 消息时间戳，默认 Date.now() */
   timestamp?: number;
   status?: 'streaming' | 'complete' | 'error';

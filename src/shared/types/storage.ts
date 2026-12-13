@@ -3,6 +3,7 @@ import type { AgentWorkspaceRecord } from './workspace';
 import type { AsrSettings } from './asr';
 import type { CitationSource } from './citation';
 import type { AgentPlan } from './plan';
+import type { RunSummary } from './run-summary';
 import type { SitePolicy } from './site-policy';
 import type { WebMcpSettings } from './webmcp';
 import type { ProviderConfig } from './llm';
@@ -93,7 +94,10 @@ export const EXPERT_API_DOMAINS = [
 
 export type ExpertApiDomain = (typeof EXPERT_API_DOMAINS)[number];
 
-/** 对话显示详细度：minimal 仅回复；standard 显示工具操作；detailed 展开思考过程 */
+/**
+ * 对话显示详细度：minimal 仅回复 + 一行运行摘要（不显示工具时间线）；
+ * standard 显示工具操作；detailed 展开思考过程。
+ */
 export const CHAT_DETAIL_LEVELS = ['minimal', 'standard', 'detailed'] as const;
 
 export type ChatDetailLevel = (typeof CHAT_DETAIL_LEVELS)[number];
@@ -168,6 +172,8 @@ export interface DbMessage {
   plan?: AgentPlan;
   /** 被正文引用到的来源快照（仅最终 assistant 消息）；不进入模型上下文 */
   sources?: CitationSource[];
+  /** 运行摘要（仅最终 assistant 消息）；JSON 结构随消息一起持久化，不新增表 */
+  runSummary?: RunSummary;
   timestamp: number;
 }
 

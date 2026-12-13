@@ -48,6 +48,8 @@ interface Deps {
   onSuspiciousResult?: (scan: SuspiciousScanResult) => void;
   /** 变更动作因缺少已批准计划被拦截时通知运行层（累计重试次数） */
   onPlanRequired?: () => void;
+  /** 单次工具执行耗时（含 guardrail 与结果过滤），用于运行摘要时间线 */
+  onToolTiming?: (toolCallId: string, durationMs: number) => void;
 }
 
 /** 把 ToolDefinition 转成 AI SDK 工具，并负责 guardrail → preflight → execute → 过滤/截断。 */
@@ -67,14 +69,23 @@ export class ToolExecutor {
       tools[t.name] = {
         description: t.description,
         inputSchema: jsonSchemaToZod(t.schema as unknown as Record<string, unknown>),
-        execute: async (args) => {
+        execute: async (args, options?: { toolCallId?: string }) => {
           // 重复调用软拦截：第 3 次相同参数调用起不执行工具，把纠正提示
           // 作为工具错误结果注入上下文，让模型自行调整后继续（真正终止
           // 由 stopWhen 的 CircuitBreaker 在连续第 6 次兜底）。
           if (this.deps.duplicateGuard.shouldBlock(t.name, args)) {
             return duplicateBlockResult();
           }
-          return this.executeTool(t, args as Record<string, unknown>);
+          const startedAt = Date.now();
+          try {
+            return await this.executeTool(t, args as Record<string, unknown>);
+          } finally {
+            // 只在拿到 toolCallId 时计时：摘要时间线按调用 ID 对应，不跨调用猜测
+            const toolCallId = options?.toolCallId;
+            if (toolCallId && this.deps.onToolTiming) {
+              this.deps.onToolTiming(toolCallId, Date.now() - startedAt);
+            }
+          }
         },
         // 只影响喂给模型的副本：落库仍由 onStepFinish 使用原始 output。
         ...(t.category === 'page'

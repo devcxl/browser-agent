@@ -707,3 +707,115 @@ describe('MessageBubble', () => {
     expect(screen.queryByTestId('source-card')).not.toBeInTheDocument();
   });
 });
+
+describe('MessageBubble 运行摘要', () => {
+  const runSummary = {
+    steps: 2,
+    durationMs: 800,
+    toolCalls: 1,
+    failures: 0,
+    changes: 0,
+    handovers: 0,
+    outcome: 'complete' as const,
+    timeline: [{ toolName: 'tabs_query', riskLevel: 'low' as const, status: 'success' as const }],
+  };
+
+  it('assistant 消息带 runSummary 时在气泡下渲染摘要卡', () => {
+    const { container } = render(
+      <MessageBubble
+        message={{
+          id: 'a1',
+          role: 'assistant',
+          content: '完成',
+          runSummary,
+          timestamp: Date.now(),
+          status: 'complete',
+        }}
+      />,
+    );
+
+    const wrapper = container.querySelector('[data-testid="assistant-with-run-summary"]');
+    expect(wrapper).not.toBeNull();
+    expect(screen.getByTestId('run-summary')).toBeDefined();
+    expect(screen.getByText('完成')).toBeDefined();
+    // 摘要卡位于文本气泡之后
+    expect(wrapper!.firstElementChild?.getAttribute('data-testid')).toBe('message-bubble');
+    expect(wrapper!.lastElementChild?.getAttribute('data-testid')).toBe('run-summary');
+  });
+
+  it('没有 runSummary 的历史消息不渲染摘要卡', () => {
+    render(
+      <MessageBubble
+        message={{
+          id: 'a2',
+          role: 'assistant',
+          content: '旧回复',
+          timestamp: Date.now(),
+          status: 'complete',
+        }}
+      />,
+    );
+
+    expect(screen.queryByTestId('run-summary')).toBeNull();
+  });
+
+  it('内容为空的 assistant 消息只保留摘要卡', () => {
+    render(
+      <MessageBubble
+        message={{
+          id: 'a3',
+          role: 'assistant',
+          content: '',
+          runSummary,
+          timestamp: Date.now(),
+          status: 'complete',
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId('run-summary')).toBeDefined();
+  });
+
+  it('minimal 详细度只显示统计，不渲染时间线入口', () => {
+    render(
+      <MessageBubble
+        detailLevel="minimal"
+        message={{
+          id: 'a4',
+          role: 'assistant',
+          content: '完成',
+          runSummary,
+          timestamp: Date.now(),
+          status: 'complete',
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId('run-summary-steps')).toBeDefined();
+    expect(screen.queryByTestId('run-summary-toggle')).toBeNull();
+  });
+
+  it('工具消息不会挂载运行摘要卡', () => {
+    render(
+      <MessageBubble
+        message={{
+          id: 't1',
+          role: 'tool',
+          content: 'tabs_query',
+          runSummary,
+          toolCallDisplay: {
+            id: 't1',
+            name: 'tabs_query',
+            params: {},
+            status: 'success',
+            riskLevel: 'low',
+            confirmed: true,
+          },
+          timestamp: Date.now(),
+        }}
+      />,
+    );
+
+    expect(screen.queryByTestId('run-summary')).toBeNull();
+  });
+});
