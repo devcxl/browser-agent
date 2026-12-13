@@ -3,6 +3,7 @@ import { SelectionReader } from './selection-reader';
 import { MetadataReader } from './metadata-reader';
 import { convertToMarkdown } from './markdown-converter';
 import { simulateClick } from './simulate-click';
+import { captureElementSnapshot } from './element-snapshot';
 import { scrollPage } from './scroll-page';
 import { startFloatingWidget } from './floating-widget/index';
 import { WebMcpAdapter } from './webmcp';
@@ -16,9 +17,11 @@ export default defineContentScript({
     const webmcp = new WebMcpAdapter();
 
     // 页面工具集合变化时清空快照；导航会重建 content script 上下文。
-    const modelContext = (document as unknown as {
-      modelContext?: { addEventListener?: (type: string, listener: () => void) => void };
-    }).modelContext;
+    const modelContext = (
+      document as unknown as {
+        modelContext?: { addEventListener?: (type: string, listener: () => void) => void };
+      }
+    ).modelContext;
     modelContext?.addEventListener?.('toolchange', () => webmcp.invalidate());
 
     browser.runtime.onConnect.addListener((port) => {
@@ -45,6 +48,9 @@ export default defineContentScript({
               break;
             case 'page.simulateClick':
               result = simulateClick(params);
+              break;
+            case 'page.snapshot':
+              result = captureElementSnapshot();
               break;
             case 'page.scroll':
               result = scrollPage(params);
