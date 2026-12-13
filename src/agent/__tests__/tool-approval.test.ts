@@ -62,7 +62,7 @@ const baseCheck: GuardrailCheck = {
 };
 
 describe('createToolApprovalHandler 多站点', () => {
-  it('多目标 ask 合并为一次确认并展示全部站点，不伪装成单站点票据', async () => {
+  it('多目标 ask 合并为一次确认，sites 只含待确认站点且不伪装成单站点票据', async () => {
     const tool = makeTool({
       preflight: vi.fn().mockResolvedValue({
         affectedObjects: [
@@ -113,14 +113,15 @@ describe('createToolApprovalHandler 多站点', () => {
     expect(context.site).toBeUndefined();
     expect(captured?.site).toBeUndefined();
     expect(captured?.siteKey).toBeUndefined();
+    // 已 allow 的 a.com 不进入站点决定列表，避免被本次 block/always-allow 改写。
     expect(captured?.sites).toEqual([
-      { key: 'a.com', host: 'a.com', axis: 'read' },
       { key: 'b.com', host: 'b.com', axis: 'read', sensitive: true },
     ]);
+    // 全部目标仍通过 preflight affectedObjects 展示给用户。
     expect(captured?.affectedObjects).toHaveLength(2);
   });
 
-  it('多目标全部 allow 但高风险时仍要求风险确认，并展示目标站点', async () => {
+  it('多目标全部 allow 时不再提供站点决定，只保留风险确认', async () => {
     const tool = makeTool();
     const guardrail = makeGuardrail({
       ...baseCheck,
@@ -155,7 +156,8 @@ describe('createToolApprovalHandler 多站点', () => {
     });
 
     expect(decision).toEqual({ type: 'approved' });
-    expect(captured?.sites?.map((site) => site.key)).toEqual(['a.com', 'b.com']);
+    expect(captured?.sites).toBeUndefined();
+    expect(captured?.site).toBeUndefined();
   });
 
   it('多站点阻止决定原样返回，原因指向合并站点', async () => {

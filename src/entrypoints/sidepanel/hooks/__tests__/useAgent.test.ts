@@ -1358,6 +1358,143 @@ describe('useAgent', () => {
       expect(mockRpcRequest).not.toHaveBeenCalledWith('policy.approve', expect.anything());
     });
 
+    type MultiSite = {
+      key: string | null;
+      host?: string;
+      axis: 'read' | 'act';
+      sensitive?: boolean;
+    };
+    type StoredPolicy = {
+      version: 1;
+      sites: Record<
+        string,
+        { read: 'allow' | 'ask' | 'block'; act: 'allow' | 'ask' | 'block'; updatedAt: number }
+      >;
+    };
+
+    /** 多站点合并确认：request.sites 只包含待确认（ask）站点。 */
+    async function startMultiSiteApproval(
+      decision: 'allow-once' | 'allow-always' | 'block',
+      sites: MultiSite[],
+      existingPolicy?: StoredPolicy,
+    ) {
+      const { result } = renderHook(() => useAgent());
+      const onConfirm = vi.fn();
+      result.current.setCallbacks({ onConfirm, onMessage: vi.fn() });
+      // 持久化是「读取当前策略 → 写回」，用可变存储让多次决定累积而不是互相覆盖。
+      const storePolicy: StoredPolicy = existingPolicy ?? { version: 1, sites: {} };
+      mockConfigStoreGet.mockImplementation(async (key: string) =>
+        key === 'sitePolicy' ? storePolicy : null,
+      );
+      mockConfigStoreSet.mockImplementation(async (key: string, value: StoredPolicy) => {
+        if (key === 'sitePolicy') Object.assign(storePolicy, value);
+      });
+
+      mockRun.mockImplementation(async () => {
+        if (state.capturedApprovalFn) {
+          await state.capturedApprovalFn({
+            toolName: 'page_read_many',
+            params: { tabIds: [1, 2] },
+            affectedObjects: [
+              { type: 'page', id: '1', title: 'Ask', url: 'https://ask.test/' },
+              { type: 'page', id: '2', title: 'Allowed', url: 'https://allowed.test/' },
+            ],
+            reason: '高风险操作',
+            riskLevel: 'high',
+            sites,
+          } as never);
+        }
+        return { finalMessage: '完成', toolCalls: [] };
+      });
+
+      let runPromise: Promise<void> = Promise.resolve();
+      await act(async () => {
+        runPromise = result.current.run('conv-1', '读取多个页面', provider, 'gpt-4o');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      await waitFor(() => expect(onConfirm).toHaveBeenCalled());
+
+      await act(async () => {
+        result.current.resolveConfirm(decision);
+      });
+      await act(async () => {
+        await runPromise;
+      });
+      return result;
+    }
+
+    it('多站点「阻止」只持久化待确认站点，已 allow 站点保持原样', async () => {
+      const existingPolicy: StoredPolicy = {
+        version: 1,
+        sites: { 'allowed.com': { read: 'allow', act: 'ask', updatedAt: 1 } },
+      };
+      await startMultiSiteApproval(
+        'block',
+        [{ key: 'ask.com', host: 'ask.com', axis: 'read' }],
+        existingPolicy,
+      );
+
+      expect(mockConfigStoreSet).toHaveBeenCalledWith('sitePolicy', {
+        version: 1,
+        sites: {
+          'allowed.com': { read: 'allow', act: 'ask', updatedAt: 1 },
+          'ask.com': { read: 'block', act: 'ask', updatedAt: expect.any(Number) },
+        },
+      });
+    });
+
+    it('多站点「始终允许」只持久化待确认站点，已 allow 站点保持原样', async () => {
+      const existingPolicy: StoredPolicy = {
+        version: 1,
+        sites: { 'allowed.com': { read: 'allow', act: 'ask', updatedAt: 1 } },
+      };
+      await startMultiSiteApproval(
+        'allow-always',
+        [{ key: 'ask.com', host: 'ask.com', axis: 'read' }],
+        existingPolicy,
+      );
+
+      expect(mockConfigStoreSet).toHaveBeenCalledWith('sitePolicy', {
+        version: 1,
+        sites: {
+          'allowed.com': { read: 'allow', act: 'ask', updatedAt: 1 },
+          'ask.com': { read: 'allow', act: 'ask', updatedAt: expect.any(Number) },
+        },
+      });
+    });
+
+    it('全部站点都是 ask 时仍持久化全部待确认站点', async () => {
+      await startMultiSiteApproval('block', [
+        { key: 'a.com', axis: 'read' },
+        { key: 'b.com', axis: 'read' },
+      ]);
+
+      const lastPolicyCall = mockConfigStoreSet.mock.calls
+        .filter(([key]) => key === 'sitePolicy')
+        .at(-1);
+      expect(lastPolicyCall?.[1]).toEqual({
+        version: 1,
+        sites: {
+          'a.com': { read: 'block', act: 'ask', updatedAt: expect.any(Number) },
+          'b.com': { read: 'block', act: 'ask', updatedAt: expect.any(Number) },
+        },
+      });
+    });
+
+    it('多站点含敏感目标时敏感站点不写入始终允许', async () => {
+      await startMultiSiteApproval('allow-always', [
+        { key: 'ask.com', axis: 'read' },
+        { key: 'secret.com', axis: 'read', sensitive: true },
+      ]);
+
+      const lastPolicyCall = mockConfigStoreSet.mock.calls
+        .filter(([key]) => key === 'sitePolicy')
+        .at(-1);
+      const saved = lastPolicyCall?.[1] as StoredPolicy;
+      expect(saved.sites['ask.com']).toMatchObject({ read: 'allow' });
+      expect(saved.sites['secret.com']).toBeUndefined();
+    });
+
     it('运行起点加载的站点策略传给 adapter', async () => {
       const sitePolicy = {
         version: 1,

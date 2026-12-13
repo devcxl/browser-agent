@@ -111,18 +111,27 @@ export function createToolApprovalHandler({
       }
     }
 
-    // 多站点：逐个展示实际目标；ask 合并为同一次确认，决定作用于全部站点。
+    // 多站点：只把本次真正需要用户决定的站点放进 `sites`（per-site ask）。
+    // 已 allow 的目标仍参与 Guardrail 判定与 preflight 列表，但不出现在站点决定里，
+    // 避免一次合并确认把用户此前的 allow 静默改写成 block。
     const siteApprovalList: ToolApprovalSite[] | undefined = sites
-      ? sites.map((target, index) => {
-          const verdict = check.sitePolicies?.[index];
-          return {
-            key: verdict?.key ?? target?.key ?? null,
-            ...((verdict?.host ?? target?.host) ? { host: verdict?.host ?? target?.host } : {}),
-            axis: verdict?.axis ?? siteVerdict?.axis ?? 'read',
-            ...(verdict?.sensitive === true ? { sensitive: true } : {}),
-          };
-        })
+      ? sites
+          .map((target, index) => {
+            const verdict = check.sitePolicies?.[index];
+            // 缺少逐站点判定时保守回退到合并决策：只有整体 ask 才展示目标。
+            const decision = verdict?.decision ?? siteVerdict?.decision;
+            if (decision !== 'ask') return undefined;
+            return {
+              key: verdict?.key ?? target?.key ?? null,
+              ...((verdict?.host ?? target?.host) ? { host: verdict?.host ?? target?.host } : {}),
+              axis: verdict?.axis ?? siteVerdict?.axis ?? 'read',
+              ...(verdict?.sensitive === true ? { sensitive: true } : {}),
+            };
+          })
+          .filter((site): site is ToolApprovalSite => site !== undefined)
       : undefined;
+    const pendingSiteApprovals =
+      siteApprovalList && siteApprovalList.length > 0 ? siteApprovalList : undefined;
 
     const request: ToolApprovalRequest = {
       toolName: toolCall.toolName,
@@ -131,9 +140,9 @@ export function createToolApprovalHandler({
       riskLevel,
       affectedObjects,
       ...(site ? { siteKey: site.key } : {}),
-      ...(siteApprovalList ? { sites: siteApprovalList } : {}),
+      ...(pendingSiteApprovals ? { sites: pendingSiteApprovals } : {}),
       ...(needsSuspiciousConfirmation ? { suspiciousContent: true } : {}),
-      ...(needsSiteApproval && siteVerdict && !siteApprovalList
+      ...(needsSiteApproval && siteVerdict && !pendingSiteApprovals
         ? {
             site: {
               key: siteVerdict.key,

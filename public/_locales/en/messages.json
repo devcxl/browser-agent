@@ -669,7 +669,7 @@
     "message": "Applies to {site} and its subdomains"
   },
   "dialog_sitePolicyMultiScope": {
-    "message": "This action touches {count} sites; your site decision applies to all of them"
+    "message": "This action involves {count} site(s) awaiting your decision; allow always / block only remembers these sites"
   },
   "dialog_siteTargetScope": {
     "message": "Scope: {site} and its subdomains (for this approval)"

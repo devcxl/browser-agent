@@ -274,7 +274,7 @@ describe('ConfirmDialog', () => {
       ],
     };
 
-    it('列出全部站点并提示决定作用于全部站点', () => {
+    it('列出待确认站点并提示只记住这些站点', () => {
       render(
         <ConfirmDialog
           request={multiRequest}
