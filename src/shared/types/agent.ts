@@ -24,6 +24,8 @@ export interface AgentConfig {
   readOnlyMode?: boolean;
   /** 站点策略快照；run 起点加载，撤销后下一次运行生效 */
   sitePolicy?: SitePolicy;
+  /** 运行起点携带的已批准计划（用于计划门槛后的续跑） */
+  approvedPlan?: AgentPlan;
 }
 
 // ==================== Agent 运行输入/输出 ====================

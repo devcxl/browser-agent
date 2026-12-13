@@ -108,7 +108,7 @@ export class ToolExecutor {
     const check = await this.deps.guardrail.check(tool.name, effectiveParams, context);
 
     if (!check.allowed) {
-      if (check.requiresPlan) this.deps.onPlanRequired?.();
+      if (check.requiresPlan || check.planDrift) this.deps.onPlanRequired?.();
       return { success: false, error: check.reason };
     }
 

@@ -318,7 +318,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.duplicateGuard.reset();
     this.toolSelector.reset();
     this.suspiciousContentSeen = false;
-    this.approvedPlan = null;
+    this.approvedPlan = this.agentConfig.approvedPlan ?? null;
     this.planGateFailures = 0;
     this.budgetStop = null;
     this.runDeadline =

@@ -236,6 +236,7 @@ export function useAgent() {
   const [runningConversationId, setRunningConversationId] = useState<string | null>(null);
   const cbRef = useRef<AgentCallbacks>({});
   const loopRef = useRef<IAgentRuntime | null>(null);
+  const runActiveRef = useRef(false);
   const confirmResolveRef = useRef<((value: ToolApprovalResponse) => void) | null>(null);
   const dataGrantResolveRef = useRef<((value: DataGrantScope) => void) | null>(null);
 
@@ -251,9 +252,11 @@ export function useAgent() {
       model: string,
       reasoningEffort?: import('@/shared/types').ReasoningEffort,
       modelConfig?: ProviderModelConfig,
+      approvedPlan?: AgentPlan,
     ) => {
       setRunningConversationId(conversationId);
       setError(null);
+      runActiveRef.current = true;
 
       const userMsg: UIMessage = {
         id: uid(),
@@ -294,6 +297,7 @@ export function useAgent() {
           systemPrompt: savedAgentSettings?.systemPrompt,
           readOnlyMode: savedPreferences?.readOnlyMode === true,
           sitePolicy: savedSitePolicy,
+          approvedPlan,
         };
         const generateTitle = () => {
           console.debug('[Title] fire-and-forget 启动', { conversationId, model });
@@ -532,6 +536,8 @@ export function useAgent() {
         }
         setRunningConversationId(null);
         setLastRunOutcome('complete');
+        runActiveRef.current = false;
+        loopRef.current = null;
         setStatus('idle');
         generateTitle();
       } catch (err) {
@@ -541,6 +547,8 @@ export function useAgent() {
           cbRef.current.onMessage?.({ ...assistantMsg }, conversationId);
           setRunningConversationId(null);
           setLastRunOutcome('abort');
+          runActiveRef.current = false;
+          loopRef.current = null;
           setStatus('idle');
           return;
         }
@@ -550,6 +558,8 @@ export function useAgent() {
         setError((err as Error).message);
         setRunningConversationId(null);
         setLastRunOutcome('error');
+        runActiveRef.current = false;
+        loopRef.current = null;
         setStatus('idle');
       }
     },
@@ -578,7 +588,7 @@ export function useAgent() {
   /** 计划批准/修订后同步给当前运行；批准后恢复 running，等待模型继续。 */
   const setApprovedPlan = useCallback((plan: AgentPlan | null) => {
     loopRef.current?.setApprovedPlan?.(plan);
-    if (loopRef.current) setStatus('running');
+    if (runActiveRef.current) setStatus(plan ? 'running' : 'planReview');
   }, []);
 
   return {

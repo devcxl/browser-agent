@@ -333,9 +333,20 @@ function ChatLayout() {
   const runMessage = useCallback(
     (conversationId: string, text: string) => {
       if (!activeProvider || !activeModel) return;
-      agent.run(conversationId, text, activeProvider, activeModel.id, reasoningEffort, activeModel);
+      const approvedPlan = [...messages]
+        .reverse()
+        .find((message) => message.plan?.status === 'approved')?.plan;
+      agent.run(
+        conversationId,
+        text,
+        activeProvider,
+        activeModel.id,
+        reasoningEffort,
+        activeModel,
+        approvedPlan,
+      );
     },
-    [conversations, agent, activeProvider, activeModel, reasoningEffort],
+    [conversations, agent, activeProvider, activeModel, reasoningEffort, messages],
   );
 
   const handleSend = useCallback(

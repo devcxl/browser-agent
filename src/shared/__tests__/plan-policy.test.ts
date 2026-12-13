@@ -44,6 +44,15 @@ describe('plan-policy', () => {
     ).toBe(true);
   });
 
+  it('非 approved 状态不产生任何覆盖', () => {
+    for (const status of ['proposed', 'amended', 'rejected'] as const) {
+      const pending = { ...plan, status };
+      expect(planCoversTool(pending, 'tab_search')).toBe(false);
+      expect(planCoversSite(pending, site())).toBe(false);
+      expect(planCoversAction(pending, 'tab_search', false, undefined)).toBe(false);
+    }
+  });
+
   it('无站点 / 空计划不覆盖', () => {
     expect(planCoversSite(plan, undefined)).toBe(false);
     expect(planCoversSite(null, site())).toBe(false);

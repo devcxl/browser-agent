@@ -1,9 +1,14 @@
 import type { AgentPlan } from './types/plan';
 import type { SiteContext } from './site';
 
+/** 只有状态为 approved 的计划才能产生任何授权。 */
+export function isApprovedPlan(plan: AgentPlan | undefined | null): plan is AgentPlan {
+  return plan !== undefined && plan !== null && plan.status === 'approved';
+}
+
 /** 计划是否覆盖某个工具。 */
 export function planCoversTool(plan: AgentPlan | undefined | null, toolName: string): boolean {
-  return plan !== undefined && plan !== null && plan.allowedTools.includes(toolName);
+  return isApprovedPlan(plan) && plan.allowedTools.includes(toolName);
 }
 
 /** 计划是否覆盖某个站点；支持 eTLD+1、host 与精确 origin 三种写法。 */
@@ -11,7 +16,7 @@ export function planCoversSite(
   plan: AgentPlan | undefined | null,
   site: SiteContext | undefined,
 ): boolean {
-  if (!plan) return false;
+  if (!isApprovedPlan(plan)) return false;
   if (!site) return false;
   return plan.sites.some(
     (planned) => planned === site.key || planned === site.host || planned === site.origin,

@@ -23,12 +23,19 @@ export function PlanCard({ plan, onChange }: Props) {
 
   const approve = () => onChange?.({ ...plan, status: 'approved' });
   const reject = () => onChange?.({ ...plan, status: 'rejected' });
-  const removeStep = (index: number) =>
-    onChange?.({
+  const removeStep = (index: number) => {
+    if (!onChange) return;
+    const steps = plan.steps.filter((_step, i) => i !== index);
+    const remainingTools = new Set(
+      steps.map((step) => step.tool).filter((tool): tool is string => !!tool),
+    );
+    onChange({
       ...plan,
       status: 'amended',
-      steps: plan.steps.filter((_step, i) => i !== index),
+      steps,
+      allowedTools: plan.allowedTools.filter((tool) => remainingTools.has(tool)),
     });
+  };
   const toggleReadOnly = () => onChange?.({ ...plan, status: 'amended', readOnly: !plan.readOnly });
 
   return (

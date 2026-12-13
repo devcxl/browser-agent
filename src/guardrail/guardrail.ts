@@ -3,7 +3,12 @@ import type { GuardrailCheck, GuardrailContext, IGuardrail } from '../shared/typ
 import type { SitePolicyVerdict } from '../shared/types/site-policy';
 import type { IToolRegistry } from '../registry/types';
 import { getRequiredPermissions } from '../shared/permissions';
-import { planCoversAction, planCoversSite, planCoversTool } from '../shared/plan-policy';
+import {
+  isApprovedPlan,
+  planCoversAction,
+  planCoversSite,
+  planCoversTool,
+} from '../shared/plan-policy';
 import { evaluateSitePolicy } from '../shared/site-policy';
 import {
   evaluateDataEgress,
@@ -84,7 +89,7 @@ export class Guardrail implements IGuardrail {
 
     // 运行前硬门槛：没有已批准计划时，首次 write/destructive 被拦截，要求先提交计划。
     if (
-      !context.approvedPlan &&
+      !isApprovedPlan(context.approvedPlan) &&
       (tool.sideEffect === 'write' || tool.sideEffect === 'destructive')
     ) {
       return {
@@ -130,7 +135,7 @@ export class Guardrail implements IGuardrail {
     }
 
     // 计划漂移：已批准计划之外的工具/站点变更动作暂停，要求修订计划。
-    const plan = context.approvedPlan;
+    const plan = isApprovedPlan(context.approvedPlan) ? context.approvedPlan : null;
     if (plan && (tool.sideEffect === 'write' || tool.sideEffect === 'destructive')) {
       if (!planCoversTool(plan, tool.name)) {
         return {

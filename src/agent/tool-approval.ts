@@ -62,7 +62,7 @@ export function createToolApprovalHandler({
     const check = await guardrail.check(toolCall.toolName, params, guardrailCtx);
 
     if (!check.allowed) {
-      if (check.requiresPlan) onPlanRequired?.();
+      if (check.requiresPlan || check.planDrift) onPlanRequired?.();
       return { type: 'denied', reason: check.reason };
     }
 

@@ -581,6 +581,13 @@ describe('useAgent', () => {
   });
 
   it('abort 在运行后调用 ToolLoopAdapter.abort', async () => {
+    let releaseRun: (value: unknown) => void = () => {};
+    mockRun.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseRun = resolve;
+        }),
+    );
     const { result } = renderHook(() => useAgent());
     const onMessage = vi.fn();
     result.current.setCallbacks({ onMessage });
@@ -605,11 +612,11 @@ describe('useAgent', () => {
       result.current.abort();
     });
 
+    expect(mockAbort).toHaveBeenCalled();
+    releaseRun({ finalMessage: '', toolCalls: [] });
     await act(async () => {
       await runPromise;
     });
-
-    expect(mockAbort).toHaveBeenCalled();
   });
 
   it('AbortError 结束时记录 abort 结果，供悬浮球跳过庆祝', async () => {

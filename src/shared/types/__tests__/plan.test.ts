@@ -131,6 +131,26 @@ describe('normalizeAgentPlan', () => {
     expect(errors).toContain('risks 必须是字符串数组');
   });
 
+  it('站点归一化：URL、大小写与尾斜杠', () => {
+    const result = normalizeAgentPlan(
+      validPlan({
+        sites: ['HTTPS://Example.com/', 'Example.com'],
+        steps: [{ description: '步骤', sideEffect: 'none', sites: ['WWW.EXAMPLE.COM/'] }],
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.sites).toEqual(['example.com']);
+    expect(result.plan.steps[0]!.sites).toEqual(['www.example.com']);
+  });
+
+  it('无法归一化的站点返回可修正错误', () => {
+    const result = normalizeAgentPlan(validPlan({ sites: ['https://'] }));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors.join('\n')).toContain('无法归一化');
+  });
+
   it('工具名称常量用于常驻元工具', () => {
     expect(TASK_PROPOSE_PLAN_TOOL_NAME).toBe('task_propose_plan');
   });

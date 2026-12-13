@@ -176,6 +176,9 @@ export class ConversationManager implements IConversationManager {
   ): Promise<void> {
     const existing = await this.db.getMessage(messageId);
     if (existing) {
+      if (existing.conversationId !== conversationId) {
+        throw new Error(`消息 ${messageId} 不属于会话 ${conversationId}`);
+      }
       await this.db.putMessage({ ...existing, plan });
       return;
     }
@@ -186,7 +189,7 @@ export class ConversationManager implements IConversationManager {
       id: messageId,
       conversationId,
       role: 'tool',
-      content: JSON.stringify({ success: true, data: { planId: plan.id } }),
+      content: '',
       plan,
       timestamp: Date.now(),
     });

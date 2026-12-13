@@ -60,6 +60,7 @@ describe('PlanCard', () => {
     const afterDelete = onChange.mock.calls.at(-1)![0] as AgentPlan;
     expect(afterDelete.status).toBe('amended');
     expect(afterDelete.steps).toHaveLength(1);
+    expect(afterDelete.allowedTools).toEqual(['tab_group']);
 
     fireEvent.click(screen.getByTestId('plan-read-only'));
     const afterToggle = onChange.mock.calls.at(-1)![0] as AgentPlan;

@@ -93,9 +93,23 @@ function PlanInspector() {
     createdAt: 1,
   };
   return (
-    <button type="button" data-testid="approve-plan" onClick={() => chat.updatePlan('plan-1', plan)}>
-      approve
-    </button>
+    <>
+      <button
+        type="button"
+        data-testid="register-plan"
+        onClick={() =>
+          chat.addMessage(
+            { id: 'plan-1', role: 'tool', content: 'task_propose_plan', plan, timestamp: 1 },
+            'conv-A',
+          )
+        }
+      >
+        register
+      </button>
+      <button type="button" data-testid="approve-plan" onClick={() => chat.updatePlan('plan-1', plan)}>
+        approve
+      </button>
+    </>
   );
 }
 
@@ -855,7 +869,8 @@ describe('ChatContext message loading', () => {
     expect(screen.getByTestId('token-usage-prompt').textContent).toBe('0');
   });
 
-  it('updatePlan 将批准计划同步给 agent', async () => {
+  it('updatePlan 将当前运行会话的批准计划同步给 agent', async () => {
+    mockAgent.runningConversationId = 'conv-A';
     const user = userEvent.setup();
     render(
       <ChatProvider>
@@ -863,6 +878,7 @@ describe('ChatContext message loading', () => {
       </ChatProvider>,
     );
 
+    await user.click(screen.getByTestId('register-plan'));
     await user.click(screen.getByTestId('approve-plan'));
     expect(mockAgent.setApprovedPlan).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'plan-1', status: 'approved' }),

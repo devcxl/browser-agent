@@ -39,10 +39,13 @@
 - 模型重新调用 `task_propose_plan` 提交修订计划，用户批准后继续；应用层不依赖模型自觉。
 - 同工具/同站点的参数微调不算漂移（当前按工具名 + 站点键判定）。
 
-### 5. 运行上下文
+### 5. 运行上下文与硬门槛
 
-- `GuardrailContext.approvedPlan` 保存本次运行的已批准计划；`ToolLoopAdapter.setApprovedPlan` 在批准/修订后更新，运行起点重置。
-- 计划状态随消息持久化；重载后仍显示，但只有当前运行的批准会进入 Guardrail 上下文。
+- 无已批准计划时，**所有** `write` / `destructive` 动作（含 high/critical）先被硬门槛拒绝，要求调用 `task_propose_plan`；连续 2 次被拦截后停止运行。
+- `GuardrailContext.approvedPlan` 保存本次运行的计划；`ToolLoopAdapter.setApprovedPlan` 在批准/修订后更新，非 approved 状态一律不产生授权。
+- 计划状态随消息持久化；新 run 会携带会话中最近的 approved 计划（用于计划门槛停止后的续跑）。历史会话的计划卡只更新记录，不注入当前运行的授权。
+- 只读执行（`plan.readOnly`）是 run 级附加闸门：拒绝所有 `sideEffect !== 'none'` 的工具。
+- 非 siteScoped 的 `write`/`destructive` 工具（如标签分组/关闭）只受 `allowedTools` 约束，不受 `sites` 约束；计划卡与文档明确该边界。
 
 ## 后果
 

@@ -137,20 +137,24 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
   const updatePlan = useCallback(
     (messageId: string, plan: AgentPlan) => {
+      const owner = messageState.entries.find((entry) => entry.msg.id === messageId)?.owner;
       setMessageState((prev) => ({
         ...prev,
         entries: prev.entries.map((entry) =>
           entry.msg.id === messageId ? { ...entry, msg: { ...entry.msg, plan } } : entry,
         ),
       }));
-      agent.setApprovedPlan(plan.status === 'approved' ? plan : null);
+      // 只有当前运行会话里的计划能进入 run 级授权；历史会话的计划卡只更新记录。
+      if (owner !== undefined && owner === agent.runningConversationId) {
+        agent.setApprovedPlan(plan.status === 'approved' ? plan : null);
+      }
       if (activeId) {
         void manager.updateMessagePlan(activeId, messageId, plan).catch((err) => {
           console.warn('[Plan] 保存计划状态失败', err);
         });
       }
     },
-    [agent, activeId],
+    [agent, activeId, messageState.entries],
   );
 
   /** 只展示当前会话的消息：切走时别的会话的条目不会挂在新会话下 */

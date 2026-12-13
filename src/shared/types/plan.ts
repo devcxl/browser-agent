@@ -1,5 +1,6 @@
 import type { ToolSideEffect } from './tool';
 import { TOOL_SIDE_EFFECTS } from './tool';
+import { resolveSiteFromUrl } from '../site';
 
 export const PLAN_STATUSES = ['proposed', 'approved', 'rejected', 'amended'] as const;
 export type PlanStatus = (typeof PLAN_STATUSES)[number];
@@ -54,6 +55,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** 计划站点归一化：小写、去尾斜杠；URL 形式取 eTLD+1/精确 origin。 */
+function normalizePlanSite(value: string): string | undefined {
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed) return undefined;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    return resolveSiteFromUrl(trimmed)?.key;
+  }
+  return trimmed.replace(/\/+$/, '').replace(/^\.+/, '') || undefined;
+}
+
 function normalizeStringList(
   value: unknown,
   label: string,
@@ -61,6 +72,7 @@ function normalizeStringList(
   maxLength: number,
   errors: string[],
   required = true,
+  normalizeItem?: (item: string) => string | undefined,
 ): string[] {
   if (value === undefined && !required) return [];
   if (!Array.isArray(value)) {
@@ -76,12 +88,16 @@ function normalizeStringList(
       errors.push(`${label} 的每一项必须是非空字符串`);
       continue;
     }
-    const trimmed = item.trim();
-    if (trimmed.length > maxLength) {
+    const normalized = normalizeItem ? normalizeItem(item) : item.trim();
+    if (!normalized) {
+      errors.push(`${label} 包含无法归一化的项: ${item}`);
+      continue;
+    }
+    if (normalized.length > maxLength) {
       errors.push(`${label} 的单项长度不能超过 ${maxLength}`);
       continue;
     }
-    if (!out.includes(trimmed)) out.push(trimmed);
+    if (!out.includes(normalized)) out.push(normalized);
   }
   return out;
 }
@@ -112,6 +128,8 @@ export function normalizeAgentPlan(
     PLAN_LIMITS.maxSites,
     PLAN_LIMITS.maxSiteLength,
     errors,
+    true,
+    normalizePlanSite,
   );
   const allowedTools = normalizeStringList(
     value.allowedTools,
@@ -176,6 +194,8 @@ export function normalizeAgentPlan(
             PLAN_LIMITS.maxSites,
             PLAN_LIMITS.maxSiteLength,
             errors,
+            true,
+            normalizePlanSite,
           );
     steps.push({
       description,
