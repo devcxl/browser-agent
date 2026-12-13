@@ -30,6 +30,11 @@ export interface GuardrailContext {
   suspiciousContentSeen?: boolean;
   /** 本次运行已批准的计划；用于 medium 免确认与 run 级站点授权 */
   approvedPlan?: AgentPlan | null;
+  /**
+   * 本次运行发生过被取消/超时的接管请求；此后变更类工具一律拒绝，
+   * 直到运行结束。接管完成不会置位，接管也从不构成操作批准。
+   */
+  handoverCancelled?: boolean;
 }
 
 // ==================== Guardrail Check Result ====================

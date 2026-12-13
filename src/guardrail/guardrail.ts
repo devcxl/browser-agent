@@ -62,6 +62,18 @@ export class Guardrail implements IGuardrail {
       };
     }
 
+    // 接管被取消/超时后，本次运行不再执行变更动作：用户没有完成必要步骤，
+    // 继续写/删可能作用在错误状态上。只读路径仍可继续，让模型收尾或换路径。
+    if (context.handoverCancelled === true && tool.sideEffect !== 'none') {
+      return {
+        allowed: false,
+        riskLevel: normalizeRiskLevel(tool.riskLevel),
+        requiresPreflight: false,
+        reason: `接管未完成（已取消或超时），不允许继续执行变更类工具 ${toolName}。请停止或改用只读路径。`,
+        dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+      };
+    }
+
     // 站点策略是独立第四维：block 直接拒绝；ask 交由审批层询问，allow 只放行站点层。
     let siteVerdict = tool.siteScoped
       ? evaluateSitePolicy({

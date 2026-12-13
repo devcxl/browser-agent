@@ -129,6 +129,7 @@ describe('工具 sideEffect 分类快照', () => {
     expect(META_TOOL_SIDE_EFFECTS).toEqual({
       tool_request_categories: 'none',
       task_propose_plan: 'none',
+      task_request_handover: 'none',
     });
   });
 

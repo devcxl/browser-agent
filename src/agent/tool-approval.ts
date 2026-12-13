@@ -2,6 +2,7 @@ import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
 import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import { resolveCookieSiteFromParams, type SiteContext } from '@/shared/site';
 import { normalizeRiskLevel, requiresUserConfirmation } from '@/shared/policy';
+import { ALWAYS_ON_META_TOOL_NAMES } from './tool-selection';
 import type { OnRequestApproval, ToolApprovalRequest } from './tool-loop-types';
 
 export type ToolApprovalDecision =
@@ -39,6 +40,10 @@ export function createToolApprovalHandler({
     toolCall: { toolName: string; input: unknown };
   }): Promise<ToolApprovalDecision> => {
     await refreshContext?.();
+    // 常驻元工具不执行浏览器动作，也没有注册表定义；直接放行，避免被
+    // Guardrail 当作未知工具拒绝（否则计划提交与接管请求永远无法执行）。
+    if (ALWAYS_ON_META_TOOL_NAMES.has(toolCall.toolName)) return { type: 'approved' };
+
     // 模型入参不可信：非对象按空对象处理，避免 resolveSite/preflight 读取属性时抛错。
     const params =
       toolCall.input && typeof toolCall.input === 'object' && !Array.isArray(toolCall.input)

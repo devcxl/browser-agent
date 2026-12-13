@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ToolLoopAdapter } from '../tool-loop-adapter';
 import { DISCOVERY_TOOL_NAME } from '../tool-selection';
 import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
+import { TASK_REQUEST_HANDOVER_TOOL_NAME } from '@/shared/types/handover';
 import { Guardrail } from '../../guardrail/guardrail';
 import type { AgentConfig, AgentRunInput } from '@/shared/types/agent';
 import type { IToolRegistry, ToolDefinition, ToolResult } from '@/registry/types';
@@ -1348,6 +1349,7 @@ describe('ToolLoopAdapter', () => {
       'windows_query',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
+      TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
     expect(mockPruneMessages).not.toHaveBeenCalled();
   });
@@ -2626,6 +2628,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       'tabs_query',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
+      TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
   });
 
@@ -2653,6 +2656,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       'tabs_query',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
+      TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
     expect(mockToolClassifierClassify).not.toHaveBeenCalled();
   });
@@ -2681,6 +2685,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       'tabs_query',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
+      TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
     expect(mockToolClassifierClassify).not.toHaveBeenCalled();
   });
@@ -2710,6 +2715,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       'tabs_query',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
+      TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
   });
 
@@ -2739,6 +2745,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       'proxy_set',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
+      TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
   });
 
@@ -2774,6 +2781,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       'tabs_query',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
+      TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
 
     // 第 1、2 步沿用第 0 步的子集，而不是回退到全部工具
@@ -2791,11 +2799,13 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       'tabs_query',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
+      TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
     expect(step2.activeTools).toEqual([
       'tabs_query',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
+      TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
     expect(mockToolClassifierClassify).toHaveBeenCalledTimes(1);
   });
@@ -2849,6 +2859,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       'debugger_attach',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
+      TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
   });
 
@@ -2883,6 +2894,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       'tabs_query',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
+      TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
 
     // 分类失败的降级路径同样排除 expert 工具
@@ -2896,6 +2908,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       'tabs_query',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
+      TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
 
     // 后续步骤继承的子集也不含 expert 工具
@@ -2908,6 +2921,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       'tabs_query',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
+      TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
   });
 
@@ -2944,6 +2958,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       'skill_execute',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
+      TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
   });
 

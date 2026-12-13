@@ -110,6 +110,25 @@ export type { AgentPlan, AgentPlanStep, PlanStatus, PlanValidationResult } from 
 export { PLAN_LIMITS, PLAN_STATUSES, normalizeAgentPlan } from './plan';
 
 export type {
+  HandoverFailureReason,
+  HandoverOutcome,
+  HandoverReason,
+  HandoverRequest,
+  HandoverToolStatus,
+  OnRequestHandover,
+} from './handover';
+
+export {
+  HANDOVER_INSTRUCTIONS_MAX_LENGTH,
+  HANDOVER_REASONS,
+  HANDOVER_TIMEOUT_MS,
+  HANDOVER_TOOL_METADATA,
+  TASK_REQUEST_HANDOVER_TOOL_NAME,
+  isHandoverReason,
+  normalizeHandoverRequest,
+} from './handover';
+
+export type {
   SitePolicy,
   SitePolicyEntry,
   SitePolicyAxis,
