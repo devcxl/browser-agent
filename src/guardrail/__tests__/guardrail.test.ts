@@ -46,6 +46,23 @@ function makeContext(overrides: Partial<GuardrailContext> = {}): GuardrailContex
   };
 }
 
+/** 计划批准相关的测试用已批准计划：覆盖指定工具与站点。 */
+function approvedPlan(
+  tools: string[] = ['test_tool'],
+  sites: string[] = [],
+): NonNullable<GuardrailContext['approvedPlan']> {
+  return {
+    id: 'plan-test',
+    goal: '测试计划',
+    sites,
+    allowedTools: tools,
+    steps: [],
+    expectedChanges: [],
+    status: 'approved',
+    createdAt: 1,
+  };
+}
+
 describe('Guardrail', () => {
   describe('check()', () => {
     it('场景1: low 风险直接放行', async () => {
@@ -254,7 +271,7 @@ describe('Guardrail', () => {
       const registry = createMockRegistry(() => tool);
       const guardrail = new Guardrail(registry);
 
-      const result = await guardrail.check('test_tool', {}, makeContext({ readOnlyMode: false }));
+      const result = await guardrail.check('test_tool', {}, makeContext({ readOnlyMode: false, approvedPlan: approvedPlan() }));
 
       expect(result.allowed).toBe(true);
     });
@@ -311,7 +328,7 @@ describe('Guardrail', () => {
       expect(readResult.allowed).toBe(true);
       expect(readResult.sitePolicy).toMatchObject({ decision: 'allow', fromPolicy: true });
 
-      const writeTool = makeTool({ siteScoped: true, sideEffect: 'write' });
+      const writeTool = makeTool({ siteScoped: true, sideEffect: 'navigation' });
       const writeResult = await new Guardrail(createMockRegistry(() => writeTool)).check(
         'test_tool',
         {},
@@ -412,6 +429,7 @@ describe('Guardrail', () => {
             version: 1,
             sites: { 'example.com': { read: 'allow', act: 'allow', updatedAt: 1 } },
           },
+          approvedPlan: approvedPlan(['test_tool'], ['example.com']),
         }),
       );
 
@@ -439,6 +457,7 @@ describe('Guardrail', () => {
             version: 1,
             sites: { 'google.com': { read: 'allow', act: 'allow', updatedAt: 1 } },
           },
+          approvedPlan: approvedPlan(['test_tool'], ['google.com']),
         }),
       );
 
@@ -463,11 +482,11 @@ describe('Guardrail', () => {
     });
 
     it('可疑内容出现后 write/destructive 强制确认，navigation 不受影响', async () => {
-      const writeTool = makeTool({ riskLevel: 'low', sideEffect: 'write' });
+      const writeTool = makeTool({ riskLevel: 'high', sideEffect: 'write' });
       const writeResult = await new Guardrail(createMockRegistry(() => writeTool)).check(
         'test_tool',
         {},
-        makeContext({ suspiciousContentSeen: true }),
+        makeContext({ suspiciousContentSeen: true, approvedPlan: approvedPlan() }),
       );
       expect(writeResult.allowed).toBe(true);
       expect(writeResult.requiresConfirmation).toBe(true);
@@ -477,7 +496,7 @@ describe('Guardrail', () => {
       const navResult = await new Guardrail(createMockRegistry(() => navTool)).check(
         'test_tool',
         {},
-        makeContext({ suspiciousContentSeen: true }),
+        makeContext({ suspiciousContentSeen: true, approvedPlan: approvedPlan() }),
       );
       expect(navResult.requiresConfirmation).toBeUndefined();
 
@@ -485,7 +504,7 @@ describe('Guardrail', () => {
       const readResult = await new Guardrail(createMockRegistry(() => readTool)).check(
         'test_tool',
         {},
-        makeContext({ suspiciousContentSeen: true }),
+        makeContext({ suspiciousContentSeen: true, approvedPlan: approvedPlan() }),
       );
       expect(readResult.requiresConfirmation).toBeUndefined();
 
@@ -493,10 +512,11 @@ describe('Guardrail', () => {
       const mediumResult = await new Guardrail(createMockRegistry(() => mediumTool)).check(
         'test_tool',
         {},
-        makeContext({ suspiciousContentSeen: true }),
+        makeContext({ suspiciousContentSeen: true, approvedPlan: approvedPlan() }),
       );
+      // 计划覆盖的 medium 动作豁免可疑强制确认
+      expect(mediumResult.requiresConfirmation).toBeUndefined();
       expect(mediumResult.reason).toContain('中风险操作');
-      expect(mediumResult.reason).toContain('可疑');
     });
 
     it('可疑内容不绕过只读模式与 critical Expert 门槛', async () => {
@@ -504,7 +524,7 @@ describe('Guardrail', () => {
       const readOnly = await new Guardrail(createMockRegistry(() => writeTool)).check(
         'test_tool',
         {},
-        makeContext({ readOnlyMode: true, suspiciousContentSeen: true }),
+        makeContext({ readOnlyMode: true, suspiciousContentSeen: true, approvedPlan: approvedPlan() }),
       );
       expect(readOnly.allowed).toBe(false);
 
@@ -512,10 +532,190 @@ describe('Guardrail', () => {
       const critical = await new Guardrail(createMockRegistry(() => criticalTool)).check(
         'test_tool',
         {},
-        makeContext({ suspiciousContentSeen: true }),
+        makeContext({ suspiciousContentSeen: true, approvedPlan: approvedPlan() }),
       );
       expect(critical.allowed).toBe(false);
       expect(critical.reason).toContain('Expert Mode');
+    });
+  });
+
+  describe('check() 计划批准', () => {
+    const site = {
+      key: 'example.com',
+      host: 'www.example.com',
+      origin: 'https://www.example.com',
+      scheme: 'https',
+    };
+    const plan = {
+      id: 'plan-1',
+      goal: '整理',
+      sites: ['example.com'],
+      allowedTools: ['test_tool'],
+      steps: [],
+      expectedChanges: [],
+      status: 'approved' as const,
+      createdAt: 1,
+    };
+
+    it('计划覆盖的 medium + 可疑内容不再强制确认', async () => {
+      const tool = makeTool({ riskLevel: 'medium', sideEffect: 'write', siteScoped: true });
+      const result = await new Guardrail(createMockRegistry(() => tool)).check(
+        'test_tool',
+        {},
+        makeContext({ site, suspiciousContentSeen: true, approvedPlan: plan }),
+      );
+
+      expect(result.allowed).toBe(true);
+      expect(result.requiresConfirmation).toBeUndefined();
+    });
+
+    it('计划覆盖的站点 ask 转为 run 级 allow', async () => {
+      const tool = makeTool({ siteScoped: true, sideEffect: 'write' });
+      const result = await new Guardrail(createMockRegistry(() => tool)).check(
+        'test_tool',
+        {},
+        makeContext({ site, approvedPlan: plan }),
+      );
+
+      expect(result.allowed).toBe(true);
+      expect(result.sitePolicy).toMatchObject({ decision: 'allow', viaPlan: true });
+    });
+
+    it('敏感站点与用户 block 不被计划覆盖', async () => {
+      const sensitiveSite = {
+        key: 'google.com',
+        host: 'mail.google.com',
+        origin: 'https://mail.google.com',
+        scheme: 'https',
+      };
+      const tool = makeTool({ siteScoped: true, sideEffect: 'write' });
+      const sensitivePlan = { ...plan, sites: ['google.com'] };
+
+      const sensitive = await new Guardrail(createMockRegistry(() => tool)).check(
+        'test_tool',
+        {},
+        makeContext({ site: sensitiveSite, approvedPlan: sensitivePlan }),
+      );
+      expect(sensitive.sitePolicy).toMatchObject({ decision: 'ask', sensitive: true });
+
+      const blockedPlan = { ...plan, sites: ['example.com'] };
+      const blocked = await new Guardrail(createMockRegistry(() => tool)).check(
+        'test_tool',
+        {},
+        makeContext({
+          site,
+          approvedPlan: blockedPlan,
+          sitePolicy: {
+            version: 1,
+            sites: { 'example.com': { read: 'block', act: 'block', updatedAt: 1 } },
+          },
+        }),
+      );
+      expect(blocked.allowed).toBe(false);
+      expect(blocked.reason).toContain('站点策略阻止');
+    });
+
+    it('计划外工具/站点漂移直接拒绝', async () => {
+      const tool = makeTool({ name: 'other_tool', sideEffect: 'write', siteScoped: false });
+      const toolDrift = await new Guardrail(createMockRegistry(() => tool)).check(
+        'other_tool',
+        {},
+        makeContext({ approvedPlan: plan }),
+      );
+      expect(toolDrift.allowed).toBe(false);
+      expect(toolDrift.planDrift).toEqual({ type: 'tool', value: 'other_tool' });
+
+      const siteTool = makeTool({ sideEffect: 'write', siteScoped: true });
+      const siteDrift = await new Guardrail(createMockRegistry(() => siteTool)).check(
+        'test_tool',
+        {},
+        makeContext({
+          site: { ...site, key: 'other.com', host: 'other.com' },
+          approvedPlan: plan,
+        }),
+      );
+      expect(siteDrift.allowed).toBe(false);
+      expect(siteDrift.planDrift).toEqual({ type: 'site', value: 'other.com' });
+    });
+
+    it('high 计划内动作仍要求逐次确认', async () => {
+      const tool = makeTool({ riskLevel: 'high', sideEffect: 'write', siteScoped: true });
+      const result = await new Guardrail(createMockRegistry(() => tool)).check(
+        'test_tool',
+        {},
+        makeContext({ site, approvedPlan: plan, suspiciousContentSeen: true }),
+      );
+
+      expect(result.allowed).toBe(true);
+      expect(result.requiresPreflight).toBe(true);
+      expect(result.requiresConfirmation).toBe(true);
+    });
+
+    it('只读/导航动作不触发计划漂移', async () => {
+      const readTool = makeTool({ sideEffect: 'none', siteScoped: true });
+      const navTool = makeTool({ sideEffect: 'navigation', siteScoped: false });
+      for (const tool of [readTool, navTool]) {
+        const result = await new Guardrail(createMockRegistry(() => tool)).check(
+          'not_in_plan',
+          {},
+          makeContext({ site, approvedPlan: plan }),
+        );
+        expect(result.allowed).toBe(true);
+        expect(result.planDrift).toBeUndefined();
+      }
+    });
+
+    it('无已批准计划时 write/destructive 被硬门槛拦截', async () => {
+      const writeTool = makeTool({ riskLevel: 'high', sideEffect: 'write' });
+      const denied = await new Guardrail(createMockRegistry(() => writeTool)).check(
+        'test_tool',
+        {},
+        makeContext(),
+      );
+      expect(denied.allowed).toBe(false);
+      expect(denied.requiresPlan).toBe(true);
+      expect(denied.reason).toContain('task_propose_plan');
+
+      const destructiveTool = makeTool({ sideEffect: 'destructive' });
+      const destructive = await new Guardrail(createMockRegistry(() => destructiveTool)).check(
+        'test_tool',
+        {},
+        makeContext(),
+      );
+      expect(destructive.requiresPlan).toBe(true);
+    });
+
+    it('只读/导航动作不受计划硬门槛影响', async () => {
+      for (const sideEffect of ['none', 'navigation'] as const) {
+        const tool = makeTool({ sideEffect });
+        const result = await new Guardrail(createMockRegistry(() => tool)).check(
+          'test_tool',
+          {},
+          makeContext(),
+        );
+        expect(result.allowed).toBe(true);
+        expect(result.requiresPlan).toBeUndefined();
+      }
+    });
+
+    it('计划只读执行拒绝变更工具', async () => {
+      const readOnlyPlan = { ...plan, readOnly: true };
+      const writeTool = makeTool({ sideEffect: 'write', siteScoped: true });
+      const result = await new Guardrail(createMockRegistry(() => writeTool)).check(
+        'test_tool',
+        {},
+        makeContext({ site, approvedPlan: readOnlyPlan }),
+      );
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toContain('只读');
+
+      const readTool = makeTool({ sideEffect: 'none', siteScoped: true });
+      const read = await new Guardrail(createMockRegistry(() => readTool)).check(
+        'test_tool',
+        {},
+        makeContext({ site, approvedPlan: readOnlyPlan }),
+      );
+      expect(read.allowed).toBe(true);
     });
   });
 

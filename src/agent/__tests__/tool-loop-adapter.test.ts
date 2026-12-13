@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ToolLoopAdapter } from '../tool-loop-adapter';
 import { DISCOVERY_TOOL_NAME } from '../tool-selection';
+import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
 import { Guardrail } from '../../guardrail/guardrail';
 import type { AgentConfig, AgentRunInput } from '@/shared/types/agent';
 import type { IToolRegistry, ToolDefinition, ToolResult } from '@/registry/types';
@@ -109,6 +110,7 @@ function createMockConversationManager(): IConversationManager {
       return Promise.resolve([...storedMessages]);
     }),
     generateTitle: vi.fn(),
+    updateMessagePlan: vi.fn(),
   };
 }
 
@@ -155,6 +157,17 @@ function createMockTool(
     execute: vi.fn().mockResolvedValue(executeResult),
   };
 }
+
+const APPROVED_BOOKMARK_PLAN = {
+  id: 'plan-test',
+  goal: '测试',
+  sites: [],
+  allowedTools: ['bookmark_add'],
+  steps: [],
+  expectedChanges: [],
+  status: 'approved' as const,
+  createdAt: 1,
+};
 
 // ==================== Tests ====================
 
@@ -625,6 +638,7 @@ describe('ToolLoopAdapter', () => {
       string,
       { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
     >;
+    suspiciousAdapter.setApprovedPlan(APPROVED_BOOKMARK_PLAN);
     const pageResult = await tools.page_read_content!.execute({}, {});
 
     // 低敏页面结果命中可疑规则后提升为 sensitive，并带 suspicious 规则
@@ -673,6 +687,7 @@ describe('ToolLoopAdapter', () => {
 
     const runWithSuspicious = async () => {
       await resetAdapter.run(basicInput);
+      resetAdapter.setApprovedPlan(APPROVED_BOOKMARK_PLAN);
       const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
         string,
         { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
@@ -692,6 +707,7 @@ describe('ToolLoopAdapter', () => {
 
     // 新 run 重置标记：同一条写入不再强制确认
     await resetAdapter.run(basicInput);
+    resetAdapter.setApprovedPlan(APPROVED_BOOKMARK_PLAN);
     const approval = capturedToolLoopAgentOptions?.['toolApproval'] as (opts: {
       toolCall: { toolName: string; input: Record<string, unknown> };
     }) => Promise<{ type: string }>;
@@ -748,6 +764,7 @@ describe('ToolLoopAdapter', () => {
       onApproval,
     );
     await nonPageAdapter.run(basicInput);
+    nonPageAdapter.setApprovedPlan(APPROVED_BOOKMARK_PLAN);
     const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
       string,
       { execute: (input: unknown, options: unknown) => Promise<ToolResult> }
@@ -1326,7 +1343,12 @@ describe('ToolLoopAdapter', () => {
 
     expect(mockToolClassifierClassify).toHaveBeenCalledWith('查询标签页', {});
     // tabs 由分类命中，windows 属常驻核心类别一并激活
-    expect(result.activeTools).toEqual(['tabs_query', 'windows_query', DISCOVERY_TOOL_NAME]);
+    expect(result.activeTools).toEqual([
+      'tabs_query',
+      'windows_query',
+      DISCOVERY_TOOL_NAME,
+      TASK_PROPOSE_PLAN_TOOL_NAME,
+    ]);
     expect(mockPruneMessages).not.toHaveBeenCalled();
   });
 
@@ -1511,8 +1533,8 @@ describe('ToolLoopAdapter', () => {
       ]),
     );
     expect(JSON.stringify(sentMessages)).not.toContain('old-0-');
-    // 上限 = 静态 system message（默认英文操作指南 + 不可信内容边界，约 1.9KB）+ 摘要 + 最近 4 轮原始上下文
-    expect(estimateTokens(JSON.stringify(sentMessages))).toBeLessThanOrEqual(2_200);
+    // 上限 = 静态 system message（默认英文操作指南 + 不可信内容/计划边界，约 2.2KB）+ 摘要 + 最近 4 轮原始上下文
+    expect(estimateTokens(JSON.stringify(sentMessages))).toBeLessThanOrEqual(2_500);
 
     await compactingAdapter.run({ ...basicInput, userMessage: '继续' });
     expect(mockGenerateText).toHaveBeenCalledTimes(1);
@@ -2600,7 +2622,11 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(result.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
+    expect(result.activeTools).toEqual([
+      'tabs_query',
+      DISCOVERY_TOOL_NAME,
+      TASK_PROPOSE_PLAN_TOOL_NAME,
+    ]);
   });
 
   it('prepareStep 在非 step0 时跳过分类并沿用可用工具集', async () => {
@@ -2623,7 +2649,11 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 1,
       model: {},
     });
-    expect(result.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
+    expect(result.activeTools).toEqual([
+      'tabs_query',
+      DISCOVERY_TOOL_NAME,
+      TASK_PROPOSE_PLAN_TOOL_NAME,
+    ]);
     expect(mockToolClassifierClassify).not.toHaveBeenCalled();
   });
 
@@ -2647,7 +2677,11 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(result.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
+    expect(result.activeTools).toEqual([
+      'tabs_query',
+      DISCOVERY_TOOL_NAME,
+      TASK_PROPOSE_PLAN_TOOL_NAME,
+    ]);
     expect(mockToolClassifierClassify).not.toHaveBeenCalled();
   });
 
@@ -2672,7 +2706,11 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(result.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
+    expect(result.activeTools).toEqual([
+      'tabs_query',
+      DISCOVERY_TOOL_NAME,
+      TASK_PROPOSE_PLAN_TOOL_NAME,
+    ]);
   });
 
   it('分类结果只命中非核心类别且无该类别工具时降级到 baseTools', async () => {
@@ -2697,7 +2735,11 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(result.activeTools).toEqual(['proxy_set', DISCOVERY_TOOL_NAME]);
+    expect(result.activeTools).toEqual([
+      'proxy_set',
+      DISCOVERY_TOOL_NAME,
+      TASK_PROPOSE_PLAN_TOOL_NAME,
+    ]);
   });
 
   // ── 多步活跃工具继承（#222）────────────────────────
@@ -2728,7 +2770,11 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(step0.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
+    expect(step0.activeTools).toEqual([
+      'tabs_query',
+      DISCOVERY_TOOL_NAME,
+      TASK_PROPOSE_PLAN_TOOL_NAME,
+    ]);
 
     // 第 1、2 步沿用第 0 步的子集，而不是回退到全部工具
     const step1 = await prepareStep({
@@ -2741,8 +2787,16 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 2,
       model: {},
     });
-    expect(step1.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
-    expect(step2.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
+    expect(step1.activeTools).toEqual([
+      'tabs_query',
+      DISCOVERY_TOOL_NAME,
+      TASK_PROPOSE_PLAN_TOOL_NAME,
+    ]);
+    expect(step2.activeTools).toEqual([
+      'tabs_query',
+      DISCOVERY_TOOL_NAME,
+      TASK_PROPOSE_PLAN_TOOL_NAME,
+    ]);
     expect(mockToolClassifierClassify).toHaveBeenCalledTimes(1);
   });
 
@@ -2790,7 +2844,12 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       model: {},
     });
 
-    expect(result.activeTools).toEqual(['tabs_query', 'debugger_attach', DISCOVERY_TOOL_NAME]);
+    expect(result.activeTools).toEqual([
+      'tabs_query',
+      'debugger_attach',
+      DISCOVERY_TOOL_NAME,
+      TASK_PROPOSE_PLAN_TOOL_NAME,
+    ]);
   });
 
   // ── Expert 工具按 Expert Mode 过滤（#222）───────────
@@ -2820,7 +2879,11 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(classified.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
+    expect(classified.activeTools).toEqual([
+      'tabs_query',
+      DISCOVERY_TOOL_NAME,
+      TASK_PROPOSE_PLAN_TOOL_NAME,
+    ]);
 
     // 分类失败的降级路径同样排除 expert 工具
     mockToolClassifierClassify.mockRejectedValue(new Error('classify error'));
@@ -2829,7 +2892,11 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(fallback.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
+    expect(fallback.activeTools).toEqual([
+      'tabs_query',
+      DISCOVERY_TOOL_NAME,
+      TASK_PROPOSE_PLAN_TOOL_NAME,
+    ]);
 
     // 后续步骤继承的子集也不含 expert 工具
     const nextStep = await prepareStep({
@@ -2837,7 +2904,11 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 1,
       model: {},
     });
-    expect(nextStep.activeTools).toEqual(['tabs_query', DISCOVERY_TOOL_NAME]);
+    expect(nextStep.activeTools).toEqual([
+      'tabs_query',
+      DISCOVERY_TOOL_NAME,
+      TASK_PROPOSE_PLAN_TOOL_NAME,
+    ]);
   });
 
   it('expertModeEnabled=true 时 expert 类别工具可进入 activeTools', async () => {
@@ -2868,7 +2939,12 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
       stepNumber: 0,
       model: {},
     });
-    expect(result.activeTools).toEqual(['tabs_query', 'skill_execute', DISCOVERY_TOOL_NAME]);
+    expect(result.activeTools).toEqual([
+      'tabs_query',
+      'skill_execute',
+      DISCOVERY_TOOL_NAME,
+      TASK_PROPOSE_PLAN_TOOL_NAME,
+    ]);
   });
 
   it('上一条同文 user 消息保留，本轮输入按唯一身份追加一次', async () => {
@@ -3580,6 +3656,42 @@ describe('toolApproval 站点策略', () => {
 
     expect(onApproval).toHaveBeenCalledWith(
       expect.objectContaining({ site: expect.objectContaining({ sensitive: true }) }),
+    );
+  });
+
+  it('批准计划注入 Guardrail 上下文，run 起点重置', async () => {
+    mockSiteCheck('allow');
+    const adapter = createAdapter(vi.fn());
+    await adapter.run(basicInput);
+
+    const plan = {
+      id: 'plan-1',
+      goal: '整理',
+      sites: [],
+      allowedTools: ['page_read_content'],
+      steps: [],
+      expectedChanges: [],
+      status: 'approved' as const,
+      createdAt: 1,
+    };
+    adapter.setApprovedPlan(plan);
+    await getToolApproval()({
+      toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
+    });
+    expect(mockGuardrail.check).toHaveBeenLastCalledWith(
+      'page_read_content',
+      expect.any(Object),
+      expect.objectContaining({ approvedPlan: plan }),
+    );
+
+    await adapter.run(basicInput);
+    await getToolApproval()({
+      toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
+    });
+    expect(mockGuardrail.check).toHaveBeenLastCalledWith(
+      'page_read_content',
+      expect.any(Object),
+      expect.objectContaining({ approvedPlan: null }),
     );
   });
 

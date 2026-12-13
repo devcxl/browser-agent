@@ -3,6 +3,12 @@ import type { GuardrailCheck, GuardrailContext, IGuardrail } from '../shared/typ
 import type { SitePolicyVerdict } from '../shared/types/site-policy';
 import type { IToolRegistry } from '../registry/types';
 import { getRequiredPermissions } from '../shared/permissions';
+import {
+  isApprovedPlan,
+  planCoversAction,
+  planCoversSite,
+  planCoversTool,
+} from '../shared/plan-policy';
 import { evaluateSitePolicy } from '../shared/site-policy';
 import {
   evaluateDataEgress,
@@ -41,8 +47,23 @@ export class Guardrail implements IGuardrail {
       };
     }
 
+    // 计划只读执行是 run 级附加闸门：批准计划勾选只读后，变更类工具一律拒绝。
+    if (
+      isApprovedPlan(context.approvedPlan) &&
+      context.approvedPlan.readOnly === true &&
+      tool.sideEffect !== 'none'
+    ) {
+      return {
+        allowed: false,
+        riskLevel: normalizeRiskLevel(tool.riskLevel),
+        requiresPreflight: false,
+        reason: `计划以只读方式批准，不允许执行 ${toolName}`,
+        dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+      };
+    }
+
     // 站点策略是独立第四维：block 直接拒绝；ask 交由审批层询问，allow 只放行站点层。
-    const siteVerdict = tool.siteScoped
+    let siteVerdict = tool.siteScoped
       ? evaluateSitePolicy({
           policy: context.sitePolicy,
           site: context.site,
@@ -59,6 +80,29 @@ export class Guardrail implements IGuardrail {
           : '目标站点无法解析，站点策略已阻止该操作',
         dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
         sitePolicy: siteVerdict,
+      };
+    }
+    // 计划批准对列出站点发放 run 级授权；敏感站点与用户 block 不受影响。
+    if (
+      siteVerdict?.decision === 'ask' &&
+      siteVerdict.sensitive !== true &&
+      planCoversSite(context.approvedPlan, context.site)
+    ) {
+      siteVerdict = { ...siteVerdict, decision: 'allow', viaPlan: true };
+    }
+
+    // 运行前硬门槛：没有已批准计划时，首次 write/destructive 被拦截，要求先提交计划。
+    if (
+      !isApprovedPlan(context.approvedPlan) &&
+      (tool.sideEffect === 'write' || tool.sideEffect === 'destructive')
+    ) {
+      return {
+        allowed: false,
+        riskLevel: normalizeRiskLevel(tool.riskLevel),
+        requiresPreflight: false,
+        reason: `执行 ${toolName} 前需要先提交执行计划：请调用 task_propose_plan，等待用户批准后重试`,
+        dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+        requiresPlan: true,
       };
     }
 
@@ -94,6 +138,31 @@ export class Guardrail implements IGuardrail {
       };
     }
 
+    // 计划漂移：已批准计划之外的工具/站点变更动作暂停，要求修订计划。
+    const plan = isApprovedPlan(context.approvedPlan) ? context.approvedPlan : null;
+    if (plan && (tool.sideEffect === 'write' || tool.sideEffect === 'destructive')) {
+      if (!planCoversTool(plan, tool.name)) {
+        return {
+          allowed: false,
+          riskLevel: normalizeRiskLevel(tool.riskLevel),
+          requiresPreflight: false,
+          reason: `工具 ${toolName} 不在已批准计划内，请修订计划后重试`,
+          dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+          planDrift: { type: 'tool', value: toolName },
+        };
+      }
+      if (tool.siteScoped && !planCoversSite(plan, context.site)) {
+        return {
+          allowed: false,
+          riskLevel: normalizeRiskLevel(tool.riskLevel),
+          requiresPreflight: false,
+          reason: '目标站点不在已批准计划内，请修订计划后重试',
+          dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+          planDrift: { type: 'site', value: context.site?.key ?? 'unknown' },
+        };
+      }
+    }
+
     return this.evaluateRisk(tool, context, siteVerdict);
   }
 
@@ -111,8 +180,14 @@ export class Guardrail implements IGuardrail {
       dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
       ...(siteVerdict ? { sitePolicy: siteVerdict } : {}),
     };
-    // 可疑页面内容出现后，变更类工具强制确认；只覆盖 write/destructive，不影响 navigation。
+    // 可疑页面内容出现后，变更类工具强制确认；已批准计划内的 medium 动作除外。
+    const planMediumExempt =
+      riskLevel === 'medium' &&
+      siteVerdict?.sensitive !== true &&
+      siteVerdict?.decision !== 'block' &&
+      planCoversAction(context.approvedPlan, tool.name, tool.siteScoped === true, context.site);
     const applySuspiciousConfirmation = (check: GuardrailCheck): GuardrailCheck =>
+      !planMediumExempt &&
       context.suspiciousContentSeen === true &&
       (tool.sideEffect === 'write' || tool.sideEffect === 'destructive')
         ? {

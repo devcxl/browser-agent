@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 import { motion } from 'motion/react';
-import type { ProviderConfig } from '@/shared/types';
+import type { AgentPlan, ProviderConfig } from '@/shared/types';
 import type { UIMessage } from '../types';
 import type { ProviderWizardStep } from '../provider-readiness';
 import { useI18n } from '../i18n/useI18n';
@@ -38,6 +38,7 @@ interface Props {
   messagesLoading: boolean;
   messagesError: string | null;
   messages: UIMessage[];
+  onPlanChange?: (messageId: string, plan: AgentPlan) => void;
 }
 
 /** 主区域：引导页 / 首页 / 聊天流三选一。 */
@@ -55,6 +56,7 @@ export function HomeContent({
   messagesLoading,
   messagesError,
   messages,
+  onPlanChange,
 }: Props) {
   const { t } = useI18n();
 
@@ -182,7 +184,7 @@ export function HomeContent({
             </div>
           )}
           <ChatContentContainer className="flex-1 flex flex-col min-w-0 overflow-hidden">
-            <ChatView messages={messages} />
+            <ChatView messages={messages} onPlanChange={onPlanChange} />
             <MessageInput {...inputProps} variant="chat" />
           </ChatContentContainer>
         </div>

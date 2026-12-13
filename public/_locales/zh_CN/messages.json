@@ -1369,5 +1369,74 @@
   },
   "asr_advancedEndpoint": {
     "message": "端点（高级）"
+  },
+  "plan_title": {
+    "message": "执行计划"
+  },
+  "plan_goal": {
+    "message": "目标"
+  },
+  "plan_sites": {
+    "message": "涉及站点"
+  },
+  "plan_noSites": {
+    "message": "未列出站点"
+  },
+  "plan_steps": {
+    "message": "步骤"
+  },
+  "plan_expectedChanges": {
+    "message": "预期变更"
+  },
+  "plan_risks": {
+    "message": "风险"
+  },
+  "plan_statusProposed": {
+    "message": "待审阅"
+  },
+  "plan_statusApproved": {
+    "message": "已批准"
+  },
+  "plan_statusRejected": {
+    "message": "已拒绝"
+  },
+  "plan_statusAmended": {
+    "message": "已修订"
+  },
+  "plan_approve": {
+    "message": "批准"
+  },
+  "plan_reject": {
+    "message": "拒绝"
+  },
+  "plan_deleteStep": {
+    "message": "删除"
+  },
+  "plan_readOnly": {
+    "message": "只读执行"
+  },
+  "plan_readOnlyHint": {
+    "message": "只读执行：批准后仅允许读取类工具"
+  },
+  "plan_sideEffect_none": {
+    "message": "只读"
+  },
+  "plan_sideEffect_navigation": {
+    "message": "导航"
+  },
+  "plan_sideEffect_write": {
+    "message": "写入"
+  },
+  "plan_sideEffect_destructive": {
+    "message": "删除/外部执行"
+  },
+  "plan_statusConsumed": {
+    "message": "已使用"
+  },
+  "plan_allowedTools": {
+    "message": "允许的工具"
+  },
+  "plan_noTools": {
+    "message": "未列出工具"
   }
 }

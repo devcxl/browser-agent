@@ -1,4 +1,9 @@
-import type { Conversation, StoredMessage, IConversationManager } from '@/shared/types/conversation';
+import type {
+  Conversation,
+  StoredMessage,
+  IConversationManager,
+} from '@/shared/types/conversation';
+import type { AgentPlan } from '@/shared/types/plan';
 import type { SensitivityLevel } from '@/shared/types/tool';
 import type { ILlmClient } from '@/shared/types/llm';
 import type { Database } from '@/shared/db/database';
@@ -24,6 +29,7 @@ function dbMsgToStored(msg: {
   toolCallId?: string | null;
   parentMessageId?: string | null;
   sensitivity?: SensitivityLevel;
+  plan?: AgentPlan;
   timestamp: number;
 }): StoredMessage {
   return {
@@ -36,6 +42,7 @@ function dbMsgToStored(msg: {
     toolCallId: msg.toolCallId ?? undefined,
     parentMessageId: msg.parentMessageId ?? undefined,
     sensitivity: msg.sensitivity,
+    plan: msg.plan,
     timestamp: msg.timestamp,
   };
 }
@@ -116,9 +123,8 @@ export class ConversationManager implements IConversationManager {
     await this.db.putConversation({
       ...existing,
       title: patch.title ?? existing.title,
-      titleGenerated: patch.title !== undefined
-        ? true
-        : (patch.titleGenerated ?? existing.titleGenerated),
+      titleGenerated:
+        patch.title !== undefined ? true : (patch.titleGenerated ?? existing.titleGenerated),
       summary: patch.summary ?? existing.summary,
       summaryUpToIndex: patch.summaryUpToIndex ?? existing.summaryUpToIndex,
       summaryFormatVersion: patch.summaryFormatVersion ?? existing.summaryFormatVersion,
@@ -132,17 +138,11 @@ export class ConversationManager implements IConversationManager {
     await this.db.deleteConversation(id);
   }
 
-  async addMessage(
-    conversationId: string,
-    message: StoredMessage,
-  ): Promise<void> {
+  async addMessage(conversationId: string, message: StoredMessage): Promise<void> {
     await this.addMessages(conversationId, [message]);
   }
 
-  async addMessages(
-    conversationId: string,
-    messages: StoredMessage[],
-  ): Promise<void> {
+  async addMessages(conversationId: string, messages: StoredMessage[]): Promise<void> {
     if (messages.length === 0) return;
 
     // appendMessages 单事务写入并分配逻辑时间戳：同批消息保持传入顺序，
@@ -153,12 +153,11 @@ export class ConversationManager implements IConversationManager {
         conversationId,
         role: message.role,
         content: message.content,
-        toolCalls: message.toolCalls?.length
-          ? JSON.stringify(message.toolCalls)
-          : undefined,
+        toolCalls: message.toolCalls?.length ? JSON.stringify(message.toolCalls) : undefined,
         toolCallId: message.toolCallId,
         parentMessageId: message.parentMessageId,
         sensitivity: message.sensitivity,
+        plan: message.plan,
         timestamp: message.timestamp ?? Date.now(),
       })),
     );
@@ -170,10 +169,33 @@ export class ConversationManager implements IConversationManager {
     }
   }
 
-  async getRecentMessages(
+  async updateMessagePlan(
     conversationId: string,
-    count: number,
-  ): Promise<StoredMessage[]> {
+    messageId: string,
+    plan: AgentPlan,
+  ): Promise<void> {
+    const existing = await this.db.getMessage(messageId);
+    if (existing) {
+      if (existing.conversationId !== conversationId) {
+        throw new Error(`消息 ${messageId} 不属于会话 ${conversationId}`);
+      }
+      await this.db.putMessage({ ...existing, plan });
+      return;
+    }
+    // 工具行尚未落库时先补写计划行；随后 persistStepMessages 会保留该状态
+    const conversation = await this.db.getConversation(conversationId);
+    if (!conversation) throw new Error(`会话 ${conversationId} 不存在`);
+    await this.db.putMessage({
+      id: messageId,
+      conversationId,
+      role: 'tool',
+      content: '',
+      plan,
+      timestamp: Date.now(),
+    });
+  }
+
+  async getRecentMessages(conversationId: string, count: number): Promise<StoredMessage[]> {
     const messages = await this.db.getRecentMessages(conversationId, count);
     return messages.map(dbMsgToStored);
   }
@@ -197,7 +219,10 @@ export class ConversationManager implements IConversationManager {
     const userMessage = conversation.messages[firstUserIndex];
     const assistantMessage = conversation.messages
       .slice(firstUserIndex + 1)
-      .find((message) => message.role === 'assistant' && !message.toolCalls?.length && message.content.trim());
+      .find(
+        (message) =>
+          message.role === 'assistant' && !message.toolCalls?.length && message.content.trim(),
+      );
     if (!userMessage || !assistantMessage) {
       console.debug('[Title] 跳过: 不满足生成条件', {
         hasUserText: !!userMessage,
@@ -209,10 +234,12 @@ export class ConversationManager implements IConversationManager {
 
     const response = await llmClient.chat({
       model,
-      messages: [{
-        role: 'user',
-        content: `根据以下首轮问答生成一个准确、简洁的会话标题。标题不超过 40 个字符，不要引号、Markdown 或额外解释。\n\n用户：${userMessage.content}\n\n助手：${assistantMessage.content}`,
-      }],
+      messages: [
+        {
+          role: 'user',
+          content: `根据以下首轮问答生成一个准确、简洁的会话标题。标题不超过 40 个字符，不要引号、Markdown 或额外解释。\n\n用户：${userMessage.content}\n\n助手：${assistantMessage.content}`,
+        },
+      ],
       temperature: 0.2,
       max_tokens: 512,
       reasoning_effort: 'none',

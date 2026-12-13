@@ -1,7 +1,7 @@
-import type { RiskLevel, ToolResult } from '@/shared/types';
+import type { AgentPlan, RiskLevel, ToolResult } from '@/shared/types';
 import type { UIMessage as AiUIMessage } from 'ai';
 
-export type AgentStatus = 'idle' | 'running' | 'streaming' | 'waitingConfirmation';
+export type AgentStatus = 'idle' | 'running' | 'streaming' | 'waitingConfirmation' | 'planReview';
 
 export interface ToolCallDisplay {
   id: string;
@@ -48,6 +48,8 @@ export interface UIMessage {
   parts?: AiUIMessage['parts'];
   reasoningContent?: string;
   toolCallDisplay?: ToolCallDisplay;
+  /** 执行计划卡（仅 task_propose_plan 工具消息） */
+  plan?: AgentPlan;
   /** 消息时间戳，默认 Date.now() */
   timestamp?: number;
   status?: 'streaming' | 'complete' | 'error';

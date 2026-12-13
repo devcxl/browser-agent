@@ -4,6 +4,7 @@ import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import type { GuardrailContext } from '@/shared/types/guardrail';
 import type { ToolClassifier } from '../tool-classifier';
 import { DISCOVERY_TOOL_NAME, ToolSelector } from '../tool-selection';
+import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
 
 const MODEL = {} as LanguageModel;
 
@@ -205,7 +206,7 @@ describe('ToolSelector', () => {
     );
 
     expect(result.activeTools).toEqual(
-      expect.arrayContaining(['tab_search', 'bookmark_search', 'skill', DISCOVERY_TOOL_NAME]),
+      expect.arrayContaining(['tab_search', 'bookmark_search', 'skill', DISCOVERY_TOOL_NAME, TASK_PROPOSE_PLAN_TOOL_NAME]),
     );
     expect(result.activeTools).not.toContain('management_list');
     expect(result.activeTools).not.toContain('privacy_clear');

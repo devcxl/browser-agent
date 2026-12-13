@@ -1,4 +1,5 @@
 import type { SensitiveDataGrants } from '../policy';
+import type { AgentPlan } from './plan';
 import type { SensitivityLevel } from './tool';
 import type { ILlmClient } from './llm';
 
@@ -27,6 +28,8 @@ export interface StoredMessage {
   reasoningContent?: string;
   /** 工具结果的敏感级（仅 tool 消息）；用于发送时策略 */
   sensitivity?: SensitivityLevel;
+  /** 模型提交并经用户审阅的执行计划（仅 task_propose_plan 工具结果） */
+  plan?: AgentPlan;
   /** 消息时间戳，缺省时由 ConversationManager 写入 Date.now() */
   timestamp?: number;
 }
@@ -82,4 +85,6 @@ export interface IConversationManager {
     llmClient: ILlmClient,
     model: string,
   ): Promise<string | undefined>;
+  /** 更新计划状态/步骤（仅 task_propose_plan 消息） */
+  updateMessagePlan(conversationId: string, messageId: string, plan: AgentPlan): Promise<void>;
 }

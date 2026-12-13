@@ -1,5 +1,7 @@
 import type { IConversationManager, StoredMessage } from '@/shared/types/conversation';
 import type { ToolCallRecord } from '@/shared/types/agent';
+import type { AgentPlan } from '@/shared/types/plan';
+import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
 import type { RiskLevel, ToolResult } from '@/shared/types/tool';
 
 /** StepResult 中本模块使用的字段：工具调用/结果，以及识别 tool-error 所需的 content */
@@ -73,6 +75,14 @@ export function recordStepToolCalls(
   }
 }
 
+/** 从 task_propose_plan 结果中读取已归一化的计划；其他工具/失败结果返回 undefined。 */
+function planFromToolResult(result: ToolResult | undefined): AgentPlan | undefined {
+  if (!result?.success) return undefined;
+  const data = result.data as { plan?: AgentPlan } | undefined;
+  const plan = data?.plan;
+  return plan && typeof plan === 'object' && typeof plan.id === 'string' ? plan : undefined;
+}
+
 /**
  * 把同一工具步骤的调用行与（存在的）结果行作为一批原子写入，保持步骤内顺序。
  * 结果缺失时只写调用行——绝不伪造结果行。
@@ -101,17 +111,51 @@ export async function persistStepMessages(
     },
   ];
 
+  // 用户可能在计划行落库前就批准/修订；保留已写入的计划状态与步骤。
+  let savedPlans: Map<string, AgentPlan> | undefined;
+  if (stepToolCalls.some((tc) => tc.toolName === TASK_PROPOSE_PLAN_TOOL_NAME)) {
+    const conversation = await conversationManager.get(conversationId);
+    savedPlans = new Map(
+      (conversation?.messages ?? [])
+        .filter((message): message is StoredMessage & { plan: AgentPlan } => !!message.plan)
+        .map((message) => [message.id, message.plan]),
+    );
+  }
+
   for (const tc of stepToolCalls) {
     const result = resolveToolResult(tc, stepResult);
     if (!result) continue;
+    const proposedPlan =
+      tc.toolName === TASK_PROPOSE_PLAN_TOOL_NAME ? planFromToolResult(result) : undefined;
+    const savedPlan = proposedPlan ? savedPlans?.get(proposedPlan.id) : undefined;
+    const plan = savedPlan && savedPlan.status !== 'proposed' ? savedPlan : proposedPlan;
+    // 计划只有一个权威来源（顶层 plan）；content 只保留引用，避免批准后两份状态互相矛盾
+    const content = plan
+      ? JSON.stringify({
+          success: result.success,
+          data: {
+            planId: plan.id,
+            goal: plan.goal,
+            sites: plan.sites,
+            allowedTools: plan.allowedTools,
+            steps: plan.steps.map((step) => ({
+              description: step.description,
+              ...(step.tool ? { tool: step.tool } : {}),
+              sideEffect: step.sideEffect,
+            })),
+          },
+          ...(result.sensitivity ? { sensitivity: result.sensitivity } : {}),
+        })
+      : JSON.stringify(result);
     rows.push({
-      // 独立 UUID 作主键；原始 toolCallId 保留在字段里，不参与主键
-      id: crypto.randomUUID(),
+      // 计划消息复用计划 ID，便于 UI/状态更新按同一 ID 定位；其他结果用独立 UUID
+      id: plan?.id ?? crypto.randomUUID(),
       role: 'tool',
-      content: JSON.stringify(result),
+      content,
       toolCallId: tc.toolCallId,
       parentMessageId: assistantMessageId,
       sensitivity: result.sensitivity,
+      ...(plan ? { plan } : {}),
     });
   }
 

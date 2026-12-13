@@ -36,4 +36,6 @@ export interface SitePolicyVerdict {
   sensitive?: boolean;
   /** 命中的敏感清单版本；未命中时缺省 */
   sensitiveHostsVersion?: number;
+  /** 本次判定由已批准计划的 run 级站点授权放宽（不写回站点策略） */
+  viaPlan?: boolean;
 }

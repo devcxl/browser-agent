@@ -375,6 +375,28 @@ describe('MessageBubble', () => {
 
   // === ToolBubble 状态与未知态视觉交互 (#231) ===
   describe('ToolBubble 状态与未知态视觉交互', () => {
+    it('带 plan 的消息渲染计划卡，未提供回调时只读', () => {
+      const msg: UIMessage = {
+        id: 'plan-1',
+        role: 'tool',
+        content: 'task_propose_plan',
+        timestamp: Date.now(),
+        plan: {
+          id: 'plan-1',
+          goal: '整理标签页',
+          sites: [],
+          allowedTools: [],
+          steps: [{ description: '步骤', sideEffect: 'none' }],
+          expectedChanges: ['无'],
+          status: 'proposed',
+          createdAt: 1,
+        },
+      };
+      wrappedRender(<MessageBubble message={msg} />);
+      expect(screen.getByTestId('plan-card')).toBeDefined();
+      expect(screen.queryByTestId('plan-approve')).toBeNull();
+    });
+
     it('未知状态渲染中性状态点与精简中文标签「状态未知」', () => {
       const msg: UIMessage = {
         id: 'tb-unknown',

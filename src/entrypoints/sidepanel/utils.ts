@@ -32,9 +32,7 @@ export function formatNum(n: number, locale: string = 'zh-CN'): string {
 }
 
 /** 条件 class 合并 */
-export function cn(
-  ...classes: (string | false | undefined | null)[]
-): string {
+export function cn(...classes: (string | false | undefined | null)[]): string {
   return classes.filter(Boolean).join(' ');
 }
 
@@ -100,7 +98,7 @@ export function storedMessagesToUIMessages(messages: StoredMessage[]): UIMessage
     const msg = ordered[index]!;
     index += 1;
 
-    // 工具结果只跟随其调用渲染；重建后不应再有孤立结果
+    // 工具结果只跟随其调用渲染；计划行由后续补扫兜底
     if (msg.role === 'tool') continue;
 
     if (msg.role === 'user') {
@@ -152,7 +150,8 @@ export function storedMessagesToUIMessages(messages: StoredMessage[]): UIMessage
 
     toolCalls.forEach((toolCall, callIndex) => {
       const row = resultRows[callIndex];
-      const id = toolOccurrenceId(msg.id, callIndex);
+      // 计划卡复用计划 ID，与 UI/落库更新保持一致；普通工具沿用调用发生次序号
+      const id = row?.plan?.id ?? toolOccurrenceId(msg.id, callIndex);
       const isSyntheticUnknown = !row || syntheticUnknown.has(row.id);
 
       let parsedResult: ToolCallDisplay['result'];
@@ -174,17 +173,30 @@ export function storedMessagesToUIMessages(messages: StoredMessage[]): UIMessage
           name: toolCall.name,
           params: toolCall.params,
           result: parsedResult,
-          status: isSyntheticUnknown
-            ? 'unknown'
-            : parsedResult?.success
-              ? 'success'
-              : 'error',
+          status: isSyntheticUnknown ? 'unknown' : parsedResult?.success ? 'success' : 'error',
           riskLevel: 'low' as RiskLevel,
           confirmed: true,
         },
+        plan: row?.plan,
         timestamp: msg.timestamp,
         status: 'complete',
       });
+    });
+  }
+
+  // 计划行可能因运行中断而没有配对调用；保留卡片，避免批准后刷新消失
+  const renderedPlanIds = new Set(
+    result.filter((message) => message.plan).map((message) => message.plan!.id),
+  );
+  for (const message of messages) {
+    if (message.role !== 'tool' || !message.plan || renderedPlanIds.has(message.plan.id)) continue;
+    result.push({
+      id: message.plan.id,
+      role: 'tool',
+      content: 'task_propose_plan',
+      plan: message.plan,
+      timestamp: message.timestamp,
+      status: 'complete',
     });
   }
 

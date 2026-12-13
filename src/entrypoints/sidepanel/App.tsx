@@ -101,6 +101,8 @@ function ChatLayout() {
     dataGrantRequest,
     resolveDataGrant,
     conversationStatuses,
+    updatePlan,
+    markPlanConsumed,
   } = useChat();
 
   // 嵌入 iframe 时把 agent 状态同步给外层悬浮球（T3 协议，T4 消费）
@@ -332,9 +334,33 @@ function ChatLayout() {
   const runMessage = useCallback(
     (conversationId: string, text: string) => {
       if (!activeProvider || !activeModel) return;
-      agent.run(conversationId, text, activeProvider, activeModel.id, reasoningEffort, activeModel);
+      // 只允许当前查看/运行的会话沿用计划；新建会话首轮不得继承旧会话授权
+      const latestPlan =
+        conversationId === conversations.activeId
+          ? [...messages].reverse().find((message) => message.plan)?.plan
+          : undefined;
+      const approvedPlan =
+        latestPlan?.status === 'approved' && !latestPlan.consumedAt ? latestPlan : undefined;
+      agent.run(
+        conversationId,
+        text,
+        activeProvider,
+        activeModel.id,
+        reasoningEffort,
+        activeModel,
+        approvedPlan,
+        approvedPlan ? () => markPlanConsumed(approvedPlan.id) : undefined,
+      );
     },
-    [conversations, agent, activeProvider, activeModel, reasoningEffort],
+    [
+      conversations,
+      agent,
+      activeProvider,
+      activeModel,
+      reasoningEffort,
+      messages,
+      markPlanConsumed,
+    ],
   );
 
   const handleSend = useCallback(
@@ -525,6 +551,7 @@ function ChatLayout() {
           messagesLoading={messagesLoading}
           messagesError={messagesError}
           messages={messages}
+          onPlanChange={updatePlan}
         />
 
         {/* 会话浮层抽屉 */}

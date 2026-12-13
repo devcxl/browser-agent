@@ -38,6 +38,8 @@ interface Deps {
   ) => ToolResultSource | undefined;
   /** 本地启发式命中可疑内容时通知运行层（置位运行级标记） */
   onSuspiciousResult?: (scan: SuspiciousScanResult) => void;
+  /** 变更动作因缺少已批准计划被拦截时通知运行层（累计重试次数） */
+  onPlanRequired?: () => void;
 }
 
 /** 把 ToolDefinition 转成 AI SDK 工具，并负责 guardrail → preflight → execute → 过滤/截断。 */
@@ -106,6 +108,7 @@ export class ToolExecutor {
     const check = await this.deps.guardrail.check(tool.name, effectiveParams, context);
 
     if (!check.allowed) {
+      if (check.requiresPlan || check.planDrift) this.deps.onPlanRequired?.();
       return { success: false, error: check.reason };
     }
 

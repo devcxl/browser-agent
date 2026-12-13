@@ -105,6 +105,10 @@ export type {
 
 export type { WebMcpSettings } from './webmcp';
 
+export type { AgentPlan, AgentPlanStep, PlanStatus, PlanValidationResult } from './plan';
+
+export { PLAN_LIMITS, PLAN_STATUSES, normalizeAgentPlan } from './plan';
+
 export type {
   SitePolicy,
   SitePolicyEntry,

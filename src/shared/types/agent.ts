@@ -1,5 +1,6 @@
 import type { ProviderConfig, ProviderModelConfig, ReasoningEffort } from './llm';
 import type { BrowserEnv, LowSensitivityContext } from './browser';
+import type { AgentPlan } from './plan';
 import type { RiskLevel, SensitivityLevel, ToolResult } from './tool';
 import type { SitePolicy } from './site-policy';
 import type { Skill } from './skill';
@@ -23,6 +24,8 @@ export interface AgentConfig {
   readOnlyMode?: boolean;
   /** 站点策略快照；run 起点加载，撤销后下一次运行生效 */
   sitePolicy?: SitePolicy;
+  /** 运行起点携带的已批准计划（用于计划门槛后的续跑） */
+  approvedPlan?: AgentPlan;
 }
 
 // ==================== Agent 运行输入/输出 ====================
@@ -109,4 +112,6 @@ export interface ToolCallRecord {
 export interface IAgentRuntime {
   run(input: AgentRunInput): Promise<AgentRunOutput>;
   abort(): void;
+  /** 设置/清空本次运行已批准的计划（计划批准后仍不扩大工具集） */
+  setApprovedPlan?(plan: AgentPlan | null): void;
 }

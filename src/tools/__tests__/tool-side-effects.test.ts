@@ -125,7 +125,10 @@ describe('工具 sideEffect 分类快照', () => {
   });
 
   it('常驻元工具分类为 none，不随只读模式隐藏', () => {
-    expect(META_TOOL_SIDE_EFFECTS).toEqual({ tool_request_categories: 'none' });
+    expect(META_TOOL_SIDE_EFFECTS).toEqual({
+      tool_request_categories: 'none',
+      task_propose_plan: 'none',
+    });
   });
 
   it('siteScoped 分类快照：页面、WebMCP 与带 URL 的 Cookie 工具', () => {

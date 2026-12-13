@@ -34,6 +34,10 @@ _Avoid_: automatic organization, when the user has not confirmed the proposed ch
 The decision that a specific tool invocation may execute, based on risk, target, permissions and Expert Mode. It is never implied by provider connection type or data authorization.
 _Avoid_: treating `isLocalTrusted` as an approval switch.
 
+**计划批准**:
+A run-scoped, user-approved execution plan that covers only medium-risk actions within its listed tools and sites; it never expands tool availability, read-only mode, Expert bounds, or data egress. High and critical actions still need per-call confirmation.
+_Avoid_: treating plan approval as blanket permission for high/critical actions.
+
 **数据外发授权**:
 An explicit, per-conversation and per-provider permission for sensitive tool results to leave the browser toward a remote provider. Critical data is never sent to a remote provider.
 _Avoid_: provider-wide trust, global sensitive-data switch.

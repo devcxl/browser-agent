@@ -23,6 +23,7 @@ const mockConversationManager = vi.hoisted(() => ({
   delete: vi.fn(),
   addMessage: vi.fn(),
   getRecentMessages: vi.fn(),
+  updateMessagePlan: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('@/shared/storage', () => ({
@@ -56,6 +57,7 @@ const mockAgent = vi.hoisted(() => {
     run: vi.fn(),
     abort: vi.fn(),
     resolveConfirm: vi.fn(),
+    setApprovedPlan: vi.fn(),
   };
 });
 
@@ -75,6 +77,46 @@ function ContextInspector() {
       <div data-testid="active-id">{chat.conversations.activeId ?? '(none)'}</div>
       <div data-testid="conv-loading">{String(chat.conversations.loading)}</div>
     </div>
+  );
+}
+
+function PlanInspector() {
+  const chat = useChat();
+  const plan = {
+    id: 'plan-1',
+    goal: '整理',
+    sites: [],
+    allowedTools: [],
+    steps: [{ description: '步骤', sideEffect: 'none' as const }],
+    expectedChanges: [],
+    status: 'approved' as const,
+    createdAt: 1,
+  };
+  return (
+    <>
+      <button
+        type="button"
+        data-testid="register-plan"
+        onClick={() =>
+          chat.addMessage(
+            { id: 'plan-1', role: 'tool', content: 'task_propose_plan', plan, timestamp: 1 },
+            'conv-A',
+          )
+        }
+      >
+        register
+      </button>
+      <button type="button" data-testid="approve-plan" onClick={() => chat.updatePlan('plan-1', plan)}>
+        approve
+      </button>
+      <button
+        type="button"
+        data-testid="consume-plan"
+        onClick={() => chat.markPlanConsumed('plan-1')}
+      >
+        consume
+      </button>
+    </>
   );
 }
 
@@ -832,5 +874,28 @@ describe('ChatContext message loading', () => {
     await userEvent.click(screen.getByTestId('select-conv-b'));
     await waitFor(() => expect(screen.getByTestId('active-id').textContent).toBe('conv-B'));
     expect(screen.getByTestId('token-usage-prompt').textContent).toBe('0');
+  });
+
+  it('updatePlan 将当前运行会话的批准计划同步给 agent', async () => {
+    mockAgent.runningConversationId = 'conv-A';
+    const user = userEvent.setup();
+    render(
+      <ChatProvider>
+        <PlanInspector />
+      </ChatProvider>,
+    );
+
+    await user.click(screen.getByTestId('register-plan'));
+    await user.click(screen.getByTestId('approve-plan'));
+    expect(mockAgent.setApprovedPlan).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'plan-1', status: 'approved' }),
+    );
+
+    await user.click(screen.getByTestId('consume-plan'));
+    expect(mockConversationManager.updateMessagePlan).toHaveBeenLastCalledWith(
+      'conv-A',
+      'plan-1',
+      expect.objectContaining({ consumedAt: expect.any(Number) }),
+    );
   });
 });

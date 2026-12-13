@@ -17,6 +17,8 @@ import type {
   WidgetStatusReason,
 } from '@/shared/types';
 import type { DataGrantRequest, DataGrantScope, ToolCallRecord } from '@/shared/types/agent';
+import type { AgentPlan } from '@/shared/types/plan';
+import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
 import type { ToolApprovalResponse } from '@/agent/tool-loop-adapter';
 import type { IAgentRuntime, AgentConfig } from '@/shared/types/agent';
 import type { IToolRegistry } from '@/registry/types';
@@ -210,11 +212,17 @@ function recordToDisplay(record: ToolCallRecord): ToolCallDisplay {
  * 两者混用会让类型靠不住，也会让气泡渲染拿错字段。
  */
 function createToolMessage(record: ToolCallRecord, display: ToolCallDisplay): UIMessage {
+  const plan =
+    record.toolName === TASK_PROPOSE_PLAN_TOOL_NAME
+      ? ((record.result?.data as { plan?: AgentPlan } | undefined)?.plan ?? undefined)
+      : undefined;
   return {
-    id: uid(),
+    // 计划消息复用计划 ID，与落库的消息 ID 一致，便于批准/修订后更新同一条计划
+    id: plan?.id ?? uid(),
     role: 'tool',
     content: record.toolName,
     toolCallDisplay: display,
+    ...(plan ? { plan } : {}),
     timestamp: Date.now(),
     status: 'complete',
   };
@@ -228,6 +236,7 @@ export function useAgent() {
   const [runningConversationId, setRunningConversationId] = useState<string | null>(null);
   const cbRef = useRef<AgentCallbacks>({});
   const loopRef = useRef<IAgentRuntime | null>(null);
+  const runActiveRef = useRef(false);
   const confirmResolveRef = useRef<((value: ToolApprovalResponse) => void) | null>(null);
   const dataGrantResolveRef = useRef<((value: DataGrantScope) => void) | null>(null);
 
@@ -243,9 +252,12 @@ export function useAgent() {
       model: string,
       reasoningEffort?: import('@/shared/types').ReasoningEffort,
       modelConfig?: ProviderModelConfig,
+      approvedPlan?: AgentPlan,
+      onPlanConsumed?: () => void,
     ) => {
       setRunningConversationId(conversationId);
       setError(null);
+      runActiveRef.current = true;
 
       const userMsg: UIMessage = {
         id: uid(),
@@ -286,6 +298,7 @@ export function useAgent() {
           systemPrompt: savedAgentSettings?.systemPrompt,
           readOnlyMode: savedPreferences?.readOnlyMode === true,
           sitePolicy: savedSitePolicy,
+          approvedPlan,
         };
         const generateTitle = () => {
           console.debug('[Title] fire-and-forget 启动', { conversationId, model });
@@ -434,7 +447,9 @@ export function useAgent() {
             onStreamChunk: (chunk: string) => {
               // 工具执行结束、文本恢复输出：从 running 回到 streaming（思考/生成中）
               setStatus((current) =>
-                current === 'streaming' || current === 'idle' ? current : 'streaming',
+                current === 'streaming' || current === 'idle' || current === 'planReview'
+                  ? current
+                  : 'streaming',
               );
               // 工具调用后开启新的文本气泡
               if (assistantMsg.status === 'complete') {
@@ -455,8 +470,18 @@ export function useAgent() {
               cbRef.current.onMessage?.({ ...assistantMsg }, conversationId);
             },
             onToolCall: (record: ToolCallRecord) => {
-              // 工具即将执行：进入 running（外部映射为 working），直到下一段文本恢复输出
-              setStatus('running');
+              // 计划提交后进入 planReview，等待用户批准/拒绝；应用层不会暂停循环，
+              // 后续变更动作会被 Guardrail 硬门槛拦截，批准后恢复执行
+              const submittedPlan =
+                record.toolName === TASK_PROPOSE_PLAN_TOOL_NAME
+                  ? ((record.result?.data as { plan?: AgentPlan } | undefined)?.plan ?? undefined)
+                  : undefined;
+              if (submittedPlan?.status === 'proposed') {
+                setStatus('planReview');
+              } else {
+                // 工具即将执行：进入 running（外部映射为 working），直到下一段文本恢复输出
+                setStatus('running');
+              }
               // 当前 assistant 消息如有内容则先终结，保证思考/文本/工具按时间顺序分格
               if (assistantMsg.content || assistantMsg.reasoningContent) {
                 cbRef.current.onMessage?.(
@@ -515,6 +540,8 @@ export function useAgent() {
         }
         setRunningConversationId(null);
         setLastRunOutcome('complete');
+        runActiveRef.current = false;
+        loopRef.current = null;
         setStatus('idle');
         generateTitle();
       } catch (err) {
@@ -524,6 +551,8 @@ export function useAgent() {
           cbRef.current.onMessage?.({ ...assistantMsg }, conversationId);
           setRunningConversationId(null);
           setLastRunOutcome('abort');
+          runActiveRef.current = false;
+          loopRef.current = null;
           setStatus('idle');
           return;
         }
@@ -533,7 +562,12 @@ export function useAgent() {
         setError((err as Error).message);
         setRunningConversationId(null);
         setLastRunOutcome('error');
+        runActiveRef.current = false;
+        loopRef.current = null;
         setStatus('idle');
+      } finally {
+        // 已批准计划只对本次运行生效；结束后标记消费，下一次运行不再复用
+        if (approvedPlan) onPlanConsumed?.();
       }
     },
     [],
@@ -558,6 +592,12 @@ export function useAgent() {
     dataGrantResolveRef.current = null;
   }, []);
 
+  /** 计划批准/修订后同步给当前运行；批准后恢复 running，等待模型继续。 */
+  const setApprovedPlan = useCallback((plan: AgentPlan | null) => {
+    loopRef.current?.setApprovedPlan?.(plan);
+    if (runActiveRef.current) setStatus(plan ? 'running' : 'planReview');
+  }, []);
+
   return {
     status,
     error,
@@ -567,6 +607,7 @@ export function useAgent() {
     setCallbacks,
     resolveConfirm,
     resolveDataGrant,
+    setApprovedPlan,
     runningConversationId,
   };
 }

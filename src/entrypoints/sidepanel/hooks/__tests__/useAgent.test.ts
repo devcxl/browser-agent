@@ -449,6 +449,63 @@ describe('useAgent', () => {
     expect(result.current.status).toBe('idle');
   });
 
+  it('计划提交后进入 planReview，批准后恢复 running', async () => {
+    const plan = {
+      id: 'plan-1',
+      goal: '整理',
+      sites: [],
+      allowedTools: [],
+      steps: [{ description: '步骤', sideEffect: 'none' as const }],
+      expectedChanges: [],
+      status: 'proposed' as const,
+      createdAt: 1,
+    };
+    let resolveRun: (value: unknown) => void = () => {};
+    const gate = new Promise((resolve) => {
+      resolveRun = resolve;
+    });
+    mockRun.mockImplementation(async (input: any) => {
+      input.callbacks?.onToolCall?.({
+        toolName: 'task_propose_plan',
+        params: {},
+        result: { success: true, data: { plan } },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 1,
+      });
+      await gate;
+      return { finalMessage: '完成', toolCalls: [] };
+    });
+    const { result } = renderHook(() => useAgent());
+
+    let runPromise: Promise<void> = Promise.resolve();
+    await act(async () => {
+      runPromise = result.current.run(
+        'conv-1',
+        '整理',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocal: false,
+        },
+        'gpt-4o',
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(result.current.status).toBe('planReview');
+    act(() => result.current.setApprovedPlan({ ...plan, status: 'approved' }));
+    expect(result.current.status).toBe('running');
+
+    resolveRun(undefined);
+    await act(async () => {
+      await runPromise;
+    });
+  });
+
   it('运行末尾为可疑结果生成一次汇总提示', async () => {
     mockRun.mockResolvedValue({
       finalMessage: '完成',
@@ -524,6 +581,13 @@ describe('useAgent', () => {
   });
 
   it('abort 在运行后调用 ToolLoopAdapter.abort', async () => {
+    let releaseRun: (value: unknown) => void = () => {};
+    mockRun.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseRun = resolve;
+        }),
+    );
     const { result } = renderHook(() => useAgent());
     const onMessage = vi.fn();
     result.current.setCallbacks({ onMessage });
@@ -548,11 +612,11 @@ describe('useAgent', () => {
       result.current.abort();
     });
 
+    expect(mockAbort).toHaveBeenCalled();
+    releaseRun({ finalMessage: '', toolCalls: [] });
     await act(async () => {
       await runPromise;
     });
-
-    expect(mockAbort).toHaveBeenCalled();
   });
 
   it('AbortError 结束时记录 abort 结果，供悬浮球跳过庆祝', async () => {

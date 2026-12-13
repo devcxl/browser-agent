@@ -1369,5 +1369,74 @@
   },
   "asr_advancedEndpoint": {
     "message": "Endpoint (advanced)"
+  },
+  "plan_title": {
+    "message": "Execution plan"
+  },
+  "plan_goal": {
+    "message": "Goal"
+  },
+  "plan_sites": {
+    "message": "Sites"
+  },
+  "plan_noSites": {
+    "message": "No sites listed"
+  },
+  "plan_steps": {
+    "message": "Steps"
+  },
+  "plan_expectedChanges": {
+    "message": "Expected changes"
+  },
+  "plan_risks": {
+    "message": "Risks"
+  },
+  "plan_statusProposed": {
+    "message": "Proposed"
+  },
+  "plan_statusApproved": {
+    "message": "Approved"
+  },
+  "plan_statusRejected": {
+    "message": "Rejected"
+  },
+  "plan_statusAmended": {
+    "message": "Amended"
+  },
+  "plan_approve": {
+    "message": "Approve"
+  },
+  "plan_reject": {
+    "message": "Reject"
+  },
+  "plan_deleteStep": {
+    "message": "Remove"
+  },
+  "plan_readOnly": {
+    "message": "Read-only"
+  },
+  "plan_readOnlyHint": {
+    "message": "Read-only execution: only read tools are allowed after approval"
+  },
+  "plan_sideEffect_none": {
+    "message": "Read-only"
+  },
+  "plan_sideEffect_navigation": {
+    "message": "Navigation"
+  },
+  "plan_sideEffect_write": {
+    "message": "Write"
+  },
+  "plan_sideEffect_destructive": {
+    "message": "Destructive"
+  },
+  "plan_statusConsumed": {
+    "message": "Used"
+  },
+  "plan_allowedTools": {
+    "message": "Allowed tools"
+  },
+  "plan_noTools": {
+    "message": "No tools listed"
   }
 }

@@ -8,6 +8,7 @@ import React, {
   useRef,
 } from 'react';
 import type { AgentStatus, UIMessage, ConfirmRequest, ConfirmDecision, TokenUsage } from './types';
+import type { AgentPlan } from '@/shared/types/plan';
 import type { DataGrantRequest, DataGrantScope } from '@/shared/types/agent';
 import { useConversations } from './hooks/useConversations';
 import { useAgent } from './hooks/useAgent';
@@ -32,6 +33,10 @@ interface ChatContextValue {
   dataGrantRequest: DataGrantRequest | null;
   resolveDataGrant: (scope: DataGrantScope) => void;
   conversationStatuses: Record<string, AgentStatus>;
+  /** 更新计划状态/步骤（内存 + 持久化） */
+  updatePlan: (messageId: string, plan: AgentPlan) => void;
+  /** 标记计划已被一次运行消费，避免跨 run 永久复用 */
+  markPlanConsumed: (planId: string) => void;
 }
 
 /** 一条消息及其归属会话 */
@@ -71,6 +76,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const [tokenUsage, setTokenUsage] = useState<TokenUsage>({ prompt: 0, completion: 0 });
   const prevActiveIdRef = useRef<string | null>(null);
   const prevTokenResetIdRef = useRef<string | null>(null);
+  /** 本次运行中通过计划卡批准的计划 ID；run 结束统一标记消费 */
+  const runningPlanIdRef = useRef<string | null>(null);
   const activeId = conversations.activeId;
   const runningConversationId = agent.runningConversationId;
   const conversationStatuses: Record<string, AgentStatus> = agent.runningConversationId
@@ -132,7 +139,55 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     [agent],
   );
 
-  /** 只展示当前会话的消息：切走时别的会话的条目不会挂在新会话下 */
+  const updatePlan = useCallback(
+    (messageId: string, plan: AgentPlan) => {
+      const owner = messageState.entries.find((entry) => entry.msg.id === messageId)?.owner;
+      setMessageState((prev) => ({
+        ...prev,
+        entries: prev.entries.map((entry) =>
+          entry.msg.id === messageId ? { ...entry, msg: { ...entry.msg, plan } } : entry,
+        ),
+      }));
+      // 只有当前运行会话里的计划能进入 run 级授权；历史会话的计划卡只更新记录。
+      if (owner !== undefined && owner === agent.runningConversationId) {
+        runningPlanIdRef.current = plan.status === 'approved' ? plan.id : null;
+        agent.setApprovedPlan(plan.status === 'approved' ? plan : null);
+      }
+      if (owner === undefined) return;
+      void manager.updateMessagePlan(owner, messageId, plan).catch((err) => {
+        console.warn('[Plan] 保存计划状态失败', err);
+      });
+    },
+    [agent, messageState.entries],
+  );
+
+  const markPlanConsumed = useCallback(
+    (planId: string) => {
+      const entry = messageState.entries.find((item) => item.msg.id === planId && item.msg.plan);
+      if (!entry?.msg.plan || entry.msg.plan.consumedAt) return;
+      const next = { ...entry.msg.plan, consumedAt: Date.now() };
+      setMessageState((prev) => ({
+        ...prev,
+        entries: prev.entries.map((item) =>
+          item.msg.id === planId ? { ...item, msg: { ...item.msg, plan: next } } : item,
+        ),
+      }));
+      if (entry.owner) {
+        void manager.updateMessagePlan(entry.owner, planId, next).catch((err) => {
+          console.warn('[Plan] 标记计划已消费失败', err);
+        });
+      }
+    },
+    [messageState.entries],
+  );
+  useEffect(() => {
+    if (agent.status !== 'idle') return;
+    const planId = runningPlanIdRef.current;
+    if (!planId) return;
+    runningPlanIdRef.current = null;
+    markPlanConsumed(planId);
+  }, [agent.status, markPlanConsumed]);
+
   const messages = useMemo(
     () => messageState.entries.filter((e) => e.owner === activeId).map((e) => e.msg),
     [messageState.entries, activeId],
@@ -231,6 +286,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         dataGrantRequest,
         resolveDataGrant,
         conversationStatuses,
+        updatePlan,
+        markPlanConsumed,
       }}
     >
       {children}

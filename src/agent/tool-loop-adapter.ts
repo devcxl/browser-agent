@@ -18,6 +18,8 @@ import {
 import type { ProviderConfig, ProviderModelConfig } from '@/shared/types/llm';
 import type { SensitivityLevel, ToolResultSource } from '@/shared/types/tool';
 import type { SitePolicy } from '@/shared/types/site-policy';
+import type { AgentPlan } from '@/shared/types/plan';
+import { isApprovedPlan } from '@/shared/plan-policy';
 import { buildToolEgressPreview, evaluateDataEgress, normalizeSensitivity } from '@/shared/policy';
 import type { JevSettings } from '@/shared/types/storage';
 import { ToolLoopAgent, generateText } from 'ai';
@@ -31,6 +33,8 @@ import {
 } from './conversation-compaction';
 import { ToolClassifier } from './tool-classifier';
 import { DISCOVERY_TOOL_NAME, ToolSelector } from './tool-selection';
+import { createTaskProposePlanTool } from './plan-tool';
+import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
 import { createToolApprovalHandler } from './tool-approval';
 import { ToolExecutor, type AdapterTools } from './tool-executor';
 import { createStopConditions } from './tool-loop-stop-conditions';
@@ -78,6 +82,10 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private circuitBreaker = new CircuitBreaker();
   /** 本次运行是否已出现可疑页面内容；出现后 write/destructive 强制确认 */
   private suspiciousContentSeen = false;
+  /** 本次运行的用户批准计划（run 级；不写回站点策略） */
+  private approvedPlan: AgentPlan | null = null;
+  /** 缺少计划时变更动作被拦截的次数；达到上限后停止运行 */
+  private planGateFailures = 0;
   /** 本次运行的步数/耗时硬预算停止原因；每次 run 前重置 */
   private budgetStop: BudgetStop | null = null;
   /** 本次运行的总耗时截止时间 */
@@ -104,6 +112,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     sensitiveDataGrants: {},
     readOnlyMode: false,
     suspiciousContentSeen: false,
+    approvedPlan: null,
   };
 
   constructor(
@@ -132,6 +141,9 @@ export class ToolLoopAdapter implements IAgentRuntime {
       onSuspiciousResult: () => {
         this.suspiciousContentSeen = true;
         this.guardrailContext = { ...this.guardrailContext, suspiciousContentSeen: true };
+      },
+      onPlanRequired: () => {
+        this.planGateFailures += 1;
       },
       onSensitiveResult: async (sensitivity, details) => {
         try {
@@ -252,6 +264,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     return {
       ...this.toolExecutor.getTools(),
       [DISCOVERY_TOOL_NAME]: this.createDiscoveryTool(),
+      [TASK_PROPOSE_PLAN_TOOL_NAME]: createTaskProposePlanTool(),
     };
   }
 
@@ -287,6 +300,15 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this._agent = null;
   }
 
+  /** 计划批准/修订后更新 run 级上下文；不影响工具集与站点持久策略。 */
+  setApprovedPlan(plan: AgentPlan | null): void {
+    const next = isApprovedPlan(plan) ? plan : null;
+    this.approvedPlan = next;
+    // 新计划批准后重置「缺计划」重试计数，避免历史拦截触发停止
+    if (next) this.planGateFailures = 0;
+    this.guardrailContext = { ...this.guardrailContext, approvedPlan: next };
+  }
+
   async run(input: AgentRunInput): Promise<AgentRunOutput & AgentRunInterruption> {
     console.debug('[ToolLoopAdapter] run() 开始', { conversationId: input.conversationId });
     this.abortController = new AbortController();
@@ -298,6 +320,10 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.duplicateGuard.reset();
     this.toolSelector.reset();
     this.suspiciousContentSeen = false;
+    this.approvedPlan = isApprovedPlan(this.agentConfig.approvedPlan)
+      ? this.agentConfig.approvedPlan
+      : null;
+    this.planGateFailures = 0;
     this.budgetStop = null;
     this.runDeadline =
       Date.now() + (this.agentConfig.maxRunDurationMs ?? DEFAULT_MAX_RUN_DURATION_MS);
@@ -457,6 +483,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       readOnlyMode: this.agentConfig.readOnlyMode === true,
       sitePolicy: this.agentConfig.sitePolicy,
       suspiciousContentSeen: this.suspiciousContentSeen,
+      approvedPlan: this.approvedPlan,
     };
     const toolCalls: ToolCallRecord[] = [];
     this.abortController = new AbortController();
@@ -471,6 +498,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
         agentConfig: this.agentConfig,
         circuitBreaker: this.circuitBreaker,
         getDeadline: () => this.runDeadline,
+        getPlanGateFailures: () => this.planGateFailures,
         setBudgetStop: (stop) => {
           this.budgetStop ??= stop;
         },
@@ -482,6 +510,9 @@ export class ToolLoopAdapter implements IAgentRuntime {
         onRequestApproval: this.onRequestApproval,
         resolveSite: (tool, params) => this.resolveSiteForTool(tool, params),
         refreshContext: () => this.refreshSitePolicy(),
+        onPlanRequired: () => {
+          this.planGateFailures += 1;
+        },
       }),
       prepareStep: async ({ messages, stepNumber, model }) => {
         console.debug(
