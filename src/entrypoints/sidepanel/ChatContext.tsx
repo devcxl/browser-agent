@@ -10,6 +10,7 @@ import React, {
 import type { AgentStatus, UIMessage, ConfirmRequest, ConfirmDecision, TokenUsage } from './types';
 import type { AgentPlan } from '@/shared/types/plan';
 import type { DataGrantRequest, DataGrantScope } from '@/shared/types/agent';
+import type { HandoverOutcome, HandoverRequest } from '@/shared/types/handover';
 import { useConversations } from './hooks/useConversations';
 import { useAgent } from './hooks/useAgent';
 import { ConversationManager } from '@/conversation';
@@ -32,6 +33,11 @@ interface ChatContextValue {
   resolveConfirm: (decision: ConfirmDecision) => void;
   dataGrantRequest: DataGrantRequest | null;
   resolveDataGrant: (scope: DataGrantScope) => void;
+  /** 待处理的接管请求；非 null 时展示接管卡 */
+  handoverRequest: HandoverRequest | null;
+  resolveHandover: (outcome: HandoverOutcome) => void;
+  /** 切换到接管目标标签页 */
+  focusHandoverTab: (request: HandoverRequest) => Promise<boolean>;
   conversationStatuses: Record<string, AgentStatus>;
   /** 更新计划状态/步骤（内存 + 持久化） */
   updatePlan: (messageId: string, plan: AgentPlan) => void;
@@ -72,6 +78,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const [messageState, setMessageState] = useState<MessageState>({ entries: [], error: null });
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const [dataGrantRequest, setDataGrantRequest] = useState<DataGrantRequest | null>(null);
+  const [handoverRequest, setHandoverRequest] = useState<HandoverRequest | null>(null);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [tokenUsage, setTokenUsage] = useState<TokenUsage>({ prompt: 0, completion: 0 });
   const prevActiveIdRef = useRef<string | null>(null);
@@ -108,6 +115,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     onDataGrant: (req) => {
       setDataGrantRequest(req);
     },
+    onHandover: (req) => {
+      // null 表示接管结束（完成/取消/超时/中止），卡片随之收起
+      setHandoverRequest(req);
+    },
     onTokenUsage: setTokenUsage,
     onConversationTitle: () => {
       console.debug('[Title] UI 收到标题更新通知, 刷新会话列表');
@@ -136,6 +147,19 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       agent.resolveDataGrant(scope);
       setDataGrantRequest(null);
     },
+    [agent],
+  );
+
+  const resolveHandover = useCallback(
+    (outcome: HandoverOutcome) => {
+      agent.resolveHandover(outcome);
+      setHandoverRequest(null);
+    },
+    [agent],
+  );
+
+  const focusHandoverTab = useCallback(
+    (req: HandoverRequest) => agent.focusHandoverTab(req),
     [agent],
   );
 
@@ -285,6 +309,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         resolveConfirm,
         dataGrantRequest,
         resolveDataGrant,
+        handoverRequest,
+        resolveHandover,
+        focusHandoverTab,
         conversationStatuses,
         updatePlan,
         markPlanConsumed,

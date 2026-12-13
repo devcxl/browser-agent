@@ -43,6 +43,7 @@ const mockAgent = vi.hoisted(() => {
   const callbacks: {
     onMessage?: (msg: unknown, conversationId: string) => void;
     onConfirm?: (req: unknown) => void;
+    onHandover?: (req: unknown) => void;
     onTokenUsage?: (usage: { prompt: number; completion: number }) => void;
     onConversationTitle?: (conversationId: string, title: string) => void;
   } = {};
@@ -57,6 +58,8 @@ const mockAgent = vi.hoisted(() => {
     run: vi.fn(),
     abort: vi.fn(),
     resolveConfirm: vi.fn(),
+    resolveHandover: vi.fn(),
+    focusHandoverTab: vi.fn().mockResolvedValue(true),
     setApprovedPlan: vi.fn(),
   };
 });
@@ -129,7 +132,60 @@ function QuickMessageStarter() {
   return <button type="button" data-testid="quick-message" onClick={sendQuickMessage}>Send</button>;
 }
 
+function HandoverInspector() {
+  const chat = useChat();
+  return (
+    <div>
+      <div data-testid="handover-reason">{chat.handoverRequest?.reason ?? '(none)'}</div>
+      <button
+        type="button"
+        data-testid="open-handover"
+        onClick={() => mockAgent.callbacks.onHandover?.({ reason: 'login', instructions: '请完成登录', tabId: 3 })}
+      >
+        open
+      </button>
+      <button type="button" data-testid="complete-handover" onClick={() => chat.resolveHandover('completed')}>
+        complete
+      </button>
+      <button
+        type="button"
+        data-testid="focus-handover"
+        onClick={() => {
+          if (chat.handoverRequest) void chat.focusHandoverTab(chat.handoverRequest);
+        }}
+      >
+        focus
+      </button>
+    </div>
+  );
+}
+
 describe('ChatContext message loading', () => {
+  it('把接管请求转成卡片状态，完成时清空并结算给运行层', async () => {
+    const user = userEvent.setup();
+    mockConversationManager.list.mockResolvedValue([]);
+    mockConversationManager.get.mockResolvedValue(undefined);
+
+    render(
+      <ChatProvider>
+        <HandoverInspector />
+      </ChatProvider>,
+    );
+
+    expect(screen.getByTestId('handover-reason').textContent).toBe('(none)');
+    await user.click(screen.getByTestId('open-handover'));
+    expect(screen.getByTestId('handover-reason').textContent).toBe('login');
+
+    await user.click(screen.getByTestId('focus-handover'));
+    expect(mockAgent.focusHandoverTab).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'login', tabId: 3 }),
+    );
+
+    await user.click(screen.getByTestId('complete-handover'));
+    expect(mockAgent.resolveHandover).toHaveBeenCalledWith('completed');
+    expect(screen.getByTestId('handover-reason').textContent).toBe('(none)');
+  });
+
   beforeEach(() => {
     mockConfigStore.get.mockReset();
     mockConfigStore.set.mockReset();

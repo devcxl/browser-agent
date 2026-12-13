@@ -1438,5 +1438,50 @@
   },
   "plan_noTools": {
     "message": "未列出工具"
+  },
+  "handover_title": {
+    "message": "需要你在页面完成一步"
+  },
+  "handover_reasonLabel": {
+    "message": "原因"
+  },
+  "handover_reason_login": {
+    "message": "登录"
+  },
+  "handover_reason_2fa": {
+    "message": "双因素验证"
+  },
+  "handover_reason_captcha": {
+    "message": "人机验证"
+  },
+  "handover_reason_payment": {
+    "message": "支付确认"
+  },
+  "handover_reason_consent": {
+    "message": "授权确认"
+  },
+  "handover_reason_other": {
+    "message": "手动步骤"
+  },
+  "handover_target": {
+    "message": "目标标签页"
+  },
+  "handover_targetUnknown": {
+    "message": "当前标签页"
+  },
+  "handover_instructions": {
+    "message": "操作说明"
+  },
+  "handover_hint": {
+    "message": "代理已暂停，等待你完成或取消；不要在对话里输入密码或验证码。"
+  },
+  "handover_complete": {
+    "message": "我已完成，继续"
+  },
+  "handover_cancel": {
+    "message": "取消任务"
+  },
+  "handover_focus": {
+    "message": "切换到该标签页"
   }
 }

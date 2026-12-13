@@ -19,6 +19,7 @@ import type {
 import type { DataGrantRequest, DataGrantScope, ToolCallRecord } from '@/shared/types/agent';
 import type { AgentPlan } from '@/shared/types/plan';
 import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
+import type { HandoverOutcome, HandoverRequest } from '@/shared/types/handover';
 import type { ToolApprovalResponse } from '@/agent/tool-loop-adapter';
 import type { IAgentRuntime, AgentConfig } from '@/shared/types/agent';
 import type { IToolRegistry } from '@/registry/types';
@@ -83,6 +84,8 @@ interface AgentCallbacks {
   onMessage?: (msg: UIMessage, conversationId: string) => void;
   onConfirm?: (req: ConfirmRequest) => void;
   onDataGrant?: (req: DataGrantRequest) => void;
+  /** 接管请求：非 null 时展示接管卡；null 表示接管已结束（完成/取消/超时/中止） */
+  onHandover?: (req: HandoverRequest | null) => void;
   onTokenUsage?: (usage: TokenUsage) => void;
   onConversationTitle?: (conversationId: string, title: string) => void;
 }
@@ -239,6 +242,8 @@ export function useAgent() {
   const runActiveRef = useRef(false);
   const confirmResolveRef = useRef<((value: ToolApprovalResponse) => void) | null>(null);
   const dataGrantResolveRef = useRef<((value: DataGrantScope) => void) | null>(null);
+  /** 结算当前接管请求（完成/取消/中止）；null 表示没有待处理的接管 */
+  const handoverSettleRef = useRef<((outcome: HandoverOutcome) => void) | null>(null);
 
   const setCallbacks = useCallback((cb: AgentCallbacks) => {
     cbRef.current = cb;
@@ -444,6 +449,32 @@ export function useAgent() {
                 }
                 cbRef.current.onDataGrant(request);
               }),
+            onRequestHandover: (handover, signal) =>
+              new Promise<HandoverOutcome>((resolve) => {
+                // 没有 UI 订阅时立即按取消结算：暂停一个无人能恢复的运行没有意义
+                if (!cbRef.current.onHandover) {
+                  resolve('cancelled');
+                  return;
+                }
+                let settled = false;
+                const finish = (outcome: HandoverOutcome) => {
+                  if (settled) return;
+                  settled = true;
+                  signal.removeEventListener('abort', onAbort);
+                  handoverSettleRef.current = null;
+                  cbRef.current.onHandover?.(null);
+                  setStatus(runActiveRef.current ? 'running' : 'idle');
+                  resolve(outcome);
+                };
+                // 超时/运行中止/工具结算都会 abort 该信号：收起卡片并按取消结算
+                function onAbort() {
+                  finish('cancelled');
+                }
+                signal.addEventListener('abort', onAbort, { once: true });
+                handoverSettleRef.current = finish;
+                setStatus('waitingHandover');
+                cbRef.current.onHandover(handover);
+              }),
             onStreamChunk: (chunk: string) => {
               // 工具执行结束、文本恢复输出：从 running 回到 streaming（思考/生成中）
               setStatus((current) =>
@@ -579,6 +610,9 @@ export function useAgent() {
     confirmResolveRef.current = null;
     dataGrantResolveRef.current?.('deny');
     dataGrantResolveRef.current = null;
+    // 待处理的接管按取消结算，工具结果不会把运行卡在 waitingHandover
+    handoverSettleRef.current?.('cancelled');
+    handoverSettleRef.current = null;
     loopRef.current?.abort();
   }, []);
 
@@ -590,6 +624,37 @@ export function useAgent() {
   const resolveDataGrant = useCallback((scope: DataGrantScope) => {
     dataGrantResolveRef.current?.(scope);
     dataGrantResolveRef.current = null;
+  }, []);
+
+  /** 用户对接管卡的决定：完成后恢复 running，取消后由模型决定停止或换路径。 */
+  const resolveHandover = useCallback((outcome: HandoverOutcome) => {
+    handoverSettleRef.current?.(outcome);
+    handoverSettleRef.current = null;
+  }, []);
+
+  /**
+   * 切换到接管目标标签页：tabs.update + windows.update 都走既有 RPC，
+   * 浏览器差异由适配层处理，UI 不做平台判断。失败只记录，不影响接管流程。
+   */
+  const focusHandoverTab = useCallback(async (request: HandoverRequest): Promise<boolean> => {
+    if (request.tabId === undefined) return false;
+    try {
+      const { rpc } = await getDeps();
+      await rpc.request('tabs.update', {
+        tabId: request.tabId,
+        updateProperties: { active: true },
+      });
+      if (request.windowId !== undefined) {
+        await rpc.request('windows.update', {
+          windowId: request.windowId,
+          updateInfo: { focused: true },
+        });
+      }
+      return true;
+    } catch (err) {
+      console.warn('[Handover] 切换到目标标签页失败', err);
+      return false;
+    }
   }, []);
 
   /** 计划批准/修订后同步给当前运行；批准后恢复 running，等待模型继续。 */
@@ -607,6 +672,8 @@ export function useAgent() {
     setCallbacks,
     resolveConfirm,
     resolveDataGrant,
+    resolveHandover,
+    focusHandoverTab,
     setApprovedPlan,
     runningConversationId,
   };

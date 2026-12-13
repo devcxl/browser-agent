@@ -4,6 +4,7 @@ import { ConversationSidebar } from './components/ConversationSidebar';
 import { SettingsPanel } from './components/SettingsPanel';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DataGrantDialog } from './components/DataGrantDialog';
+import { HandoverCard } from './components/HandoverCard';
 import { ErrorBoundary } from './ErrorBoundary';
 import { VoiceModePanel } from './components/VoiceModePanel';
 import { uid } from './utils';
@@ -100,6 +101,9 @@ function ChatLayout() {
     resolveConfirm,
     dataGrantRequest,
     resolveDataGrant,
+    handoverRequest,
+    resolveHandover,
+    focusHandoverTab,
     conversationStatuses,
     updatePlan,
     markPlanConsumed,
@@ -599,6 +603,16 @@ function ChatLayout() {
           request={dataGrantRequest}
           onConfirm={(scope) => resolveDataGrant(scope)}
           onCancel={() => resolveDataGrant('deny')}
+        />
+
+        {/* 接管卡：侧栏与嵌入式面板共用，非模态，不遮挡浏览器页面 */}
+        <HandoverCard
+          request={handoverRequest}
+          onComplete={() => resolveHandover('completed')}
+          onCancel={() => resolveHandover('cancelled')}
+          onFocusTab={(request) => {
+            void focusHandoverTab(request);
+          }}
         />
       </div>
     </MotionConfig>
