@@ -46,6 +46,10 @@ _Avoid_: treating `isLocalTrusted` as an approval switch.
 A run-scoped, user-approved execution plan that covers only medium-risk actions within its listed tools and sites; it never expands tool availability, read-only mode, Expert bounds, or data egress. High and critical actions still need per-call confirmation.
 _Avoid_: treating plan approval as blanket permission for high/critical actions.
 
+**接管请求**:
+A model-initiated pause asking the user to complete a step the agent must not perform itself (sign-in, 2FA, CAPTCHA, payment confirmation, consent) in a target tab. Completing it resumes the run; cancelling or the 10-minute timeout returns a structured failure and closes mutating tools for the rest of the run.
+_Avoid_: treating a handover as operation approval, or collecting credentials in chat.
+
 **数据外发授权**:
 An explicit, per-conversation and per-provider permission for sensitive tool results to leave the browser toward a remote provider. Critical data is never sent to a remote provider.
 _Avoid_: provider-wide trust, global sensitive-data switch.

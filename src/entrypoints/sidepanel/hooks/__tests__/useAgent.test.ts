@@ -1069,6 +1069,187 @@ describe('useAgent', () => {
     });
   });
 
+  describe('接管请求', () => {
+    const provider = {
+      id: 'test',
+      name: 'Test',
+      endpoint: 'https://api.test.com',
+      apiKey: 'key',
+      models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+      isLocal: false,
+    };
+    const request = {
+      reason: 'login' as const,
+      instructions: '请在页面完成登录',
+      tabId: 7,
+      windowId: 2,
+    };
+
+    it('接管期间状态为 waitingHandover，完成后恢复 running', async () => {
+      const controller = new AbortController();
+      let outcome: string | undefined;
+      mockRun.mockImplementation(async (input: any) => {
+        outcome = await input.callbacks.onRequestHandover(request, controller.signal);
+        return { finalMessage: '完成', toolCalls: [] };
+      });
+
+      const { result } = renderHook(() => useAgent());
+      const onHandover = vi.fn();
+      result.current.setCallbacks({ onHandover, onMessage: vi.fn() });
+
+      let runPromise: Promise<void> = Promise.resolve();
+      act(() => {
+        runPromise = result.current.run('conv-1', '帮我登录', provider, 'gpt-4o');
+      });
+
+      await waitFor(() => expect(result.current.status).toBe('waitingHandover'));
+      expect(onHandover).toHaveBeenCalledWith(request);
+
+      act(() => result.current.resolveHandover('completed'));
+      expect(result.current.status).toBe('running');
+
+      await act(async () => {
+        await runPromise;
+      });
+      expect(outcome).toBe('completed');
+      expect(result.current.status).toBe('idle');
+      // 卡片随接管结束收起
+      expect(onHandover).toHaveBeenLastCalledWith(null);
+    });
+
+    it('取消后返回 cancelled 并恢复 running', async () => {
+      const controller = new AbortController();
+      let outcome: string | undefined;
+      mockRun.mockImplementation(async (input: any) => {
+        outcome = await input.callbacks.onRequestHandover(request, controller.signal);
+        return { finalMessage: '已取消', toolCalls: [] };
+      });
+
+      const { result } = renderHook(() => useAgent());
+      const onHandover = vi.fn();
+      result.current.setCallbacks({ onHandover, onMessage: vi.fn() });
+
+      let runPromise: Promise<void> = Promise.resolve();
+      act(() => {
+        runPromise = result.current.run('conv-1', '帮我登录', provider, 'gpt-4o');
+      });
+      await waitFor(() => expect(result.current.status).toBe('waitingHandover'));
+
+      act(() => result.current.resolveHandover('cancelled'));
+      expect(result.current.status).toBe('running');
+
+      await act(async () => {
+        await runPromise;
+      });
+      expect(outcome).toBe('cancelled');
+      expect(onHandover).toHaveBeenLastCalledWith(null);
+    });
+
+    it('运行层超时（signal 中止）时收起卡片并恢复 running', async () => {
+      const controller = new AbortController();
+      let outcome: string | undefined;
+      mockRun.mockImplementation(async (input: any) => {
+        outcome = await input.callbacks.onRequestHandover(request, controller.signal);
+        return { finalMessage: '超时', toolCalls: [] };
+      });
+
+      const { result } = renderHook(() => useAgent());
+      const onHandover = vi.fn();
+      result.current.setCallbacks({ onHandover, onMessage: vi.fn() });
+
+      let runPromise: Promise<void> = Promise.resolve();
+      act(() => {
+        runPromise = result.current.run('conv-1', '帮我登录', provider, 'gpt-4o');
+      });
+      await waitFor(() => expect(result.current.status).toBe('waitingHandover'));
+
+      act(() => controller.abort());
+      expect(result.current.status).toBe('running');
+      expect(onHandover).toHaveBeenLastCalledWith(null);
+
+      await act(async () => {
+        await runPromise;
+      });
+      expect(outcome).toBe('cancelled');
+    });
+
+    it('中止运行时待接管请求按取消结算', async () => {
+      let outcome: string | undefined;
+      mockRun.mockImplementation(async (input: any) => {
+        outcome = await input.callbacks.onRequestHandover(request, new AbortController().signal);
+        return { finalMessage: '已中止', toolCalls: [] };
+      });
+
+      const { result } = renderHook(() => useAgent());
+      result.current.setCallbacks({ onHandover: vi.fn(), onMessage: vi.fn() });
+
+      let runPromise: Promise<void> = Promise.resolve();
+      act(() => {
+        runPromise = result.current.run('conv-1', '帮我登录', provider, 'gpt-4o');
+      });
+      await waitFor(() => expect(result.current.status).toBe('waitingHandover'));
+
+      act(() => result.current.abort());
+      await act(async () => {
+        await runPromise;
+      });
+
+      expect(outcome).toBe('cancelled');
+      expect(mockAbort).toHaveBeenCalled();
+    });
+
+    it('没有接管回调时不暂停运行，按取消结算', async () => {
+      let outcome: string | undefined;
+      mockRun.mockImplementation(async (input: any) => {
+        outcome = await input.callbacks.onRequestHandover(request, new AbortController().signal);
+        return { finalMessage: '完成', toolCalls: [] };
+      });
+
+      const { result } = renderHook(() => useAgent());
+      result.current.setCallbacks({ onMessage: vi.fn() });
+
+      await act(async () => {
+        await result.current.run('conv-1', '帮我登录', provider, 'gpt-4o');
+      });
+
+      expect(outcome).toBe('cancelled');
+      expect(result.current.status).toBe('idle');
+    });
+
+    it('切换到目标标签页使用 tabs.update 与 windows.update', async () => {
+      const { result } = renderHook(() => useAgent());
+
+      await act(async () => {
+        expect(await result.current.focusHandoverTab(request)).toBe(true);
+      });
+
+      expect(mockRpcRequest).toHaveBeenCalledWith('tabs.update', {
+        tabId: 7,
+        updateProperties: { active: true },
+      });
+      expect(mockRpcRequest).toHaveBeenCalledWith('windows.update', {
+        windowId: 2,
+        updateInfo: { focused: true },
+      });
+    });
+
+    it('没有 tabId 或切换失败时不抛错', async () => {
+      const { result } = renderHook(() => useAgent());
+
+      await act(async () => {
+        expect(
+          await result.current.focusHandoverTab({ reason: 'other', instructions: '手动完成' }),
+        ).toBe(false);
+      });
+      expect(mockRpcRequest).not.toHaveBeenCalled();
+
+      mockRpcRequest.mockRejectedValueOnce(new Error('tab closed'));
+      await act(async () => {
+        expect(await result.current.focusHandoverTab(request)).toBe(false);
+      });
+    });
+  });
+
   describe('站点策略决定', () => {
     const provider = {
       id: 'test',

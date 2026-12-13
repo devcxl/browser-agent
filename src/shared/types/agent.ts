@@ -6,6 +6,7 @@ import type { SitePolicy } from './site-policy';
 import type { Skill } from './skill';
 import type { ExpertModeSettings } from './storage';
 import type { EgressPreview } from './egress';
+import type { OnRequestHandover } from './handover';
 
 // ==================== Agent 配置 ====================
 
@@ -51,6 +52,11 @@ export interface AgentRunCallbacks {
   onToolCall?: (record: ToolCallRecord) => void;
   /** 需要在发送敏感数据前请求用户授权 */
   onRequestDataGrant?: OnRequestDataGrant;
+  /**
+   * 需要用户接管（登录/2FA/验证码/支付确认等）时调用；解决前工具循环暂停。
+   * 取消/超时由运行层负责，应用层只需按 signal 收起接管卡。
+   */
+  onRequestHandover?: OnRequestHandover;
 }
 
 export interface AgentRunInput {

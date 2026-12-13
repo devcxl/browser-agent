@@ -12,6 +12,7 @@ const STATUS_TO_BOT_STATE: ReadonlyMap<string, GrokBotState> = new Map([
   ['running', 'working'],
   ['streaming', 'thinking'],
   ['waitingConfirmation', 'listening'],
+  ['waitingHandover', 'listening'],
   ['planReview', 'listening'],
 ]);
 

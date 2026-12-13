@@ -18,6 +18,10 @@ describe('mapAgentStatusToBotState', () => {
     expect(mapAgentStatusToBotState('waitingConfirmation')).toBe('listening');
   });
 
+  it('将 agent 的 waitingHandover 映射为 GrokBot 的 listening', () => {
+    expect(mapAgentStatusToBotState('waitingHandover')).toBe('listening');
+  });
+
   it('未知状态安全回退为 idle', () => {
     expect(mapAgentStatusToBotState('unknown')).toBe('idle');
     expect(mapAgentStatusToBotState('RUNNING')).toBe('idle');

@@ -271,9 +271,59 @@ describe('Guardrail', () => {
       const registry = createMockRegistry(() => tool);
       const guardrail = new Guardrail(registry);
 
-      const result = await guardrail.check('test_tool', {}, makeContext({ readOnlyMode: false, approvedPlan: approvedPlan() }));
+      const result = await guardrail.check(
+        'test_tool',
+        {},
+        makeContext({ readOnlyMode: false, approvedPlan: approvedPlan() }),
+      );
 
       expect(result.allowed).toBe(true);
+    });
+
+    it('接管取消/超时后拒绝变更类工具，即使计划已批准', async () => {
+      const tool = makeTool({ riskLevel: 'low', sideEffect: 'write' });
+      const registry = createMockRegistry(() => tool);
+      const guardrail = new Guardrail(registry);
+
+      const result = await guardrail.check(
+        'test_tool',
+        {},
+        makeContext({ handoverCancelled: true, approvedPlan: approvedPlan() }),
+      );
+
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toContain('接管');
+    });
+
+    it('接管取消/超时后仍放行只读工具', async () => {
+      const tool = makeTool({ riskLevel: 'high', sideEffect: 'none' });
+      const registry = createMockRegistry(() => tool);
+      const guardrail = new Guardrail(registry);
+
+      const result = await guardrail.check(
+        'test_tool',
+        {},
+        makeContext({ handoverCancelled: true }),
+      );
+
+      expect(result.allowed).toBe(true);
+    });
+
+    it('接管完成后不留下任何放行状态（接管不是批准）', async () => {
+      const tool = makeTool({ riskLevel: 'high', sideEffect: 'write' });
+      const registry = createMockRegistry(() => tool);
+      const guardrail = new Guardrail(registry);
+
+      const result = await guardrail.check(
+        'test_tool',
+        {},
+        makeContext({ approvedPlan: approvedPlan() }),
+      );
+
+      // high 风险仍需确认，接管完成不会降低确认要求
+      expect(result.allowed).toBe(true);
+      expect(result.requiresPreflight).toBe(true);
+      expect(result.requiresConfirmation).toBeUndefined();
     });
   });
 
@@ -524,7 +574,11 @@ describe('Guardrail', () => {
       const readOnly = await new Guardrail(createMockRegistry(() => writeTool)).check(
         'test_tool',
         {},
-        makeContext({ readOnlyMode: true, suspiciousContentSeen: true, approvedPlan: approvedPlan() }),
+        makeContext({
+          readOnlyMode: true,
+          suspiciousContentSeen: true,
+          approvedPlan: approvedPlan(),
+        }),
       );
       expect(readOnly.allowed).toBe(false);
 

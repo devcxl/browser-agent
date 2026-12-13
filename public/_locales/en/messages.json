@@ -1438,5 +1438,50 @@
   },
   "plan_noTools": {
     "message": "No tools listed"
+  },
+  "handover_title": {
+    "message": "Needs you in the browser"
+  },
+  "handover_reasonLabel": {
+    "message": "Reason"
+  },
+  "handover_reason_login": {
+    "message": "Sign in"
+  },
+  "handover_reason_2fa": {
+    "message": "Two-factor verification"
+  },
+  "handover_reason_captcha": {
+    "message": "CAPTCHA"
+  },
+  "handover_reason_payment": {
+    "message": "Payment confirmation"
+  },
+  "handover_reason_consent": {
+    "message": "Consent"
+  },
+  "handover_reason_other": {
+    "message": "Manual step"
+  },
+  "handover_target": {
+    "message": "Target tab"
+  },
+  "handover_targetUnknown": {
+    "message": "Current tab"
+  },
+  "handover_instructions": {
+    "message": "What to do"
+  },
+  "handover_hint": {
+    "message": "The agent is paused until you finish or cancel. It never asks for passwords or codes in chat."
+  },
+  "handover_complete": {
+    "message": "I'm done, continue"
+  },
+  "handover_cancel": {
+    "message": "Cancel task"
+  },
+  "handover_focus": {
+    "message": "Switch to tab"
   }
 }

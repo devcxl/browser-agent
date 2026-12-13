@@ -4,6 +4,7 @@ import type { GuardrailContext } from '@/shared/types/guardrail';
 import type { JevSettings } from '@/shared/types/storage';
 import type { ToolCategory, ToolSideEffect } from '@/shared/types/tool';
 import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
+import { TASK_REQUEST_HANDOVER_TOOL_NAME } from '@/shared/types/handover';
 import { isApprovedPlan } from '@/shared/plan-policy';
 import { getRequiredPermissions } from '@/shared/permissions';
 import { isToolCategory } from '@/shared/tool-categories';
@@ -19,10 +20,21 @@ export const DISCOVERY_TOOL_NAME = 'tool_request_categories';
 export const META_TOOL_SIDE_EFFECTS: Record<string, ToolSideEffect> = {
   [DISCOVERY_TOOL_NAME]: 'none',
   [TASK_PROPOSE_PLAN_TOOL_NAME]: 'none',
+  [TASK_REQUEST_HANDOVER_TOOL_NAME]: 'none',
 };
 
 /** 始终暴露给模型的元工具（不参与类别匹配）。 */
-const ALWAYS_ON_META_TOOLS = [DISCOVERY_TOOL_NAME, TASK_PROPOSE_PLAN_TOOL_NAME];
+const ALWAYS_ON_META_TOOLS = [
+  DISCOVERY_TOOL_NAME,
+  TASK_PROPOSE_PLAN_TOOL_NAME,
+  TASK_REQUEST_HANDOVER_TOOL_NAME,
+];
+
+/**
+ * 元工具不是注册表工具，Guardrail 无法按名称查定义；
+ * 它们本身不执行浏览器动作，审批层据此直接放行（不构成对任何真实动作的批准）。
+ */
+export const ALWAYS_ON_META_TOOL_NAMES: ReadonlySet<string> = new Set(ALWAYS_ON_META_TOOLS);
 
 export interface CategoryRequestResult {
   success: boolean;

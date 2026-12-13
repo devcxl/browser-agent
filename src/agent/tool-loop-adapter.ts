@@ -19,6 +19,12 @@ import type { ProviderConfig, ProviderModelConfig } from '@/shared/types/llm';
 import type { SensitivityLevel, ToolResultSource } from '@/shared/types/tool';
 import type { SitePolicy } from '@/shared/types/site-policy';
 import type { AgentPlan } from '@/shared/types/plan';
+import {
+  TASK_REQUEST_HANDOVER_TOOL_NAME,
+  type HandoverRequest,
+  type HandoverToolStatus,
+  type OnRequestHandover,
+} from '@/shared/types/handover';
 import { isApprovedPlan } from '@/shared/plan-policy';
 import { buildToolEgressPreview, evaluateDataEgress, normalizeSensitivity } from '@/shared/policy';
 import type { JevSettings } from '@/shared/types/storage';
@@ -34,6 +40,7 @@ import {
 import { ToolClassifier } from './tool-classifier';
 import { DISCOVERY_TOOL_NAME, ToolSelector } from './tool-selection';
 import { createTaskProposePlanTool } from './plan-tool';
+import { createTaskRequestHandoverTool } from './handover-tool';
 import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
 import { createToolApprovalHandler } from './tool-approval';
 import { ToolExecutor, type AdapterTools } from './tool-executor';
@@ -96,6 +103,10 @@ export class ToolLoopAdapter implements IAgentRuntime {
   /** 本次运行的会话、数据授权回调与绑定的标签页 */
   private currentConversationId = '';
   private dataGrantCallback?: OnRequestDataGrant;
+  /** 本次运行的接管回调；缺失时接管工具直接返回失败 */
+  private handoverCallback?: OnRequestHandover;
+  /** 本次运行是否出现过被取消/超时的接管；置位后拒绝变更类工具 */
+  private handoverCancelled = false;
   private boundTabId?: number;
   /** 运行起点的低敏浏览器上下文；用于 tabId → URL 的站点解析 */
   private currentBrowserContext?: LowSensitivityContext;
@@ -113,6 +124,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     readOnlyMode: false,
     suspiciousContentSeen: false,
     approvedPlan: null,
+    handoverCancelled: false,
   };
 
   constructor(
@@ -265,6 +277,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       ...this.toolExecutor.getTools(),
       [DISCOVERY_TOOL_NAME]: this.createDiscoveryTool(),
       [TASK_PROPOSE_PLAN_TOOL_NAME]: createTaskProposePlanTool(),
+      [TASK_REQUEST_HANDOVER_TOOL_NAME]: this.createHandoverTool(),
     };
   }
 
@@ -292,6 +305,56 @@ export class ToolLoopAdapter implements IAgentRuntime {
     } as AISdkTool;
   }
 
+  /**
+   * 常驻元工具：请求用户接管登录/2FA/验证码等步骤。
+   * 只暂停工具循环，不执行浏览器动作；目标标签信息来自运行起点快照，
+   * 只用于接管卡展示与切换，不进入模型上下文。
+   */
+  private createHandoverTool(): AISdkTool {
+    return createTaskRequestHandoverTool({
+      getCallback: () => this.handoverCallback,
+      getAbortSignal: () => this.abortController?.signal,
+      resolveTarget: (params) => this.resolveHandoverTarget(params.tabId),
+      onSettled: (status: HandoverToolStatus) => {
+        if (status.status !== 'completed') this.markHandoverCancelled();
+      },
+    });
+  }
+
+  /** 解析接管目标：显式 tabId → 运行起点绑定标签页 → 运行起点活动标签页。 */
+  private resolveHandoverTarget(
+    explicitTabId: number | undefined,
+  ): Pick<HandoverRequest, 'tabId' | 'windowId' | 'tabTitle' | 'tabUrl'> {
+    const context = this.currentBrowserContext;
+    const tabId = explicitTabId ?? this.boundTabId ?? context?.activeTab?.id;
+    if (tabId === undefined) return {};
+
+    const activeTab = context?.activeTab;
+    if (activeTab?.id === tabId) {
+      return {
+        tabId,
+        windowId: activeTab.windowId,
+        tabTitle: activeTab.title,
+        tabUrl: activeTab.url,
+      };
+    }
+
+    const tab = context?.currentWindow.tabs.find((item) => item.id === tabId);
+    if (!tab) return { tabId };
+    return {
+      tabId,
+      ...(context?.currentWindow.id !== undefined ? { windowId: context.currentWindow.id } : {}),
+      ...(tab.title ? { tabTitle: tab.title } : {}),
+      ...(tab.url ? { tabUrl: tab.url } : {}),
+    };
+  }
+
+  /** 接管取消/超时后关闭本次运行的变更类工具；只读路径仍可继续。 */
+  private markHandoverCancelled(): void {
+    this.handoverCancelled = true;
+    this.guardrailContext = { ...this.guardrailContext, handoverCancelled: true };
+  }
+
   // ─── IAgentRuntime 接口 ──────────────────────────────
 
   abort(): void {
@@ -314,12 +377,14 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.abortController = new AbortController();
     this.currentConversationId = input.conversationId;
     this.dataGrantCallback = input.callbacks?.onRequestDataGrant;
+    this.handoverCallback = input.callbacks?.onRequestHandover;
     this.boundTabId = input.browserContext.activeTab?.id;
     this.currentBrowserContext = input.browserContext;
     this.circuitBreaker.reset();
     this.duplicateGuard.reset();
     this.toolSelector.reset();
     this.suspiciousContentSeen = false;
+    this.handoverCancelled = false;
     this.approvedPlan = isApprovedPlan(this.agentConfig.approvedPlan)
       ? this.agentConfig.approvedPlan
       : null;
@@ -484,6 +549,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       sitePolicy: this.agentConfig.sitePolicy,
       suspiciousContentSeen: this.suspiciousContentSeen,
       approvedPlan: this.approvedPlan,
+      handoverCancelled: this.handoverCancelled,
     };
     const toolCalls: ToolCallRecord[] = [];
     this.abortController = new AbortController();
