@@ -264,4 +264,59 @@ describe('ConfirmDialog', () => {
       expect(onCancel).toHaveBeenCalledOnce();
     });
   });
+
+  describe('多站点一次确认', () => {
+    const multiRequest = {
+      ...baseRequest,
+      sites: [
+        { key: 'a.com', host: 'a.com', axis: 'read' as const },
+        { key: 'b.com', host: 'b.com', axis: 'read' as const, sensitive: true },
+      ],
+    };
+
+    it('列出全部站点并提示决定作用于全部站点', () => {
+      render(
+        <ConfirmDialog
+          request={multiRequest}
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+          onSiteDecision={vi.fn()}
+        />,
+        { wrapper: TestWrapper },
+      );
+
+      expect(screen.getByTestId('confirm-sites')).toBeDefined();
+      expect(screen.getByTestId('confirm-sites-scope').textContent).toContain('2');
+      const keys = screen.getAllByTestId('confirm-site-key').map((node) => node.textContent);
+      expect(keys).toEqual(['a.com', 'b.com']);
+      expect(screen.getAllByTestId('confirm-site-row')).toHaveLength(2);
+      // 任一站点敏感即不提供「始终允许」。
+      expect(screen.getByTestId('confirm-site-sensitive')).toBeDefined();
+      expect(screen.queryByTestId('site-allow-always')).toBeNull();
+      expect(screen.getByTestId('site-allow-once')).toBeDefined();
+      expect(screen.getByTestId('site-block')).toBeDefined();
+    });
+
+    it('全部站点非敏感时可始终允许，决定回调一次', async () => {
+      const onSiteDecision = vi.fn();
+      render(
+        <ConfirmDialog
+          request={{
+            ...multiRequest,
+            sites: [
+              { key: 'a.com', host: 'a.com', axis: 'read' },
+              { key: 'b.com', host: 'b.com', axis: 'read' },
+            ],
+          }}
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+          onSiteDecision={onSiteDecision}
+        />,
+        { wrapper: TestWrapper },
+      );
+
+      await userEvent.click(screen.getByTestId('site-allow-always'));
+      expect(onSiteDecision).toHaveBeenCalledWith('allow-always');
+    });
+  });
 });

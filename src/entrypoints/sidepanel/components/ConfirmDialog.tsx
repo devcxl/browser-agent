@@ -15,7 +15,12 @@ interface Props {
 export function ConfirmDialog({ request, onConfirm, onCancel, onSiteDecision }: Props) {
   const { t } = useI18n();
   const site = request?.site;
-  const canAlwaysAllow = site?.key != null && site.sensitive !== true;
+  const sites = request?.sites;
+  // 多目标工具一次展示全部站点；单站点沿用 `site` 字段与原有测试 id。
+  const siteRows = sites && sites.length > 0 ? sites : site ? [site] : [];
+  const hasSiteDecision = siteRows.length > 0;
+  const canAlwaysAllow =
+    hasSiteDecision && siteRows.every((row) => row.key != null && row.sensitive !== true);
   const decideSite = (decision: 'allow-once' | 'allow-always' | 'block') => {
     if (onSiteDecision) {
       onSiteDecision(decision);
@@ -59,41 +64,56 @@ export function ConfirmDialog({ request, onConfirm, onCancel, onSiteDecision }: 
             </div>
 
             <div className="flex-1 overflow-y-auto px-5 py-3 space-y-3">
-              {site && (
+              {hasSiteDecision && (
                 <div
-                  data-testid="confirm-site"
+                  data-testid={sites && sites.length > 0 ? 'confirm-sites' : 'confirm-site'}
                   className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2.5 space-y-1.5"
                 >
                   <p className="text-[11px] font-medium text-warning uppercase tracking-wider">
                     {t('dialog.sitePolicyTitle')}
                   </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <code
-                      data-testid="confirm-site-key"
-                      className="rounded bg-surface-card px-1.5 py-0.5 font-mono text-xs text-ink"
+                  {sites && sites.length > 0 && (
+                    <p data-testid="confirm-sites-scope" className="text-xs text-mute">
+                      {t('dialog.sitePolicyMultiScope', { count: sites.length })}
+                    </p>
+                  )}
+                  {siteRows.map((row, index) => (
+                    <div
+                      key={`${row.key ?? 'unknown'}-${index}`}
+                      data-testid="confirm-site-row"
+                      className="space-y-1"
                     >
-                      {site.key ?? t('dialog.sitePolicyUnknownSite')}
-                    </code>
-                    <span className="rounded-full border border-hairline px-2 py-0.5 text-[11px] text-mute">
-                      {site.axis === 'read'
-                        ? t('dialog.sitePolicyAxisRead')
-                        : t('dialog.sitePolicyAxisAct')}
-                    </span>
-                    {site.sensitive && (
-                      <span
-                        data-testid="confirm-site-sensitive"
-                        className="rounded-full bg-danger/10 px-2 py-0.5 text-[11px] text-danger"
-                      >
-                        {t('dialog.sitePolicySensitive')}
-                      </span>
-                    )}
-                  </div>
-                  <p data-testid="confirm-site-scope" className="text-xs text-mute">
-                    {site.key
-                      ? t('dialog.sitePolicyScope', { site: site.key })
-                      : t('dialog.sitePolicyUnknown')}
-                  </p>
-                  {site.sensitive && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code
+                          data-testid="confirm-site-key"
+                          className="rounded bg-surface-card px-1.5 py-0.5 font-mono text-xs text-ink"
+                        >
+                          {row.key ?? t('dialog.sitePolicyUnknownSite')}
+                        </code>
+                        <span className="rounded-full border border-hairline px-2 py-0.5 text-[11px] text-mute">
+                          {row.axis === 'read'
+                            ? t('dialog.sitePolicyAxisRead')
+                            : t('dialog.sitePolicyAxisAct')}
+                        </span>
+                        {row.sensitive && (
+                          <span
+                            data-testid="confirm-site-sensitive"
+                            className="rounded-full bg-danger/10 px-2 py-0.5 text-[11px] text-danger"
+                          >
+                            {t('dialog.sitePolicySensitive')}
+                          </span>
+                        )}
+                      </div>
+                      {!sites || sites.length === 0 ? (
+                        <p data-testid="confirm-site-scope" className="text-xs text-mute">
+                          {row.key
+                            ? t('dialog.sitePolicyScope', { site: row.key })
+                            : t('dialog.sitePolicyUnknown')}
+                        </p>
+                      ) : null}
+                    </div>
+                  ))}
+                  {siteRows.some((row) => row.sensitive) && (
                     <p className="text-xs text-warning">{t('dialog.sitePolicySensitiveHint')}</p>
                   )}
                 </div>
@@ -174,7 +194,7 @@ export function ConfirmDialog({ request, onConfirm, onCancel, onSiteDecision }: 
             </div>
 
             <div className="px-5 py-3.5 border-t border-hairline flex flex-wrap justify-end gap-2">
-              {site ? (
+              {hasSiteDecision ? (
                 <>
                   <button
                     type="button"

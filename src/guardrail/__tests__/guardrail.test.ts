@@ -773,6 +773,153 @@ describe('Guardrail', () => {
     });
   });
 
+  describe('check() 多目标站点策略', () => {
+    const siteA = {
+      key: 'a.com',
+      host: 'a.com',
+      origin: 'https://a.com',
+      scheme: 'https',
+    };
+    const siteB = {
+      key: 'b.com',
+      host: 'b.com',
+      origin: 'https://b.com',
+      scheme: 'https',
+    };
+    const multiTool = makeTool({ siteScoped: true, sideEffect: 'none', riskLevel: 'high' });
+
+    it('任一目标 block 即整体拒绝，并保留每个站点的判定', async () => {
+      const result = await new Guardrail(createMockRegistry(() => multiTool)).check(
+        'test_tool',
+        {},
+        makeContext({
+          sites: [siteA, siteB],
+          sitePolicy: {
+            version: 1,
+            sites: {
+              'a.com': { read: 'allow', act: 'allow', updatedAt: 1 },
+              'b.com': { read: 'block', act: 'block', updatedAt: 1 },
+            },
+          },
+        }),
+      );
+
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toContain('b.com');
+      expect(result.sitePolicy).toMatchObject({ decision: 'block', key: 'b.com' });
+      expect(result.sitePolicies).toHaveLength(2);
+      expect(result.sitePolicies?.[0]).toMatchObject({ key: 'a.com', decision: 'allow' });
+      expect(result.sitePolicies?.[1]).toMatchObject({ key: 'b.com', decision: 'block' });
+    });
+
+    it('一个站点的 allow 不会覆盖另一个站点的 ask', async () => {
+      const result = await new Guardrail(createMockRegistry(() => multiTool)).check(
+        'test_tool',
+        {},
+        makeContext({
+          sites: [siteA, siteB],
+          sitePolicy: {
+            version: 1,
+            sites: { 'a.com': { read: 'allow', act: 'allow', updatedAt: 1 } },
+          },
+        }),
+      );
+
+      expect(result.allowed).toBe(true);
+      expect(result.sitePolicy).toMatchObject({ decision: 'ask', key: 'b.com' });
+      expect(result.sitePolicies?.map((verdict) => verdict.decision)).toEqual(['allow', 'ask']);
+    });
+
+    it('全部目标 allow 才得到 allow', async () => {
+      const result = await new Guardrail(createMockRegistry(() => multiTool)).check(
+        'test_tool',
+        {},
+        makeContext({
+          sites: [siteA, siteB],
+          sitePolicy: {
+            version: 1,
+            sites: {
+              'a.com': { read: 'allow', act: 'allow', updatedAt: 1 },
+              'b.com': { read: 'allow', act: 'allow', updatedAt: 1 },
+            },
+          },
+        }),
+      );
+
+      expect(result.allowed).toBe(true);
+      expect(result.sitePolicy).toMatchObject({ decision: 'allow', fromPolicy: true });
+      expect(result.sitePolicy?.viaPlan).toBeUndefined();
+    });
+
+    it('计划覆盖全部目标站点时 ask 转为 run 级 allow', async () => {
+      const result = await new Guardrail(createMockRegistry(() => multiTool)).check(
+        'test_tool',
+        {},
+        makeContext({
+          sites: [siteA, siteB],
+          approvedPlan: approvedPlan(['test_tool'], ['a.com', 'b.com']),
+        }),
+      );
+
+      expect(result.allowed).toBe(true);
+      expect(result.sitePolicy).toMatchObject({ decision: 'allow', viaPlan: true });
+    });
+
+    it('计划只覆盖部分站点时仍保持 ask', async () => {
+      const result = await new Guardrail(createMockRegistry(() => multiTool)).check(
+        'test_tool',
+        {},
+        makeContext({
+          sites: [siteA, siteB],
+          approvedPlan: approvedPlan(['test_tool'], ['a.com']),
+        }),
+      );
+
+      expect(result.allowed).toBe(true);
+      // 两个站点都未在计划/策略内，合并 key 取第一个 ask 站点；关键是不产生计划授权。
+      expect(result.sitePolicy).toMatchObject({ decision: 'ask' });
+      expect(result.sitePolicy?.viaPlan).toBeUndefined();
+    });
+
+    it('任一目标无法解析时 fail closed 为 ask', async () => {
+      const result = await new Guardrail(createMockRegistry(() => multiTool)).check(
+        'test_tool',
+        {},
+        makeContext({
+          sites: [siteA, undefined],
+          sitePolicy: {
+            version: 1,
+            sites: { 'a.com': { read: 'allow', act: 'allow', updatedAt: 1 } },
+          },
+        }),
+      );
+
+      expect(result.allowed).toBe(true);
+      expect(result.sitePolicy).toMatchObject({ decision: 'ask', key: null });
+      expect(result.sitePolicies?.[1]).toMatchObject({ key: null, decision: 'ask' });
+    });
+
+    it('多目标变更动作的计划漂移要求覆盖全部站点', async () => {
+      const writeTool = makeTool({
+        name: 'test_tool',
+        siteScoped: true,
+        sideEffect: 'write',
+        riskLevel: 'medium',
+      });
+      const result = await new Guardrail(createMockRegistry(() => writeTool)).check(
+        'test_tool',
+        {},
+        makeContext({
+          sites: [siteA, siteB],
+          approvedPlan: approvedPlan(['test_tool'], ['a.com']),
+        }),
+      );
+
+      expect(result.allowed).toBe(false);
+      expect(result.planDrift).toEqual({ type: 'site', value: 'b.com' });
+    });
+  });
+
   describe('filterResultForRemote()', () => {
     const defaultResult: ToolResult = { success: true, data: { url: 'https://example.com' } };
 

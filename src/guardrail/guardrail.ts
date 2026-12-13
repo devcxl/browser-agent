@@ -4,12 +4,14 @@ import type { SitePolicyVerdict } from '../shared/types/site-policy';
 import type { IToolRegistry } from '../registry/types';
 import { getRequiredPermissions } from '../shared/permissions';
 import {
+  firstUncoveredSite,
   isApprovedPlan,
   planCoversAction,
+  planCoversAllSites,
   planCoversSite,
   planCoversTool,
 } from '../shared/plan-policy';
-import { evaluateSitePolicy } from '../shared/site-policy';
+import { evaluateSitePolicy, evaluateSitePolicyForTargets } from '../shared/site-policy';
 import {
   evaluateDataEgress,
   filterCriticalFields,
@@ -75,13 +77,34 @@ export class Guardrail implements IGuardrail {
     }
 
     // 站点策略是独立第四维：block 直接拒绝；ask 交由审批层询问，allow 只放行站点层。
-    let siteVerdict = tool.siteScoped
-      ? evaluateSitePolicy({
+    // 多目标工具（page_read_many）逐站点判定后合并：任一 block 拒绝，任一 ask 合并为一次确认。
+    const multiSites = context.sites;
+    let siteVerdicts: SitePolicyVerdict[] | undefined;
+    let siteVerdict: SitePolicyVerdict | undefined;
+    if (tool.siteScoped) {
+      if (multiSites) {
+        const merged = evaluateSitePolicyForTargets({
+          policy: context.sitePolicy,
+          sites: multiSites,
+          sideEffect: tool.sideEffect,
+        });
+        siteVerdicts = merged.verdicts;
+        siteVerdict = {
+          key: merged.key,
+          ...(merged.host ? { host: merged.host } : {}),
+          axis: merged.axis,
+          decision: merged.decision,
+          fromPolicy: merged.fromPolicy,
+          ...(merged.sensitive ? { sensitive: true } : {}),
+        };
+      } else {
+        siteVerdict = evaluateSitePolicy({
           policy: context.sitePolicy,
           site: context.site,
           sideEffect: tool.sideEffect,
-        })
-      : undefined;
+        });
+      }
+    }
     if (siteVerdict?.decision === 'block') {
       return {
         allowed: false,
@@ -92,14 +115,15 @@ export class Guardrail implements IGuardrail {
           : '目标站点无法解析，站点策略已阻止该操作',
         dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
         sitePolicy: siteVerdict,
+        ...(siteVerdicts ? { sitePolicies: siteVerdicts } : {}),
       };
     }
     // 计划批准对列出站点发放 run 级授权；敏感站点与用户 block 不受影响。
-    if (
-      siteVerdict?.decision === 'ask' &&
-      siteVerdict.sensitive !== true &&
-      planCoversSite(context.approvedPlan, context.site)
-    ) {
+    // 多目标工具必须覆盖全部目标站点才算覆盖，一个站点的 allow 不会放宽另一个站点。
+    const planCoversTargets = multiSites
+      ? planCoversAllSites(context.approvedPlan, multiSites)
+      : planCoversSite(context.approvedPlan, context.site);
+    if (siteVerdict?.decision === 'ask' && siteVerdict.sensitive !== true && planCoversTargets) {
       siteVerdict = { ...siteVerdict, decision: 'allow', viaPlan: true };
     }
 
@@ -163,19 +187,35 @@ export class Guardrail implements IGuardrail {
           planDrift: { type: 'tool', value: toolName },
         };
       }
-      if (tool.siteScoped && !planCoversSite(plan, context.site)) {
-        return {
-          allowed: false,
-          riskLevel: normalizeRiskLevel(tool.riskLevel),
-          requiresPreflight: false,
-          reason: '目标站点不在已批准计划内，请修订计划后重试',
-          dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
-          planDrift: { type: 'site', value: context.site?.key ?? 'unknown' },
-        };
+      if (tool.siteScoped) {
+        if (multiSites) {
+          // 多目标变更动作必须由计划覆盖全部站点；未覆盖时指出第一个越界站点。
+          if (!planCoversAllSites(plan, multiSites)) {
+            const uncovered = firstUncoveredSite(plan, multiSites);
+            return {
+              allowed: false,
+              riskLevel: normalizeRiskLevel(tool.riskLevel),
+              requiresPreflight: false,
+              reason: '目标站点不在已批准计划内，请修订计划后重试',
+              dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+              planDrift: { type: 'site', value: uncovered?.key ?? 'unknown' },
+            };
+          }
+        } else if (!planCoversSite(plan, context.site)) {
+          return {
+            allowed: false,
+            riskLevel: normalizeRiskLevel(tool.riskLevel),
+            requiresPreflight: false,
+            reason: '目标站点不在已批准计划内，请修订计划后重试',
+            dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+            planDrift: { type: 'site', value: context.site?.key ?? 'unknown' },
+          };
+        }
       }
     }
 
-    return this.evaluateRisk(tool, context, siteVerdict);
+    const check = this.evaluateRisk(tool, context, siteVerdict);
+    return siteVerdicts ? { ...check, sitePolicies: siteVerdicts } : check;
   }
 
   private evaluateRisk(

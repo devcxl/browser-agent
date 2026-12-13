@@ -56,6 +56,14 @@ export interface UIMessage {
   status?: 'streaming' | 'complete' | 'error';
 }
 
+/** 输入框 @ 可选择的标签页（来自当前窗口）。 */
+export interface MentionableTab {
+  id: number;
+  title?: string;
+  url?: string;
+  active?: boolean;
+}
+
 export interface ConversationSummary {
   id: string;
   title: string;
@@ -94,6 +102,13 @@ export interface ConfirmRequest {
     axis: 'read' | 'act';
     sensitive?: boolean;
   };
+  /** 多目标工具的全部目标站点；存在时弹窗展示站点列表，决定作用于所有站点 */
+  sites?: Array<{
+    key: string | null;
+    host?: string;
+    axis: 'read' | 'act';
+    sensitive?: boolean;
+  }>;
 }
 
 /** 确认弹窗的用户决定；与 Agent 审批回调的返回结构一致。 */

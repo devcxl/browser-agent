@@ -4,6 +4,7 @@ import { createPageGetContentTool } from './page-get-content';
 import { createPageGetSelectionTool } from './page-get-selection';
 import { createPageGetMetadataTool } from './page-get-metadata';
 import { createPageGetMarkdownTool } from './page-get-markdown';
+import { createPageReadManyTool } from './page-read-many';
 import { createPageViewMarkdownTool } from './page-view-markdown';
 import { createPageGetScreenshotTool } from './page-get-screenshot';
 import { createPageSimulateClickTool } from './page-simulate-click';
@@ -19,6 +20,7 @@ export function createPageTools(
     createPageGetSelectionTool(executeFn),
     createPageGetMetadataTool(executeFn),
     createPageGetMarkdownTool(executeFn),
+    createPageReadManyTool(executeFn, rpc),
     createPageSnapshotTool(executeFn),
     createPageSimulateClickTool(executeFn),
     createPageScrollTool(executeFn),

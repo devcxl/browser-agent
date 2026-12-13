@@ -110,6 +110,18 @@
   "chat_input_send": {
     "message": "发送"
   },
+  "chat_input_mentionTabsTitle": {
+    "message": "选择标签页作为本轮上下文"
+  },
+  "chat_input_mentionTabsEmpty": {
+    "message": "当前窗口没有可选择的标签页"
+  },
+  "chat_input_mentionTabsLimit": {
+    "message": "最多选择 {max} 个标签页"
+  },
+  "chat_input_mentionRemove": {
+    "message": "移除标签页：{title}"
+  },
   "chat_input_voiceInput": {
     "message": "语音输入"
   },
@@ -655,6 +667,9 @@
   },
   "dialog_sitePolicyScope": {
     "message": "将对 {site} 及其子域生效"
+  },
+  "dialog_sitePolicyMultiScope": {
+    "message": "本次操作涉及 {count} 个站点，站点决定将同时作用于全部站点"
   },
   "dialog_siteTargetScope": {
     "message": "作用范围：{site} 及其子域（本次审批有效）"

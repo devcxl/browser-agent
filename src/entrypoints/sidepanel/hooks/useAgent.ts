@@ -259,6 +259,7 @@ export function useAgent() {
       modelConfig?: ProviderModelConfig,
       approvedPlan?: AgentPlan,
       onPlanConsumed?: () => void,
+      selectedTabs?: Array<{ id: number; title?: string; url?: string }>,
     ) => {
       setRunningConversationId(conversationId);
       setError(null);
@@ -341,12 +342,16 @@ export function useAgent() {
                 void (async () => {
                   // 拒绝/阻止：不签发风险票据；block 额外记住站点。
                   if (decision === 'deny' || decision === 'block') {
-                    if (decision === 'block' && request.site) {
-                      try {
-                        await persistSiteDecision(request.site, 'block');
-                      } catch (err) {
-                        // 保存失败不影响本次拒绝。
-                        console.warn('[SitePolicy] 保存站点决定失败', err);
+                    if (decision === 'block') {
+                      // 多站点一次确认：阻止决定作用于本次的全部目标站点。
+                      const targets = request.sites ?? (request.site ? [request.site] : []);
+                      for (const target of targets) {
+                        try {
+                          await persistSiteDecision(target, 'block');
+                        } catch (err) {
+                          // 保存失败不影响本次拒绝。
+                          console.warn('[SitePolicy] 保存站点决定失败', err);
+                        }
                       }
                     }
                     resolve(decision);
@@ -371,13 +376,16 @@ export function useAgent() {
                     }
                   }
 
-                  if (decision === 'allow-always' && request.site) {
-                    if (request.site.sensitive === true) {
-                      // 不变量下沉到审批层：敏感站点即使收到 allow-always 也只按本次放行。
-                      console.warn('[SitePolicy] 敏感站点不支持始终允许，按仅本次处理');
-                    } else {
+                  const alwaysAllowTargets = request.sites ?? (request.site ? [request.site] : []);
+                  if (decision === 'allow-always') {
+                    for (const target of alwaysAllowTargets) {
+                      if (target.sensitive === true) {
+                        // 不变量下沉到审批层：敏感站点即使收到 allow-always 也只按本次放行。
+                        console.warn('[SitePolicy] 敏感站点不支持始终允许，按仅本次处理');
+                        continue;
+                      }
                       try {
-                        await persistSiteDecision(request.site, 'allow');
+                        await persistSiteDecision(target, 'allow');
                       } catch (err) {
                         // 保存失败时本次批准仍然有效，但站点不会被记住。
                         console.warn('[SitePolicy] 保存站点决定失败', err);
@@ -411,6 +419,16 @@ export function useAgent() {
                       },
                     }
                   : {}),
+                ...(request.sites
+                  ? {
+                      sites: request.sites.map((target) => ({
+                        key: target.key,
+                        host: target.host,
+                        axis: target.axis,
+                        sensitive: target.sensitive === true,
+                      })),
+                    }
+                  : {}),
               });
             });
           },
@@ -433,6 +451,16 @@ export function useAgent() {
           grantedPermissions: await getGrantedPermissions(),
           browserContext,
           browserEnv: await collectBrowserEnv(),
+          // 显式选择只作用于本轮；未选择时不注入，保持既有绑定标签语义。
+          ...(selectedTabs && selectedTabs.length > 0
+            ? {
+                selectedTabs: selectedTabs.map((tab) => ({
+                  tabId: tab.id,
+                  ...(tab.title ? { title: tab.title } : {}),
+                  ...(tab.url ? { url: tab.url } : {}),
+                })),
+              }
+            : {}),
           callbacks: {
             onRequestDataGrant: (request) =>
               new Promise<DataGrantScope>((resolve) => {

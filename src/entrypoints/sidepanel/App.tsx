@@ -16,7 +16,8 @@ import { normalizeProviderConfig } from '@/provider/provider-config';
 import { pickConnectionTestModelId, testProviderConnection } from '@/provider/connection-test';
 import type { ConnectionTestResult } from '@/provider/connection-test';
 import { applyTheme } from './theme';
-import type { AgentSettings, ExpertModeSettings, UIMessage } from './types';
+import type { AgentSettings, ExpertModeSettings, MentionableTab, UIMessage } from './types';
+import { useMentionableTabs } from './hooks/useMentionableTabs';
 import type { SensitivityLevel } from '@/shared/types/tool';
 import type { AsrSettings, ProviderConfig, ReasoningEffort } from '@/shared/types';
 import {
@@ -114,8 +115,9 @@ function ChatLayout() {
   useEmbeddedStatusBridge(isEmbedded, agent.status, agent.lastRunOutcome ?? undefined);
   // 消息队列：agent 运行期间发送的消息按序挂起，回合结束后依次发出
   const [pendingQueue, setPendingQueue] = useState<
-    Array<{ id: string; conversationId: string; text: string }>
+    Array<{ id: string; conversationId: string; text: string; tabs?: MentionableTab[] }>
   >([]);
+  const mentionTabs = useMentionableTabs();
   const dequeueLockRef = useRef(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -336,7 +338,7 @@ function ChatLayout() {
   );
 
   const runMessage = useCallback(
-    (conversationId: string, text: string) => {
+    (conversationId: string, text: string, tabs?: MentionableTab[]) => {
       if (!activeProvider || !activeModel) return;
       // 只允许当前查看/运行的会话沿用计划；新建会话首轮不得继承旧会话授权
       const latestPlan =
@@ -354,6 +356,7 @@ function ChatLayout() {
         activeModel,
         approvedPlan,
         approvedPlan ? () => markPlanConsumed(approvedPlan.id) : undefined,
+        tabs,
       );
     },
     [
@@ -368,7 +371,7 @@ function ChatLayout() {
   );
 
   const handleSend = useCallback(
-    (text: string) => {
+    (text: string, tabs?: MentionableTab[]) => {
       if (!activeProvider || !activeModel) return;
 
       // 回复进行中：仅当查看的会话正是运行中的会话时入队；
@@ -378,18 +381,18 @@ function ChatLayout() {
           return;
         setPendingQueue((prev) => [
           ...prev,
-          { id: uid(), conversationId: conversations.activeId!, text },
+          { id: uid(), conversationId: conversations.activeId!, text, tabs },
         ]);
         return;
       }
 
       if (!conversations.activeId) {
         conversations.create().then((id) => {
-          runMessage(id, text);
+          runMessage(id, text, tabs);
         });
         return;
       }
-      runMessage(conversations.activeId, text);
+      runMessage(conversations.activeId, text, tabs);
     },
     [conversations, agent, activeProvider, activeModel, reasoningEffort, runMessage],
   );
@@ -408,7 +411,7 @@ function ChatLayout() {
 
     dequeueLockRef.current = true;
     setPendingQueue((prev) => prev.slice(1));
-    runMessage(next.conversationId, next.text);
+    runMessage(next.conversationId, next.text, next.tabs);
   }, [agent.status, pendingQueue, conversations.activeId, messagesLoading, runMessage]);
 
   const handleTestConnection = useCallback(
@@ -508,6 +511,10 @@ function ChatLayout() {
     readOnlyMode,
     onToggleReadOnlyMode: () => {
       void setReadOnlyMode(!readOnlyMode);
+    },
+    availableTabs: mentionTabs.tabs,
+    onMentionOpen: () => {
+      void mentionTabs.refresh();
     },
   };
 

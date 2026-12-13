@@ -59,6 +59,7 @@ import { TOOL_CATEGORY_NAMES } from '@/shared/tool-categories';
 import {
   buildBrowserContextMessage,
   buildReadOnlyMessage,
+  buildSelectedTabsMessage,
   buildSystemMessageContent,
 } from './system-message';
 import { resolveCookieSiteFromParams, resolveSiteFromUrl, type SiteContext } from '@/shared/site';
@@ -149,6 +150,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       duplicateGuard: this.duplicateGuard,
       getBoundTabId: () => this.boundTabId,
       resolveSite: (tool, params) => this.resolveSiteForTool(tool, params),
+      resolveSites: (tool, params) => this.resolveSitesForTool(tool, params),
       resolveSource: (tool, params) => this.resolveSourceForTool(tool, params),
       onSuspiciousResult: () => {
         this.suspiciousContentSeen = true;
@@ -209,23 +211,50 @@ export class ToolLoopAdapter implements IAgentRuntime {
     const context = this.currentBrowserContext;
     if (!context) return undefined;
 
-    const findTab = (id: number) => {
-      const tab = context.currentWindow.tabs.find((item) => item.id === id);
-      if (tab?.url) return tab;
-      if (context.activeTab?.id === id && context.activeTab.url) return context.activeTab;
-      return undefined;
-    };
-
     if (typeof params.tabId === 'number') {
-      return findTab(params.tabId);
+      return this.findContextTab(context, params.tabId);
     }
 
     if (this.boundTabId !== undefined) {
-      const tab = findTab(this.boundTabId);
+      const tab = this.findContextTab(context, this.boundTabId);
       if (tab) return tab;
     }
 
     return context.activeTab;
+  }
+
+  /** 在运行起点快照中查找标签页；显式 tabId 缺失时不回退到活动标签页。 */
+  private findContextTab(
+    context: LowSensitivityContext,
+    id: number,
+  ): { id?: number; url?: string; title?: string } | undefined {
+    const tab = context.currentWindow.tabs.find((item) => item.id === id);
+    if (tab?.url) return tab;
+    if (context.activeTab?.id === id && context.activeTab.url) return context.activeTab;
+    return undefined;
+  }
+
+  /**
+   * 多目标站点解析：`tabIds` 数组逐项解析，无法解析的目标保留 undefined 交给策略层 ask。
+   * 只有显式数组参数才启用；其他工具继续走单站点解析，避免行为漂移。
+   */
+  private resolveSitesForTool(
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ): Array<SiteContext | undefined> | undefined {
+    if (!tool.siteScoped) return undefined;
+    if (!Array.isArray(params.tabIds)) return undefined;
+
+    const context = this.currentBrowserContext;
+    const uniqueIds = [
+      ...new Set(
+        params.tabIds.filter((id): id is number => typeof id === 'number' && Number.isFinite(id)),
+      ),
+    ];
+    return uniqueIds.map((id) => {
+      const tab = context ? this.findContextTab(context, id) : undefined;
+      return tab?.url ? resolveSiteFromUrl(tab.url) : undefined;
+    });
   }
 
   /**
@@ -259,6 +288,15 @@ export class ToolLoopAdapter implements IAgentRuntime {
     params: Record<string, unknown>,
   ): ToolResultSource | undefined {
     if (tool.category !== 'page') return undefined;
+
+    // 多标签读取没有单一来源页：顶层 source 留空，逐项来源由工具结果内的 source 提供。
+    if (Array.isArray(params.tabIds)) {
+      return {
+        url: '',
+        fetchedAt: Date.now(),
+        markerNonce: crypto.randomUUID().replace(/-/g, '').slice(0, 10),
+      };
+    }
 
     const directUrl = typeof params.url === 'string' ? params.url : undefined;
     const tab = directUrl ? undefined : this.resolveTabForTool(params);
@@ -575,6 +613,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
         getGuardrailContext: () => this.guardrailContext,
         onRequestApproval: this.onRequestApproval,
         resolveSite: (tool, params) => this.resolveSiteForTool(tool, params),
+        resolveSites: (tool, params) => this.resolveSitesForTool(tool, params),
         refreshContext: () => this.refreshSitePolicy(),
         onPlanRequired: () => {
           this.planGateFailures += 1;
@@ -693,6 +732,10 @@ export class ToolLoopAdapter implements IAgentRuntime {
     if (this.agentConfig.readOnlyMode) messages.push(buildReadOnlyMessage());
     // 2. 动态浏览器上下文（放在静态前缀之后，变化不影响缓存命中）
     messages.push(buildBrowserContextMessage(input.browserContext));
+    // 2b. 输入框 @ 显式选择的标签页：仅本轮，取消选择后不会残留。
+    if (input.selectedTabs && input.selectedTabs.length > 0) {
+      messages.push(buildSelectedTabsMessage(input.selectedTabs));
+    }
 
     // 2. Conversation summary
     const conversation = await this.conversationManager.get(input.conversationId);

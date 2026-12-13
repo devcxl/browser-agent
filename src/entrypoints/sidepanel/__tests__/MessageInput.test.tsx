@@ -848,3 +848,150 @@ describe('MessageInput', () => {
     expect(voiceOptionsHolder.current?.asrSettings).toEqual(DEFAULT_ASR_SETTINGS);
   });
 });
+
+// ── @ 标签选择 ─────────────────────────────────────
+
+describe('MessageInput @ 标签选择', () => {
+  const TABS = [
+    { id: 1, title: 'Tab One', url: 'https://one.test/' },
+    { id: 2, title: 'Tab Two', url: 'https://two.test/' },
+    { id: 3, title: 'Tab Three', url: 'https://three.test/' },
+    { id: 4, title: 'Tab Four', url: 'https://four.test/' },
+    { id: 5, title: 'Tab Five', url: 'https://five.test/' },
+    { id: 6, title: 'Tab Six', url: 'https://six.test/' },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUseVoiceInput.mockReturnValue(defaultMock());
+  });
+
+  function renderMentionInput(overrides: Partial<React.ComponentProps<typeof MessageInput>> = {}) {
+    return render(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+        availableTabs={TABS}
+        {...overrides}
+      />,
+    );
+  }
+
+  async function openPicker(onMentionOpen = vi.fn()) {
+    renderMentionInput({ onMentionOpen });
+    const input = screen.getByTestId('message-input');
+    await userEvent.type(input, '@');
+    return { input, onMentionOpen };
+  }
+
+  it('输入 @ 打开当前窗口标签选择器并刷新列表', async () => {
+    const onMentionOpen = vi.fn();
+    renderMentionInput({ onMentionOpen });
+    await userEvent.type(screen.getByTestId('message-input'), '@');
+
+    expect(onMentionOpen).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('mention-tab-picker')).toBeDefined();
+    expect(screen.getAllByTestId('mention-tab-option')).toHaveLength(TABS.length);
+    expect(screen.getByText('Tab One')).toBeDefined();
+  });
+
+  it('选择标签后生成 chip，并从输入框移除触发用的 @', async () => {
+    const { input } = await openPicker();
+    await userEvent.click(screen.getAllByTestId('mention-tab-option')[0]!);
+
+    expect((input as HTMLTextAreaElement).value).toBe('');
+    expect(screen.getByTestId('mention-tab-chip').textContent).toContain('Tab One');
+    expect(screen.queryByTestId('mention-tab-picker')).toBeNull();
+  });
+
+  it('发送时显式附带选中标签，发送后清空选择', async () => {
+    const onSend = vi.fn();
+    renderMentionInput({ onSend });
+    const input = screen.getByTestId('message-input');
+
+    await userEvent.type(input, '@');
+    await userEvent.click(screen.getAllByTestId('mention-tab-option')[1]!);
+    await userEvent.type(input, 'summarize');
+    await userEvent.click(screen.getByTestId('send-button'));
+
+    expect(onSend).toHaveBeenCalledWith('summarize', [TABS[1]]);
+    expect((input as HTMLTextAreaElement).value).toBe('');
+    expect(screen.queryAllByTestId('mention-tab-chip')).toHaveLength(0);
+  });
+
+  it('未选择标签时保持原有 onSend 语义（不附带第二个参数）', async () => {
+    const onSend = vi.fn();
+    renderMentionInput({ onSend });
+    const input = screen.getByTestId('message-input');
+
+    await userEvent.type(input, 'hello');
+    await userEvent.click(screen.getByTestId('send-button'));
+
+    expect(onSend).toHaveBeenCalledWith('hello');
+    expect(onSend.mock.calls[0]).toHaveLength(1);
+  });
+
+  it('最多选择 5 个标签：达到上限后其余选项禁用并提示', async () => {
+    const onSend = vi.fn();
+    renderMentionInput({ onSend });
+    const input = screen.getByTestId('message-input');
+
+    for (let index = 0; index < 5; index += 1) {
+      await userEvent.type(input, '@');
+      await userEvent.click(screen.getAllByTestId('mention-tab-option')[index]!);
+    }
+    expect(screen.getAllByTestId('mention-tab-chip')).toHaveLength(5);
+
+    await userEvent.type(input, '@');
+    expect(screen.getByTestId('mention-limit')).toBeDefined();
+    const remainingOption = screen.getAllByTestId('mention-tab-option')[0]!;
+    expect((remainingOption as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(remainingOption);
+    expect(screen.getAllByTestId('mention-tab-chip')).toHaveLength(5);
+  });
+
+  it('移除 chip 后发送不再包含该标签；全部移除后不保留隐式上下文', async () => {
+    const onSend = vi.fn();
+    renderMentionInput({ onSend });
+    const input = screen.getByTestId('message-input');
+
+    await userEvent.type(input, '@');
+    await userEvent.click(screen.getAllByTestId('mention-tab-option')[0]!);
+    await userEvent.type(input, '@');
+    await userEvent.click(screen.getAllByTestId('mention-tab-option')[1]!);
+    expect(screen.getAllByTestId('mention-tab-chip')).toHaveLength(2);
+
+    await userEvent.click(screen.getAllByTestId('mention-tab-remove')[0]!);
+    await userEvent.type(input, 'question');
+    await userEvent.click(screen.getByTestId('send-button'));
+    expect(onSend).toHaveBeenCalledWith('question', [TABS[1]]);
+
+    // 发送会清空选择；重新选择一个再移除，验证「取消选择后不保留隐式上下文」。
+    await userEvent.type(input, '@');
+    await userEvent.click(screen.getAllByTestId('mention-tab-option')[0]!);
+    expect(screen.getAllByTestId('mention-tab-chip')).toHaveLength(1);
+    await userEvent.click(screen.getByTestId('mention-tab-remove'));
+    await userEvent.type(input, 'again');
+    await userEvent.click(screen.getByTestId('send-button'));
+    expect(onSend).toHaveBeenLastCalledWith('again');
+  });
+
+  it('Escape 关闭选择器；没有标签时展示空状态', async () => {
+    renderMentionInput({ availableTabs: [] });
+    const input = screen.getByTestId('message-input');
+    await userEvent.type(input, '@');
+
+    expect(screen.getByTestId('mention-tabs-empty')).toBeDefined();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByTestId('mention-tab-picker')).toBeNull();
+  });
+
+  it('继续输入普通文本会收起选择器', async () => {
+    const { input } = await openPicker();
+    await userEvent.type(input, 'x');
+    expect(screen.queryByTestId('mention-tab-picker')).toBeNull();
+  });
+});

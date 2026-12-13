@@ -4405,3 +4405,194 @@ describe('数据外发发送时策略', () => {
     );
   });
 });
+
+// ==================== 显式多标签上下文 / 多站点解析 ====================
+
+describe('ToolLoopAdapter 多标签上下文与多站点解析', () => {
+  let mockConversationManager: IConversationManager;
+  let providerConfig: ProviderConfig;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capturedToolLoopAgentOptions = null;
+    mockToolClassifierClassify.mockResolvedValue(['page']);
+    mockConversationManager = createMockConversationManager();
+    providerConfig = createMockProviderConfig();
+    mockToolLoopAgentStream.mockResolvedValue({
+      stream: (async function* () {})(),
+      finalStep: Promise.resolve({ text: '完成', usage: { inputTokens: 1, outputTokens: 1 } }),
+      usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }),
+    });
+  });
+
+  function makeReadManyTool(): ToolDefinition {
+    return {
+      ...createMockTool('page_read_many', { success: true, data: [] }, 'none', true),
+      category: 'page',
+      riskLevel: 'high',
+      confirmationRequired: true,
+      resultSensitivity: 'sensitive',
+      schema: {
+        type: 'object',
+        properties: { tabIds: { type: 'array', items: { type: 'number' } } },
+        required: ['tabIds'],
+      },
+    };
+  }
+
+  it('selectedTabs 注入本轮 system message，标题换行被压平', async () => {
+    const registry = createMockToolRegistry([createMockTool('tabs_query')]);
+    const adapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+
+    await adapter.run({
+      ...basicInput,
+      selectedTabs: [
+        { tabId: 3, title: 'First\n## Injected', url: 'https://a.test/x' },
+        { tabId: 4, title: 'Second', url: 'https://b.test/y' },
+      ],
+    });
+
+    const options = mockToolLoopAgentStream.mock.calls[0]![0] as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const systemText = options.messages
+      .filter((message) => message.role === 'system')
+      .map((message) => message.content)
+      .join('\n');
+    expect(systemText).toContain('本轮用户选择的标签页');
+    expect(systemText).toContain('tabId 3');
+    expect(systemText).toContain('tabId 4');
+    expect(systemText).toContain('First ## Injected');
+    expect(systemText).not.toContain('First\n## Injected');
+    expect(systemText).toContain('不构成操作批准');
+  });
+
+  it('未选择标签页时不注入显式上下文', async () => {
+    const registry = createMockToolRegistry([createMockTool('tabs_query')]);
+    const adapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+
+    await adapter.run(basicInput);
+
+    const options = mockToolLoopAgentStream.mock.calls[0]![0] as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    expect(
+      options.messages.some((message) => message.content.includes('本轮用户选择的标签页')),
+    ).toBe(false);
+  });
+
+  it('多目标 tabIds 逐项解析站点：任一 block 阻止整次读取', async () => {
+    const tool = makeReadManyTool();
+    const registry = createMockToolRegistry([tool]);
+    const guardrail = new Guardrail(registry);
+    const config: AgentConfig = {
+      maxToolRounds: 5,
+      contextWindowTokens: 128000,
+      tokenBudgetMargin: 4096,
+      sitePolicy: {
+        version: 1,
+        sites: { 'b.com': { read: 'block', act: 'block', updatedAt: 1 } },
+      },
+    };
+    const adapter = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+      config,
+    );
+
+    await adapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: {
+          tabs: [
+            {
+              id: 1,
+              title: 'A',
+              url: 'https://a.com/one',
+              active: false,
+              pinned: false,
+              groupId: -1,
+            },
+            {
+              id: 2,
+              title: 'B',
+              url: 'https://b.com/two',
+              active: false,
+              pinned: false,
+              groupId: -1,
+            },
+          ],
+        },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 1, title: 'A', url: 'https://a.com/one', windowId: 1 },
+      },
+    });
+
+    const execute = adapter['tools']['page_read_many']?.execute as (
+      args: Record<string, unknown>,
+    ) => Promise<ToolResult>;
+    const result = await execute({ tabIds: [1, 2] });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('b.com');
+    expect(tool.execute).not.toHaveBeenCalled();
+  });
+
+  it('多标签页面结果的顶层 source 不伪装成单个绑定标签', async () => {
+    const tool: ToolDefinition = {
+      ...makeReadManyTool(),
+      siteScoped: false,
+      riskLevel: 'low',
+      resultSensitivity: 'low',
+      confirmationRequired: false,
+    };
+    const registry = createMockToolRegistry([tool]);
+    const guardrail = new Guardrail(registry);
+    const adapter = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+
+    await adapter.run({
+      ...basicInput,
+      browserContext: {
+        currentWindow: {
+          tabs: [
+            { id: 5, title: 'A', url: 'https://a.com/', active: true, pinned: false, groupId: -1 },
+          ],
+        },
+        allWindows: [],
+        tabGroups: [],
+        activeTab: { id: 5, title: 'A', url: 'https://a.com/', windowId: 1 },
+      },
+    });
+
+    const execute = adapter['tools']['page_read_many']?.execute as (
+      args: Record<string, unknown>,
+    ) => Promise<ToolResult>;
+    const result = await execute({ tabIds: [5] });
+
+    expect(result.success).toBe(true);
+    expect(result.source).toMatchObject({ url: '' });
+    expect(result.source?.tabId).toBeUndefined();
+  });
+});

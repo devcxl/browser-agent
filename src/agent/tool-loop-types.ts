@@ -26,6 +26,11 @@ export interface ToolApprovalRequest {
   /** 站点策略为 ask 时携带；存在时必须由用户给出站点级决定 */
   site?: ToolApprovalSite;
   /**
+   * 多目标工具的全部目标站点；ask 合并为一次确认时展示，决定同时作用于所有站点。
+   * 与单站点字段互斥：存在 `sites` 时不再提供 `site` / `siteKey`（不把多站点伪装成单站点票据）。
+   */
+  sites?: ToolApprovalSite[];
+  /**
    * siteScoped 工具的目标站点键；即使站点策略为 allow 也会携带，
    * 用于高风险动作的审批票据绑定（后台校验目标站点一致）。
    */

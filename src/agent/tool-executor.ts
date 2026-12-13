@@ -31,6 +31,14 @@ interface Deps {
   getBoundTabId?: () => number | undefined;
   /** 解析 siteScoped 工具的目标站点；解析失败返回 undefined，由策略层 fail closed */
   resolveSite?: (tool: ToolDefinition, params: Record<string, unknown>) => SiteContext | undefined;
+  /**
+   * 解析多目标工具的站点列表（如 page_read_many 的多个 tabIds）；
+   * 无法解析的目标以 undefined 表示，由策略层 fail closed。返回 undefined 表示按单站点解析。
+   */
+  resolveSites?: (
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ) => Array<SiteContext | undefined> | undefined;
   /** 解析页面/WebMCP 结果的来源元数据；仅用于不可信内容包裹与溯源 */
   resolveSource?: (
     tool: ToolDefinition,
@@ -103,8 +111,14 @@ export class ToolExecutor {
   ): Promise<ToolResult> {
     const effectiveParams = this.applyBoundTab(tool, params);
     const baseContext = this.deps.getGuardrailContext();
-    const site = tool.siteScoped ? this.deps.resolveSite?.(tool, effectiveParams) : undefined;
-    const context = site ? { ...baseContext, site } : baseContext;
+    const sites = tool.siteScoped ? this.deps.resolveSites?.(tool, effectiveParams) : undefined;
+    const site =
+      !sites && tool.siteScoped ? this.deps.resolveSite?.(tool, effectiveParams) : undefined;
+    const context: GuardrailContext = sites
+      ? { ...baseContext, sites, site: undefined }
+      : site
+        ? { ...baseContext, site }
+        : baseContext;
     const check = await this.deps.guardrail.check(tool.name, effectiveParams, context);
 
     if (!check.allowed) {
@@ -159,12 +173,15 @@ export class ToolExecutor {
       tool.category === 'page' && canCarrySource
         ? this.deps.resolveSource?.(tool, effectiveParams)
         : undefined;
-    return truncateToolResult({
-      ...filtered,
-      ...(source ? { source } : {}),
-      ...(scan.suspicious ? { suspicious: { rules: scan.rules } } : {}),
-      sensitivity,
-    });
+    return truncateToolResult(
+      {
+        ...filtered,
+        ...(source ? { source } : {}),
+        ...(scan.suspicious ? { suspicious: { rules: scan.rules } } : {}),
+        sensitivity,
+      },
+      tool.maxResultChars,
+    );
   }
 
   /** 执行工具并把异常转成结构化失败结果，避免 tool-error 绕过不可信包裹。 */

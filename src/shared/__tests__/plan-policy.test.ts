@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { planCoversAction, planCoversSite, planCoversTool } from '../plan-policy';
+import {
+  firstUncoveredSite,
+  planCoversAction,
+  planCoversAllSites,
+  planCoversSite,
+  planCoversTool,
+} from '../plan-policy';
 import type { AgentPlan } from '../types/plan';
 
 const plan: AgentPlan = {
@@ -60,6 +66,19 @@ describe('plan-policy', () => {
     expect(planCoversSite(plan, undefined)).toBe(false);
     expect(planCoversSite(null, site())).toBe(false);
     expect(planCoversAction(null, 'tab_search', false, undefined)).toBe(false);
+  });
+
+  it('多目标覆盖要求全部站点被计划列出', () => {
+    const other = site({ key: 'other.com', host: 'other.com' });
+    expect(planCoversAllSites(plan, [site()])).toBe(true);
+    expect(planCoversAllSites(plan, [site(), other])).toBe(false);
+    expect(planCoversAllSites(plan, [])).toBe(false);
+    expect(planCoversAllSites(null, [site()])).toBe(false);
+
+    expect(firstUncoveredSite(plan, [site()])).toBeUndefined();
+    expect(firstUncoveredSite(plan, [site(), other])).toBe(other);
+    expect(firstUncoveredSite(plan, [undefined])).toBeUndefined();
+    expect(firstUncoveredSite(null, [site()])).toBeNull();
   });
 
   it('非 siteScoped 动作只看工具', () => {

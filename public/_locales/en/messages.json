@@ -110,6 +110,18 @@
   "chat_input_send": {
     "message": "Send"
   },
+  "chat_input_mentionTabsTitle": {
+    "message": "Select tabs as context for this turn"
+  },
+  "chat_input_mentionTabsEmpty": {
+    "message": "No selectable tabs in the current window"
+  },
+  "chat_input_mentionTabsLimit": {
+    "message": "Select up to {max} tabs"
+  },
+  "chat_input_mentionRemove": {
+    "message": "Remove tab: {title}"
+  },
   "chat_input_voiceInput": {
     "message": "Voice input"
   },
@@ -655,6 +667,9 @@
   },
   "dialog_sitePolicyScope": {
     "message": "Applies to {site} and its subdomains"
+  },
+  "dialog_sitePolicyMultiScope": {
+    "message": "This action touches {count} sites; your site decision applies to all of them"
   },
   "dialog_siteTargetScope": {
     "message": "Scope: {site} and its subdomains (for this approval)"
