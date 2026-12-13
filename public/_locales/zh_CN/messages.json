@@ -249,7 +249,7 @@
     "message": "对话详细度"
   },
   "settings_detailLevel_description": {
-    "message": "控制对话中展示的 Agent 执行细节。"
+    "message": "控制对话中展示的 Agent 执行细节。最简档位只保留回复与一行运行摘要，不显示工具时间线。"
   },
   "settings_detailLevel_minimal": {
     "message": "仅回复"
@@ -1540,5 +1540,53 @@
   },
   "sources_openFailed": {
     "message": "无法打开该来源，链接可能已失效或不受支持。"
+  },
+  "runSummary_title": {
+    "message": "本次运行"
+  },
+  "runSummary_steps": {
+    "message": "{count} 步"
+  },
+  "runSummary_duration": {
+    "message": "耗时 {duration}"
+  },
+  "runSummary_tokens": {
+    "message": "{count} tokens"
+  },
+  "runSummary_failures": {
+    "message": "失败 {count}"
+  },
+  "runSummary_changes": {
+    "message": "变更 {count}"
+  },
+  "runSummary_handovers": {
+    "message": "接管 {count}"
+  },
+  "runSummary_showTimeline": {
+    "message": "查看时间线"
+  },
+  "runSummary_hideTimeline": {
+    "message": "收起时间线"
+  },
+  "runSummary_timelineLabel": {
+    "message": "工具时间线"
+  },
+  "runSummary_status_success": {
+    "message": "成功"
+  },
+  "runSummary_status_failure": {
+    "message": "失败"
+  },
+  "runSummary_status_unknown": {
+    "message": "未知"
+  },
+  "runSummary_sensitivity_low": {
+    "message": "低敏"
+  },
+  "runSummary_sensitivity_sensitive": {
+    "message": "敏感"
+  },
+  "runSummary_sensitivity_critical": {
+    "message": "关键"
   }
 }

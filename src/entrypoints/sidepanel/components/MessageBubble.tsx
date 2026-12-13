@@ -11,6 +11,7 @@ import { useI18n } from '../i18n/useI18n';
 import { SDKToolBubble, ToolBubble } from './ToolBubble';
 import { PlanCard } from './PlanCard';
 import { SourceCard } from './SourceCard';
+import { RunSummaryCard } from './RunSummaryCard';
 
 interface Props {
   message: UIMessage;
@@ -164,8 +165,15 @@ function MessageBubbleLegacy({
   const hasReasoning =
     message.role === 'assistant' && detailLevel !== 'minimal' && !!message.reasoningContent;
 
-  // 空占位气泡（如工具调用先于文本时残留的 streaming 占位）不渲染
-  if (!isStreaming && !message.content && !hasReasoning && message.role === 'assistant') {
+  // 空占位气泡（如工具调用先于文本时残留的 streaming 占位）不渲染；
+  // 带运行摘要时保留，让中止/出错后的摘要仍有落点
+  if (
+    !isStreaming &&
+    !message.content &&
+    !hasReasoning &&
+    !message.runSummary &&
+    message.role === 'assistant'
+  ) {
     return null;
   }
 
@@ -199,7 +207,7 @@ function MessageBubbleLegacy({
 
   const isUser = message.role === 'user';
 
-  return (
+  const bubble = (
     <motion.div
       data-testid="message-bubble"
       className={cn('flex', isUser ? 'justify-end' : 'justify-start')}
@@ -317,6 +325,18 @@ function MessageBubbleLegacy({
       </div>
     </motion.div>
   );
+
+  // 最终 assistant 消息附运行摘要卡；无摘要的消息保持原有单一气泡结构
+  if (message.role === 'assistant' && message.runSummary) {
+    return (
+      <div className="flex flex-col gap-1.5" data-testid="assistant-with-run-summary">
+        {bubble}
+        <RunSummaryCard summary={message.runSummary} detailLevel={detailLevel} />
+      </div>
+    );
+  }
+
+  return bubble;
 }
 
 // ─── AI SDK parts 渲染 ────────────────────────────────────
