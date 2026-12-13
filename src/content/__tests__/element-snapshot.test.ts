@@ -155,6 +155,17 @@ describe('element snapshot', () => {
     expect(snapshot.items.map((item) => item.name)).not.toContain('After host');
   });
 
+  it('节点预算耗尽时提前结束遍历并标记 truncated', () => {
+    document.body.innerHTML = '<div></div>'.repeat(5) + '<button>After budget</button>';
+
+    const snapshot = captureElementSnapshot({ nodeBudget: 5 });
+
+    expect(snapshot.nodeLimitReached).toBe(true);
+    expect(snapshot.truncated).toBe(true);
+    expect(snapshot.items.map((item) => item.name)).not.toContain('After budget');
+    expect(snapshot.note).toContain('5 个节点');
+  });
+
   it('name 截断到 100 字符', () => {
     document.body.innerHTML = `<button>${'x'.repeat(150)}</button>`;
 
@@ -235,6 +246,22 @@ describe('element snapshot', () => {
     );
   });
 
+  it('禁用判定沿组合树祖先检查 fieldset 与 aria-disabled', () => {
+    document.body.innerHTML = `
+      <fieldset disabled><button>In fieldset</button></fieldset>
+      <fieldset disabled><a href="/next">Link in fieldset</a></fieldset>
+      <fieldset disabled><legend><button>In legend</button></legend></fieldset>
+      <div aria-disabled="true"><button>In aria</button></div>
+    `;
+
+    const items = captureElementSnapshot().items;
+
+    expect(items.find((item) => item.name === 'In fieldset')!.disabled).toBe(true);
+    expect(items.find((item) => item.name === 'Link in fieldset')!.disabled).toBe(false);
+    expect(items.find((item) => item.name === 'In legend')!.disabled).toBe(false);
+    expect(items.find((item) => item.name === 'In aria')!.disabled).toBe(true);
+  });
+
   it('可见性规则覆盖 visibility:hidden 与隐藏祖先', () => {
     document.body.innerHTML = `
       <button style="visibility: hidden">Hidden style</button>
@@ -262,6 +289,53 @@ describe('element snapshot', () => {
     expect(items.find((item) => item.name === 'Shown')!.visible).toBe(true);
     expect(items.find((item) => item.name === 'None')!.visible).toBe(false);
     expect(items.find((item) => item.name === 'Zero')!.visible).toBe(false);
+  });
+
+  it('元素文本原地变化时旧 ref 返回 identity-changed', async () => {
+    document.body.innerHTML = '<button>存档</button>';
+    const ref = captureElementSnapshot().items[0]!.ref;
+
+    document.querySelector('button')!.textContent = '删除';
+    await flushMutations();
+
+    const result = resolveSnapshotRef(ref);
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected identity-changed ref');
+    expect(result.reason).toBe('identity-changed');
+    expect(result.message).toContain('请重新快照');
+  });
+
+  it('aria-label 原地变化时旧 ref 返回 identity-changed', async () => {
+    document.body.innerHTML = '<button aria-label="存档">x</button>';
+    const ref = captureElementSnapshot().items[0]!.ref;
+
+    document.querySelector('button')!.setAttribute('aria-label', '删除');
+    await flushMutations();
+
+    const result = resolveSnapshotRef(ref);
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected identity-changed ref');
+    expect(result.reason).toBe('identity-changed');
+  });
+
+  it('role 原地变化时旧 ref 返回 identity-changed', async () => {
+    document.body.innerHTML = '<button role="button">动作</button>';
+    const ref = captureElementSnapshot().items[0]!.ref;
+
+    document.querySelector('button')!.setAttribute('role', 'link');
+    await flushMutations();
+
+    const result = resolveSnapshotRef(ref);
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected identity-changed ref');
+    expect(result.reason).toBe('identity-changed');
+  });
+
+  it('元素身份未变化时 ref 仍然有效', () => {
+    document.body.innerHTML = '<button>Go</button>';
+    const snapshot = captureElementSnapshot();
+
+    expect(resolveSnapshotRef(snapshot.items[0]!.ref).ok).toBe(true);
   });
 
   it('新快照使旧 ref 失效，返回 stale-ref 与重新快照提示', () => {

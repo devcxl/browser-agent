@@ -15,12 +15,17 @@ describe('page_click tool', () => {
     expect(tool.resultSensitivity).toBe('sensitive');
   });
 
-  it('schema 暴露 ref，并在 description 中写明优先级与互斥', () => {
+  it('schema 暴露 ref，并在 description 中写明优先级与忽略规则', () => {
     const tool = createPageSimulateClickTool(vi.fn());
 
     expect(tool.schema.properties.ref).toBeDefined();
     expect(tool.description).toContain('ref > selector > xpath > text');
+    expect(tool.description).toContain('同时提供时 selector/xpath/text 会被忽略');
+    expect(tool.schema.properties.ref!.description).toContain(
+      '同时提供时 selector/xpath/text 会被忽略',
+    );
     expect(tool.description).toContain('重新快照');
+    expect(tool.description).toContain('identity-changed');
   });
 
   it('should execute with selector and passthrough tabId', async () => {

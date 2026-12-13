@@ -13,7 +13,7 @@ The `page_snapshot` result: a bounded list of interactive elements from the top-
 _Avoid_: DOM dump, when it implies the full page structure.
 
 **快照 ref**:
-The stable per-snapshot identifier (`s<snapshotId>:<index>`) used by `page_click`; it becomes invalid after a new snapshot, navigation, or a large DOM change.
+The stable per-snapshot identifier (`s<snapshotId>:<index>`) used by `page_click`; it becomes invalid after a new snapshot, navigation, a large DOM change, or a change in the element's tag/role/name.
 _Avoid_: selector, when the target came from a snapshot.
 
 **工具路由**:

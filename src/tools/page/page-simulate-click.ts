@@ -19,9 +19,11 @@ export function createPageSimulateClickTool(executeFn: ExecuteFn): ToolDefinitio
   return {
     name: 'page_click',
     description:
-      '在页面上模拟鼠标点击。定位方式优先级：ref > selector > xpath > text；提供 ref 时其余定位参数被忽略。' +
+      '在页面上模拟鼠标点击。定位方式优先级：ref > selector > xpath > text；同时提供时 selector/xpath/text 会被忽略。' +
       'ref 必须来自最近一次 page_snapshot：点击前会检查 disabled、可见性、pointer-events 与 elementFromPoint 遮挡，' +
-      '失败会返回具体原因；快照失效、页面导航或 DOM 较大变化后旧 ref 会返回「请重新快照」，不会猜测替代元素。' +
+      '失败会返回具体原因；快照相关失败（如 stale-ref、identity-changed）需要重新快照，' +
+      '目标检查失败（disabled、hidden、pointer-events、occluded）表示元素当前不可点击。' +
+      '旧 ref 失效、页面导航或元素身份变化后会返回「请重新快照」，不会猜测替代元素。' +
       '未使用 ref 时仍按 CSS 选择器、XPath 或文本定位（不做快照安全检查）。',
     schema: {
       type: 'object',
@@ -29,7 +31,7 @@ export function createPageSimulateClickTool(executeFn: ExecuteFn): ToolDefinitio
         ref: {
           type: 'string',
           description:
-            'page_snapshot 返回的元素 ref，如 s2:17；优先级最高，与 selector/xpath/text 互斥',
+            'page_snapshot 返回的元素 ref，如 s2:17；优先级最高，同时提供时 selector/xpath/text 会被忽略',
         },
         selector: {
           type: 'string',

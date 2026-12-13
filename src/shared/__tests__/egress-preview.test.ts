@@ -109,6 +109,7 @@ describe('外发预览', () => {
   it('所有工具前缀都映射到对应类别', () => {
     expect(categoryForToolName('page_read_content')).toBe('page-content');
     expect(categoryForToolName('page_read_markdown')).toBe('page-content');
+    expect(categoryForToolName('page_snapshot')).toBe('page-content');
     expect(categoryForToolName('tab_search')).toBe('tabs');
     expect(categoryForToolName('history_search')).toBe('history');
     expect(categoryForToolName('bookmark_search')).toBe('bookmarks');

@@ -130,7 +130,13 @@ export function countCriticalFields(result: ToolResult): number {
 
 /** 工具名 → 外发预览类别；未知工具归入 other。 */
 export function categoryForToolName(toolName: string): EgressCategory {
-  if (toolName === 'page_read_content' || toolName === 'page_read_markdown') return 'page-content';
+  if (
+    toolName === 'page_read_content' ||
+    toolName === 'page_read_markdown' ||
+    toolName === 'page_snapshot'
+  ) {
+    return 'page-content';
+  }
   if (toolName === 'page_read_selection') return 'page-selection';
   if (toolName === 'page_read_metadata') return 'page-metadata';
   if (toolName.startsWith('webmcp_')) return 'webmcp';

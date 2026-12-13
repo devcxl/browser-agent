@@ -12,7 +12,7 @@
  * - 失效后 `page_click` 只返回明确错误，不猜测替代元素。
  */
 
-import { isElementVisible } from './click-safety';
+import { isElementDisabled, isElementVisible } from './click-safety';
 
 export interface SnapshotBBox {
   x: number;
@@ -35,9 +35,16 @@ export interface SnapshotResult {
   snapshotId: number;
   itemCount: number;
   truncated: boolean;
+  /** 是否因节点预算提前结束 */
+  nodeLimitReached: boolean;
   items: SnapshotItem[];
   /** 坐标口径 / 覆盖范围说明，直接交给模型 */
   note: string;
+}
+
+/** 遍历时的节点预算，避免超大页面同步阻塞内容脚本 */
+export interface SnapshotOptions {
+  nodeBudget?: number;
 }
 
 export type SnapshotRefFailureReason =
@@ -47,7 +54,8 @@ export type SnapshotRefFailureReason =
   | 'dom-changed'
   | 'navigated'
   | 'not-found'
-  | 'detached';
+  | 'detached'
+  | 'identity-changed';
 
 export type SnapshotRefResolution =
   | { ok: true; ref: string; snapshotId: number; element: Element }
@@ -55,6 +63,8 @@ export type SnapshotRefResolution =
 
 export const MAX_SNAPSHOT_ITEMS = 200;
 export const MAX_SNAPSHOT_NAME_LENGTH = 100;
+/** 单次快照最多遍历的 DOM 节点数；超出后提前结束，避免大页面长时间阻塞主线程 */
+export const MAX_SNAPSHOT_NODES = 20_000;
 /** DOM 节点增删累计超过该阈值即视为“大变更”，旧 ref 失效 */
 export const SNAPSHOT_MUTATION_THRESHOLD = 50;
 
@@ -100,10 +110,22 @@ const INPUT_ROLE: Record<string, string> = {
 interface ActiveSnapshot {
   id: number;
   href: string;
-  refs: Map<string, Element>;
+  refs: Map<string, SnapshotRefRecord>;
   observer: MutationObserver | null;
   mutationCount: number;
   invalidReason: string | null;
+}
+
+/** 快照时的元素身份；点击前重新推导并比对，防止 DOM 原地复用导致语义漂移 */
+interface SnapshotElementIdentity {
+  role: string;
+  name: string;
+  tag: string;
+}
+
+interface SnapshotRefRecord {
+  element: Element;
+  identity: SnapshotElementIdentity;
 }
 
 let nextSnapshotId = 1;
@@ -223,48 +245,72 @@ export function accessibleName(el: Element): string {
     }
   }
 
-  candidates.push(el.textContent as string);
+  candidates.push(el.textContent ?? '');
 
   const first = candidates.find((text) => text.trim().length > 0) ?? '';
   return first.replace(/\s+/g, ' ').trim().slice(0, MAX_SNAPSHOT_NAME_LENGTH);
 }
 
-function buildItem(el: Element, ref: string): SnapshotItem {
-  const rect = el.getBoundingClientRect();
+function elementIdentity(el: Element): SnapshotElementIdentity {
   return {
-    ref,
     role: inferRole(el),
     name: accessibleName(el),
     tag: el.tagName.toLowerCase(),
+  };
+}
+
+function buildItem(
+  el: Element,
+  ref: string,
+  identity: SnapshotElementIdentity = elementIdentity(el),
+): SnapshotItem {
+  const rect = el.getBoundingClientRect();
+  return {
+    ref,
+    role: identity.role,
+    name: identity.name,
+    tag: identity.tag,
     bbox: {
       x: Math.round(rect.left),
       y: Math.round(rect.top),
       width: Math.round(rect.width),
       height: Math.round(rect.height),
     },
-    disabled:
-      (el as { disabled?: boolean }).disabled === true ||
-      el.getAttribute('aria-disabled') === 'true',
+    disabled: isElementDisabled(el),
     visible: isElementVisible(el),
   };
+}
+
+function describeIdentity(identity: SnapshotElementIdentity): string {
+  return `${identity.tag} role=${identity.role} name="${identity.name}"`;
 }
 
 /**
  * 创建新快照并使旧 ref 失效。
  * 遍历顺序为组合树文档顺序：宿主元素之后紧跟其 open shadow root 内容。
  */
-export function captureElementSnapshot(): SnapshotResult {
+export function captureElementSnapshot(options: SnapshotOptions = {}): SnapshotResult {
   activeSnapshot?.observer?.disconnect();
   activeSnapshot = null;
 
   const snapshotId = nextSnapshotId++;
-  const refs = new Map<string, Element>();
+  const nodeBudget = options.nodeBudget ?? MAX_SNAPSHOT_NODES;
+  const refs = new Map<string, SnapshotRefRecord>();
   const items: SnapshotItem[] = [];
   const shadowRoots: ShadowRoot[] = [];
+  let visitedNodes = 0;
   let truncated = false;
+  let nodeLimitReached = false;
 
   const visitRoot = (root: ParentNode): boolean => {
     for (const el of root.querySelectorAll('*')) {
+      visitedNodes += 1;
+      if (visitedNodes > nodeBudget) {
+        truncated = true;
+        nodeLimitReached = true;
+        return false;
+      }
+
       // iframe / frame 整体排除：既不列出元素本身，也不进入其内部文档。
       if (isIframeTag(el)) continue;
 
@@ -274,8 +320,9 @@ export function captureElementSnapshot(): SnapshotResult {
           return false;
         }
         const ref = `s${snapshotId}:${items.length}`;
-        items.push(buildItem(el, ref));
-        refs.set(ref, el);
+        const identity = elementIdentity(el);
+        items.push(buildItem(el, ref, identity));
+        refs.set(ref, { element: el, identity });
       }
 
       if (el.shadowRoot) {
@@ -323,10 +370,12 @@ export function captureElementSnapshot(): SnapshotResult {
     snapshotId,
     itemCount: items.length,
     truncated,
+    nodeLimitReached,
     items,
     note:
       'bbox 为视口坐标（getBoundingClientRect，单位 px）；仅覆盖顶层文档与 open Shadow DOM；' +
-      'iframe/frame 已整体排除。ref 会在重新快照、页面导航或 DOM 较大变化后失效。',
+      'iframe/frame 已整体排除。ref 会在重新快照、页面导航、DOM 较大变化或元素身份变化后失效。' +
+      `单次快照最多遍历 ${nodeBudget} 个节点，超出时提前结束并标记 truncated。`,
   };
 }
 
@@ -377,8 +426,8 @@ export function resolveSnapshotRef(ref: string): SnapshotRefResolution {
     };
   }
 
-  const element = activeSnapshot.refs.get(`s${snapshotId}:${index}`);
-  if (!element) {
+  const record = activeSnapshot.refs.get(`s${snapshotId}:${index}`);
+  if (!record) {
     return {
       ok: false,
       reason: 'not-found',
@@ -386,11 +435,28 @@ export function resolveSnapshotRef(ref: string): SnapshotRefResolution {
     };
   }
 
+  const { element, identity } = record;
   if (!element.isConnected) {
     return {
       ok: false,
       reason: 'detached',
       message: '快照中的元素已从页面移除，快照已失效，请重新快照',
+    };
+  }
+
+  // 页面可能原地复用 DOM：属性/文本变化不计入 childList 阈值，必须比对身份。
+  const currentIdentity = elementIdentity(element);
+  if (
+    currentIdentity.role !== identity.role ||
+    currentIdentity.name !== identity.name ||
+    currentIdentity.tag !== identity.tag
+  ) {
+    return {
+      ok: false,
+      reason: 'identity-changed',
+      message:
+        `元素身份已变化（快照时 ${describeIdentity(identity)}，现在 ${describeIdentity(currentIdentity)}），` +
+        '快照已失效，请重新快照',
     };
   }
 

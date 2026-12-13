@@ -6,8 +6,17 @@
  * - selector / xpath / text 保持既有行为（不附加快照安全检查）。
  */
 
-import { resolveSnapshotRef } from './element-snapshot';
-import { checkOcclusion, describeElement, getClickBlock, getVisibilityIssue } from './click-safety';
+import { resolveSnapshotRef, type SnapshotRefFailureReason } from './element-snapshot';
+import {
+  checkOcclusion,
+  describeElement,
+  getClickBlock,
+  getVisibilityIssue,
+  type ClickBlockReason,
+} from './click-safety';
+
+/** ref 失败原因：需要重新快照，或目标当前不可点击 */
+export type ClickFailureReason = SnapshotRefFailureReason | ClickBlockReason;
 
 export interface SimulateClickResult {
   success: boolean;
@@ -16,7 +25,7 @@ export interface SimulateClickResult {
   /** ref 点击失败时的具体原因 */
   error?: string;
   /** 结构化失败原因，便于模型判断是否需要重新快照 */
-  reason?: string;
+  reason?: ClickFailureReason;
   /** 实际点击的快照 ref */
   ref?: string;
 }

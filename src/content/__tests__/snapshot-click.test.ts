@@ -188,6 +188,37 @@ describe('page_click by snapshot ref', () => {
     expect(result.error).toContain('已禁用');
   });
 
+  it('祖先 fieldset/aria-disabled 也会拒绝点击', () => {
+    document.body.innerHTML = `
+      <fieldset disabled><button id="fieldset">In fieldset</button></fieldset>
+      <div aria-disabled="true"><button id="aria">In aria</button></div>
+    `;
+    const snapshot = captureElementSnapshot();
+    const fieldsetRef = snapshot.items.find((item) => item.name === 'In fieldset')!.ref;
+    const ariaRef = snapshot.items.find((item) => item.name === 'In aria')!.ref;
+
+    expect(simulateClick({ ref: fieldsetRef }).reason).toBe('disabled');
+    expect(simulateClick({ ref: ariaRef }).reason).toBe('disabled');
+  });
+
+  it('元素身份原地变化后拒绝旧 ref，不点击替代目标', async () => {
+    document.body.innerHTML = '<button>存档</button>';
+    const button = document.querySelector('button')!;
+    const click = vi.fn();
+    button.addEventListener('click', click);
+    const ref = firstRef();
+
+    button.textContent = '删除';
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const result = simulateClick({ ref });
+
+    expect(result.success).toBe(false);
+    expect(result.reason).toBe('identity-changed');
+    expect(result.error).toContain('请重新快照');
+    expect(click).not.toHaveBeenCalled();
+  });
+
   it('pointer-events: none 拒绝点击', () => {
     document.body.innerHTML = '<button style="pointer-events: none">No pointer</button>';
     const ref = firstRef();

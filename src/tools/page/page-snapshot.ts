@@ -13,7 +13,8 @@ export function createPageSnapshotTool(executeFn: ExecuteFn): ToolDefinition {
       '获取页面可交互元素快照，返回 {ref, role, name, tag, bbox, disabled, visible}。' +
       '覆盖顶层文档与 open Shadow DOM；iframe/frame（同源与跨域）整体排除，不读取其内部元素。' +
       '最多 200 项，name 截断到 100 字符；bbox 为视口坐标（getBoundingClientRect，px）。' +
-      'ref 形如 s2:17，来自当前快照；重新快照、页面导航或 DOM 较大变化后旧 ref 失效，' +
+      '超大页面可能因节点预算提前结束，此时 truncated / nodeLimitReached 为 true。' +
+      'ref 形如 s2:17，来自当前快照；重新快照、页面导航、DOM 较大变化或元素身份变化后旧 ref 失效，' +
       '此时 page_click 会要求重新快照，不会猜测替代元素。点击前先调用本工具取得最新 ref。',
     schema: {
       type: 'object',
