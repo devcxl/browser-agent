@@ -1,8 +1,15 @@
 import type { IJsonRpcClient, ToolDefinition } from '@/shared/types';
 
 const TAB_GROUP_COLORS = [
-  'grey', 'blue', 'red', 'yellow',
-  'green', 'pink', 'purple', 'cyan', 'orange',
+  'grey',
+  'blue',
+  'red',
+  'yellow',
+  'green',
+  'pink',
+  'purple',
+  'cyan',
+  'orange',
 ] as const;
 
 /**
@@ -30,7 +37,10 @@ export function createGroupListTool(rpc: IJsonRpcClient): ToolDefinition {
     requireBackground: true,
     execute: async (params) => {
       try {
-        const data = await rpc.request('tabGroups.query', { queryInfo: params } as Record<string, unknown>);
+        const data = await rpc.request('tabGroups.query', { queryInfo: params } as Record<
+          string,
+          unknown
+        >);
         return { success: true, data };
       } catch (err) {
         return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
@@ -43,6 +53,16 @@ export function createGroupListTool(rpc: IJsonRpcClient): ToolDefinition {
  * group_create：把一批标签页组成新标签组并命名/着色。
  * chrome.tabs.group 必须带标签页创建分组，因此 tabIds 必填。
  */
+/** `tabs.group` 代理返回 `{ groupId }`；兼容历史数字形状，无法解析时返回 undefined。 */
+function extractGroupId(result: unknown): number | undefined {
+  if (typeof result === 'number' && Number.isFinite(result)) return result;
+  if (result && typeof result === 'object') {
+    const groupId = (result as { groupId?: unknown }).groupId;
+    if (typeof groupId === 'number' && Number.isFinite(groupId)) return groupId;
+  }
+  return undefined;
+}
+
 export function createGroupCreateTool(rpc: IJsonRpcClient): ToolDefinition {
   return {
     name: 'group_create',
@@ -72,10 +92,15 @@ export function createGroupCreateTool(rpc: IJsonRpcClient): ToolDefinition {
     execute: async (params) => {
       try {
         const tabIds = params.tabIds as number[];
-        const groupId = (await rpc.request('tabs.group', {
-          tabIds,
-          createProperties: { windowId: params.windowId },
-        })) as number;
+        const groupId = extractGroupId(
+          await rpc.request('tabs.group', {
+            tabIds,
+            createProperties: { windowId: params.windowId },
+          }),
+        );
+        if (groupId === undefined) {
+          return { success: false, error: 'tabs.group 未返回有效的 groupId' };
+        }
 
         // 标题/颜色需要二次更新（tabs.group 只负责建组）
         if (typeof params.title === 'string' || typeof params.color === 'string') {
