@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { X } from 'lucide-react';
 import type { Skill, SkillSubscription } from '@/shared/types';
 import { SkillStore, SkillSubscriptionStore } from '@/shared/storage';
 import { fetchSkillsFromGitHubDetailed } from '@/shared/github-skill-fetcher';
@@ -298,9 +299,10 @@ export function SkillsSettingsSection() {
                       <button
                         type="button"
                         onClick={() => handleDeleteSkill(skill)}
-                        className="text-[10px] text-mute hover:text-danger px-1"
+                        aria-label={t('common.delete')}
+                        className="w-5 h-5 inline-flex items-center justify-center rounded text-mute hover:text-danger hover:bg-danger/10 transition-colors"
                       >
-                        ✕
+                        <X className="w-3 h-3" strokeWidth={1.8} aria-hidden="true" />
                       </button>
                     </div>
                   </div>

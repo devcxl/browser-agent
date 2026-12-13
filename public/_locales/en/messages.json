@@ -1588,5 +1588,29 @@
   },
   "runSummary_sensitivity_critical": {
     "message": "Critical"
+  },
+  "settings_groups_interface": {
+    "message": "Interface"
+  },
+  "settings_groups_models": {
+    "message": "Models & Capabilities"
+  },
+  "settings_groups_agentSecurity": {
+    "message": "Agent & Safety"
+  },
+  "settings_groups_dataPrivacy": {
+    "message": "Data & Privacy"
+  },
+  "settings_back": {
+    "message": "Back to settings"
+  },
+  "settings_provider_manage": {
+    "message": "Manage"
+  },
+  "settings_provider_defaultSummary": {
+    "message": "Default: {model} · {count} model(s)"
+  },
+  "settings_provider_notConfigured": {
+    "message": "Not configured"
   }
 }
