@@ -1,4 +1,5 @@
 import type { SensitiveDataGrants } from '../policy';
+import type { AgentWorkspaceRecord } from './workspace';
 import type { AsrSettings } from './asr';
 import type { AgentPlan } from './plan';
 import type { SitePolicy } from './site-policy';
@@ -141,6 +142,8 @@ export interface DbConversation {
   sensitiveDataGranted?: boolean;
   /** 按 Provider 记录的敏感数据外发授权 */
   sensitiveDataGrants?: SensitiveDataGrants;
+  /** 最近一次运行的 Agent 工作区（agent 新建标签与分组）；可选字段，无需 DB 版本迁移 */
+  agentWorkspace?: AgentWorkspaceRecord;
 }
 
 /** messages 表 */

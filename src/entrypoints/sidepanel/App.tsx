@@ -105,6 +105,9 @@ function ChatLayout() {
     handoverRequest,
     resolveHandover,
     focusHandoverTab,
+    workspace,
+    closeWorkspaceTabs,
+    collapseWorkspaceGroup,
     conversationStatuses,
     updatePlan,
     markPlanConsumed,
@@ -563,6 +566,9 @@ function ChatLayout() {
           messagesError={messagesError}
           messages={messages}
           onPlanChange={updatePlan}
+          workspace={workspace}
+          onCloseWorkspaceTabs={closeWorkspaceTabs}
+          onCollapseWorkspaceGroup={collapseWorkspaceGroup}
         />
 
         {/* 会话浮层抽屉 */}

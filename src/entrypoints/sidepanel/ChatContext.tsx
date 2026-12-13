@@ -11,6 +11,7 @@ import type { AgentStatus, UIMessage, ConfirmRequest, ConfirmDecision, TokenUsag
 import type { AgentPlan } from '@/shared/types/plan';
 import type { DataGrantRequest, DataGrantScope } from '@/shared/types/agent';
 import type { HandoverOutcome, HandoverRequest } from '@/shared/types/handover';
+import type { AgentWorkspaceRecord } from '@/shared/types/workspace';
 import { useConversations } from './hooks/useConversations';
 import { useAgent } from './hooks/useAgent';
 import { ConversationManager } from '@/conversation';
@@ -38,6 +39,12 @@ interface ChatContextValue {
   resolveHandover: (outcome: HandoverOutcome) => void;
   /** 切换到接管目标标签页 */
   focusHandoverTab: (request: HandoverRequest) => Promise<boolean>;
+  /** 当前会话最近一次运行的 Agent 工作区；null 表示没有可操作的 agent 标签 */
+  workspace: AgentWorkspaceRecord | null;
+  /** 关闭本运行记录的 agent 标签（调用方先完成二次确认） */
+  closeWorkspaceTabs: () => Promise<void>;
+  /** 收起本运行分组；不删除标签 */
+  collapseWorkspaceGroup: () => Promise<void>;
   conversationStatuses: Record<string, AgentStatus>;
   /** 更新计划状态/步骤（内存 + 持久化） */
   updatePlan: (messageId: string, plan: AgentPlan) => void;
@@ -79,6 +86,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const [dataGrantRequest, setDataGrantRequest] = useState<DataGrantRequest | null>(null);
   const [handoverRequest, setHandoverRequest] = useState<HandoverRequest | null>(null);
+  const [workspace, setWorkspace] = useState<AgentWorkspaceRecord | null>(null);
+  /** 每个会话最近一次工作区：切走再切回时无需重新读库 */
+  const workspaceCacheRef = useRef<Record<string, AgentWorkspaceRecord | null>>({});
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [tokenUsage, setTokenUsage] = useState<TokenUsage>({ prompt: 0, completion: 0 });
   const prevActiveIdRef = useRef<string | null>(null);
@@ -120,6 +130,11 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       setHandoverRequest(req);
     },
     onTokenUsage: setTokenUsage,
+    onWorkspace: (record, conversationId) => {
+      // 记录留在缓存里；只有当前查看会话才更新可见卡片。
+      workspaceCacheRef.current[conversationId] = record;
+      if (conversationId === activeId) setWorkspace(record);
+    },
     onConversationTitle: () => {
       console.debug('[Title] UI 收到标题更新通知, 刷新会话列表');
       void conversations.refresh();
@@ -162,6 +177,24 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     (req: HandoverRequest) => agent.focusHandoverTab(req),
     [agent],
   );
+
+  const closeWorkspaceTabs = useCallback(async () => {
+    if (!activeId) return;
+    const next = await agent.closeWorkspaceTabs(activeId);
+    if (next) {
+      workspaceCacheRef.current[activeId] = next;
+      setWorkspace(next);
+    }
+  }, [agent, activeId]);
+
+  const collapseWorkspaceGroup = useCallback(async () => {
+    if (!activeId) return;
+    const next = await agent.collapseWorkspaceGroup(activeId);
+    if (next) {
+      workspaceCacheRef.current[activeId] = next;
+      setWorkspace(next);
+    }
+  }, [agent, activeId]);
 
   const updatePlan = useCallback(
     (messageId: string, plan: AgentPlan) => {
@@ -238,6 +271,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
     if (!active) {
       setMessageState({ entries: [], error: null });
+      setWorkspace(null);
       setMessagesLoading(false);
       return;
     }
@@ -245,6 +279,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     // 运行中的会话由内存持有（上面的清理会保留它）：重载历史会把正在输出的气泡复制一份
     if (active === runningConversationId) {
       setMessagesLoading(false);
+      // 工作区可能已在本次运行中更新：优先用内存缓存，避免为了读工作区重复读库。
+      setWorkspace(workspaceCacheRef.current[active] ?? null);
       return;
     }
 
@@ -257,6 +293,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       try {
         const conv = await manager.get(active);
         if (cancelled) return;
+        const nextWorkspace = conv?.agentWorkspace ?? null;
+        workspaceCacheRef.current[active] = nextWorkspace;
+        setWorkspace(nextWorkspace);
         const history = conv ? storedMessagesToUIMessages(conv.messages) : [];
         const historyIds = new Set(history.map((m) => m.id));
         setMessageState((prev) => {
@@ -279,6 +318,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         });
       } catch (e) {
         if (cancelled) return;
+        workspaceCacheRef.current[active] = null;
+        setWorkspace(null);
         const errorMessage = (e as Error).message;
         setMessageState((prev) => {
           // 当前会话已有新消息：保留它们，不让加载错误打断正在进行的对话
@@ -312,6 +353,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         handoverRequest,
         resolveHandover,
         focusHandoverTab,
+        workspace,
+        closeWorkspaceTabs,
+        collapseWorkspaceGroup,
         conversationStatuses,
         updatePlan,
         markPlanConsumed,

@@ -9,6 +9,8 @@ const {
   mockConfigStoreGet,
   mockConfigStoreSet,
   mockRpcRequest,
+  mockConvGet,
+  mockConvUpdate,
   state,
 } = vi.hoisted(() => ({
   mockRun: vi.fn(),
@@ -17,6 +19,8 @@ const {
   mockConfigStoreGet: vi.fn(),
   mockConfigStoreSet: vi.fn(),
   mockRpcRequest: vi.fn(),
+  mockConvGet: vi.fn(),
+  mockConvUpdate: vi.fn(),
   state: {
     capturedApprovalFn: null as any,
     capturedAdapterArgs: [] as any[][],
@@ -48,9 +52,9 @@ vi.mock('@/shared/db/database', () => ({
 vi.mock('@/conversation', () => ({
   ConversationManager: vi.fn().mockImplementation(() => ({
     create: vi.fn(),
-    get: vi.fn(),
+    get: mockConvGet,
     list: vi.fn(),
-    update: vi.fn(),
+    update: mockConvUpdate,
     delete: vi.fn(),
     addMessage: vi.fn(),
     getRecentMessages: vi.fn().mockResolvedValue([]),
@@ -152,6 +156,10 @@ describe('useAgent', () => {
     mockConfigStoreSet.mockReset();
     mockConfigStoreSet.mockResolvedValue(undefined);
     mockRpcRequest.mockReset();
+    mockConvGet.mockReset();
+    mockConvGet.mockResolvedValue(undefined);
+    mockConvUpdate.mockReset();
+    mockConvUpdate.mockResolvedValue(undefined);
   });
 
   it('run 起点采集浏览器上下文并传给 adapter', async () => {
@@ -1509,6 +1517,186 @@ describe('useAgent', () => {
       });
 
       expect(state.capturedAdapterArgs[0]![5]).toMatchObject({ sitePolicy });
+    });
+  });
+
+  describe('Agent 工作区', () => {
+    const provider = {
+      id: 'test',
+      name: 'Test',
+      endpoint: 'https://api.test.com',
+      apiKey: 'key',
+      models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+      isLocal: false,
+    };
+
+    function mockWorkspaceRpc(overrides: Record<string, unknown> = {}) {
+      mockRpcRequest.mockImplementation(async (method: string) => {
+        if (method in overrides) {
+          const value = overrides[method];
+          if (value instanceof Error) throw value;
+          return value;
+        }
+        if (method === 'browser.getState') {
+          return { windows: [], tabs: [], tabGroups: [], capturedAt: 1 };
+        }
+        if (method === 'tabGroups.query') return [];
+        if (method === 'tabs.group') return { groupId: 5 };
+        if (method === 'tabGroups.update') return { groupId: 5 };
+        if (method === 'tabs.get') return { id: 42 };
+        if (method === 'policy.approve') return { success: true };
+        if (method === 'tabs.remove') return { removedCount: 1 };
+        throw new Error(`unexpected ${method}`);
+      });
+    }
+
+    function openedTabRecord(toolCallId = 'call-open') {
+      return {
+        toolName: 'tab_open',
+        params: { url: 'https://example.com' },
+        result: { success: true, data: { id: 42, windowId: 1 } },
+        riskLevel: 'low' as const,
+        confirmed: true,
+        timestamp: 1,
+        toolCallId,
+      };
+    }
+
+    it('tab_open 成功后自动创建 Agent 分组并上报工作区', async () => {
+      mockConvGet.mockResolvedValue({ title: '整理标签', titleGenerated: true });
+      mockWorkspaceRpc();
+      const record = openedTabRecord();
+      mockRun.mockImplementation(async ({ callbacks }: any) => {
+        callbacks.onToolCall(record);
+        return { finalMessage: '完成', toolCalls: [record] };
+      });
+      const onWorkspace = vi.fn();
+      const { result } = renderHook(() => useAgent());
+      result.current.setCallbacks({ onWorkspace });
+
+      await act(async () => {
+        await result.current.run('conv-1', '打开一个页面', provider, 'gpt-4o');
+      });
+
+      await waitFor(() => {
+        expect(onWorkspace).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            groupTitle: 'Agent · 整理标签',
+            tabIds: [42],
+            groupId: 5,
+          }),
+          'conv-1',
+        );
+      });
+      expect(mockRpcRequest).toHaveBeenCalledWith('tabs.group', {
+        tabIds: [42],
+        createProperties: { windowId: 1 },
+      });
+      await waitFor(() => {
+        expect(mockConvUpdate).toHaveBeenCalledWith(
+          'conv-1',
+          expect.objectContaining({
+            agentWorkspace: expect.objectContaining({
+              groupTitle: 'Agent · 整理标签',
+              tabIds: [42],
+            }),
+          }),
+        );
+      });
+      expect(result.current.status).toBe('idle');
+      expect(result.current.error).toBeNull();
+    });
+
+    it('分组 API 失败时静默降级：运行完成且标签仍记录', async () => {
+      mockConvGet.mockResolvedValue(undefined);
+      mockWorkspaceRpc({
+        'tabGroups.query': new Error('unavailable'),
+        'tabs.group': new Error('unavailable'),
+      });
+      const record = openedTabRecord();
+      mockRun.mockImplementation(async ({ callbacks }: any) => {
+        callbacks.onToolCall(record);
+        return { finalMessage: '完成', toolCalls: [record] };
+      });
+      const onWorkspace = vi.fn();
+      const { result } = renderHook(() => useAgent());
+      result.current.setCallbacks({ onWorkspace });
+
+      await act(async () => {
+        await result.current.run('conv-1', '打开页面', provider, 'gpt-4o');
+      });
+
+      await waitFor(() => {
+        expect(onWorkspace).toHaveBeenLastCalledWith(
+          expect.objectContaining({ tabIds: [42] }),
+          'conv-1',
+        );
+      });
+      const lastWorkspace = onWorkspace.mock.calls.at(-1)?.[0] as { groupId?: number };
+      expect(lastWorkspace.groupId).toBeUndefined();
+      expect(result.current.status).toBe('idle');
+    });
+
+    it('closeWorkspaceTabs 只关闭记录中的标签并持久化清理结果', async () => {
+      mockWorkspaceRpc();
+      mockConvGet.mockResolvedValue({
+        agentWorkspace: {
+          groupTitle: 'Agent · 整理标签',
+          tabIds: [42],
+          groupId: 5,
+          createdAt: 1,
+        },
+      });
+      const { result } = renderHook(() => useAgent());
+
+      let next: unknown;
+      await act(async () => {
+        next = await result.current.closeWorkspaceTabs('conv-1');
+      });
+
+      expect(mockRpcRequest).toHaveBeenCalledWith('policy.approve', {
+        riskLevel: 'high',
+        targetIds: [42],
+      });
+      expect(mockRpcRequest).toHaveBeenCalledWith('tabs.remove', { tabIds: [42] });
+      expect(next).toMatchObject({ tabIds: [] });
+      expect(mockConvUpdate).toHaveBeenCalledWith('conv-1', {
+        agentWorkspace: expect.objectContaining({ tabIds: [] }),
+      });
+    });
+
+    it('collapseWorkspaceGroup 只折叠分组并持久化', async () => {
+      mockWorkspaceRpc({
+        'tabGroups.query': [
+          { id: 5, title: 'Agent · 整理标签', windowId: 1, color: 'blue', collapsed: false },
+        ],
+      });
+      mockConvGet.mockResolvedValue({
+        agentWorkspace: { groupTitle: 'Agent · 整理标签', tabIds: [42], createdAt: 1 },
+      });
+      const { result } = renderHook(() => useAgent());
+
+      await act(async () => {
+        await result.current.collapseWorkspaceGroup('conv-1');
+      });
+
+      expect(mockRpcRequest).toHaveBeenCalledWith('tabGroups.update', {
+        groupId: 5,
+        updateProperties: { collapsed: true },
+      });
+      expect(mockRpcRequest).not.toHaveBeenCalledWith('tabs.remove', expect.anything());
+      expect(mockConvUpdate).toHaveBeenCalledWith('conv-1', {
+        agentWorkspace: expect.objectContaining({ groupId: 5 }),
+      });
+    });
+
+    it('没有工作区记录时清理动作直接返回 null', async () => {
+      mockWorkspaceRpc();
+      mockConvGet.mockResolvedValue(undefined);
+      const { result } = renderHook(() => useAgent());
+
+      await expect(result.current.closeWorkspaceTabs('conv-1')).resolves.toBeNull();
+      await expect(result.current.collapseWorkspaceGroup('conv-1')).resolves.toBeNull();
     });
   });
 });

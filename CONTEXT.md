@@ -50,6 +50,10 @@ _Avoid_: treating plan approval as blanket permission for high/critical actions.
 A model-initiated pause asking the user to complete a step the agent must not perform itself (sign-in, 2FA, CAPTCHA, payment confirmation, consent) in a target tab. Completing it resumes the run; cancelling or the 10-minute timeout returns a structured failure and closes mutating tools for the rest of the run.
 _Avoid_: treating a handover as operation approval, or collecting credentials in chat.
 
+**Agent 工作区**:
+The run-scoped, optional tab group titled `Agent · <conversation title>` that contains only tabs the agent opened during that run. It is retained after the run and can be collapsed or its recorded tabs closed, without moving or closing the user's own tabs; when tab groups are unavailable it degrades to no grouping.
+_Avoid_: treating it as a general tab organizer, or as permission to move existing tabs.
+
 **数据外发授权**:
 An explicit, per-conversation and per-provider permission for sensitive tool results to leave the browser toward a remote provider. Critical data is never sent to a remote provider.
 _Avoid_: provider-wide trust, global sensitive-data switch.

@@ -1498,5 +1498,32 @@
   },
   "handover_focus": {
     "message": "Switch to tab"
+  },
+  "workspace_title": {
+    "message": "Agent workspace"
+  },
+  "workspace_tabCount": {
+    "message": "{count} tabs"
+  },
+  "workspace_untitled": {
+    "message": "New task"
+  },
+  "workspace_ungrouped": {
+    "message": "Not grouped"
+  },
+  "workspace_collapse": {
+    "message": "Collapse group"
+  },
+  "workspace_closeTabs": {
+    "message": "Close agent tabs"
+  },
+  "workspace_confirmTitle": {
+    "message": "Close agent tabs?"
+  },
+  "workspace_confirmBody": {
+    "message": "This will close {count} tabs opened by this run; your own tabs are not affected."
+  },
+  "workspace_confirmClose": {
+    "message": "Close tabs"
   }
 }

@@ -2,6 +2,7 @@ import type { SensitiveDataGrants } from '../policy';
 import type { AgentPlan } from './plan';
 import type { SensitivityLevel } from './tool';
 import type { ILlmClient } from './llm';
+import type { AgentWorkspaceRecord } from './workspace';
 
 // ==================== 消息 ====================
 
@@ -62,6 +63,8 @@ export interface Conversation {
   sensitiveDataGranted?: boolean;
   /** 按 Provider 记录的敏感数据外发授权 */
   sensitiveDataGrants?: SensitiveDataGrants;
+  /** 最近一次运行的 Agent 工作区；缺省表示没有可清理的 agent 标签 */
+  agentWorkspace?: AgentWorkspaceRecord;
 }
 
 // ==================== Conversation Manager 接口 ====================
