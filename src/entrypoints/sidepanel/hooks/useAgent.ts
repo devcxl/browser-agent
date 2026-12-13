@@ -34,7 +34,10 @@ import {
   collapseAgentWorkspaceGroup,
   createAgentWorkspaceRecord,
   extractOpenedAgentTab,
+  restoreAgentWorkspace,
   withWorkspaceTab,
+  type CloseAgentWorkspaceResult,
+  type CollapseAgentWorkspaceResult,
   type OpenedAgentTab,
 } from '@/agent/agent-workspace';
 import { uid } from '../utils';
@@ -99,8 +102,8 @@ interface AgentCallbacks {
   onHandover?: (req: HandoverRequest | null) => void;
   onTokenUsage?: (usage: TokenUsage) => void;
   onConversationTitle?: (conversationId: string, title: string) => void;
-  /** Agent 工作区更新：本次运行新建标签所在分组与标签数量 */
-  onWorkspace?: (workspace: AgentWorkspaceRecord, conversationId: string) => void;
+  /** Agent 工作区更新：null 表示本轮运行开始时已清空上一轮记录 */
+  onWorkspace?: (workspace: AgentWorkspaceRecord | null, conversationId: string) => void;
 }
 
 interface AgentDeps {
@@ -258,12 +261,16 @@ export function useAgent() {
   /** 结算当前接管请求（完成/取消/中止）；null 表示没有待处理的接管 */
   const handoverSettleRef = useRef<((outcome: HandoverOutcome) => void) | null>(null);
   /** 本页最近一次运行的工作区记录：优先于读库，避免运行中清理拿到旧记录 */
-  const workspaceStoreRef = useRef<Record<string, AgentWorkspaceRecord>>({});
+  const workspaceStoreRef = useRef<Record<string, AgentWorkspaceRecord | null>>({});
+  /** 每个会话的运行代次：清理/新运行后让在途入组链失效，避免旧 tabIds 回写 */
+  const workspaceGenerationRef = useRef<Record<string, number>>({});
+  /** 每个会话当前入组链尾：清理前先等待，确保读到最新的分组结果 */
+  const workspaceChainRef = useRef<Record<string, Promise<void>>>({});
   /** 工作区持久化串行链：运行中自动保存与用户清理按顺序落库 */
   const workspacePersistChainRef = useRef<Promise<void>>(Promise.resolve());
 
   const persistWorkspaceRecord = useCallback(
-    async (conversationId: string, record: AgentWorkspaceRecord): Promise<void> => {
+    async (conversationId: string, record: AgentWorkspaceRecord | null): Promise<void> => {
       try {
         const { convManager } = await getDeps();
         const task = workspacePersistChainRef.current
@@ -329,9 +336,16 @@ export function useAgent() {
 
         // ── Agent 工作区（F9）：本次运行新建标签的可选分组 ──
         // 分组是附加行为：任何失败都只记录为「未分组」，不影响工具结果与任务推进。
+        // 每次新运行先清空上一轮记录并推进代次，避免旧入组链/旧卡片回写。
+        const workspaceGeneration = (workspaceGenerationRef.current[conversationId] ?? 0) + 1;
+        workspaceGenerationRef.current[conversationId] = workspaceGeneration;
         let workspace: AgentWorkspaceRecord | null = null;
         let workspaceChain: Promise<void> = Promise.resolve();
         const recordedWorkspaceTabIds = new Set<number>();
+        workspaceStoreRef.current[conversationId] = null;
+        cbRef.current.onWorkspace?.(null, conversationId);
+        void persistWorkspaceRecord(conversationId, null);
+
         let workspaceGroupTitle = translate('workspace.untitled');
         try {
           const runConversation = await convManager.get(conversationId);
@@ -339,6 +353,7 @@ export function useAgent() {
             runConversation,
             userMessage,
             translate('workspace.untitled'),
+            conversationId,
           );
         } catch (workspaceError) {
           console.warn('[Workspace] 读取会话标题失败，使用兜底分组标题', workspaceError);
@@ -352,20 +367,25 @@ export function useAgent() {
         };
 
         const recordOpenedTab = (tab: OpenedAgentTab) => {
+          if (workspaceGenerationRef.current[conversationId] !== workspaceGeneration) return;
           if (recordedWorkspaceTabIds.has(tab.tabId)) return;
           recordedWorkspaceTabIds.add(tab.tabId);
           const base = workspace ?? createAgentWorkspaceRecord(workspaceGroupTitle);
           publishWorkspace(withWorkspaceTab(base, tab.tabId));
           workspaceChain = workspaceChain
             .then(async () => {
+              if (workspaceGenerationRef.current[conversationId] !== workspaceGeneration) return;
               if (!workspace) return;
               const grouped = await addTabToAgentWorkspace(rpc, workspace, tab);
+              // 入组 RPC 期间用户可能已关闭工作区：失效链不再回写旧 tabIds。
+              if (workspaceGenerationRef.current[conversationId] !== workspaceGeneration) return;
               publishWorkspace(grouped);
             })
             .catch((workspaceError) => {
               // 入组失败不影响工具结果；标签仍保留在记录里供「关闭 agent 标签」使用。
               console.warn('[Workspace] 自动入组失败，按未分组处理', workspaceError);
             });
+          workspaceChainRef.current[conversationId] = workspaceChain;
         };
 
         const savedAgentSettings =
@@ -778,52 +798,104 @@ export function useAgent() {
 
   /**
    * 关闭本运行记录的 agent 标签（仅限记录中的 tabIds）。
-   * 用户已在工作区卡片完成二次确认；这里负责签发风险票据并持久化清理结果。
+   * 用户已在工作区卡片完成二次确认；这里负责持久化清理结果。
+   * 删除范围由 `closeAgentWorkspaceTabs` 按分组身份收窄后再签发票据。
    */
   const closeWorkspaceTabs = useCallback(
-    async (conversationId: string): Promise<AgentWorkspaceRecord | null> => {
+    async (conversationId: string): Promise<CloseAgentWorkspaceResult | null> => {
       try {
+        // 先等待在途入组链，确保拿到最新的 groupId/tabIds；随后推进代次，
+        // 让之后完成的旧链不再把已清理的 tabIds 回写到 store/IndexedDB。
+        const pending = workspaceChainRef.current[conversationId];
+        if (pending) await pending.catch(() => undefined);
+        workspaceGenerationRef.current[conversationId] =
+          (workspaceGenerationRef.current[conversationId] ?? 0) + 1;
+
         const { rpc, convManager } = await getDeps();
         let record = workspaceStoreRef.current[conversationId];
         if (!record) {
           const conversation = await convManager.get(conversationId);
-          record = conversation?.agentWorkspace;
+          record = conversation?.agentWorkspace ?? null;
         }
         if (!record) return null;
         const result = await closeAgentWorkspaceTabs(rpc, record);
-        workspaceStoreRef.current[conversationId] = result.record;
-        await persistWorkspaceRecord(conversationId, result.record);
-        return result.record;
+        const next = result.record.tabIds.length > 0 ? result.record : null;
+        workspaceStoreRef.current[conversationId] = next;
+        await persistWorkspaceRecord(conversationId, next);
+        return result;
       } catch (err) {
         console.warn('[Workspace] 关闭 agent 标签失败', err);
         return null;
       }
     },
-    [],
+    [persistWorkspaceRecord],
   );
 
   /** 收起本运行分组；不删除标签，分组不存在或 API 不可用时静默降级。 */
   const collapseWorkspaceGroup = useCallback(
-    async (conversationId: string): Promise<AgentWorkspaceRecord | null> => {
+    async (conversationId: string): Promise<CollapseAgentWorkspaceResult | null> => {
       try {
         const { rpc, convManager } = await getDeps();
         let record = workspaceStoreRef.current[conversationId];
         if (!record) {
           const conversation = await convManager.get(conversationId);
-          record = conversation?.agentWorkspace;
+          record = conversation?.agentWorkspace ?? null;
         }
         if (!record) return null;
         const result = await collapseAgentWorkspaceGroup(rpc, record);
-        if (!result.collapsed) return result.record;
+        if (!result.collapsed) return result;
         workspaceStoreRef.current[conversationId] = result.record;
         await persistWorkspaceRecord(conversationId, result.record);
-        return result.record;
+        return result;
       } catch (err) {
         console.warn('[Workspace] 收起分组失败', err);
         return null;
       }
     },
-    [],
+    [persistWorkspaceRecord],
+  );
+
+  /**
+   * 从持久层恢复工作区：先校验分组与标签仍有效，再交给 UI。
+   * 失效记录会从内存与 IndexedDB 中清除，避免刷新后展示可误删的陈旧 tabIds。
+   */
+  const restoreWorkspace = useCallback(
+    async (
+      conversationId: string,
+      stored?: AgentWorkspaceRecord | null,
+    ): Promise<AgentWorkspaceRecord | null> => {
+      try {
+        const { rpc, convManager } = await getDeps();
+        const cached = workspaceStoreRef.current[conversationId];
+        let candidate: AgentWorkspaceRecord | null;
+        if (cached !== undefined) {
+          candidate = cached;
+        } else if (stored !== undefined) {
+          candidate = stored;
+        } else {
+          const conversation = await convManager.get(conversationId);
+          candidate = conversation?.agentWorkspace ?? null;
+        }
+        if (!candidate) {
+          workspaceStoreRef.current[conversationId] = null;
+          return null;
+        }
+        const restored = await restoreAgentWorkspace(rpc, candidate);
+        workspaceStoreRef.current[conversationId] = restored;
+        if (!restored) {
+          await persistWorkspaceRecord(conversationId, null);
+          return null;
+        }
+        if (JSON.stringify(restored) !== JSON.stringify(candidate)) {
+          await persistWorkspaceRecord(conversationId, restored);
+        }
+        return restored;
+      } catch (err) {
+        console.warn('[Workspace] 恢复工作区失败，按无工作区处理', err);
+        return null;
+      }
+    },
+    [persistWorkspaceRecord],
   );
 
   return {
@@ -840,6 +912,7 @@ export function useAgent() {
     setApprovedPlan,
     closeWorkspaceTabs,
     collapseWorkspaceGroup,
+    restoreWorkspace,
     runningConversationId,
   };
 }

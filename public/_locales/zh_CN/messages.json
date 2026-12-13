@@ -1525,5 +1525,8 @@
   },
   "workspace_confirmClose": {
     "message": "确认关闭"
+  },
+  "workspace_actionFailed": {
+    "message": "清理失败，请重试"
   }
 }

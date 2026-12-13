@@ -132,7 +132,7 @@ export class ConversationManager implements IConversationManager {
       summaryFormatVersion: patch.summaryFormatVersion ?? existing.summaryFormatVersion,
       summarySensitivity: patch.summarySensitivity ?? existing.summarySensitivity,
       sensitiveDataGrants: patch.sensitiveDataGrants ?? existing.sensitiveDataGrants,
-      agentWorkspace: patch.agentWorkspace ?? existing.agentWorkspace,
+      agentWorkspace: 'agentWorkspace' in patch ? patch.agentWorkspace : existing.agentWorkspace,
       updatedAt: Date.now(),
     });
   }

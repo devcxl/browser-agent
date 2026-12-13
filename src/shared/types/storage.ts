@@ -143,7 +143,7 @@ export interface DbConversation {
   /** 按 Provider 记录的敏感数据外发授权 */
   sensitiveDataGrants?: SensitiveDataGrants;
   /** 最近一次运行的 Agent 工作区（agent 新建标签与分组）；可选字段，无需 DB 版本迁移 */
-  agentWorkspace?: AgentWorkspaceRecord;
+  agentWorkspace?: AgentWorkspaceRecord | null;
 }
 
 /** messages 表 */

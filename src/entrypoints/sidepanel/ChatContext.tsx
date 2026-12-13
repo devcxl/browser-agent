@@ -41,10 +41,10 @@ interface ChatContextValue {
   focusHandoverTab: (request: HandoverRequest) => Promise<boolean>;
   /** 当前会话最近一次运行的 Agent 工作区；null 表示没有可操作的 agent 标签 */
   workspace: AgentWorkspaceRecord | null;
-  /** 关闭本运行记录的 agent 标签（调用方先完成二次确认） */
-  closeWorkspaceTabs: () => Promise<void>;
+  /** 关闭本运行记录的 agent 标签（调用方先完成二次确认）；返回是否成功完成清理 */
+  closeWorkspaceTabs: () => Promise<boolean>;
   /** 收起本运行分组；不删除标签 */
-  collapseWorkspaceGroup: () => Promise<void>;
+  collapseWorkspaceGroup: () => Promise<boolean>;
   conversationStatuses: Record<string, AgentStatus>;
   /** 更新计划状态/步骤（内存 + 持久化） */
   updatePlan: (messageId: string, plan: AgentPlan) => void;
@@ -97,6 +97,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const runningPlanIdRef = useRef<string | null>(null);
   const activeId = conversations.activeId;
   const runningConversationId = agent.runningConversationId;
+  const restoreWorkspace = agent.restoreWorkspace;
   const conversationStatuses: Record<string, AgentStatus> = agent.runningConversationId
     ? { [agent.runningConversationId]: agent.status }
     : {};
@@ -178,22 +179,24 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     [agent],
   );
 
-  const closeWorkspaceTabs = useCallback(async () => {
-    if (!activeId) return;
-    const next = await agent.closeWorkspaceTabs(activeId);
-    if (next) {
-      workspaceCacheRef.current[activeId] = next;
-      setWorkspace(next);
-    }
+  const closeWorkspaceTabs = useCallback(async (): Promise<boolean> => {
+    if (!activeId) return false;
+    const result = await agent.closeWorkspaceTabs(activeId);
+    if (!result) return false;
+    const next = result.record.tabIds.length > 0 ? result.record : null;
+    workspaceCacheRef.current[activeId] = next;
+    setWorkspace(next);
+    // 全部失效被剔除，或确实关闭了至少一个标签，都算清理完成。
+    return result.closedTabIds.length > 0 || result.record.tabIds.length === 0;
   }, [agent, activeId]);
 
-  const collapseWorkspaceGroup = useCallback(async () => {
-    if (!activeId) return;
-    const next = await agent.collapseWorkspaceGroup(activeId);
-    if (next) {
-      workspaceCacheRef.current[activeId] = next;
-      setWorkspace(next);
-    }
+  const collapseWorkspaceGroup = useCallback(async (): Promise<boolean> => {
+    if (!activeId) return false;
+    const result = await agent.collapseWorkspaceGroup(activeId);
+    if (!result) return false;
+    workspaceCacheRef.current[activeId] = result.record;
+    setWorkspace(result.record);
+    return result.collapsed;
   }, [agent, activeId]);
 
   const updatePlan = useCallback(
@@ -293,7 +296,11 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       try {
         const conv = await manager.get(active);
         if (cancelled) return;
-        const nextWorkspace = conv?.agentWorkspace ?? null;
+        // 持久化记录先做分组/标签有效性校验；失效时恢复为 null，避免展示可误删的陈旧 tabIds。
+        const nextWorkspace = conv?.agentWorkspace
+          ? await restoreWorkspace(active, conv.agentWorkspace)
+          : null;
+        if (cancelled) return;
         workspaceCacheRef.current[active] = nextWorkspace;
         setWorkspace(nextWorkspace);
         const history = conv ? storedMessagesToUIMessages(conv.messages) : [];
@@ -334,7 +341,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [conversations.activeId, runningConversationId]);
+  }, [conversations.activeId, runningConversationId, restoreWorkspace]);
 
   return (
     <ChatContext.Provider

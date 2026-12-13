@@ -63,8 +63,8 @@ export interface Conversation {
   sensitiveDataGranted?: boolean;
   /** 按 Provider 记录的敏感数据外发授权 */
   sensitiveDataGrants?: SensitiveDataGrants;
-  /** 最近一次运行的 Agent 工作区；缺省表示没有可清理的 agent 标签 */
-  agentWorkspace?: AgentWorkspaceRecord;
+  /** 最近一次运行的 Agent 工作区；null 表示上一轮记录已被清理 */
+  agentWorkspace?: AgentWorkspaceRecord | null;
 }
 
 // ==================== Conversation Manager 接口 ====================

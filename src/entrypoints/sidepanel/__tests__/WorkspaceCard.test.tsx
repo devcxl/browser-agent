@@ -112,8 +112,8 @@ describe('WorkspaceCard', () => {
     let resolveClose: () => void = () => {};
     const onCloseTabs = vi.fn(
       () =>
-        new Promise<void>((resolve) => {
-          resolveClose = resolve;
+        new Promise<boolean>((resolve) => {
+          resolveClose = () => resolve(true);
         }),
     );
     render(
@@ -130,5 +130,59 @@ describe('WorkspaceCard', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('workspace-close-confirm')).not.toBeInTheDocument();
     });
+  });
+
+  it('清理失败时显示错误并保留确认态，避免静默空转', async () => {
+    const user = userEvent.setup();
+    const onCloseTabs = vi.fn().mockResolvedValue(false);
+    render(
+      <WorkspaceCard workspace={workspace} onCloseTabs={onCloseTabs} onCollapseGroup={vi.fn()} />,
+    );
+
+    await user.click(screen.getByTestId('workspace-close-tabs'));
+    await user.click(screen.getByTestId('workspace-close-confirm-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('workspace-error')).toHaveTextContent('清理失败');
+    });
+    expect(screen.getByTestId('workspace-close-confirm')).toBeInTheDocument();
+  });
+
+  it('回调抛错时转为可感知错误而不是未处理 rejection', async () => {
+    const user = userEvent.setup();
+    const onCollapseGroup = vi.fn().mockRejectedValue(new Error('boom'));
+    render(
+      <WorkspaceCard
+        workspace={workspace}
+        onCloseTabs={vi.fn()}
+        onCollapseGroup={onCollapseGroup}
+      />,
+    );
+
+    await user.click(screen.getByTestId('workspace-collapse'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('workspace-error')).toHaveTextContent('清理失败');
+    });
+  });
+
+  it('工作区记录变化时复位未完成的确认态', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <WorkspaceCard workspace={workspace} onCloseTabs={vi.fn()} onCollapseGroup={vi.fn()} />,
+    );
+
+    await user.click(screen.getByTestId('workspace-close-tabs'));
+    expect(screen.getByTestId('workspace-close-confirm')).toBeInTheDocument();
+
+    rerender(
+      <WorkspaceCard
+        workspace={{ ...workspace, createdAt: 200 }}
+        onCloseTabs={vi.fn()}
+        onCollapseGroup={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId('workspace-close-confirm')).not.toBeInTheDocument();
   });
 });

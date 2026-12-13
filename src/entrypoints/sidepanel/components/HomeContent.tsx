@@ -42,9 +42,9 @@ interface Props {
   messages: UIMessage[];
   onPlanChange?: (messageId: string, plan: AgentPlan) => void;
   /** 本会话最近一次运行的 agent 工作区 */
-  workspace?: AgentWorkspaceRecord | null;
-  onCloseWorkspaceTabs?: () => void | Promise<void>;
-  onCollapseWorkspaceGroup?: () => void | Promise<void>;
+  workspace: AgentWorkspaceRecord | null;
+  onCloseWorkspaceTabs: () => boolean | Promise<boolean>;
+  onCollapseWorkspaceGroup: () => boolean | Promise<boolean>;
 }
 
 /** 主区域：引导页 / 首页 / 聊天流三选一。 */
@@ -195,9 +195,9 @@ export function HomeContent({
           <ChatContentContainer className="flex-1 flex flex-col min-w-0 overflow-hidden">
             <ChatView messages={messages} onPlanChange={onPlanChange} />
             <WorkspaceCard
-              workspace={workspace ?? null}
-              onCloseTabs={() => onCloseWorkspaceTabs?.()}
-              onCollapseGroup={() => onCollapseWorkspaceGroup?.()}
+              workspace={workspace}
+              onCloseTabs={onCloseWorkspaceTabs}
+              onCollapseGroup={onCollapseWorkspaceGroup}
             />
             <MessageInput {...inputProps} variant="chat" />
           </ChatContentContainer>

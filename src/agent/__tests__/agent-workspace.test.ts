@@ -10,6 +10,8 @@ import {
   collapseAgentWorkspaceGroup,
   createAgentWorkspaceRecord,
   extractOpenedAgentTab,
+  restoreAgentWorkspace,
+  shortWorkspaceId,
   withWorkspaceTab,
 } from '../agent-workspace';
 
@@ -28,9 +30,21 @@ function createRpc(): IJsonRpcClient {
 
 function record(overrides: Partial<AgentWorkspaceRecord> = {}): AgentWorkspaceRecord {
   return {
-    groupTitle: 'Agent · 整理标签',
+    groupTitle: 'Agent · 整理标签 · #abc123',
     tabIds: [1],
+    windowId: 3,
     createdAt: 100,
+    ...overrides,
+  };
+}
+
+function group(id: number, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    title: 'Agent · 整理标签 · #abc123',
+    windowId: 3,
+    color: 'blue',
+    collapsed: false,
     ...overrides,
   };
 }
@@ -40,6 +54,24 @@ describe('buildAgentGroupTitle', () => {
     expect(
       buildAgentGroupTitle({ title: '整理工作标签', titleGenerated: true }, '忽略我', '新任务'),
     ).toBe('Agent · 整理工作标签');
+  });
+
+  it('带会话标识时追加短哈希，保证不同会话不串组', () => {
+    const titleA = buildAgentGroupTitle(
+      { title: '整理工作标签', titleGenerated: true },
+      '',
+      '新任务',
+      'conversation-a',
+    );
+    const titleB = buildAgentGroupTitle(
+      { title: '整理工作标签', titleGenerated: true },
+      '',
+      '新任务',
+      'conversation-b',
+    );
+    expect(titleA).toBe(`Agent · 整理工作标签 · #${shortWorkspaceId('conversation-a')}`);
+    expect(titleA).toMatch(/^Agent · .+ · #[a-z0-9]{6}$/);
+    expect(titleA).not.toBe(titleB);
   });
 
   it('标题未生成时退回首条用户消息的短标题', () => {
@@ -119,7 +151,7 @@ describe('工作区记录工具函数', () => {
 });
 
 describe('addTabToAgentWorkspace', () => {
-  it('首次打开标签时创建分组并命名/着色', async () => {
+  it('首次打开标签时创建分组并命名/着色，记录窗口', async () => {
     const rpc = createRpc();
     vi.mocked(rpc.request).mockImplementation(async (method: string) => {
       if (method === 'tabGroups.query') return [];
@@ -134,8 +166,9 @@ describe('addTabToAgentWorkspace', () => {
     });
 
     expect(result).toEqual({
-      groupTitle: 'Agent · 整理标签',
+      groupTitle: 'Agent · 整理标签 · #abc123',
       tabIds: [7],
+      windowId: 3,
       createdAt: 100,
       groupId: 42,
     });
@@ -146,7 +179,7 @@ describe('addTabToAgentWorkspace', () => {
     });
     expect(rpc.request).toHaveBeenCalledWith('tabGroups.update', {
       groupId: 42,
-      updateProperties: { title: 'Agent · 整理标签', color: AGENT_GROUP_COLOR },
+      updateProperties: { title: 'Agent · 整理标签 · #abc123', color: AGENT_GROUP_COLOR },
     });
   });
 
@@ -172,8 +205,9 @@ describe('addTabToAgentWorkspace', () => {
     vi.mocked(rpc.request).mockImplementation(async (method: string) => {
       if (method === 'tabGroups.query') {
         return [
-          { id: 90, title: '其他分组', windowId: 3, color: 'grey', collapsed: false },
-          { id: 99, title: 'Agent · 整理标签', windowId: 3, color: 'blue', collapsed: false },
+          group(90, { title: '其他分组' }),
+          group(99, { windowId: 3 }),
+          group(77, { windowId: 4 }),
         ];
       }
       if (method === 'tabs.group') return { groupId: 99 };
@@ -185,8 +219,12 @@ describe('addTabToAgentWorkspace', () => {
       windowId: 3,
     });
 
+    expect(rpc.request).toHaveBeenCalledWith('tabGroups.query', {
+      queryInfo: { windowId: 3 },
+    });
     expect(rpc.request).toHaveBeenCalledWith('tabs.group', { tabIds: [8], groupId: 99 });
     expect(result.groupId).toBe(99);
+    expect(result.windowId).toBe(3);
     expect(result.tabIds).toEqual([1, 8]);
   });
 
@@ -194,7 +232,7 @@ describe('addTabToAgentWorkspace', () => {
     const rpc = createRpc();
     vi.mocked(rpc.request).mockImplementation(async (method: string) => {
       if (method === 'tabGroups.query') {
-        return [{ id: 17, title: '用户重命名', windowId: 3, color: 'blue', collapsed: false }];
+        return [group(17, { title: '用户重命名' })];
       }
       if (method === 'tabs.group') return { groupId: 17 };
       throw new Error(`unexpected ${method}`);
@@ -215,11 +253,20 @@ describe('addTabToAgentWorkspace', () => {
 
     const result = await addTabToAgentWorkspace(rpc, record(), { tabId: 9 });
 
-    expect(result).toEqual({
-      groupTitle: 'Agent · 整理标签',
-      tabIds: [1, 9],
-      createdAt: 100,
+    expect(result).toEqual(record({ tabIds: [1, 9] }));
+  });
+
+  it('查询失败但记录中有旧 groupId 时仍尝试复用', async () => {
+    const rpc = createRpc();
+    vi.mocked(rpc.request).mockImplementation(async (method: string) => {
+      if (method === 'tabGroups.query') throw new Error('query failed');
+      if (method === 'tabs.group') return { groupId: 42 };
+      throw new Error(`unexpected ${method}`);
     });
+
+    const result = await addTabToAgentWorkspace(rpc, record({ groupId: 42 }), { tabId: 8 });
+    expect(rpc.request).toHaveBeenCalledWith('tabs.group', { tabIds: [8], groupId: 42 });
+    expect(result.groupId).toBe(42);
   });
 
   it('建组成功但改名失败时保留 groupId，不影响记录', async () => {
@@ -248,16 +295,54 @@ describe('addTabToAgentWorkspace', () => {
     expect(result.groupId).toBeUndefined();
     expect(result.tabIds).toEqual([2]);
   });
+
+  it('查询返回非数组时按不可用处理，并回退到记录窗口/旧 groupId', async () => {
+    const rpc = createRpc();
+    vi.mocked(rpc.request).mockImplementation(async (method: string) => {
+      if (method === 'tabGroups.query') return undefined;
+      if (method === 'tabs.group') return { groupId: 42 };
+      throw new Error(`unexpected ${method}`);
+    });
+
+    const result = await addTabToAgentWorkspace(rpc, record({ groupId: 42, windowId: undefined }), {
+      tabId: 8,
+      windowId: 3,
+    });
+    expect(result.groupId).toBe(42);
+    expect(result.windowId).toBe(3);
+  });
+
+  it('旧 groupId 复用失败时继续尝试新建分组', async () => {
+    const rpc = createRpc();
+    let groupCalls = 0;
+    vi.mocked(rpc.request).mockImplementation(async (method: string) => {
+      if (method === 'tabGroups.query') throw new Error('query failed');
+      if (method === 'tabs.group') {
+        groupCalls += 1;
+        if (groupCalls === 1) throw new Error('stale group');
+        return { groupId: 7 };
+      }
+      if (method === 'tabGroups.update') return { id: 7 };
+      throw new Error(`unexpected ${method}`);
+    });
+
+    const result = await addTabToAgentWorkspace(rpc, record({ groupId: 42 }), {
+      tabId: 8,
+      windowId: 3,
+    });
+    expect(result.groupId).toBe(7);
+  });
 });
 
 describe('closeAgentWorkspaceTabs', () => {
-  it('只关闭本运行记录中仍存在的标签，并为删除签发风险票据', async () => {
+  it('只关闭仍属于本运行分组的记录标签，并为删除签发风险票据', async () => {
     const rpc = createRpc();
     vi.mocked(rpc.request).mockImplementation(async (method: string, params?: unknown) => {
+      if (method === 'tabGroups.query') return [group(5)];
       if (method === 'tabs.get') {
         const tabId = (params as { tabId: number }).tabId;
         if (tabId === 99) throw new Error('No tab with id 99');
-        return { id: tabId };
+        return { id: tabId, groupId: 5, windowId: 3 };
       }
       if (method === 'policy.approve') return { success: true };
       if (method === 'tabs.remove') return { removedCount: 2 };
@@ -266,6 +351,9 @@ describe('closeAgentWorkspaceTabs', () => {
 
     const result = await closeAgentWorkspaceTabs(rpc, record({ tabIds: [2, 1, 99] }));
 
+    expect(rpc.request).toHaveBeenCalledWith('tabGroups.query', {
+      queryInfo: { windowId: 3 },
+    });
     expect(rpc.request).toHaveBeenCalledWith('policy.approve', {
       riskLevel: 'high',
       targetIds: [1, 2],
@@ -275,7 +363,84 @@ describe('closeAgentWorkspaceTabs', () => {
     expect(result.record.tabIds).toEqual([]);
   });
 
-  it('没有记录标签时不发起删除或票据请求', async () => {
+  it('P1 回归：陈旧记录复用 tabId 时，用户标签不在本运行分组则绝不删除', async () => {
+    const rpc = createRpc();
+    vi.mocked(rpc.request).mockImplementation(async (method: string) => {
+      if (method === 'tabGroups.query') return [group(5)];
+      // 浏览器重启后 12 号被用户标签复用，且不属于 agent 分组
+      if (method === 'tabs.get') return { id: 12, groupId: 99, windowId: 3 };
+      throw new Error(`unexpected ${method}`);
+    });
+
+    const result = await closeAgentWorkspaceTabs(rpc, record({ tabIds: [12] }));
+
+    expect(rpc.request).not.toHaveBeenCalledWith('policy.approve', expect.anything());
+    expect(rpc.request).not.toHaveBeenCalledWith('tabs.remove', expect.anything());
+    expect(result.closedTabIds).toEqual([]);
+    expect(result.record.tabIds).toEqual([]);
+  });
+
+  it('无法按标题解析本运行分组时只剔除记录，不删除标签', async () => {
+    const rpc = createRpc();
+    vi.mocked(rpc.request).mockImplementation(async (method: string) => {
+      if (method === 'tabGroups.query') return [];
+      if (method === 'tabs.get') return { id: 12, groupId: 99, windowId: 3 };
+      throw new Error(`unexpected ${method}`);
+    });
+
+    const result = await closeAgentWorkspaceTabs(rpc, record({ tabIds: [12] }));
+
+    expect(rpc.request).not.toHaveBeenCalledWith('policy.approve', expect.anything());
+    expect(rpc.request).not.toHaveBeenCalledWith('tabs.remove', expect.anything());
+    expect(result.record.tabIds).toEqual([]);
+  });
+
+  it('分组查询失败时只剔除记录，不删除标签', async () => {
+    const rpc = createRpc();
+    vi.mocked(rpc.request).mockImplementation(async (method: string) => {
+      if (method === 'tabGroups.query') throw new Error('query failed');
+      if (method === 'tabs.get') return { id: 12, groupId: 5, windowId: 3 };
+      throw new Error(`unexpected ${method}`);
+    });
+
+    const result = await closeAgentWorkspaceTabs(rpc, record({ tabIds: [12] }));
+    expect(rpc.request).not.toHaveBeenCalledWith('tabs.remove', expect.anything());
+    expect(result.record.tabIds).toEqual([]);
+  });
+
+  it('同 groupId 但标题不匹配时拒绝删除，避免重启后 ID 复用误伤', async () => {
+    const rpc = createRpc();
+    vi.mocked(rpc.request).mockImplementation(async (method: string) => {
+      if (method === 'tabGroups.query') return [group(5, { title: '用户自己的分组' })];
+      if (method === 'tabs.get') return { id: 12, groupId: 5, windowId: 3 };
+      throw new Error(`unexpected ${method}`);
+    });
+
+    const result = await closeAgentWorkspaceTabs(rpc, record({ tabIds: [12], groupId: 5 }));
+    expect(rpc.request).not.toHaveBeenCalledWith('tabs.remove', expect.anything());
+    expect(result.record.tabIds).toEqual([]);
+  });
+
+  it('只关闭通过校验的标签，用户分组里的记录标签被剔除', async () => {
+    const rpc = createRpc();
+    vi.mocked(rpc.request).mockImplementation(async (method: string, params?: unknown) => {
+      if (method === 'tabGroups.query') return [group(5)];
+      if (method === 'tabs.get') {
+        const tabId = (params as { tabId: number }).tabId;
+        return { id: tabId, groupId: tabId === 1 ? 5 : 99, windowId: 3 };
+      }
+      if (method === 'policy.approve') return { success: true };
+      if (method === 'tabs.remove') return { removedCount: 1 };
+      throw new Error(`unexpected ${method}`);
+    });
+
+    const result = await closeAgentWorkspaceTabs(rpc, record({ tabIds: [1, 2] }));
+    expect(rpc.request).toHaveBeenCalledWith('tabs.remove', { tabIds: [1] });
+    expect(result.closedTabIds).toEqual([1]);
+    expect(result.record.tabIds).toEqual([]);
+  });
+
+  it('没有记录标签时不发起查询、删除或票据请求', async () => {
     const rpc = createRpc();
     const result = await closeAgentWorkspaceTabs(rpc, record({ tabIds: [] }));
     expect(result).toEqual({ record: record({ tabIds: [] }), closedTabIds: [] });
@@ -293,36 +458,100 @@ describe('closeAgentWorkspaceTabs', () => {
     expect(rpc.request).not.toHaveBeenCalledWith('tabs.remove', expect.anything());
   });
 
-  it('删除失败时保留原记录，避免误报已清理', async () => {
+  it('删除失败时保留通过校验的记录，避免误报已清理', async () => {
     const rpc = createRpc();
     vi.mocked(rpc.request).mockImplementation(async (method: string) => {
-      if (method === 'tabs.get') return { id: 1 };
+      if (method === 'tabGroups.query') return [group(5)];
+      if (method === 'tabs.get') return { id: 1, groupId: 5, windowId: 3 };
       if (method === 'policy.approve') return { success: true };
       if (method === 'tabs.remove') throw new Error('remove failed');
       throw new Error(`unexpected ${method}`);
     });
 
-    const original = record({ tabIds: [1] });
-    const result = await closeAgentWorkspaceTabs(rpc, original);
+    const result = await closeAgentWorkspaceTabs(rpc, record({ tabIds: [1] }));
 
     expect(result.closedTabIds).toEqual([]);
-    expect(result.record).toBe(original);
+    expect(result.record.tabIds).toEqual([1]);
+  });
+});
+
+describe('restoreAgentWorkspace', () => {
+  it('校验分组与标签后恢复记录，并剔除已失效/不在分组中的标签', async () => {
+    const rpc = createRpc();
+    vi.mocked(rpc.request).mockImplementation(async (method: string, params?: unknown) => {
+      if (method === 'tabGroups.query') return [group(5)];
+      if (method === 'tabs.get') {
+        const tabId = (params as { tabId: number }).tabId;
+        if (tabId === 3) throw new Error('gone');
+        return { id: tabId, groupId: tabId === 1 ? 5 : 99, windowId: 3 };
+      }
+      throw new Error(`unexpected ${method}`);
+    });
+
+    const result = await restoreAgentWorkspace(rpc, record({ tabIds: [1, 2, 3] }));
+
+    expect(result).toEqual(record({ tabIds: [1], groupId: 5, windowId: 3 }));
+  });
+
+  it('分组无法按标题解析时返回 null，避免展示陈旧记录', async () => {
+    const rpc = createRpc();
+    vi.mocked(rpc.request).mockImplementation(async (method: string) => {
+      if (method === 'tabGroups.query') return [];
+      if (method === 'tabs.get') return { id: 1, groupId: 5, windowId: 3 };
+      throw new Error(`unexpected ${method}`);
+    });
+
+    await expect(restoreAgentWorkspace(rpc, record())).resolves.toBeNull();
+  });
+
+  it('所有标签都不属于本运行分组时返回 null', async () => {
+    const rpc = createRpc();
+    vi.mocked(rpc.request).mockImplementation(async (method: string) => {
+      if (method === 'tabGroups.query') return [group(5)];
+      if (method === 'tabs.get') return { id: 1, groupId: 99, windowId: 3 };
+      throw new Error(`unexpected ${method}`);
+    });
+
+    await expect(restoreAgentWorkspace(rpc, record())).resolves.toBeNull();
+  });
+
+  it('恢复时记录窗口已变化则使用首个有效标签的窗口', async () => {
+    const rpc = createRpc();
+    vi.mocked(rpc.request).mockImplementation(async (method: string, params?: unknown) => {
+      if (method === 'tabGroups.query') return [group(5, { windowId: 4 })];
+      if (method === 'tabs.get') {
+        const tabId = (params as { tabId: number }).tabId;
+        if (tabId === 2) return { id: 999, groupId: 5, windowId: 4 };
+        return { id: tabId, groupId: 5, windowId: 4 };
+      }
+      throw new Error(`unexpected ${method}`);
+    });
+
+    const result = await restoreAgentWorkspace(rpc, record({ tabIds: [1, 2], windowId: 99 }));
+    expect(result).toEqual(record({ tabIds: [1], groupId: 5, windowId: 4 }));
+  });
+
+  it('空记录直接返回 null', async () => {
+    const rpc = createRpc();
+    await expect(restoreAgentWorkspace(rpc, record({ tabIds: [] }))).resolves.toBeNull();
+    expect(rpc.request).not.toHaveBeenCalled();
   });
 });
 
 describe('collapseAgentWorkspaceGroup', () => {
-  it('按标题找到分组后只折叠，不删除标签', async () => {
+  it('按标题 + 记录窗口找到分组后只折叠，不删除标签', async () => {
     const rpc = createRpc();
     vi.mocked(rpc.request).mockImplementation(async (method: string) => {
-      if (method === 'tabGroups.query') {
-        return [{ id: 5, title: 'Agent · 整理标签', windowId: 1, color: 'blue', collapsed: false }];
-      }
+      if (method === 'tabGroups.query') return [group(5)];
       if (method === 'tabGroups.update') return { id: 5, collapsed: true };
       throw new Error(`unexpected ${method}`);
     });
 
     const result = await collapseAgentWorkspaceGroup(rpc, record({ groupId: 4 }));
 
+    expect(rpc.request).toHaveBeenCalledWith('tabGroups.query', {
+      queryInfo: { windowId: 3 },
+    });
     expect(rpc.request).toHaveBeenCalledWith('tabGroups.update', {
       groupId: 5,
       updateProperties: { collapsed: true },
@@ -330,6 +559,33 @@ describe('collapseAgentWorkspaceGroup', () => {
     expect(rpc.request).not.toHaveBeenCalledWith('tabs.remove', expect.anything());
     expect(result.collapsed).toBe(true);
     expect(result.record.groupId).toBe(5);
+  });
+
+  it('跨窗口同名分组不会命中记录窗口之外的分组', async () => {
+    const rpc = createRpc();
+    vi.mocked(rpc.request).mockImplementation(async (method: string) => {
+      if (method === 'tabGroups.query') return [group(9, { windowId: 4 })];
+      if (method === 'tabGroups.update') return { id: 9, collapsed: true };
+      throw new Error(`unexpected ${method}`);
+    });
+
+    const result = await collapseAgentWorkspaceGroup(rpc, record());
+    expect(rpc.request).not.toHaveBeenCalledWith('tabGroups.update', expect.anything());
+    expect(result.collapsed).toBe(false);
+  });
+
+  it('记录缺少窗口时从首个标签解析窗口后再收起', async () => {
+    const rpc = createRpc();
+    vi.mocked(rpc.request).mockImplementation(async (method: string) => {
+      if (method === 'tabs.get') return { id: 1, groupId: 5, windowId: 4 };
+      if (method === 'tabGroups.query') return [group(5, { windowId: 4 })];
+      if (method === 'tabGroups.update') return { id: 5, collapsed: true };
+      throw new Error(`unexpected ${method}`);
+    });
+
+    const result = await collapseAgentWorkspaceGroup(rpc, record({ windowId: undefined }));
+    expect(result.collapsed).toBe(true);
+    expect(result.record.windowId).toBe(4);
   });
 
   it('分组不存在时静默返回原记录', async () => {
@@ -347,9 +603,7 @@ describe('collapseAgentWorkspaceGroup', () => {
   it('折叠失败时静默降级', async () => {
     const rpc = createRpc();
     vi.mocked(rpc.request).mockImplementation(async (method: string) => {
-      if (method === 'tabGroups.query') {
-        return [{ id: 5, title: 'Agent · 整理标签', windowId: 1, color: 'blue', collapsed: false }];
-      }
+      if (method === 'tabGroups.query') return [group(5)];
       if (method === 'tabGroups.update') throw new Error('collapsed failed');
       throw new Error(`unexpected ${method}`);
     });

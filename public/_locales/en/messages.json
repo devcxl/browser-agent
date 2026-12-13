@@ -1525,5 +1525,8 @@
   },
   "workspace_confirmClose": {
     "message": "Close tabs"
+  },
+  "workspace_actionFailed": {
+    "message": "Cleanup failed. Please try again."
   }
 }

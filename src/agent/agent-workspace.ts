@@ -23,21 +23,36 @@ function shorten(value: string, maxLength = MAX_GROUP_TITLE_LENGTH): string {
 }
 
 /**
- * 生成 Agent 分组标题：`Agent · <会话标题>`。
+ * 会话标识短哈希：同一会话的所有运行共享同一分组，不同会话不会因标题相同而串组。
+ * 使用 FNV-1a，只用于生成可见标识，不承担安全职责。
+ */
+export function shortWorkspaceId(identity: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < identity.length; index += 1) {
+    hash ^= identity.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36).padStart(6, '0').slice(0, 6);
+}
+
+/**
+ * 生成 Agent 分组标题：`Agent · <会话标题> · #<会话短哈希>`。
  *
  * 会话标题尚未生成时退回到首条用户消息（短标题），两者都没有时使用调用方
- * 提供的兜底文案。返回值同时用于创建分组与重载后按标题匹配。
+ * 提供的兜底文案。标题后缀保证不同会话即使短标题相同也不会互相入组。
  */
 export function buildAgentGroupTitle(
   conversation: { title?: string; titleGenerated?: boolean } | undefined,
   userMessage: string | undefined,
   fallbackTitle: string,
+  identity?: string,
 ): string {
   const generated = conversation?.titleGenerated === true;
   const conversationTitle = conversation?.title?.trim() ?? '';
   const fallbackBase = shorten(userMessage ?? '') || fallbackTitle.trim();
   const base = generated && conversationTitle ? conversationTitle : fallbackBase;
-  return `${AGENT_GROUP_PREFIX}${shorten(base) || fallbackTitle}`;
+  const suffix = identity ? ` · #${shortWorkspaceId(identity)}` : '';
+  return `${AGENT_GROUP_PREFIX}${shorten(base) || fallbackTitle}${suffix}`;
 }
 
 /** 从 tab_open 的工具结果中取出新标签；其他工具或失败结果返回 undefined。 */
@@ -80,46 +95,50 @@ function extractGroupId(raw: unknown): number | undefined {
   return undefined;
 }
 
-/** 查询分组；API 不可用时返回 null（与「查询成功但没有匹配」区分）。 */
-async function queryGroups(rpc: IJsonRpcClient, windowId?: number): Promise<TabGroup[] | null> {
+type GroupQueryResult = { ok: true; groups: TabGroup[] } | { ok: false };
+
+/** 查询分组；API 不可用时返回 ok:false（与「查询成功但没有匹配」区分）。 */
+async function queryGroups(rpc: IJsonRpcClient, windowId?: number): Promise<GroupQueryResult> {
   try {
     const raw = await rpc.request('tabGroups.query', {
       queryInfo: windowId !== undefined ? { windowId } : {},
     });
-    return Array.isArray(raw) ? (raw as TabGroup[]) : null;
-  } catch {
-    return null;
+    return Array.isArray(raw) ? { ok: true, groups: raw as TabGroup[] } : { ok: false };
+  } catch (err) {
+    console.warn('[Workspace] 查询标签分组失败，按不可用降级', err);
+    return { ok: false };
   }
 }
 
 /**
- * 解析本运行分组 ID：优先按标题匹配（刷新/重载后 ID 可能失效），
- * 其次按记录中的 ID 兜底（用户可能改过分组标题）。
- * 查询失败且记录有 ID 时仍尝试该 ID，让入组尽量成功。
+ * 在查询结果中匹配本运行分组。
+ *
+ * 默认优先精确标题（含会话短哈希），其次才用记录中的 groupId 兜底；
+ * 关闭/恢复等安全敏感路径禁用 ID 兜底：浏览器重启后分组 ID 可能复用，
+ * 只有标题仍匹配才允许认定「这是本运行的分组」。
  */
-async function resolveGroupId(
+function matchGroup(
+  groups: TabGroup[],
+  record: AgentWorkspaceRecord,
+  windowId?: number,
+  allowIdFallback = true,
+): TabGroup | undefined {
+  const inWindow = (group: TabGroup) => windowId === undefined || group.windowId === windowId;
+  const byTitle = groups.find((group) => group.title === record.groupTitle && inWindow(group));
+  if (byTitle) return byTitle;
+  if (!allowIdFallback || record.groupId === undefined) return undefined;
+  return groups.find((group) => group.id === record.groupId && inWindow(group));
+}
+
+/** 严格按标题解析分组；查询失败、无标题匹配或窗口不符都返回 undefined。 */
+async function resolveGroupByTitle(
   rpc: IJsonRpcClient,
   record: AgentWorkspaceRecord,
   windowId?: number,
-): Promise<number | undefined> {
-  const groups = await queryGroups(rpc, windowId);
-  if (groups) {
-    const byTitle = groups.find(
-      (group) =>
-        group.title === record.groupTitle &&
-        (windowId === undefined || group.windowId === windowId),
-    );
-    if (byTitle) return byTitle.id;
-
-    const byId = groups.find(
-      (group) =>
-        group.id === record.groupId && (windowId === undefined || group.windowId === windowId),
-    );
-    if (byId) return byId.id;
-    return undefined;
-  }
-
-  return record.groupId;
+): Promise<TabGroup | undefined> {
+  const result = await queryGroups(rpc, windowId);
+  if (!result.ok) return undefined;
+  return matchGroup(result.groups, record, windowId, false);
 }
 
 /**
@@ -135,10 +154,29 @@ export async function addTabToAgentWorkspace(
 ): Promise<AgentWorkspaceRecord> {
   const next = withWorkspaceTab(record, tab.tabId);
   try {
-    const existingGroupId = await resolveGroupId(rpc, record, tab.windowId);
-    if (existingGroupId !== undefined) {
-      await rpc.request('tabs.group', { tabIds: [tab.tabId], groupId: existingGroupId });
-      return { ...next, groupId: existingGroupId };
+    const query = await queryGroups(rpc, tab.windowId);
+    const existing = query.ok ? matchGroup(query.groups, record, tab.windowId) : undefined;
+    if (existing) {
+      await rpc.request('tabs.group', { tabIds: [tab.tabId], groupId: existing.id });
+      return { ...next, groupId: existing.id, windowId: existing.windowId };
+    }
+
+    // 查询失败时尝试记录中的旧 groupId；失败则继续尝试新建分组。
+    if (!query.ok && record.groupId !== undefined) {
+      try {
+        await rpc.request('tabs.group', { tabIds: [tab.tabId], groupId: record.groupId });
+        return {
+          ...next,
+          groupId: record.groupId,
+          ...(record.windowId !== undefined
+            ? { windowId: record.windowId }
+            : tab.windowId !== undefined
+              ? { windowId: tab.windowId }
+              : {}),
+        };
+      } catch (err) {
+        console.warn('[Workspace] 复用已有分组失败，改为新建分组', err);
+      }
     }
 
     const raw = await rpc.request('tabs.group', {
@@ -153,11 +191,17 @@ export async function addTabToAgentWorkspace(
         groupId,
         updateProperties: { title: record.groupTitle, color: AGENT_GROUP_COLOR },
       });
-    } catch {
+    } catch (err) {
       // 建组成功但改名失败：保留 groupId，后续仍可收起/继续复用。
+      console.warn('[Workspace] 分组改名失败，保留默认标题', err);
     }
-    return { ...next, groupId };
-  } catch {
+    return {
+      ...next,
+      groupId,
+      ...(tab.windowId !== undefined ? { windowId: tab.windowId } : {}),
+    };
+  } catch (err) {
+    console.warn('[Workspace] 自动入组失败，按未分组处理', err);
     return next;
   }
 }
@@ -170,8 +214,12 @@ export interface CloseAgentWorkspaceResult {
 /**
  * 关闭本运行记录的 agent 标签。
  *
- * 只处理 record.tabIds：先剔除已经关闭的标签，再为用户确认后的
- * tabs.remove 签发风险票据。删除失败时保留原记录，避免错误地认为已清理。
+ * 删除前必须逐项确认标签当前仍属于「按标题 + windowId 解析到的本运行分组」：
+ * 浏览器重启/标签 id 复用后，陈旧记录里的数字 id 可能指向用户标签，此时只从
+ * 记录中剔除，绝不删除。识别失败的标签也一并剔除，避免卡片继续展示无效记录。
+ *
+ * 这里的 high 票据仅覆盖分组校验后的目标，由用户在工作区卡片显式确认后触发；
+ * 它不是 agent 工具调用的审批，也不扩大 agent 的工具/站点权限。
  */
 export async function closeAgentWorkspaceTabs(
   rpc: IJsonRpcClient,
@@ -179,31 +227,105 @@ export async function closeAgentWorkspaceTabs(
 ): Promise<CloseAgentWorkspaceResult> {
   if (record.tabIds.length === 0) return { record, closedTabIds: [] };
 
-  const existing: number[] = [];
+  const tabs: Tab[] = [];
   await Promise.all(
     record.tabIds.map(async (tabId) => {
       try {
         const tab = (await rpc.request('tabs.get', { tabId })) as Tab | undefined;
-        if (tab?.id === tabId) existing.push(tabId);
-      } catch {
-        // 标签已被用户关闭：从记录中移除即可。
+        if (tab?.id === tabId) tabs.push(tab);
+      } catch (err) {
+        console.warn(`[Workspace] 标签 ${tabId} 已不存在，从记录中剔除`, err);
       }
     }),
   );
-  existing.sort((a, b) => a - b);
-  if (existing.length === 0) {
-    // 记录中的标签都已不存在：直接清空记录，不发起删除请求。
+
+  const groupIdByWindow = new Map<number, Promise<number | undefined>>();
+  const resolveWindowGroup = (windowId: number) => {
+    const cached = groupIdByWindow.get(windowId);
+    if (cached) return cached;
+    const pending = resolveGroupByTitle(rpc, record, windowId).then((group) => group?.id);
+    groupIdByWindow.set(windowId, pending);
+    return pending;
+  };
+
+  const verified: number[] = [];
+  await Promise.all(
+    tabs.map(async (tab) => {
+      if (tab.id === undefined) return;
+      const groupId = await resolveWindowGroup(tab.windowId);
+      if (groupId === undefined) {
+        console.warn(`[Workspace] 标签 ${tab.id} 无法解析本运行分组，仅剔除记录`);
+        return;
+      }
+      if (tab.groupId !== groupId) {
+        console.warn(`[Workspace] 标签 ${tab.id} 不在本运行分组，拒绝删除`);
+        return;
+      }
+      verified.push(tab.id);
+    }),
+  );
+  verified.sort((a, b) => a - b);
+
+  if (verified.length === 0) {
+    // 记录中的标签都已失效或不属于本运行分组：只清理记录，不发起删除。
     return { record: { ...record, tabIds: [] }, closedTabIds: [] };
   }
 
   try {
-    await rpc.request('policy.approve', { riskLevel: 'high', targetIds: existing });
-    await rpc.request('tabs.remove', { tabIds: existing });
-    // 存在的标签已关闭，原本就不存在的标签也已自然消失。
-    return { record: { ...record, tabIds: [] }, closedTabIds: existing };
-  } catch {
-    return { record, closedTabIds: [] };
+    await rpc.request('policy.approve', { riskLevel: 'high', targetIds: verified });
+    await rpc.request('tabs.remove', { tabIds: verified });
+    return { record: { ...record, tabIds: [] }, closedTabIds: verified };
+  } catch (err) {
+    console.warn('[Workspace] 关闭 agent 标签失败，保留待清理记录', err);
+    // 删除失败时保留仍通过分组校验的目标；未通过校验的标签已从记录中剔除。
+    return { record: { ...record, tabIds: verified }, closedTabIds: [] };
   }
+}
+
+/**
+ * 恢复持久化的工作区记录：分组必须仍按标题可解析，且每个标签仍在对应窗口中
+ * 的本运行分组内。任何一项校验失败都从记录中剔除；全部失效时返回 null，
+ * 避免陈旧记录在刷新后继续暴露可删除的标签。
+ */
+export async function restoreAgentWorkspace(
+  rpc: IJsonRpcClient,
+  record: AgentWorkspaceRecord,
+): Promise<AgentWorkspaceRecord | null> {
+  if (record.tabIds.length === 0) return null;
+
+  const groupIdByWindow = new Map<number, Promise<number | undefined>>();
+  const resolveWindowGroup = (windowId: number) => {
+    const cached = groupIdByWindow.get(windowId);
+    if (cached) return cached;
+    const pending = resolveGroupByTitle(rpc, record, windowId).then((group) => group?.id);
+    groupIdByWindow.set(windowId, pending);
+    return pending;
+  };
+
+  const verified: Array<{ tabId: number; windowId: number; groupId: number }> = [];
+  await Promise.all(
+    record.tabIds.map(async (tabId) => {
+      try {
+        const tab = (await rpc.request('tabs.get', { tabId })) as Tab | undefined;
+        if (tab?.id !== tabId) return;
+        const groupId = await resolveWindowGroup(tab.windowId);
+        if (groupId === undefined || tab.groupId !== groupId) return;
+        verified.push({ tabId, windowId: tab.windowId, groupId });
+      } catch (err) {
+        console.warn(`[Workspace] 恢复时标签 ${tabId} 不可用，从记录中剔除`, err);
+      }
+    }),
+  );
+
+  if (verified.length === 0) return null;
+  verified.sort((a, b) => a.tabId - b.tabId);
+  const primary = verified.find((item) => item.windowId === record.windowId) ?? verified[0]!;
+  return {
+    ...record,
+    tabIds: verified.map((item) => item.tabId),
+    groupId: primary.groupId,
+    windowId: primary.windowId,
+  };
 }
 
 export interface CollapseAgentWorkspaceResult {
@@ -220,14 +342,24 @@ export async function collapseAgentWorkspaceGroup(
   record: AgentWorkspaceRecord,
 ): Promise<CollapseAgentWorkspaceResult> {
   try {
-    const groupId = await resolveGroupId(rpc, record);
-    if (groupId === undefined) return { record, collapsed: false };
+    let windowId = record.windowId;
+    if (windowId === undefined && record.tabIds.length > 0) {
+      try {
+        const tab = (await rpc.request('tabs.get', { tabId: record.tabIds[0] })) as Tab | undefined;
+        windowId = tab?.windowId;
+      } catch (err) {
+        console.warn('[Workspace] 收起分组时无法确定目标窗口', err);
+      }
+    }
+    const group = await resolveGroupByTitle(rpc, record, windowId);
+    if (!group) return { record, collapsed: false };
     await rpc.request('tabGroups.update', {
-      groupId,
+      groupId: group.id,
       updateProperties: { collapsed: true },
     });
-    return { record: { ...record, groupId }, collapsed: true };
-  } catch {
+    return { record: { ...record, groupId: group.id, windowId: group.windowId }, collapsed: true };
+  } catch (err) {
+    console.warn('[Workspace] 收起分组失败，按不可用降级', err);
     return { record, collapsed: false };
   }
 }
