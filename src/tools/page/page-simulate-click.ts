@@ -2,13 +2,35 @@ import type { ToolDefinition, ToolResult } from '@/shared/types';
 
 type ExecuteFn = (params: Record<string, unknown>) => Promise<ToolResult>;
 
+function describeClickTarget(params: Record<string, unknown>): string {
+  const ref = typeof params.ref === 'string' ? params.ref.trim() : '';
+  if (ref) return `ref ${ref}`;
+  if (typeof params.selector === 'string' && params.selector) return `选择器 ${params.selector}`;
+  if (typeof params.xpath === 'string' && params.xpath) return `XPath ${params.xpath}`;
+  if (typeof params.text === 'string' && params.text) return `文本 "${params.text}"`;
+  return '未指定目标';
+}
+
+/**
+ * page_click：点击页面元素。
+ * 优先使用 page_snapshot 返回的 ref；selector/xpath/text 保留给无法快照的场景。
+ */
 export function createPageSimulateClickTool(executeFn: ExecuteFn): ToolDefinition {
   return {
     name: 'page_click',
-    description: '在页面上模拟鼠标点击，支持 CSS 选择器、XPath 或文本内容定位元素',
+    description:
+      '在页面上模拟鼠标点击。定位方式优先级：ref > selector > xpath > text；提供 ref 时其余定位参数被忽略。' +
+      'ref 必须来自最近一次 page_snapshot：点击前会检查 disabled、可见性、pointer-events 与 elementFromPoint 遮挡，' +
+      '失败会返回具体原因；快照失效、页面导航或 DOM 较大变化后旧 ref 会返回「请重新快照」，不会猜测替代元素。' +
+      '未使用 ref 时仍按 CSS 选择器、XPath 或文本定位（不做快照安全检查）。',
     schema: {
       type: 'object',
       properties: {
+        ref: {
+          type: 'string',
+          description:
+            'page_snapshot 返回的元素 ref，如 s2:17；优先级最高，与 selector/xpath/text 互斥',
+        },
         selector: {
           type: 'string',
           description: 'CSS 选择器，如 #myButton、.btn-submit',
@@ -37,5 +59,16 @@ export function createPageSimulateClickTool(executeFn: ExecuteFn): ToolDefinitio
         params,
       });
     },
+    preflight: async (params) => ({
+      affectedObjects: [
+        {
+          type: 'page',
+          id: String(params.tabId ?? 'current'),
+          title: '当前页面',
+          reason: `点击页面元素（${describeClickTarget(params)}）`,
+        },
+      ],
+      warnings: ['页面点击可能触发提交、跳转、购买等副作用，确认前请核对目标元素'],
+    }),
   };
 }

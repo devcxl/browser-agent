@@ -1,0 +1,240 @@
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { captureElementSnapshot, resetElementSnapshotState } from '../element-snapshot';
+import { simulateClick } from '../simulate-click';
+
+const DEFAULT_RECT = {
+  x: 10,
+  y: 10,
+  width: 80,
+  height: 24,
+  top: 10,
+  left: 10,
+  right: 90,
+  bottom: 34,
+  toJSON: () => ({}),
+} as DOMRect;
+
+function mockLayout(rect: DOMRect = DEFAULT_RECT): void {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(rect);
+}
+
+function setElementFromPoint(hit: Element | null): void {
+  (
+    document as unknown as { elementFromPoint: (x: number, y: number) => Element | null }
+  ).elementFromPoint = vi.fn(() => hit);
+}
+
+function firstRef(): string {
+  return captureElementSnapshot().items[0]!.ref;
+}
+
+describe('page_click by snapshot ref', () => {
+  beforeEach(() => {
+    resetElementSnapshotState();
+    document.body.innerHTML = '';
+    mockLayout();
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  afterEach(() => {
+    resetElementSnapshotState();
+    vi.restoreAllMocks();
+    delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('点击 ref 命中的元素并返回 ref 与元素标签', () => {
+    document.body.innerHTML = '<button id="save" class="primary">Save</button>';
+    const button = document.querySelector('button')!;
+    const click = vi.fn();
+    button.addEventListener('click', click);
+    setElementFromPoint(button);
+    const ref = firstRef();
+
+    const result = simulateClick({ ref });
+
+    expect(result).toEqual({
+      success: true,
+      element: 'button.#save.primary',
+      ref,
+    });
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({
+      behavior: 'instant',
+      block: 'center',
+    });
+  });
+
+  it('ref 优先于 selector / text', () => {
+    document.body.innerHTML = `
+      <button id="other">Other</button>
+      <button id="target">Target</button>
+    `;
+    const target = document.querySelector('#target') as HTMLElement;
+    const click = vi.fn();
+    target.addEventListener('click', click);
+    setElementFromPoint(target);
+    const snapshot = captureElementSnapshot();
+    const targetRef = snapshot.items.find((item) => item.name === 'Target')!.ref;
+
+    const result = simulateClick({ ref: targetRef, selector: '#other', text: 'Other' });
+
+    expect(result.success).toBe(true);
+    expect(result.ref).toBe(targetRef);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it('环境不支持 elementFromPoint 时跳过遮挡判定（interface 降级）', () => {
+    document.body.innerHTML = '<button>Save</button>';
+    const button = document.querySelector('button')!;
+    const click = vi.fn();
+    button.addEventListener('click', click);
+    const ref = firstRef();
+
+    const result = simulateClick({ ref });
+
+    expect(result.success).toBe(true);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it('空白 ref 回退到 selector 定位', () => {
+    document.body.innerHTML = '<button>Save</button>';
+    const button = document.querySelector('button')!;
+    const click = vi.fn();
+    button.addEventListener('click', click);
+
+    const result = simulateClick({ ref: '   ', selector: 'button' });
+
+    expect(result.success).toBe(true);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it('元素在滚动后变为不可见时仍拒绝点击', () => {
+    document.body.innerHTML = '<button>Save</button>';
+    const button = document.querySelector('button')!;
+    button.scrollIntoView = vi.fn(() => {
+      button.style.display = 'none';
+    });
+    setElementFromPoint(button);
+    const ref = firstRef();
+
+    const result = simulateClick({ ref });
+
+    expect(result.success).toBe(false);
+    expect(result.reason).toBe('hidden');
+    expect(result.error).toContain('display: none');
+  });
+
+  it('没有任何定位参数时返回明确失败', () => {
+    const result = simulateClick({});
+
+    expect(result.success).toBe(false);
+    expect(result.element).toContain('未提供 selector / xpath / text');
+  });
+
+  it('被其它元素遮挡时拒绝点击并给出 occluded', () => {
+    document.body.innerHTML = '<button>Save</button><div class="overlay">Mask</div>';
+    const button = document.querySelector('button')!;
+    const overlay = document.querySelector('.overlay')!;
+    const click = vi.fn();
+    button.addEventListener('click', click);
+    setElementFromPoint(overlay);
+    const ref = firstRef();
+
+    const result = simulateClick({ ref });
+
+    expect(result.success).toBe(false);
+    expect(result.reason).toBe('occluded');
+    expect(result.error).toContain('div.overlay');
+    expect(result.error).toContain('未执行点击');
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('命中位置没有元素时按遮挡处理', () => {
+    document.body.innerHTML = '<button>Save</button>';
+    const button = document.querySelector('button')!;
+    const click = vi.fn();
+    button.addEventListener('click', click);
+    setElementFromPoint(null);
+    const ref = firstRef();
+
+    const result = simulateClick({ ref });
+
+    expect(result.success).toBe(false);
+    expect(result.reason).toBe('occluded');
+    expect(result.error).toContain('没有命中任何元素');
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('隐藏元素拒绝点击并给出 hidden', () => {
+    document.body.innerHTML = '<button style="display: none">Hidden</button>';
+    const ref = firstRef();
+
+    const result = simulateClick({ ref });
+
+    expect(result.success).toBe(false);
+    expect(result.reason).toBe('hidden');
+    expect(result.error).toContain('display: none');
+  });
+
+  it('禁用元素拒绝点击并给出 disabled', () => {
+    document.body.innerHTML = '<button disabled>Disabled</button>';
+    const ref = firstRef();
+
+    const result = simulateClick({ ref });
+
+    expect(result.success).toBe(false);
+    expect(result.reason).toBe('disabled');
+    expect(result.error).toContain('已禁用');
+  });
+
+  it('pointer-events: none 拒绝点击', () => {
+    document.body.innerHTML = '<button style="pointer-events: none">No pointer</button>';
+    const ref = firstRef();
+
+    const result = simulateClick({ ref });
+
+    expect(result.success).toBe(false);
+    expect(result.reason).toBe('pointer-events');
+    expect(result.error).toContain('pointer-events');
+  });
+
+  it('旧快照 ref 返回 stale-ref，不点击任何替代元素', () => {
+    document.body.innerHTML = '<button id="first">First</button>';
+    const first = captureElementSnapshot().items[0]!.ref;
+    document.body.innerHTML = '<button id="second">Second</button>';
+    const secondClick = vi.fn();
+    document.querySelector('button')!.addEventListener('click', secondClick);
+    captureElementSnapshot();
+
+    const result = simulateClick({ ref: first });
+
+    expect(result.success).toBe(false);
+    expect(result.reason).toBe('stale-ref');
+    expect(result.error).toContain('请重新快照');
+    expect(secondClick).not.toHaveBeenCalled();
+  });
+
+  it('open shadow root 内的元素可以点击（穿透 host 定位）', () => {
+    const host = document.createElement('div');
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = '<button>Shadow button</button>';
+    document.body.append(host);
+
+    const button = root.querySelector('button')!;
+    const click = vi.fn();
+    button.addEventListener('click', click);
+
+    const ref = firstRef();
+    setElementFromPoint(host);
+    (
+      root as unknown as { elementFromPoint: (x: number, y: number) => Element | null }
+    ).elementFromPoint = vi.fn(() => button);
+
+    const result = simulateClick({ ref });
+
+    expect(result.success).toBe(true);
+    expect(result.ref).toBe(ref);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+});
