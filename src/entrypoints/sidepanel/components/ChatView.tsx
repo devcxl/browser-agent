@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
-import type { AgentPlan } from '@/shared/types';
+import type { AgentPlan, CitationSource } from '@/shared/types';
 import type { UIMessage } from '../types';
 import { MessageBubble } from './MessageBubble';
 import { useI18n } from '../i18n/useI18n';
@@ -8,12 +8,14 @@ import { useChatDetailLevel } from '../hooks/useChatDetailLevel';
 interface Props {
   messages: UIMessage[];
   onPlanChange?: (messageId: string, plan: AgentPlan) => void;
+  /** 打开来源卡中的来源（切标签或新标签打开 URL） */
+  onOpenSource?: (source: CitationSource) => boolean | void | Promise<boolean | void>;
 }
 
 const OVERSCAN = 10;
 const ITEM_HEIGHT = 80;
 
-export function ChatView({ messages, onPlanChange }: Props) {
+export function ChatView({ messages, onPlanChange, onOpenSource }: Props) {
   const { t } = useI18n();
   const detailLevel = useChatDetailLevel();
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -66,7 +68,13 @@ export function ChatView({ messages, onPlanChange }: Props) {
         {useVirtual ? (
           <div className="flex flex-col gap-3" style={{ paddingTop, paddingBottom }}>
             {visibleMessages.map((msg) => (
-              <MessageBubble key={msg.id} message={msg} detailLevel={detailLevel} onPlanChange={onPlanChange} />
+              <MessageBubble
+                key={msg.id}
+                message={msg}
+                detailLevel={detailLevel}
+                onPlanChange={onPlanChange}
+                onOpenSource={onOpenSource}
+              />
             ))}
           </div>
         ) : (
@@ -77,7 +85,13 @@ export function ChatView({ messages, onPlanChange }: Props) {
               </div>
             )}
             {messages.map((msg) => (
-              <MessageBubble key={msg.id} message={msg} detailLevel={detailLevel} onPlanChange={onPlanChange} />
+              <MessageBubble
+                key={msg.id}
+                message={msg}
+                detailLevel={detailLevel}
+                onPlanChange={onPlanChange}
+                onOpenSource={onOpenSource}
+              />
             ))}
           </>
         )}

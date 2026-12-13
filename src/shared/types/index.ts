@@ -93,6 +93,8 @@ export type {
   ILlmClient,
 } from './llm';
 
+export type { CitationSource } from './citation';
+
 export type { StoredMessage, Conversation, IConversationManager } from './conversation';
 
 export type {

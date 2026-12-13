@@ -1258,6 +1258,76 @@ describe('useAgent', () => {
     });
   });
 
+  describe('来源卡', () => {
+    const provider = {
+      id: 'test',
+      name: 'Test',
+      endpoint: 'https://api.test.com',
+      apiKey: 'key',
+      models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+      isLocal: false,
+    };
+    const source = { ref: 1, url: 'https://a.test/', title: 'A', tabId: 7 };
+
+    it('最终 assistant 消息使用校验后文本并携带来源快照', async () => {
+      mockRun.mockResolvedValue({
+        finalMessage: '结论 [1]',
+        toolCalls: [],
+        sources: [source],
+      });
+      const messages: UIMessage[] = [];
+      const { result } = renderHook(() => useAgent());
+      result.current.setCallbacks({ onMessage: (msg) => messages.push(msg) });
+
+      await act(async () => {
+        await result.current.run('conv-1', '总结', provider, 'gpt-4o');
+      });
+
+      const finalAssistant = messages.filter((msg) => msg.role === 'assistant').at(-1);
+      expect(finalAssistant?.content).toBe('结论 [1]');
+      expect(finalAssistant?.sources).toEqual([source]);
+    });
+
+    it('有 tabId 时切换来源标签页并聚焦窗口', async () => {
+      mockRpcRequest.mockImplementation((method: string) =>
+        method === 'tabs.get' ? Promise.resolve({ id: 7, windowId: 2 }) : Promise.resolve({}),
+      );
+      const { result } = renderHook(() => useAgent());
+
+      await act(async () => {
+        expect(await result.current.openSource(source)).toBe(true);
+      });
+
+      expect(mockRpcRequest).toHaveBeenCalledWith('tabs.update', {
+        tabId: 7,
+        updateProperties: { active: true },
+      });
+      expect(mockRpcRequest).toHaveBeenCalledWith('windows.update', {
+        windowId: 2,
+        updateInfo: { focused: true },
+      });
+    });
+
+    it('没有 tabId 或切换失败时回退到 URL；打不开返回 false', async () => {
+      mockRpcRequest.mockResolvedValue({});
+      const { result } = renderHook(() => useAgent());
+
+      await act(async () => {
+        expect(await result.current.openSource({ ref: 2, url: 'https://b.test/' })).toBe(true);
+      });
+      expect(mockRpcRequest).toHaveBeenCalledWith('tabs.create', {
+        createProperties: { url: 'https://b.test/' },
+      });
+
+      mockRpcRequest.mockRejectedValue(new Error('blocked'));
+      await act(async () => {
+        expect(await result.current.openSource({ ref: 3, url: 'https://c.test/', tabId: 9 })).toBe(
+          false,
+        );
+      });
+    });
+  });
+
   describe('站点策略决定', () => {
     const provider = {
       id: 'test',

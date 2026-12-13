@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import type { AgentStatus, UIMessage, ConfirmRequest, ConfirmDecision, TokenUsage } from './types';
 import type { AgentPlan } from '@/shared/types/plan';
+import type { CitationSource } from '@/shared/types/citation';
 import type { DataGrantRequest, DataGrantScope } from '@/shared/types/agent';
 import type { HandoverOutcome, HandoverRequest } from '@/shared/types/handover';
 import type { AgentWorkspaceRecord } from '@/shared/types/workspace';
@@ -45,6 +46,8 @@ interface ChatContextValue {
   closeWorkspaceTabs: () => Promise<boolean>;
   /** 收起本运行分组；不删除标签 */
   collapseWorkspaceGroup: () => Promise<boolean>;
+  /** 打开来源卡中的来源；失败返回 false */
+  openSource: (source: CitationSource) => Promise<boolean>;
   conversationStatuses: Record<string, AgentStatus>;
   /** 更新计划状态/步骤（内存 + 持久化） */
   updatePlan: (messageId: string, plan: AgentPlan) => void;
@@ -363,6 +366,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         workspace,
         closeWorkspaceTabs,
         collapseWorkspaceGroup,
+        openSource: agent.openSource,
         conversationStatuses,
         updatePlan,
         markPlanConsumed,

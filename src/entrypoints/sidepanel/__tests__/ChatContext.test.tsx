@@ -61,6 +61,7 @@ const mockAgent = vi.hoisted(() => {
     resolveConfirm: vi.fn(),
     resolveHandover: vi.fn(),
     focusHandoverTab: vi.fn().mockResolvedValue(true),
+    openSource: vi.fn().mockResolvedValue(true),
     setApprovedPlan: vi.fn(),
     closeWorkspaceTabs: vi.fn().mockResolvedValue(null),
     collapseWorkspaceGroup: vi.fn().mockResolvedValue(null),

@@ -122,6 +122,7 @@ export function storedMessagesToUIMessages(messages: StoredMessage[]): UIMessage
           role: msg.role,
           content: msg.content,
           reasoningContent: msg.reasoningContent,
+          ...(msg.sources?.length ? { sources: msg.sources } : {}),
           timestamp: msg.timestamp,
           status: 'complete',
         });
@@ -136,6 +137,7 @@ export function storedMessagesToUIMessages(messages: StoredMessage[]): UIMessage
         role: 'assistant',
         content: msg.content,
         reasoningContent: msg.reasoningContent,
+        ...(msg.sources?.length ? { sources: msg.sources } : {}),
         timestamp: msg.timestamp,
         status: 'complete',
       });

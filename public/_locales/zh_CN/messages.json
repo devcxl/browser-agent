@@ -1528,5 +1528,17 @@
   },
   "workspace_actionFailed": {
     "message": "清理失败，请重试"
+  },
+  "sources_title": {
+    "message": "来源"
+  },
+  "sources_hint": {
+    "message": "点击回到来源标签页或打开链接"
+  },
+  "sources_tab": {
+    "message": "标签页 {tabId}"
+  },
+  "sources_openFailed": {
+    "message": "无法打开该来源，链接可能已失效或不受支持。"
   }
 }

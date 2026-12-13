@@ -1,4 +1,5 @@
 import type { SensitiveDataGrants } from '../policy';
+import type { CitationSource } from './citation';
 import type { AgentPlan } from './plan';
 import type { SensitivityLevel } from './tool';
 import type { ILlmClient } from './llm';
@@ -31,6 +32,11 @@ export interface StoredMessage {
   sensitivity?: SensitivityLevel;
   /** 模型提交并经用户审阅的执行计划（仅 task_propose_plan 工具结果） */
   plan?: AgentPlan;
+  /**
+   * 被正文引用到的来源快照（仅最终 assistant 消息）。
+   * 只保存实际被 `[n]` 引用的来源，不写入未引用来源；不进入模型上下文。
+   */
+  sources?: CitationSource[];
   /** 消息时间戳，缺省时由 ConversationManager 写入 Date.now() */
   timestamp?: number;
 }

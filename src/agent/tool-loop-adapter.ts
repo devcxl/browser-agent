@@ -61,7 +61,9 @@ import {
   buildReadOnlyMessage,
   buildSelectedTabsMessage,
   buildSystemMessageContent,
+  injectSourceReferences,
 } from './system-message';
+import { SourceRegistry, validateCitations } from './source-citations';
 import { resolveCookieSiteFromParams, resolveSiteFromUrl, type SiteContext } from '@/shared/site';
 import type { LowSensitivityContext } from '@/shared/types/browser';
 import { convertToModelMessage as toModelMessage } from './message-conversion';
@@ -90,6 +92,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private circuitBreaker = new CircuitBreaker();
   /** 本次运行是否已出现可疑页面内容；出现后 write/destructive 强制确认 */
   private suspiciousContentSeen = false;
+  /** 本次运行的来源编号表；生命周期跟随一次 run，用于 [n] 注入与最终文本校验 */
+  private sourceRegistry = new SourceRegistry();
   /** 本次运行的用户批准计划（run 级；不写回站点策略） */
   private approvedPlan: AgentPlan | null = null;
   /** 缺少计划时变更动作被拦截的次数；达到上限后停止运行 */
@@ -422,6 +426,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.duplicateGuard.reset();
     this.toolSelector.reset();
     this.suspiciousContentSeen = false;
+    this.sourceRegistry.reset();
     this.handoverCancelled = false;
     this.approvedPlan = isApprovedPlan(this.agentConfig.approvedPlan)
       ? this.agentConfig.approvedPlan
@@ -479,7 +484,12 @@ export class ToolLoopAdapter implements IAgentRuntime {
             reasoningLen: stepResult.reasoningText?.length ?? 0,
             toolCount: stepResult.toolCalls?.length ?? 0,
           });
+          const firstNewRecord = toolCalls.length;
           recordStepToolCalls(stepResult, toolCalls, input.callbacks?.onToolCall);
+          // 来源编号在结果产生后立即注册，下一步的 prepareStep 才能注入最新列表。
+          for (const record of toolCalls.slice(firstNewRecord)) {
+            this.sourceRegistry.registerResult(record.result);
+          }
           persistStep(stepResult);
         },
       });
@@ -513,9 +523,12 @@ export class ToolLoopAdapter implements IAgentRuntime {
       const interruption = this.circuitBreaker.tripReason;
       const budgetStop = this.budgetStop as BudgetStop | null;
       const stopNotice = interruption ?? budgetStop;
+      const rawAssistantText = finalStep.text || accumulatedText;
+      // 渲染/落库前校验 [n]：只保留本轮注册表存在的编号，无效编号降级为普通文本。
+      const validated = validateCitations(rawAssistantText, this.sourceRegistry);
       const assistantContent = stopNotice
-        ? formatInterruptionMessage(stopNotice, finalStep.text || accumulatedText)
-        : finalStep.text || accumulatedText;
+        ? formatInterruptionMessage(stopNotice, validated.text)
+        : validated.text;
       if (stopNotice) {
         input.callbacks?.onStreamChunk?.(
           accumulatedText ? `\n\n${stopNotice.message}` : stopNotice.message,
@@ -527,6 +540,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
         usage,
         interrupted: interruption?.reason,
         budgetStop: budgetStop?.reason,
+        citedSources: validated.cited.length,
       });
 
       await this.conversationManager.addMessage(input.conversationId, {
@@ -534,11 +548,13 @@ export class ToolLoopAdapter implements IAgentRuntime {
         role: 'assistant',
         content: assistantContent,
         reasoningContent: finalStep.reasoningText || accumulatedReasoning || undefined,
+        ...(validated.cited.length > 0 ? { sources: validated.cited } : {}),
       });
 
       const output: AgentRunOutput & AgentRunInterruption = {
-        finalMessage: stopNotice ? assistantContent : finalStep.text,
+        finalMessage: assistantContent,
         toolCalls,
+        ...(validated.cited.length > 0 ? { sources: validated.cited } : {}),
         tokenUsage: usage
           ? { prompt: usage.inputTokens ?? 0, completion: usage.outputTokens ?? 0 }
           : undefined,
@@ -637,7 +653,16 @@ export class ToolLoopAdapter implements IAgentRuntime {
             this.modelConfig?.limit?.output ??
             0,
         });
-        const result = { ...(prunedMessages ? { messages: prunedMessages } : {}), ...toolFilter };
+        // 本轮已产生的来源编号表只在模型副本中出现，并随新结果替换而不是累积。
+        const baseMessages = prunedMessages ?? messages;
+        const messagesWithSources =
+          this.sourceRegistry.size > 0
+            ? injectSourceReferences(baseMessages, this.sourceRegistry.getSources())
+            : baseMessages;
+        const result = {
+          ...(messagesWithSources !== messages ? { messages: messagesWithSources } : {}),
+          ...toolFilter,
+        };
         console.debug('[ToolLoopAdapter] prepareStep result:', {
           activeTools: result.activeTools?.length ?? 'all',
           contextManaged: !!prunedMessages,
