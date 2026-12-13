@@ -46,6 +46,7 @@ const mockAgent = vi.hoisted(() => {
     onHandover?: (req: unknown) => void;
     onTokenUsage?: (usage: { prompt: number; completion: number }) => void;
     onConversationTitle?: (conversationId: string, title: string) => void;
+    onWorkspace?: (workspace: unknown, conversationId: string) => void;
   } = {};
   return {
     status: 'idle',
@@ -61,6 +62,9 @@ const mockAgent = vi.hoisted(() => {
     resolveHandover: vi.fn(),
     focusHandoverTab: vi.fn().mockResolvedValue(true),
     setApprovedPlan: vi.fn(),
+    closeWorkspaceTabs: vi.fn().mockResolvedValue(null),
+    collapseWorkspaceGroup: vi.fn().mockResolvedValue(null),
+    restoreWorkspace: vi.fn().mockResolvedValue(null),
   };
 });
 
@@ -160,6 +164,31 @@ function HandoverInspector() {
   );
 }
 
+function WorkspaceInspector() {
+  const chat = useChat();
+  return (
+    <div>
+      <div data-testid="workspace-active-id">{chat.conversations.activeId ?? '(none)'}</div>
+      <div data-testid="workspace-count">{chat.workspace?.tabIds.length ?? '(none)'}</div>
+      <div data-testid="workspace-group">{chat.workspace?.groupTitle ?? '(none)'}</div>
+      <button
+        type="button"
+        data-testid="close-workspace"
+        onClick={() => void chat.closeWorkspaceTabs()}
+      >
+        close
+      </button>
+      <button
+        type="button"
+        data-testid="collapse-workspace"
+        onClick={() => void chat.collapseWorkspaceGroup()}
+      >
+        collapse
+      </button>
+    </div>
+  );
+}
+
 describe('ChatContext message loading', () => {
   it('把接管请求转成卡片状态，完成时清空并结算给运行层', async () => {
     const user = userEvent.setup();
@@ -186,6 +215,175 @@ describe('ChatContext message loading', () => {
     expect(screen.getByTestId('handover-reason').textContent).toBe('(none)');
   });
 
+  it('加载会话时恢复持久化的 Agent 工作区，供刷新后继续操作', async () => {
+    const conv = {
+      id: 'conv-A',
+      title: '会话 A',
+      titleGenerated: true,
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [],
+      agentWorkspace: {
+        groupTitle: 'Agent · 会话 A',
+        tabIds: [1, 2],
+        groupId: 5,
+        createdAt: 1,
+      },
+    };
+    mockConversationManager.list.mockResolvedValue([conv]);
+    mockConversationManager.get.mockResolvedValue(conv);
+    mockAgent.restoreWorkspace.mockResolvedValue(conv.agentWorkspace);
+
+    render(
+      <ChatProvider>
+        <WorkspaceInspector />
+      </ChatProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('workspace-count').textContent).toBe('2');
+    });
+    expect(screen.getByTestId('workspace-group').textContent).toBe('Agent · 会话 A');
+  });
+
+  it('恢复时校验失败的工作区不展示，也不暴露清理按钮', async () => {
+    const conv = {
+      id: 'conv-A',
+      title: '会话 A',
+      titleGenerated: true,
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [],
+      agentWorkspace: {
+        groupTitle: 'Agent · 会话 A',
+        tabIds: [1],
+        groupId: 5,
+        createdAt: 1,
+      },
+    };
+    mockConversationManager.list.mockResolvedValue([conv]);
+    mockConversationManager.get.mockResolvedValue(conv);
+    mockAgent.restoreWorkspace.mockResolvedValue(null);
+
+    render(
+      <ChatProvider>
+        <WorkspaceInspector />
+      </ChatProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('workspace-active-id').textContent).toBe('conv-A');
+    });
+    expect(screen.getByTestId('workspace-count').textContent).toBe('(none)');
+  });
+
+  it('onWorkspace 只更新当前查看会话，切走后的会话不污染卡片', async () => {
+    const conv = {
+      id: 'conv-A',
+      title: '会话 A',
+      titleGenerated: true,
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [],
+    };
+    mockConversationManager.list.mockResolvedValue([conv]);
+    mockConversationManager.get.mockResolvedValue(conv);
+
+    render(
+      <ChatProvider>
+        <WorkspaceInspector />
+      </ChatProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('workspace-count').textContent).toBe('(none)');
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('workspace-active-id').textContent).toBe('conv-A');
+    });
+
+    act(() => {
+      mockAgent.callbacks.onWorkspace?.(
+        { groupTitle: 'Agent · 会话 A', tabIds: [7, 8], createdAt: 1 },
+        'conv-A',
+      );
+    });
+    expect(screen.getByTestId('workspace-count').textContent).toBe('2');
+
+    act(() => {
+      mockAgent.callbacks.onWorkspace?.(
+        { groupTitle: 'Agent · 其他会话', tabIds: [9], createdAt: 1 },
+        'conv-B',
+      );
+    });
+    expect(screen.getByTestId('workspace-count').textContent).toBe('2');
+    expect(screen.getByTestId('workspace-group').textContent).toBe('Agent · 会话 A');
+
+    // 新运行开始时运行层发送 null：当前会话卡片立即清空
+    act(() => {
+      mockAgent.callbacks.onWorkspace?.(null, 'conv-A');
+    });
+    expect(screen.getByTestId('workspace-count').textContent).toBe('(none)');
+  });
+
+  it('关闭 agent 标签与收起分组委托给运行层并更新卡片记录', async () => {
+    const user = userEvent.setup();
+    const conv = {
+      id: 'conv-A',
+      title: '会话 A',
+      titleGenerated: true,
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [],
+      agentWorkspace: {
+        groupTitle: 'Agent · 会话 A',
+        tabIds: [1],
+        groupId: 5,
+        createdAt: 1,
+      },
+    };
+    mockConversationManager.list.mockResolvedValue([conv]);
+    mockConversationManager.get.mockResolvedValue(conv);
+    mockAgent.restoreWorkspace.mockResolvedValue(conv.agentWorkspace);
+    mockAgent.closeWorkspaceTabs.mockResolvedValue({
+      record: {
+        groupTitle: 'Agent · 会话 A',
+        tabIds: [],
+        groupId: 5,
+        createdAt: 1,
+      },
+      closedTabIds: [1],
+    });
+    mockAgent.collapseWorkspaceGroup.mockResolvedValue({
+      record: {
+        groupTitle: 'Agent · 会话 A',
+        tabIds: [1],
+        groupId: 5,
+        createdAt: 1,
+      },
+      collapsed: true,
+    });
+
+    render(
+      <ChatProvider>
+        <WorkspaceInspector />
+      </ChatProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('workspace-count').textContent).toBe('1');
+    });
+
+    await user.click(screen.getByTestId('close-workspace'));
+    expect(mockAgent.closeWorkspaceTabs).toHaveBeenCalledWith('conv-A');
+    await waitFor(() => {
+      expect(screen.getByTestId('workspace-count').textContent).toBe('(none)');
+    });
+
+    await user.click(screen.getByTestId('collapse-workspace'));
+    expect(mockAgent.collapseWorkspaceGroup).toHaveBeenCalledWith('conv-A');
+  });
+
   beforeEach(() => {
     mockConfigStore.get.mockReset();
     mockConfigStore.set.mockReset();
@@ -194,6 +392,12 @@ describe('ChatContext message loading', () => {
     mockConversationManager.create.mockReset();
     mockConversationManager.list.mockReset();
     mockConversationManager.list.mockResolvedValue([]);
+    mockAgent.closeWorkspaceTabs.mockReset();
+    mockAgent.closeWorkspaceTabs.mockResolvedValue(null);
+    mockAgent.collapseWorkspaceGroup.mockReset();
+    mockAgent.collapseWorkspaceGroup.mockResolvedValue(null);
+    mockAgent.restoreWorkspace.mockReset();
+    mockAgent.restoreWorkspace.mockResolvedValue(null);
   });
 
   it('exposes messagesLoading and messagesError fields', async () => {

@@ -94,6 +94,7 @@ export class ConversationManager implements IConversationManager {
       summaryFormatVersion: conv.summaryFormatVersion,
       summarySensitivity: conv.summarySensitivity,
       sensitiveDataGrants: conv.sensitiveDataGrants,
+      agentWorkspace: conv.agentWorkspace,
     };
   }
 
@@ -111,6 +112,7 @@ export class ConversationManager implements IConversationManager {
       summaryFormatVersion: c.summaryFormatVersion,
       summarySensitivity: c.summarySensitivity,
       sensitiveDataGrants: c.sensitiveDataGrants,
+      agentWorkspace: c.agentWorkspace,
     }));
   }
 
@@ -130,6 +132,7 @@ export class ConversationManager implements IConversationManager {
       summaryFormatVersion: patch.summaryFormatVersion ?? existing.summaryFormatVersion,
       summarySensitivity: patch.summarySensitivity ?? existing.summarySensitivity,
       sensitiveDataGrants: patch.sensitiveDataGrants ?? existing.sensitiveDataGrants,
+      agentWorkspace: 'agentWorkspace' in patch ? patch.agentWorkspace : existing.agentWorkspace,
       updatedAt: Date.now(),
     });
   }

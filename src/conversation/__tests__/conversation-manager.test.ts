@@ -242,6 +242,29 @@ describe('ConversationManager', () => {
     );
   });
 
+  it('update() 保留未提供的 agentWorkspace，并支持显式置空', async () => {
+    const workspace = {
+      groupTitle: 'Agent · 会话 A · #abc123',
+      tabIds: [1, 2],
+      windowId: 3,
+      groupId: 5,
+      createdAt: 1,
+    };
+    const conv = mockConv({ id: 'c1', agentWorkspace: workspace });
+    vi.mocked(db.getConversation).mockResolvedValue(conv);
+
+    await mgr.update('c1', { title: '只改标题' });
+    expect(db.putConversation).toHaveBeenCalledWith(
+      expect.objectContaining({ agentWorkspace: workspace }),
+    );
+
+    vi.mocked(db.putConversation).mockClear();
+    await mgr.update('c1', { agentWorkspace: null });
+    expect(db.putConversation).toHaveBeenCalledWith(
+      expect.objectContaining({ agentWorkspace: null }),
+    );
+  });
+
   // #7
   it('update() 不存在的 id 抛错', async () => {
     vi.mocked(db.getConversation).mockResolvedValue(undefined);

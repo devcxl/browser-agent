@@ -1498,5 +1498,35 @@
   },
   "handover_focus": {
     "message": "切换到该标签页"
+  },
+  "workspace_title": {
+    "message": "Agent 工作区"
+  },
+  "workspace_tabCount": {
+    "message": "{count} 个标签"
+  },
+  "workspace_untitled": {
+    "message": "新任务"
+  },
+  "workspace_ungrouped": {
+    "message": "未分组"
+  },
+  "workspace_collapse": {
+    "message": "收起分组"
+  },
+  "workspace_closeTabs": {
+    "message": "关闭 agent 标签"
+  },
+  "workspace_confirmTitle": {
+    "message": "关闭 agent 标签？"
+  },
+  "workspace_confirmBody": {
+    "message": "将关闭本次运行打开的 {count} 个标签；你已有的标签不会受影响。"
+  },
+  "workspace_confirmClose": {
+    "message": "确认关闭"
+  },
+  "workspace_actionFailed": {
+    "message": "清理失败，请重试"
   }
 }

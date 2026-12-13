@@ -109,6 +109,8 @@ export type { AgentPlan, AgentPlanStep, PlanStatus, PlanValidationResult } from 
 
 export { PLAN_LIMITS, PLAN_STATUSES, normalizeAgentPlan } from './plan';
 
+export type { AgentWorkspaceRecord } from './workspace';
+
 export type {
   HandoverFailureReason,
   HandoverOutcome,

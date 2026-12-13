@@ -10,7 +10,9 @@ import { ChatView } from './ChatView';
 import { MessageInput } from './MessageInput';
 import { ProviderQuickSetup } from './ProviderQuickSetup';
 import { ProviderWizard } from './ProviderWizard';
+import { WorkspaceCard } from './WorkspaceCard';
 import { findPresetForProvider } from '@/provider/presets';
+import type { AgentWorkspaceRecord } from '@/shared/types/workspace';
 
 const SUGGESTIONS: Array<{ titleKey: string; descKey: string; promptKey: string }> = [
   { titleKey: 'home.sug1.title', descKey: 'home.sug1.desc', promptKey: 'home.sug1.prompt' },
@@ -39,6 +41,10 @@ interface Props {
   messagesError: string | null;
   messages: UIMessage[];
   onPlanChange?: (messageId: string, plan: AgentPlan) => void;
+  /** 本会话最近一次运行的 agent 工作区 */
+  workspace: AgentWorkspaceRecord | null;
+  onCloseWorkspaceTabs: () => boolean | Promise<boolean>;
+  onCollapseWorkspaceGroup: () => boolean | Promise<boolean>;
 }
 
 /** 主区域：引导页 / 首页 / 聊天流三选一。 */
@@ -57,6 +63,9 @@ export function HomeContent({
   messagesError,
   messages,
   onPlanChange,
+  workspace,
+  onCloseWorkspaceTabs,
+  onCollapseWorkspaceGroup,
 }: Props) {
   const { t } = useI18n();
 
@@ -185,6 +194,11 @@ export function HomeContent({
           )}
           <ChatContentContainer className="flex-1 flex flex-col min-w-0 overflow-hidden">
             <ChatView messages={messages} onPlanChange={onPlanChange} />
+            <WorkspaceCard
+              workspace={workspace}
+              onCloseTabs={onCloseWorkspaceTabs}
+              onCollapseGroup={onCollapseWorkspaceGroup}
+            />
             <MessageInput {...inputProps} variant="chat" />
           </ChatContentContainer>
         </div>
