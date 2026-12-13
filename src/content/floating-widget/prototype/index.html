@@ -1,0 +1,484 @@
+<!doctype html>
+<!-- 一次性原型：?variant=A/B/C 对比完整气泡、单轮速览和可移动阅读窗。 -->
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>挑选相机 · 悬浮聊天交互原型</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #edf0ed;
+      color: #192c32;
+      font:
+        15px/1.65 system-ui,
+        'Source Han Sans CN',
+        sans-serif;
+    }
+    button,
+    select,
+    textarea {
+      font: inherit;
+      color: inherit;
+      border: 0;
+      background: none;
+    }
+    button,
+    select {
+      cursor: pointer;
+      border-radius: 9px;
+      padding: 5px 9px;
+    }
+    button:hover,
+    select:hover {
+      background: #87999926;
+    }
+    nav,
+    header,
+    footer,
+    aside {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    nav {
+      background: white;
+      padding: 13px 4vw;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    nav strong {
+      font-size: 20px;
+    }
+    nav button {
+      border: 1px solid #b5c3bd;
+    }
+    small {
+      color: #536b6c;
+    }
+    main {
+      padding: 7vh 6vw;
+      max-width: 850px;
+    }
+    h1 {
+      font-size: clamp(26px, 4vw, 54px);
+      letter-spacing: -0.05em;
+      margin: 10px 0;
+    }
+    svg {
+      width: min(460px, 80vw);
+      display: block;
+      margin: 4vh 0;
+      filter: drop-shadow(0 16px 12px #172a3238);
+    }
+    section {
+      position: fixed;
+      bottom: 82px;
+      right: 32px;
+      width: min(368px, calc(100vw - 24px));
+      height: min(548px, calc(100dvh - 106px));
+      display: flex;
+      flex-direction: column;
+      background: white;
+      border-radius: 22px;
+      box-shadow:
+        0 12px 46px #17313330,
+        0 1px 6px #1425261c;
+      overflow: hidden;
+    }
+    header {
+      padding: 9px 14px;
+      border-bottom: 1px solid #e8edee;
+    }
+    header b {
+      flex: 1;
+    }
+    header button {
+      font-size: 20px;
+    }
+    article {
+      flex: 1;
+      overflow: auto;
+      padding: 18px;
+      min-height: 0;
+      overscroll-behavior: contain;
+    }
+    .msg {
+      display: flex;
+      align-items: start;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .msg:before,
+    #ball {
+      background: #115f58;
+      color: white;
+    }
+    .msg:before {
+      content: '••';
+      border-radius: 50%;
+      flex: none;
+      width: 27px;
+      line-height: 27px;
+      text-align: center;
+      letter-spacing: 2px;
+    }
+    .msg span {
+      padding: 10px 13px;
+      background: #f3f6f6;
+      border-radius: 3px 15px 15px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .user {
+      flex-direction: row-reverse;
+    }
+    .user:before {
+      content: '我';
+      font-size: 12px;
+      letter-spacing: 0;
+      background: #e8eeec;
+      color: #314748;
+    }
+    .user span {
+      background: #dcf4ec;
+      border-radius: 15px 3px 15px 15px;
+    }
+    form {
+      margin: 0 12px 12px;
+      padding: 8px;
+      border: 1px solid #cdd9d6;
+      border-radius: 16px;
+    }
+    form:focus-within {
+      border-color: #167268;
+    }
+    textarea {
+      display: block;
+      width: 100%;
+      resize: none;
+      outline: none;
+      padding: 4px 7px;
+    }
+    footer {
+      font-size: 13px;
+    }
+    footer button {
+      font-size: 21px;
+      line-height: 25px;
+    }
+    #send,
+    #ball {
+      border-radius: 50%;
+      background: #115f58;
+      color: white;
+    }
+    #send {
+      margin-left: auto;
+      width: 35px;
+    }
+    #ball {
+      position: fixed;
+      right: 20px;
+      bottom: 18px;
+      width: 49px;
+      height: 49px;
+      box-shadow: 0 4px 15px #12363242;
+      font-size: 25px;
+    }
+    aside {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      border-radius: 40px;
+      color: white;
+      background: #1f2533;
+      padding: 4px 8px;
+      white-space: nowrap;
+      font-size: 14px;
+    }
+    aside button {
+      font-size: 19px;
+    }
+    #historyBtn,
+    #pin,
+    [hidden] {
+      display: none !important;
+    }
+    .B section {
+      height: min(318px, calc(100dvh - 104px));
+      width: min(410px, calc(100vw - 24px));
+    }
+    .B #historyBtn,
+    .C #pin {
+      display: block !important;
+      font-size: 13px;
+    }
+    .B:not(.all) .msg:not(:last-child) {
+      display: none;
+    }
+    .B.all section {
+      height: min(570px, calc(100dvh - 104px));
+    }
+    .B textarea {
+      height: 36px;
+    }
+    .C section {
+      width: min(470px, calc(100vw - 24px));
+      height: min(448px, calc(100dvh - 100px));
+      border-radius: 13px;
+    }
+    .C header {
+      background: #193e42;
+      color: white;
+      cursor: move;
+      touch-action: none;
+      user-select: none;
+    }
+    .C .msg:before {
+      display: none;
+    }
+    .C .msg {
+      display: block;
+      border-left: 3px solid #20796c;
+      padding-left: 12px;
+    }
+    .C .msg span {
+      padding: 0;
+      background: none;
+    }
+    .C .user {
+      border: none;
+      color: #687674;
+      font-size: 14px;
+      padding: 0;
+    }
+    .C .user:before {
+      display: inline;
+      content: '问：';
+      background: none;
+    }
+    .C textarea {
+      height: 36px;
+    }
+    dialog {
+      border: none;
+      border-radius: 18px;
+      max-width: min(410px, 90vw);
+      padding: 24px;
+    }
+    dialog::backdrop {
+      background: #15252a66;
+    }
+    dialog button {
+      background: #e2f2ec;
+    }
+    @media (max-width: 1010px) {
+      aside {
+        left: 10px;
+        transform: none;
+      }
+      section {
+        right: 12px;
+      }
+    }
+    @media (max-width: 620px) {
+      nav {
+        padding: 7px;
+        gap: 5px;
+        font-size: 13px;
+      }
+      nav small {
+        display: none;
+      }
+      nav strong {
+        font-size: 16px;
+      }
+      section,
+      .B section,
+      .B.all section,
+      .C section {
+        max-height: calc(100dvh - 146px);
+      }
+    }
+  </style>
+  <nav>
+    <strong id="site">映像馆</strong><small id="url">camera.example</small
+    ><button id="jump">模拟跨站 → 比价网</button><small>交互原型 · 不联网</small>
+  </nav>
+  <main>
+    <small>数码相机　/　旅行系列</small>
+    <h1>轻装上路，随手拍。</h1>
+    <svg viewBox="0 0 440 260" aria-label="银黑色相机插画">
+      <defs>
+        <linearGradient id="metal">
+          <stop stop-color="#93a09d" />
+          <stop offset=".32" stop-color="#fafcf9" />
+          <stop offset="1" stop-color="#a5b4b2" />
+        </linearGradient>
+        <radialGradient id="glass">
+          <stop stop-color="#071923" />
+          <stop offset=".5" stop-color="#293654" />
+          <stop offset=".7" stop-color="#3b827a" />
+          <stop offset=".86" stop-color="#192836" />
+          <stop offset="1" stop-color="#10141c" />
+        </radialGradient>
+      </defs>
+      <rect x="56" y="28" width="68" height="30" rx="7" fill="#293134" />
+      <rect x="320" y="26" width="50" height="26" rx="6" fill="url(#metal)" />
+      <rect x="24" y="42" width="390" height="190" rx="19" fill="url(#metal)" />
+      <path d="M24 93H414V216H24Z" fill="#272e30" />
+      <text x="46" y="77" font-family="monospace" font-size="22">LUMA</text>
+      <rect x="340" y="56" width="52" height="23" rx="4" fill="#252c30" />
+      <circle cx="241" cy="149" r="98" fill="#161e20" stroke="url(#metal)" stroke-width="6" />
+      <circle cx="241" cy="149" r="83" fill="none" stroke="#525a5e" stroke-width="9" />
+      <circle cx="241" cy="149" r="66" fill="url(#glass)" />
+      <circle cx="220" cy="124" r="15" fill="#ffffff40" />
+      <circle cx="118" cy="121" r="8" fill="#ed7649" />
+    </svg>
+    <b id="price">LUMA S1　套机 ¥ 4,699</b>
+    <p>约 380 克　 /　 24–70 mm　 /　 机身防抖</p>
+  </main>
+  <section id="panel">
+    <header id="handle">
+      <b>挑选相机</b><button id="pin">⠿ 拖动</button><button id="historyBtn">历史</button
+      ><button id="expand" aria-label="展开到主界面">⛶</button>
+    </header>
+    <article id="log" aria-live="polite">
+      <div class="msg user"><span>预算 5000 元，想买一台适合旅行的相机。</span></div>
+      <div class="msg"><span>你更在意拍照、视频，还是带着轻便？</span></div>
+      <div class="msg user"><span>轻便，主要拍街景和人像。</span></div>
+      <div class="msg">
+        <span
+          >这台 S1 套机约 380
+          克，低于预算。广角端适合街景，长焦端可以拍人像。要看看另一家的价格吗？</span
+        >
+      </div>
+    </article>
+    <form id="composer">
+      <button type="button" hidden id="chip"></button
+      ><textarea id="draft" rows="2" placeholder="继续聊聊…" aria-label="消息"></textarea>
+      <footer>
+        <button id="add" type="button" aria-label="添加当前页面">＋</button
+        ><select aria-label="模型">
+          <option>GPT-5</option>
+          <option>Claude</option>
+          <option>Qwen</option></select
+        ><button id="send" aria-label="发送">↑</button>
+      </footer>
+    </form>
+  </section>
+  <button id="ball" aria-label="收起聊天">×</button>
+  <aside>
+    <button id="prev" aria-label="上一版">←</button><span id="label"></span
+    ><button id="next" aria-label="下一版">→</button>
+  </aside>
+  <dialog id="notice">
+    <b>展开到三栏主界面</b>
+    <p>已触发展开。目标会话为「挑选相机」，此处只演示入口，不切换真实网页。</p>
+    <button onclick="notice.close()">回到聊天框</button>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      panel = $('panel'),
+      log = $('log'),
+      draft = $('draft'),
+      chip = $('chip');
+    let i = Math.max(
+        0,
+        ['A', 'B', 'C'].indexOf(new URLSearchParams(location.search).get('variant')),
+      ),
+      other = false,
+      drag;
+    function bottom() {
+      log.scrollTop = log.scrollHeight;
+    }
+    function variant(delta) {
+      i = (i + delta + 3) % 3;
+      document.body.className = 'ABC'[i];
+      $('label').textContent = ['A　完整气泡', 'B　单轮速览', 'C　移动阅读窗'][i];
+      $('historyBtn').textContent = '历史';
+      panel.style.cssText = '';
+      history.replaceState(null, '', '?variant=' + 'ABC'[i]);
+      bottom();
+    }
+    $('next').onclick = () => variant(1);
+    $('prev').onclick = () => variant(-1);
+    document.onkeydown = (e) => {
+      if (e.key === 'Escape' && !$('notice').open && !panel.hidden) $('ball').click();
+      if (e.target.closest('input,textarea,select,[contenteditable],dialog')) return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') variant(e.key === 'ArrowLeft' ? -1 : 1);
+    };
+    $('ball').onclick = () => {
+      panel.hidden = !panel.hidden;
+      $('ball').textContent = panel.hidden ? '••' : '×';
+      $('ball').ariaLabel = panel.hidden ? '打开聊天' : '收起聊天';
+      if (!panel.hidden) bottom();
+    };
+    $('historyBtn').onclick = (e) => {
+      e.target.textContent = document.body.classList.toggle('all') ? '速览' : '历史';
+      bottom();
+    };
+    $('jump').onclick = () => {
+      other = !other;
+      $('site').textContent = other ? '比价网' : '映像馆';
+      $('url').textContent = other ? 'prices.example' : 'camera.example';
+      $('price').textContent = 'LUMA S1　套机 ¥ ' + (other ? '4,499' : '4,699');
+      $('jump').textContent = '模拟跨站 → ' + (other ? '映像馆' : '比价网');
+    };
+    $('expand').onclick = () => $('notice').showModal();
+    $('add').onclick = () => {
+      chip.textContent = $('site').textContent + ' · 当前页面 ×';
+      chip.hidden = false;
+    };
+    chip.onclick = () => (chip.hidden = true);
+    function message(text, user) {
+      const row = document.createElement('div'),
+        span = document.createElement('span');
+      row.className = user ? 'msg user' : 'msg';
+      span.textContent = text;
+      row.append(span);
+      log.append(row);
+      bottom();
+    }
+    $('composer').onsubmit = (e) => {
+      e.preventDefault();
+      if (!draft.value.trim() && chip.hidden) return;
+      message((chip.hidden ? '' : '[' + chip.textContent.slice(0, -2) + '] ') + draft.value, true);
+      draft.value = '';
+      chip.hidden = true;
+      message(
+        '模拟回复：' +
+          $('site').textContent +
+          '的套机报价是 ' +
+          (other ? '4,499' : '4,699') +
+          ' 元。',
+        false,
+      );
+    };
+    draft.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        $('composer').requestSubmit();
+      }
+    };
+    const handle = $('handle');
+    handle.onpointerdown = (e) => {
+      if (i !== 2 || e.target.closest('#expand')) return;
+      drag = [e.clientX - panel.offsetLeft, e.clientY - panel.offsetTop];
+      handle.setPointerCapture(e.pointerId);
+    };
+    handle.onpointermove = (e) => {
+      if (!drag) return;
+      panel.style.left =
+        Math.max(6, Math.min(innerWidth - panel.offsetWidth - 6, e.clientX - drag[0])) + 'px';
+      panel.style.top =
+        Math.max(6, Math.min(innerHeight - panel.offsetHeight - 76, e.clientY - drag[1])) + 'px';
+    };
+    handle.onlostpointercapture = () => (drag = null);
+    window.onresize = () => (panel.style.cssText = '');
+    variant(0);
+  </script>
+</html>
