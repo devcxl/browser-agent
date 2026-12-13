@@ -1,9 +1,14 @@
 import type { AgentPlan } from './types/plan';
 import type { SiteContext } from './site';
 
-/** 只有状态为 approved 的计划才能产生任何授权。 */
+/** 只有未消费且状态为 approved 的计划才能产生任何授权。 */
 export function isApprovedPlan(plan: AgentPlan | undefined | null): plan is AgentPlan {
-  return plan !== undefined && plan !== null && plan.status === 'approved';
+  return (
+    plan !== undefined &&
+    plan !== null &&
+    plan.status === 'approved' &&
+    plan.consumedAt === undefined
+  );
 }
 
 /** 计划是否覆盖某个工具。 */

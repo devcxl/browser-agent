@@ -88,6 +88,26 @@ export function PlanCard({ plan, onChange }: Props) {
         </div>
 
         <div>
+          <p className="text-[10px] uppercase tracking-wider text-mute mb-0.5">
+            {t('plan.allowedTools')}
+          </p>
+          {plan.allowedTools.length === 0 ? (
+            <p className="text-mute">{t('plan.noTools')}</p>
+          ) : (
+            <div className="flex flex-wrap gap-1">
+              {plan.allowedTools.map((tool) => (
+                <code
+                  key={tool}
+                  className="rounded bg-surface-soft px-1.5 py-0.5 font-mono text-[11px] text-ink"
+                >
+                  {tool}
+                </code>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div>
           <p className="text-[10px] uppercase tracking-wider text-mute mb-0.5">{t('plan.steps')}</p>
           <ol className="space-y-1.5">
             {plan.steps.map((step, index) => (

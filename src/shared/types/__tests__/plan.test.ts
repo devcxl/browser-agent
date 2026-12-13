@@ -135,6 +135,7 @@ describe('normalizeAgentPlan', () => {
     const result = normalizeAgentPlan(
       validPlan({
         sites: ['HTTPS://Example.com/', 'Example.com'],
+        allowedTools: [],
         steps: [{ description: '步骤', sideEffect: 'none', sites: ['WWW.EXAMPLE.COM/'] }],
       }),
     );
@@ -158,6 +159,18 @@ describe('normalizeAgentPlan', () => {
     const withRisks = normalizeAgentPlan(validPlan({ risks: ['注意数据丢失'] }));
     expect(withRisks.ok).toBe(true);
     if (withRisks.ok) expect(withRisks.plan.risks).toEqual(['注意数据丢失']);
+  });
+
+  it('allowedTools 必须来自步骤工具', () => {
+    const result = normalizeAgentPlan(
+      validPlan({
+        allowedTools: ['bookmark_add'],
+        steps: [{ description: '只读', sideEffect: 'none' }],
+      }),
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors.join('\n')).toContain('allowedTools');
   });
 
   it('工具名称常量用于常驻元工具', () => {

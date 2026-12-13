@@ -76,6 +76,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const [tokenUsage, setTokenUsage] = useState<TokenUsage>({ prompt: 0, completion: 0 });
   const prevActiveIdRef = useRef<string | null>(null);
   const prevTokenResetIdRef = useRef<string | null>(null);
+  /** 本次运行中通过计划卡批准的计划 ID；run 结束统一标记消费 */
+  const runningPlanIdRef = useRef<string | null>(null);
   const activeId = conversations.activeId;
   const runningConversationId = agent.runningConversationId;
   const conversationStatuses: Record<string, AgentStatus> = agent.runningConversationId
@@ -148,16 +150,15 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       }));
       // 只有当前运行会话里的计划能进入 run 级授权；历史会话的计划卡只更新记录。
       if (owner !== undefined && owner === agent.runningConversationId) {
+        runningPlanIdRef.current = plan.status === 'approved' ? plan.id : null;
         agent.setApprovedPlan(plan.status === 'approved' ? plan : null);
       }
-      const targetConversation = owner ?? activeId;
-      if (targetConversation) {
-        void manager.updateMessagePlan(targetConversation, messageId, plan).catch((err) => {
-          console.warn('[Plan] 保存计划状态失败', err);
-        });
-      }
+      if (owner === undefined) return;
+      void manager.updateMessagePlan(owner, messageId, plan).catch((err) => {
+        console.warn('[Plan] 保存计划状态失败', err);
+      });
     },
-    [agent, activeId, messageState.entries],
+    [agent, messageState.entries],
   );
 
   const markPlanConsumed = useCallback(
@@ -179,6 +180,14 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     },
     [messageState.entries],
   );
+  useEffect(() => {
+    if (agent.status !== 'idle') return;
+    const planId = runningPlanIdRef.current;
+    if (!planId) return;
+    runningPlanIdRef.current = null;
+    markPlanConsumed(planId);
+  }, [agent.status, markPlanConsumed]);
+
   const messages = useMemo(
     () => messageState.entries.filter((e) => e.owner === activeId).map((e) => e.msg),
     [messageState.entries, activeId],

@@ -1432,5 +1432,11 @@
   },
   "plan_statusConsumed": {
     "message": "已使用"
+  },
+  "plan_allowedTools": {
+    "message": "允许的工具"
+  },
+  "plan_noTools": {
+    "message": "未列出工具"
   }
 }

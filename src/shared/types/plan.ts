@@ -211,6 +211,16 @@ export function normalizeAgentPlan(
 
   if (errors.length > 0) return { ok: false, errors };
 
+  // allowedTools 必须来自用户可见的步骤，避免计划卡看不到的授权面
+  const stepTools = new Set(
+    steps.map((step) => step.tool).filter((tool): tool is string => !!tool),
+  );
+  const unknownTools = allowedTools.filter((tool) => !stepTools.has(tool));
+  if (unknownTools.length > 0) {
+    errors.push(`allowedTools 必须来自 steps[].tool: ${unknownTools.join(', ')}`);
+  }
+  if (errors.length > 0) return { ok: false, errors };
+
   return {
     ok: true,
     plan: {

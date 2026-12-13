@@ -1432,5 +1432,11 @@
   },
   "plan_statusConsumed": {
     "message": "Used"
+  },
+  "plan_allowedTools": {
+    "message": "Allowed tools"
+  },
+  "plan_noTools": {
+    "message": "No tools listed"
   }
 }

@@ -334,8 +334,11 @@ function ChatLayout() {
   const runMessage = useCallback(
     (conversationId: string, text: string) => {
       if (!activeProvider || !activeModel) return;
-      // 只取最近一条计划；它必须是 approved 且未被消费，拒绝/修订后不回溯旧计划
-      const latestPlan = [...messages].reverse().find((message) => message.plan)?.plan;
+      // 只允许当前查看/运行的会话沿用计划；新建会话首轮不得继承旧会话授权
+      const latestPlan =
+        conversationId === conversations.activeId
+          ? [...messages].reverse().find((message) => message.plan)?.plan
+          : undefined;
       const approvedPlan =
         latestPlan?.status === 'approved' && !latestPlan.consumedAt ? latestPlan : undefined;
       agent.run(
