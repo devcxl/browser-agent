@@ -8,6 +8,14 @@ This context covers natural-language interactions that help a user inspect and o
 A named group of browser capabilities that may be made available to the agent for a user request.
 _Avoid_: 工具组, when referring to the codebase's `ToolCategory` concept.
 
+**元素快照**:
+The `page_snapshot` result: a bounded list of interactive elements from the top-level document and open shadow roots, excluding iframes.
+_Avoid_: DOM dump, when it implies the full page structure.
+
+**快照 ref**:
+The stable per-snapshot identifier (`s<snapshotId>:<index>`) used by `page_click`; it becomes invalid after a new snapshot, navigation, or a large DOM change.
+_Avoid_: selector, when the target came from a snapshot.
+
 **工具路由**:
 The decision about which tool categories are relevant to a user's current request.
 _Avoid_: tool selection, when it could mean a user manually choosing tools.

@@ -7,6 +7,7 @@ import { createPageGetMarkdownTool } from './page-get-markdown';
 import { createPageViewMarkdownTool } from './page-view-markdown';
 import { createPageGetScreenshotTool } from './page-get-screenshot';
 import { createPageSimulateClickTool } from './page-simulate-click';
+import { createPageSnapshotTool } from './page-snapshot';
 import { createPageScrollTool } from './page-scroll';
 
 export function createPageTools(
@@ -18,6 +19,7 @@ export function createPageTools(
     createPageGetSelectionTool(executeFn),
     createPageGetMetadataTool(executeFn),
     createPageGetMarkdownTool(executeFn),
+    createPageSnapshotTool(executeFn),
     createPageSimulateClickTool(executeFn),
     createPageScrollTool(executeFn),
     ...(rpc ? [createPageViewMarkdownTool(rpc), createPageGetScreenshotTool(rpc)] : []),
