@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import type { StoredMessage } from '@/shared/types';
-import { storedMessagesToUIMessages, formatTime, formatDateTime, formatNum } from '../utils';
+import {
+  storedMessagesToUIMessages,
+  formatTime,
+  formatDateTime,
+  formatNum,
+  formatDuration,
+} from '../utils';
 
 describe('formatTime', () => {
   it('formats with default locale (zh-CN)', () => {
@@ -45,6 +51,28 @@ describe('formatNum', () => {
 
   it('formats small number without separator', () => {
     expect(formatNum(123)).toBe('123');
+  });
+});
+
+describe('formatDuration', () => {
+  it('毫秒级保留整数毫秒', () => {
+    expect(formatDuration(0)).toBe('0ms');
+    expect(formatDuration(450.4)).toBe('450ms');
+  });
+
+  it('秒级保留一位小数', () => {
+    expect(formatDuration(1000)).toBe('1.0s');
+    expect(formatDuration(12_345)).toBe('12.3s');
+  });
+
+  it('超过一分钟显示分秒', () => {
+    expect(formatDuration(60_000)).toBe('1m 0s');
+    expect(formatDuration(125_000)).toBe('2m 5s');
+  });
+
+  it('非法或负数归零', () => {
+    expect(formatDuration(Number.NaN)).toBe('0ms');
+    expect(formatDuration(-10)).toBe('0ms');
   });
 });
 
@@ -568,5 +596,44 @@ describe('storedMessagesToUIMessages', () => {
     expect(result[1]!.id).toBe('a2_tool_0');
     expect(result[1]!.toolCallDisplay!.status).toBe('unknown');
     expect(result[1]!.toolCallDisplay!.result).toBeUndefined();
+  });
+});
+
+describe('storedMessagesToUIMessages 运行摘要', () => {
+  const runSummary = {
+    steps: 2,
+    durationMs: 1200,
+    toolCalls: 1,
+    failures: 0,
+    changes: 1,
+    handovers: 0,
+    outcome: 'complete' as const,
+    timeline: [
+      { toolName: 'bookmark_add', riskLevel: 'medium' as const, status: 'success' as const },
+    ],
+  };
+
+  it('最终纯文本 assistant 消息携带 runSummary', () => {
+    const result = storedMessagesToUIMessages([
+      { id: 'assistant-1', role: 'assistant', content: '完成', runSummary, timestamp: 1 },
+    ]);
+    expect(result).toHaveLength(1);
+    expect(result[0]!.runSummary).toEqual(runSummary);
+  });
+
+  it('内容为空但有 runSummary 时仍生成可渲染消息', () => {
+    const result = storedMessagesToUIMessages([
+      { id: 'assistant-2', role: 'assistant', content: '', runSummary, timestamp: 2 },
+    ]);
+    expect(result).toHaveLength(1);
+    expect(result[0]!.content).toBe('');
+    expect(result[0]!.runSummary).toEqual(runSummary);
+  });
+
+  it('没有 runSummary 的历史消息保持 undefined', () => {
+    const result = storedMessagesToUIMessages([
+      { id: 'assistant-3', role: 'assistant', content: '旧回复', timestamp: 3 },
+    ]);
+    expect(result[0]!.runSummary).toBeUndefined();
   });
 });

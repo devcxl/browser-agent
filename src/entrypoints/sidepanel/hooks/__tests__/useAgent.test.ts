@@ -1878,4 +1878,152 @@ describe('useAgent', () => {
       await expect(result.current.collapseWorkspaceGroup('conv-1')).resolves.toBeNull();
     });
   });
+
+  describe('运行摘要（F10）', () => {
+    const provider = {
+      id: 'test',
+      name: 'Test',
+      endpoint: 'https://api.test.com',
+      apiKey: 'key',
+      models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+      isLocal: false,
+    };
+
+    const summary = {
+      steps: 2,
+      durationMs: 1500,
+      toolCalls: 1,
+      failures: 0,
+      changes: 1,
+      handovers: 0,
+      outcome: 'complete' as const,
+      timeline: [
+        { toolName: 'bookmark_add', riskLevel: 'medium' as const, status: 'success' as const },
+      ],
+    };
+
+    it('成功运行把 output.runSummary 附到最终 assistant 气泡', async () => {
+      mockRun.mockResolvedValue({
+        finalMessage: '操作完成',
+        toolCalls: [],
+        tokenUsage: { prompt: 10, completion: 5 },
+        runSummary: summary,
+      });
+
+      const { result } = renderHook(() => useAgent());
+      const onMessage = vi.fn();
+      result.current.setCallbacks({ onMessage });
+
+      await act(async () => {
+        await result.current.run('conv-1', '你好', provider, 'gpt-4o');
+      });
+
+      const assistant = onMessage.mock.calls
+        .map((call: unknown[]) => call[0] as UIMessage)
+        .filter((msg) => msg.role === 'assistant')
+        .at(-1);
+      expect(assistant?.content).toBe('操作完成');
+      expect(assistant?.runSummary).toEqual(summary);
+    });
+
+    it('中止运行时用回调收到的摘要补到中止气泡', async () => {
+      mockRun.mockImplementation(
+        async (input: { callbacks?: { onRunSummary?: (s: unknown) => void } }) => {
+          input.callbacks?.onRunSummary?.(summary);
+          const abortError = new Error('aborted');
+          abortError.name = 'AbortError';
+          throw abortError;
+        },
+      );
+
+      const { result } = renderHook(() => useAgent());
+      const onMessage = vi.fn();
+      result.current.setCallbacks({ onMessage });
+
+      await act(async () => {
+        await result.current.run('conv-1', '你好', provider, 'gpt-4o');
+      });
+
+      const assistant = onMessage.mock.calls
+        .map((call: unknown[]) => call[0] as UIMessage)
+        .filter((msg) => msg.role === 'assistant')
+        .at(-1);
+      expect(assistant?.runSummary).toEqual(summary);
+      expect(result.current.lastRunOutcome).toBe('abort');
+    });
+
+    it('出错运行时同样附上摘要', async () => {
+      mockRun.mockImplementation(
+        async (input: { callbacks?: { onRunSummary?: (s: unknown) => void } }) => {
+          input.callbacks?.onRunSummary?.({ ...summary, outcome: 'error' });
+          throw new Error('网络错误');
+        },
+      );
+
+      const { result } = renderHook(() => useAgent());
+      const onMessage = vi.fn();
+      result.current.setCallbacks({ onMessage });
+
+      await act(async () => {
+        await result.current.run('conv-1', '你好', provider, 'gpt-4o');
+      });
+
+      const assistant = onMessage.mock.calls
+        .map((call: unknown[]) => call[0] as UIMessage)
+        .filter((msg) => msg.role === 'assistant')
+        .at(-1);
+      expect(assistant?.runSummary).toMatchObject({ outcome: 'error' });
+      expect(result.current.error).toBe('网络错误');
+    });
+
+    it('有工具调用且无最终文本时仍输出带摘要的 assistant 气泡', async () => {
+      mockRun.mockResolvedValue({
+        finalMessage: '',
+        toolCalls: [
+          {
+            toolName: 'tabs_query',
+            params: {},
+            result: { success: true, data: [] },
+            riskLevel: 'low' as const,
+            confirmed: true,
+            timestamp: Date.now(),
+            toolCallId: 'call-1',
+          },
+        ],
+        runSummary: summary,
+      });
+
+      const { result } = renderHook(() => useAgent());
+      const onMessage = vi.fn();
+      result.current.setCallbacks({ onMessage });
+
+      await act(async () => {
+        await result.current.run('conv-1', '你好', provider, 'gpt-4o');
+      });
+
+      const assistant = onMessage.mock.calls
+        .map((call: unknown[]) => call[0] as UIMessage)
+        .filter((msg) => msg.role === 'assistant')
+        .at(-1);
+      expect(assistant?.runSummary).toEqual(summary);
+      expect(assistant?.status).toBe('complete');
+    });
+
+    it('没有摘要时最终气泡不携带 runSummary', async () => {
+      mockRun.mockResolvedValue({ finalMessage: '完成', toolCalls: [] });
+      const { result } = renderHook(() => useAgent());
+      const onMessage = vi.fn();
+      result.current.setCallbacks({ onMessage });
+
+      await act(async () => {
+        await result.current.run('conv-1', '你好', provider, 'gpt-4o');
+      });
+
+      const assistant = onMessage.mock.calls
+        .map((call: unknown[]) => call[0] as UIMessage)
+        .filter((msg) => msg.role === 'assistant')
+        .at(-1);
+      expect(assistant?.runSummary).toBeUndefined();
+    });
+  });
 });

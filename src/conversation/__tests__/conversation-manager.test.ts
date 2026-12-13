@@ -338,6 +338,50 @@ describe('ConversationManager', () => {
     ]);
   });
 
+  it('addMessage() 持久化运行摘要并可由 get() 复原', async () => {
+    const runSummary = {
+      steps: 2,
+      durationMs: 900,
+      toolCalls: 1,
+      failures: 0,
+      changes: 1,
+      handovers: 0,
+      outcome: 'complete' as const,
+      tokenUsage: { prompt: 10, completion: 5 },
+      timeline: [
+        {
+          toolName: 'bookmark_add',
+          riskLevel: 'medium' as const,
+          status: 'success' as const,
+          target: { title: '示例', url: 'https://example.com/', tabId: 3 },
+        },
+      ],
+    };
+    vi.mocked(db.getConversation).mockResolvedValue(mockConv({ id: 'c1' }));
+
+    await mgr.addMessage('c1', {
+      id: 'a1',
+      role: 'assistant',
+      content: '完成',
+      runSummary,
+    });
+
+    expect(db.appendMessages).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'a1', runSummary }),
+    ]);
+
+    vi.mocked(db.getMessagesByConversation).mockResolvedValue([
+      mockMsg('c1', {
+        id: 'a1',
+        role: 'assistant',
+        content: '完成',
+        runSummary,
+      }),
+    ]);
+    const restored = await mgr.get('c1');
+    expect(restored?.messages[0]?.runSummary).toEqual(runSummary);
+  });
+
   // #10
   it('addMessage() 含 toolCalls', async () => {
     const conv = mockConv({ id: 'c1' });

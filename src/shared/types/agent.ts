@@ -8,6 +8,7 @@ import type { Skill } from './skill';
 import type { ExpertModeSettings } from './storage';
 import type { EgressPreview } from './egress';
 import type { OnRequestHandover } from './handover';
+import type { RunSummary } from './run-summary';
 
 // ==================== Agent 配置 ====================
 
@@ -58,6 +59,11 @@ export interface AgentRunCallbacks {
    * 取消/超时由运行层负责，应用层只需按 signal 收起接管卡。
    */
   onRequestHandover?: OnRequestHandover;
+  /**
+   * 运行结束时回传低敏运行摘要（完成/中止/出错都会触发；无运行数据时不触发）。
+   * UI 用它给最终消息附上 metadata，后台落库由运行层负责。
+   */
+  onRunSummary?: (summary: RunSummary) => void;
 }
 
 export interface AgentRunInput {
@@ -102,6 +108,8 @@ export interface AgentRunOutput {
   /** 被最终正文引用到的来源（按首次出现顺序）；无引用时省略 */
   sources?: CitationSource[];
   tokenUsage?: { prompt: number; completion: number };
+  /** 本次运行的低敏摘要；没有任何运行数据时缺省 */
+  runSummary?: RunSummary;
 }
 
 // ==================== 工具调用记录 ====================

@@ -1,6 +1,7 @@
 import type { SensitiveDataGrants } from '../policy';
 import type { CitationSource } from './citation';
 import type { AgentPlan } from './plan';
+import type { RunSummary } from './run-summary';
 import type { SensitivityLevel } from './tool';
 import type { ILlmClient } from './llm';
 import type { AgentWorkspaceRecord } from './workspace';
@@ -37,6 +38,11 @@ export interface StoredMessage {
    * 只保存实际被 `[n]` 引用的来源，不写入未引用来源；不进入模型上下文。
    */
   sources?: CitationSource[];
+  /**
+   * 本次运行的低敏摘要（仅最终 assistant 消息）。
+   * 只含统计与工具时间线，不含页面正文、参数原文或截图；缺失表示无摘要（旧数据）。
+   */
+  runSummary?: RunSummary;
   /** 消息时间戳，缺省时由 ConversationManager 写入 Date.now() */
   timestamp?: number;
 }

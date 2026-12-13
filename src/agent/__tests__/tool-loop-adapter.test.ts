@@ -2996,6 +2996,184 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
     // convertToModelMessage default 分支将未识别角色映射为 user
     expect(weird).toEqual({ role: 'user', content: 'legacy system note' });
   });
+
+  // ── 运行摘要（#405）────────────────────────────────
+
+  it('成功运行把低敏摘要写入最终 assistant 消息并回传 output', async () => {
+    const registry = createMockToolRegistry([
+      createMockTool('tabs_query', { success: true, data: { tabs: 1 } }, 'none'),
+      createMockTool('bookmark_add', { success: true, data: { id: 'b1' } }, 'write'),
+    ]);
+    const manager = createMockConversationManager();
+    const summaryAdapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      manager,
+      createMockProviderConfig(),
+      'test-model',
+    );
+    mockToolLoopAgentStream.mockImplementationOnce(async (options) => {
+      const tools = (capturedToolLoopAgentOptions?.['tools'] ?? {}) as Record<
+        string,
+        { execute: (input: unknown, options?: unknown) => Promise<ToolResult> }
+      >;
+      // 真实执行一次 write 工具，让 ToolExecutor 记录耗时
+      await tools.bookmark_add!.execute({ id: 'b1' }, { toolCallId: 'call-write' });
+      options.onStepFinish({
+        toolCalls: [
+          { toolCallId: 'call-read', toolName: 'tabs_query', input: { id: '1' } },
+          { toolCallId: 'call-write', toolName: 'bookmark_add', input: { id: 'b1' } },
+        ],
+        toolResults: [
+          { toolCallId: 'call-read', output: { success: true, data: { tabs: 1 } } },
+          { toolCallId: 'call-write', output: { success: true, data: { id: 'b1' } } },
+        ],
+      });
+      return {
+        stream: (async function* () {})(),
+        finalStep: Promise.resolve({
+          text: '操作完成',
+          usage: { inputTokens: 120, outputTokens: 30 },
+        }),
+        usage: Promise.resolve({ inputTokens: 120, outputTokens: 30 }),
+      };
+    });
+
+    const onRunSummary = vi.fn();
+    const result = await summaryAdapter.run({
+      ...basicInput,
+      callbacks: { onRunSummary },
+    });
+
+    expect(result.runSummary).toMatchObject({
+      steps: 1,
+      toolCalls: 2,
+      failures: 0,
+      changes: 1,
+      handovers: 0,
+      outcome: 'complete',
+      tokenUsage: { prompt: 120, completion: 30 },
+    });
+    expect(typeof result.runSummary?.timeline[1]?.durationMs).toBe('number');
+    expect(onRunSummary).toHaveBeenCalledWith(result.runSummary);
+
+    const stored = persistedMessages(manager).find(
+      (message) => message.role === 'assistant' && message.content === '操作完成',
+    );
+    expect(stored?.runSummary).toEqual(result.runSummary);
+  });
+
+  it('时间线目标取结果 source 的 title/url，且不写入参数原文', async () => {
+    mockToolLoopAgentStream.mockImplementationOnce(async (options) => {
+      options.onStepFinish({
+        toolCalls: [
+          {
+            toolCallId: 'call-page',
+            toolName: 'tabs_query',
+            input: { secretParam: '参数里的机密' },
+          },
+        ],
+        toolResults: [
+          {
+            toolCallId: 'call-page',
+            output: {
+              success: true,
+              data: { body: '页面正文机密' },
+              source: {
+                url: 'https://example.com/page',
+                title: '示例页面',
+                tabId: 9,
+                fetchedAt: 1,
+              },
+            },
+          },
+        ],
+      });
+      return {
+        stream: (async function* () {})(),
+        finalStep: Promise.resolve({ text: '完成', usage: { inputTokens: 1, outputTokens: 1 } }),
+        usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }),
+      };
+    });
+
+    const result = await adapter.run(basicInput);
+    const entry = result.runSummary?.timeline[0];
+
+    expect(entry?.target).toEqual({
+      title: '示例页面',
+      url: 'https://example.com/page',
+      tabId: 9,
+    });
+    const serialized = JSON.stringify(result.runSummary);
+    expect(serialized).not.toContain('页面正文机密');
+    expect(serialized).not.toContain('参数里的机密');
+  });
+
+  it('中止运行持久化 outcome=aborted 的摘要并通知 UI', async () => {
+    const abortError = new Error('The operation was aborted');
+    abortError.name = 'AbortError';
+    mockToolLoopAgentStream.mockImplementationOnce(async (options) => {
+      options.onStepFinish({
+        toolCalls: [{ toolCallId: 'call-a', toolName: 'tabs_query', input: {} }],
+        toolResults: [{ toolCallId: 'call-a', output: { success: true } }],
+      });
+      return {
+        stream: (async function* () {
+          throw abortError;
+        })(),
+        finalStep: Promise.resolve({ text: '' }),
+        usage: Promise.resolve(undefined),
+      };
+    });
+
+    const onRunSummary = vi.fn();
+    await expect(adapter.run({ ...basicInput, callbacks: { onRunSummary } })).rejects.toMatchObject(
+      { name: 'AbortError' },
+    );
+
+    const stored = persistedMessages(mockConversationManager).filter(
+      (message) => message.role === 'assistant' && message.runSummary,
+    );
+    expect(stored).toHaveLength(1);
+    expect(stored[0]!.runSummary).toMatchObject({
+      outcome: 'aborted',
+      steps: 1,
+      toolCalls: 1,
+    });
+    expect(onRunSummary).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'aborted' }));
+  });
+
+  it('出错运行在已有步骤时持久化 outcome=error 的摘要', async () => {
+    mockToolLoopAgentStream.mockImplementationOnce(async (options) => {
+      options.onStepFinish({
+        toolCalls: [{ toolCallId: 'call-e', toolName: 'tabs_query', input: {} }],
+        toolResults: [{ toolCallId: 'call-e', output: { success: false, error: '失败' } }],
+      });
+      return {
+        stream: (async function* () {
+          yield { type: 'error', error: new Error('boom') };
+        })(),
+        finalStep: Promise.resolve({ text: 'never' }),
+        usage: Promise.resolve(undefined),
+      };
+    });
+
+    await expect(adapter.run(basicInput)).rejects.toThrow('boom');
+    const stored = persistedMessages(mockConversationManager).find(
+      (message) => message.role === 'assistant' && message.runSummary,
+    );
+    expect(stored?.runSummary).toMatchObject({ outcome: 'error', steps: 1, failures: 1 });
+  });
+
+  it('没有任何步骤与工具调用时不写摘要', async () => {
+    mockToolLoopAgentStream.mockRejectedValueOnce(new Error('provider 立即失败'));
+
+    await expect(adapter.run(basicInput)).rejects.toThrow('provider 立即失败');
+    const stored = persistedMessages(mockConversationManager).filter(
+      (message) => message.runSummary,
+    );
+    expect(stored).toHaveLength(0);
+  });
 });
 
 // ==================== 上下文压缩（compact）路径 ====================

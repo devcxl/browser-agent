@@ -54,6 +54,16 @@ _Avoid_: treating a handover as operation approval, or collecting credentials in
 The run-scoped, optional tab group titled `Agent · <conversation title> · #<conversation hash>` that contains only tabs the agent opened during that run. The latest run's record is persisted per conversation; it is retained after the run and can be collapsed or its verified tabs closed, without moving or closing the user's own tabs. A restored record is invalid once its group no longer resolves by title in the recorded window, or when a recorded tab is no longer in that group; cleanup only deletes targets that pass that identity check. When tab groups are unavailable it degrades to no grouping.
 _Avoid_: treating it as a general tab organizer, as permission to move existing tabs, or as a durable record of every run.
 
+**运行摘要**:
+The low-sensitivity end-of-run record attached to the final assistant message's optional `runSummary` metadata: steps, duration, tokens, failures, changes, handovers and a tool timeline. It is derived from existing `ToolCallRecord`s and never stores page body text, raw tool arguments, or screenshots; reloading the conversation restores it.
+_Avoid_: audit log, full trace.
+
+**运行时间线**:
+The per-tool rows inside a run summary: tool name, risk level, low-sensitivity target (title/url/tab id), success/failure, duration and sensitivity. It is a user-facing review aid, not a compliance record; `minimal` chat detail level hides it and keeps only the summary statistics.
+_Avoid_: treating the timeline as complete or tamper-proof evidence.
+
+> > > > > > > c71328b (feat(agent): 运行摘要数据与最终消息 metadata (#405))
+
 **数据外发授权**:
 An explicit, per-conversation and per-provider permission for sensitive tool results to leave the browser toward a remote provider. Critical data is never sent to a remote provider.
 _Avoid_: provider-wide trust, global sensitive-data switch.

@@ -19,6 +19,7 @@ import type { ProviderConfig, ProviderModelConfig } from '@/shared/types/llm';
 import type { SensitivityLevel, ToolResultSource } from '@/shared/types/tool';
 import type { SitePolicy } from '@/shared/types/site-policy';
 import type { AgentPlan } from '@/shared/types/plan';
+import type { RunSummary, RunSummaryOutcome, RunSummaryTarget } from '@/shared/types/run-summary';
 import {
   TASK_REQUEST_HANDOVER_TOOL_NAME,
   type HandoverRequest,
@@ -68,6 +69,7 @@ import { resolveCookieSiteFromParams, resolveSiteFromUrl, type SiteContext } fro
 import type { LowSensitivityContext } from '@/shared/types/browser';
 import { convertToModelMessage as toModelMessage } from './message-conversion';
 import { recordStepToolCalls, persistStepMessages } from './step-persistence';
+import { buildRunSummary } from './run-summary';
 import { collectConversationSensitivity, DataEgressBlockedError } from './data-egress';
 
 const RECENT_TURNS_TO_KEEP = 4;
@@ -104,6 +106,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private runDeadline = 0;
   /** 重复调用软拦截状态：第 3 次相同调用起注入提示而非执行工具；每次 run 前重置 */
   private duplicateGuard = new DuplicateCallGuard();
+  /** 本次运行的每工具耗时（toolCallId → ms）；每次 run 前重置 */
+  private toolDurations = new Map<string, number>();
   private onRequestApproval?: OnRequestApproval;
   /** 本次运行的会话、数据授权回调与绑定的标签页 */
   private currentConversationId = '';
@@ -162,6 +166,9 @@ export class ToolLoopAdapter implements IAgentRuntime {
       },
       onPlanRequired: () => {
         this.planGateFailures += 1;
+      },
+      onToolTiming: (toolCallId, durationMs) => {
+        this.toolDurations.set(toolCallId, durationMs);
       },
       onSensitiveResult: async (sensitivity, details) => {
         try {
@@ -314,6 +321,51 @@ export class ToolLoopAdapter implements IAgentRuntime {
     };
   }
 
+  /**
+   * 解析运行摘要用的低敏目标：优先结果 source（页面工具），否则用运行起点
+   * 标签快照的 title/url。只返回 title/url/tabId，绝不带参数或页面内容。
+   */
+  private resolveSummaryTarget(record: ToolCallRecord): RunSummaryTarget | undefined {
+    const source = record.result?.source;
+    const paramsTabId = typeof record.params.tabId === 'number' ? record.params.tabId : undefined;
+    const tabId = source?.tabId ?? paramsTabId;
+    const context = this.currentBrowserContext;
+    const activeTab = context?.activeTab;
+    const tab =
+      tabId === undefined
+        ? undefined
+        : activeTab?.id === tabId
+          ? activeTab
+          : context?.currentWindow.tabs.find((item) => item.id === tabId);
+    const title = source?.title ?? tab?.title;
+    const url = source?.url || tab?.url;
+    if (!title && !url && tabId === undefined) return undefined;
+    return {
+      ...(title ? { title } : {}),
+      ...(url ? { url } : {}),
+      ...(tabId !== undefined ? { tabId } : {}),
+    };
+  }
+
+  /** 从本次运行记录派生低敏摘要（#405）：无步骤且无工具调用时不生成。 */
+  private buildRunSummary(input: {
+    outcome: RunSummaryOutcome;
+    steps: number;
+    toolCalls: readonly ToolCallRecord[];
+    durationMs: number;
+    tokenUsage?: { prompt: number; completion: number };
+  }): RunSummary | undefined {
+    return buildRunSummary({
+      ...input,
+      getToolFacts: (toolName) => {
+        const tool = this.toolRegistry.getTool(toolName);
+        return tool ? { riskLevel: tool.riskLevel, sideEffect: tool.sideEffect } : undefined;
+      },
+      getDurationMs: (toolCallId) => (toolCallId ? this.toolDurations.get(toolCallId) : undefined),
+      getTarget: (record) => this.resolveSummaryTarget(record),
+    });
+  }
+
   private get tools(): AdapterTools {
     return {
       ...this.toolExecutor.getTools(),
@@ -422,6 +474,10 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.handoverCallback = input.callbacks?.onRequestHandover;
     this.boundTabId = input.browserContext.activeTab?.id;
     this.currentBrowserContext = input.browserContext;
+    // 运行摘要的计时/步数/工具耗时基线：每次 run 重置
+    const runStartedAt = Date.now();
+    let stepCount = 0;
+    this.toolDurations.clear();
     this.circuitBreaker.reset();
     this.duplicateGuard.reset();
     this.toolSelector.reset();
@@ -484,6 +540,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
             reasoningLen: stepResult.reasoningText?.length ?? 0,
             toolCount: stepResult.toolCalls?.length ?? 0,
           });
+          stepCount += 1;
           const firstNewRecord = toolCalls.length;
           recordStepToolCalls(stepResult, toolCalls, input.callbacks?.onToolCall);
           // 来源编号在结果产生后立即注册，下一步的 prepareStep 才能注入最新列表。
@@ -543,21 +600,33 @@ export class ToolLoopAdapter implements IAgentRuntime {
         citedSources: validated.cited.length,
       });
 
+      const tokenUsage = usage
+        ? { prompt: usage.inputTokens ?? 0, completion: usage.outputTokens ?? 0 }
+        : undefined;
+      const runSummary = this.buildRunSummary({
+        outcome: 'complete',
+        steps: stepCount,
+        toolCalls,
+        durationMs: Date.now() - runStartedAt,
+        ...(tokenUsage ? { tokenUsage } : {}),
+      });
+
       await this.conversationManager.addMessage(input.conversationId, {
         id: crypto.randomUUID(),
         role: 'assistant',
         content: assistantContent,
         reasoningContent: finalStep.reasoningText || accumulatedReasoning || undefined,
         ...(validated.cited.length > 0 ? { sources: validated.cited } : {}),
+        ...(runSummary ? { runSummary } : {}),
       });
+      if (runSummary) input.callbacks?.onRunSummary?.(runSummary);
 
       const output: AgentRunOutput & AgentRunInterruption = {
         finalMessage: assistantContent,
         toolCalls,
         ...(validated.cited.length > 0 ? { sources: validated.cited } : {}),
-        tokenUsage: usage
-          ? { prompt: usage.inputTokens ?? 0, completion: usage.outputTokens ?? 0 }
-          : undefined,
+        tokenUsage,
+        ...(runSummary ? { runSummary } : {}),
       };
       if (stopNotice) {
         output.stopReason = 'interrupted';
@@ -571,11 +640,21 @@ export class ToolLoopAdapter implements IAgentRuntime {
       console.error('[ToolLoopAdapter] run() 异常', {
         errorType: err instanceof Error ? err.name : typeof err,
       });
+      const aborted = err instanceof Error && err.name === 'AbortError';
+      const runSummary = this.buildRunSummary({
+        outcome: aborted ? 'aborted' : 'error',
+        steps: stepCount,
+        toolCalls,
+        durationMs: Date.now() - runStartedAt,
+      });
       await this.conversationManager.addMessage(input.conversationId, {
         id: crypto.randomUUID(),
         role: 'assistant',
         content: message.startsWith('Error:') ? message : `Error: ${message}`,
+        ...(runSummary ? { runSummary } : {}),
       });
+      // 中止/出错也要让 UI 拿到摘要：内存气泡与落库消息保持一致
+      if (runSummary) input.callbacks?.onRunSummary?.(runSummary);
       throw err;
     } finally {
       this.abortController = null;
