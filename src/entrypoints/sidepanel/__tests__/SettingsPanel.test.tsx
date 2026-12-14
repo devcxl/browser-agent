@@ -1,8 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { SettingsPanel } from '../components/SettingsPanel';
+import { SettingsNav } from '../components/SettingsNav';
+import { createSettingsSaveRegistry } from '../components/settings/auto-save';
+import type { SettingsTabKey } from '../components/settings/categories';
 import type { ProviderConfig } from '@/shared/types';
 import type { ConnectionTestResult } from '@/provider/connection-test';
 import { ConfigStore, SkillStore } from '@/shared/storage';
@@ -102,7 +105,12 @@ vi.mock('@/shared/storage', async () => {
 
 // ==================== 测试辅助 ====================
 
-function makeProps(overrides: Partial<React.ComponentProps<typeof SettingsPanel>> = {}) {
+function makeProps(
+  overrides: Partial<React.ComponentProps<typeof SettingsPanel>> = {},
+): Omit<
+  React.ComponentProps<typeof SettingsPanel>,
+  'activeTab' | 'registry' | 'leaveBlocked' | 'onProviderDraftChange'
+> {
   return {
     providers: [],
     agentSettings: {
@@ -115,8 +123,6 @@ function makeProps(overrides: Partial<React.ComponentProps<typeof SettingsPanel>
     onSaveAgentSettings: vi.fn(),
     onSaveExpertMode: vi.fn(),
     onTestConnection: vi.fn().mockResolvedValue({ ok: true }),
-    onClose: vi.fn(),
-    open: true,
     ...overrides,
   };
 }
@@ -133,44 +139,91 @@ function makeProvider(overrides: Partial<ProviderConfig> = {}): ProviderConfig {
   };
 }
 
-function renderWithI18n(ui: React.ReactElement) {
-  return render(ui);
+type PanelOverrides = ReturnType<typeof makeProps>;
+
+interface HarnessOptions {
+  initialTab?: SettingsTabKey;
+  navMode?: 'persistent' | 'drawer';
+  drawerOpen?: boolean;
+  show?: boolean;
 }
 
 /**
- * jsdom 没有 matchMedia，设置中心会回退到宽屏双栏。
- * 这里用可控的 MediaQueryList 模拟 ≥640px 断点，便于分别验证宽屏与窄屏（浮窗/侧边栏）形态。
+ * 测试用设置工作区：分类导航 + 中栏内容，模拟 App 的离开校验接线。
+ * 切分类先 flush 当前分类的待保存项，失败则停留在原分类。
  */
-function stubViewport(initiallyWide: boolean) {
-  const listeners = new Set<(event: MediaQueryListEvent) => void>();
-  const mql = {
-    matches: initiallyWide,
-    media: '(min-width: 640px)',
-    onchange: null,
-    addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
-      listeners.add(listener);
-    },
-    removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
-      listeners.delete(listener);
-    },
-    addListener: (listener: (event: MediaQueryListEvent) => void) => listeners.add(listener),
-    removeListener: (listener: (event: MediaQueryListEvent) => void) => listeners.delete(listener),
-    dispatchEvent: () => false,
-  };
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn().mockImplementation(() => mql),
-  );
+function SettingsHarness({
+  panelProps,
+  initialTab = 'appearance',
+  navMode = 'persistent',
+  drawerOpen = false,
+  show = true,
+}: HarnessOptions & { panelProps: PanelOverrides }) {
+  const [tab, setTab] = useState<SettingsTabKey>(initialTab);
+  const [leaveBlocked, setLeaveBlocked] = useState<'save' | 'providerDraft' | null>(null);
+  const [providerDraft, setProviderDraft] = useState(false);
+  const [registry] = useState(() => createSettingsSaveRegistry());
 
-  return {
-    /** 触发断点变化，模拟窗口缩放 */
-    resize(nextWide: boolean) {
-      mql.matches = nextWide;
-      const event = { matches: nextWide, media: mql.media } as MediaQueryListEvent;
-      for (const listener of [...listeners]) listener(event);
-    },
+  const canLeave = async () => {
+    if (providerDraft) {
+      setLeaveBlocked('providerDraft');
+      return false;
+    }
+    const ok = await registry.flushAll();
+    setLeaveBlocked(ok ? null : 'save');
+    return ok;
   };
+
+  const selectTab = async (next: SettingsTabKey) => {
+    if (next === tab) return;
+    if (await canLeave()) setTab(next);
+  };
+
+  return (
+    <div>
+      <SettingsNav
+        mode={navMode}
+        open={navMode === 'persistent' || drawerOpen}
+        onClose={() => {}}
+        activeTab={tab}
+        onSelectTab={(next) => void selectTab(next)}
+        onReturn={() => void canLeave()}
+      />
+      {show && (
+        <SettingsPanel
+          {...panelProps}
+          activeTab={tab}
+          registry={registry}
+          leaveBlocked={leaveBlocked}
+          onProviderDraftChange={setProviderDraft}
+        />
+      )}
+    </div>
+  );
 }
+
+function renderSettings(overrides: Partial<PanelOverrides> = {}, options: HarnessOptions = {}) {
+  const props = makeProps(overrides);
+  const utils = render(<SettingsHarness panelProps={props} {...options} />);
+  return { props, ...utils };
+}
+
+function renderSettingsWithProps(props: PanelOverrides, options: HarnessOptions = {}) {
+  return render(<SettingsHarness panelProps={props} {...options} />);
+}
+
+function rerenderSettings(
+  rerender: (ui: React.ReactElement) => void,
+  props: PanelOverrides,
+  options: HarnessOptions = {},
+) {
+  rerender(<SettingsHarness panelProps={props} {...options} />);
+}
+
+/**
+ * 设置导航与内容不再自行判断宽窄：常驻 / 抽屉由 App 的 useNavMode 统一决定。
+ * 这里只需分别验证两种导航形态下都能切换分类并保留内容。
+ */
 
 async function openProviderSettings() {
   await userEvent.click(screen.getByTestId('settings-provider-tab'));
@@ -186,7 +239,7 @@ describe('SettingsPanel', () => {
 
   it('不再渲染顶部横向 Tab 栏，9 个设置项收在分组导航里', async () => {
     const props = makeProps();
-    renderWithI18n(<SettingsPanel {...props} />);
+    renderSettingsWithProps(props);
 
     const nav = screen.getByTestId('settings-nav');
     // 全部入口都在导航里，顶部不再有横向 Tab 栏
@@ -204,44 +257,38 @@ describe('SettingsPanel', () => {
     expect(screen.getByRole('listbox', { name: '主题' })).toBeTruthy();
   });
 
-  it('宽屏（≥640px）展示左侧分组导航与右侧详情的双栏布局', async () => {
-    const originalMatchMedia = window.matchMedia;
-    stubViewport(true);
-    try {
-      renderWithI18n(<SettingsPanel {...makeProps()} />);
+  it('常驻布局展示左侧分组导航与右侧详情的双栏布局', async () => {
+    renderSettings();
 
-      const nav = screen.getByTestId('settings-nav');
-      expect(nav).toHaveAttribute('aria-label', '设置');
-      const detail = screen.getByTestId('settings-detail');
+    const nav = screen.getByTestId('settings-nav');
+    expect(nav).toHaveAttribute('aria-label', '设置');
+    const detail = screen.getByTestId('settings-detail');
 
-      // 4 个分组 + 9 个入口
-      for (const group of ['界面与入口', '模型与能力', '代理与安全', '数据与隐私']) {
-        expect(within(nav).getByText(group)).toBeTruthy();
-      }
-      expect(within(nav).getAllByTestId(/^settings-.*-tab$/)).toHaveLength(9);
-
-      // 双栏：导航与详情同时可见
-      expect(within(nav).getByTestId('settings-appearance-tab')).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
-      expect(within(detail).getByTestId('accent-color-value')).toBeTruthy();
-
-      // 切换分组条目后详情更新，导航仍保留
-      await userEvent.click(within(nav).getByTestId('settings-data-tab'));
-      expect(screen.getByTestId('settings-nav')).toBeTruthy();
-      expect(screen.getByTestId('settings-data-tab')).toHaveAttribute('aria-current', 'page');
-      expect(
-        within(screen.getByTestId('settings-detail')).getByTestId('export-all-button'),
-      ).toBeTruthy();
-      expect(screen.queryByTestId('accent-color-value')).toBeNull();
-    } finally {
-      vi.stubGlobal('matchMedia', originalMatchMedia);
+    // 4 个分组 + 9 个入口
+    for (const group of ['界面与入口', '模型与能力', '代理与安全', '数据与隐私']) {
+      expect(within(nav).getByText(group)).toBeTruthy();
     }
+    expect(within(nav).getAllByTestId(/^settings-.*-tab$/)).toHaveLength(9);
+
+    // 双栏：导航与详情同时可见
+    expect(within(nav).getByTestId('settings-appearance-tab')).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(detail).getByTestId('accent-color-value')).toBeTruthy();
+
+    // 切换分组条目后详情更新，导航仍保留
+    await userEvent.click(within(nav).getByTestId('settings-data-tab'));
+    expect(screen.getByTestId('settings-nav')).toBeTruthy();
+    expect(screen.getByTestId('settings-data-tab')).toHaveAttribute('aria-current', 'page');
+    expect(
+      within(screen.getByTestId('settings-detail')).getByTestId('export-all-button'),
+    ).toBeTruthy();
+    expect(screen.queryByTestId('accent-color-value')).toBeNull();
   });
 
   it('4 组 9 项设置都能通过分组导航进入对应详情', async () => {
-    renderWithI18n(<SettingsPanel {...makeProps()} />);
+    renderSettings();
 
     const cases: Array<{ tab: string; expectDetail: () => void }> = [
       {
@@ -297,7 +344,7 @@ describe('SettingsPanel', () => {
 
   it('Agent 设置继续收到只读模式状态并可回写', async () => {
     const onSaveReadOnlyMode = vi.fn();
-    renderWithI18n(<SettingsPanel {...makeProps({ readOnlyMode: true, onSaveReadOnlyMode })} />);
+    renderSettings({ readOnlyMode: true, onSaveReadOnlyMode });
 
     await userEvent.click(screen.getByTestId('settings-agent-tab'));
     const readOnlySwitch = screen.getByTestId('read-only-mode-switch');
@@ -309,7 +356,7 @@ describe('SettingsPanel', () => {
 
   it('系统提示词失焦后自动保存，不再渲染统一保存按钮', async () => {
     const props = makeProps();
-    renderWithI18n(<SettingsPanel {...props} />);
+    renderSettingsWithProps(props);
 
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
 
@@ -328,7 +375,7 @@ describe('SettingsPanel', () => {
 
   it('恢复默认系统提示词会写回默认值', async () => {
     const props = makeProps();
-    renderWithI18n(<SettingsPanel {...props} />);
+    renderSettingsWithProps(props);
 
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
 
@@ -349,7 +396,7 @@ describe('SettingsPanel', () => {
   });
 
   it('导出全部数据会调用 exportFullSnapshot（曾因漏 import 而抛 ReferenceError）', async () => {
-    renderWithI18n(<SettingsPanel {...makeProps()} />);
+    renderSettings();
 
     await userEvent.click(screen.getByRole('button', { name: '数据' }));
     await userEvent.click(screen.getByTestId('export-all-button'));
@@ -365,7 +412,7 @@ describe('SettingsPanel', () => {
       messages: 5,
       settingsKeys: ['theme', 'accentColor'],
     });
-    renderWithI18n(<SettingsPanel {...makeProps()} />);
+    renderSettings();
 
     await userEvent.click(screen.getByRole('button', { name: '数据' }));
     const fileInput = screen.getByTestId('import-file-input') as HTMLInputElement;
@@ -386,7 +433,7 @@ describe('SettingsPanel', () => {
 
   it('导出失败展示在导出区块（不得误报为导入失败）', async () => {
     vi.mocked(exportFullSnapshot).mockRejectedValue(new Error('下载被拦截'));
-    renderWithI18n(<SettingsPanel {...makeProps()} />);
+    renderSettings();
 
     await userEvent.click(screen.getByRole('button', { name: '数据' }));
     await userEvent.click(screen.getByTestId('export-all-button'));
@@ -400,7 +447,7 @@ describe('SettingsPanel', () => {
 
   it('保存后「已保存」提示保持可见（父组件更新 agentSettings 不得清掉它）', async () => {
     const props = makeProps();
-    const { rerender } = renderWithI18n(<SettingsPanel {...props} />);
+    const { rerender } = renderSettingsWithProps(props);
 
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
     const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
@@ -412,12 +459,10 @@ describe('SettingsPanel', () => {
     });
 
     // 父组件收到 onSaveAgentSettings 后回传新的 agentSettings（真实 App.tsx 的行为）
-    rerender(
-      <SettingsPanel
-        {...props}
-        agentSettings={{ ...props.agentSettings, systemPrompt: '新的提示词' }}
-      />,
-    );
+    rerenderSettings(rerender, {
+      ...props,
+      agentSettings: { ...props.agentSettings, systemPrompt: '新的提示词' },
+    });
 
     // 提示仍在，草稿也不被回退
     expect(screen.getByTestId('agent-settings-save-status').textContent).toContain('已保存');
@@ -428,7 +473,7 @@ describe('SettingsPanel', () => {
 
   it('导出以非 Error 值拒绝时也有错误反馈（不得静默）', async () => {
     vi.mocked(exportFullSnapshot).mockRejectedValue('boom');
-    renderWithI18n(<SettingsPanel {...makeProps()} />);
+    renderSettings();
 
     await userEvent.click(screen.getByRole('button', { name: '数据' }));
     await userEvent.click(screen.getByTestId('export-all-button'));
@@ -440,16 +485,16 @@ describe('SettingsPanel', () => {
 
   it('关闭后重新打开会丢弃未保存的草稿，显示已保存值', async () => {
     const props = makeProps();
-    const { rerender } = renderWithI18n(<SettingsPanel {...props} />);
+    const { rerender } = renderSettingsWithProps(props);
 
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
     const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '未保存的草稿' } });
     expect(input.value).toBe('未保存的草稿');
 
-    // 关闭再打开
-    rerender(<SettingsPanel {...props} open={false} />);
-    rerender(<SettingsPanel {...props} open />);
+    // 关闭再打开（面板重新挂载，草稿被丢弃）
+    rerenderSettings(rerender, props, { show: false });
+    rerenderSettings(rerender, props, { show: true });
 
     expect((screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement).value).toBe(
       DEFAULT_SYSTEM_PROMPT,
@@ -458,7 +503,7 @@ describe('SettingsPanel', () => {
 
   it('导入失败时展示错误而不是结果', async () => {
     vi.mocked(importFullSnapshot).mockRejectedValue(new Error('快照格式非法'));
-    renderWithI18n(<SettingsPanel {...makeProps()} />);
+    renderSettings();
 
     await userEvent.click(screen.getByRole('button', { name: '数据' }));
     const fileInput = screen.getByTestId('import-file-input') as HTMLInputElement;
@@ -475,7 +520,7 @@ describe('SettingsPanel', () => {
   });
 
   it('数据 tab 可进入并展示导出与导入入口', async () => {
-    renderWithI18n(<SettingsPanel {...makeProps()} />);
+    renderSettings();
 
     await userEvent.click(screen.getByRole('button', { name: '数据' }));
 
@@ -487,7 +532,7 @@ describe('SettingsPanel', () => {
 
   it('Agent 设置展示智能执行保护且不再暴露固定步数输入', async () => {
     const props = makeProps();
-    renderWithI18n(<SettingsPanel {...props} />);
+    renderSettingsWithProps(props);
 
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
 
@@ -506,7 +551,7 @@ describe('SettingsPanel', () => {
 
   it('点击 Add Provider 按钮应打开供应商快速配置', async () => {
     const props = makeProps();
-    renderWithI18n(<SettingsPanel {...props} />);
+    renderSettingsWithProps(props);
     await openProviderSettings();
 
     await userEvent.click(screen.getByTestId('add-provider-button'));
@@ -518,7 +563,7 @@ describe('SettingsPanel', () => {
 
   it('从快速配置进入更多供应商后显示完整模板列表', async () => {
     const props = makeProps();
-    renderWithI18n(<SettingsPanel {...props} />);
+    renderSettingsWithProps(props);
     await openProviderSettings();
 
     await userEvent.click(screen.getByTestId('add-provider-button'));
@@ -537,7 +582,7 @@ describe('SettingsPanel', () => {
       defaultModelId: 'gpt-test',
     });
     const props = makeProps({ providers: [provider] });
-    renderWithI18n(<SettingsPanel {...props} />);
+    renderSettingsWithProps(props);
     await openProviderSettings();
 
     expect(screen.getByText('Test Provider')).toBeTruthy();
@@ -548,7 +593,7 @@ describe('SettingsPanel', () => {
     const onSave = vi.fn();
     const provider = makeProvider();
     const props = makeProps({ providers: [provider], onSaveProviders: onSave });
-    renderWithI18n(<SettingsPanel {...props} />);
+    renderSettingsWithProps(props);
     await openProviderSettings();
 
     await userEvent.click(screen.getByText('删除'));
@@ -560,7 +605,7 @@ describe('SettingsPanel', () => {
   it('可保存无 API Key 的自定义 OpenAI-compatible Provider 与模型快照', async () => {
     const onSave = vi.fn();
     const props = makeProps({ onSaveProviders: onSave });
-    renderWithI18n(<SettingsPanel {...props} />);
+    renderSettingsWithProps(props);
     await openProviderSettings();
 
     await userEvent.click(screen.getByTestId('add-provider-button'));
@@ -592,7 +637,7 @@ describe('SettingsPanel', () => {
   // ==================== 主色 ====================
 
   it('外观 tab 默认展示暖橙主色与预设色板', async () => {
-    renderWithI18n(<SettingsPanel {...makeProps()} />);
+    renderSettings();
 
     await waitFor(() => {
       expect(screen.getByTestId('accent-color-value').textContent).toBe('#c2410c');
@@ -602,7 +647,7 @@ describe('SettingsPanel', () => {
   });
 
   it('点击预设色立即应用并持久化', async () => {
-    renderWithI18n(<SettingsPanel {...makeProps()} />);
+    renderSettings();
     await waitFor(() => expect(screen.getByTestId('accent-color-value')).toBeTruthy());
 
     await userEvent.click(screen.getByTestId('accent-preset-2563eb'));
@@ -622,7 +667,7 @@ describe('SettingsPanel', () => {
   });
 
   it('自定义颜色输入立即应用并写入偏好', async () => {
-    renderWithI18n(<SettingsPanel {...makeProps()} />);
+    renderSettings();
     await waitFor(() => expect(screen.getByTestId('accent-color-value')).toBeTruthy());
 
     fireEvent.change(screen.getByTestId('accent-color-input'), { target: { value: '#7c3aed' } });
@@ -639,7 +684,7 @@ describe('SettingsPanel', () => {
   });
 
   it('切换主题时保留已选主色并按深色重新派生', async () => {
-    renderWithI18n(<SettingsPanel {...makeProps()} />);
+    renderSettings();
     await waitFor(() => expect(screen.getByTestId('accent-color-value')).toBeTruthy());
 
     await userEvent.click(screen.getByTestId('accent-preset-2563eb'));
@@ -678,7 +723,7 @@ describe('SettingsPanel', () => {
         onTestConnection,
       });
 
-      renderWithI18n(<SettingsPanel {...props} />);
+      renderSettingsWithProps(props);
       await openProviderSettings();
 
       const testBtn = screen.getByRole('button', { name: /测试|test/i });
@@ -708,7 +753,7 @@ describe('SettingsPanel', () => {
         onTestConnection,
       });
 
-      renderWithI18n(<SettingsPanel {...props} />);
+      renderSettingsWithProps(props);
       await openProviderSettings();
 
       const testBtn = screen.getByRole('button', { name: /测试|test/i });
@@ -728,15 +773,12 @@ describe('SettingsPanel', () => {
         return { ok: false, reason: 'auth' };
       });
 
-      const { rerender } = renderWithI18n(
-        <SettingsPanel
-          {...makeProps({
-            providers: [p1, p2],
-            onSaveProviders,
-            onTestConnection,
-          })}
-        />,
-      );
+      const panelProps = makeProps({
+        providers: [p1, p2],
+        onSaveProviders,
+        onTestConnection,
+      });
+      const { rerender } = renderSettingsWithProps(panelProps);
       await openProviderSettings();
 
       const testButtons = screen.getAllByRole('button', { name: /测试|test/i });
@@ -752,15 +794,7 @@ describe('SettingsPanel', () => {
       expect(onSaveProviders).toHaveBeenCalledWith([p2]);
 
       // 重新渲染为仅剩 p2
-      rerender(
-        <SettingsPanel
-          {...makeProps({
-            providers: [p2],
-            onSaveProviders,
-            onTestConnection,
-          })}
-        />,
-      );
+      rerenderSettings(rerender, { ...panelProps, providers: [p2] });
 
       // p2 仍应保留其通过状态，不会因为下标由 1 变成 0 导致丢失或错位
       expect(screen.getByText(/连接验证成功|Connection verified/)).toBeTruthy();
@@ -781,15 +815,12 @@ describe('SettingsPanel', () => {
         endpoint: 'https://old.endpoint/v1',
       });
 
-      const { rerender } = renderWithI18n(
-        <SettingsPanel
-          {...makeProps({
-            providers: [p1],
-            onSaveProviders,
-            onTestConnection,
-          })}
-        />,
-      );
+      const panelProps = makeProps({
+        providers: [p1],
+        onSaveProviders,
+        onTestConnection,
+      });
+      const { rerender } = renderSettingsWithProps(panelProps);
       await openProviderSettings();
 
       const testBtn = screen.getByRole('button', { name: /测试|test/i });
@@ -797,15 +828,7 @@ describe('SettingsPanel', () => {
 
       // 在测试还在 in-flight 时，provider endpoint 发生更新
       const updatedP1 = { ...p1, endpoint: 'https://new.endpoint/v1' };
-      rerender(
-        <SettingsPanel
-          {...makeProps({
-            providers: [updatedP1],
-            onSaveProviders,
-            onTestConnection,
-          })}
-        />,
-      );
+      rerenderSettings(rerender, { ...panelProps, providers: [updatedP1] });
 
       // 慢请求返回（针对旧 endpoint 的测试成功）
       await act(async () => {
@@ -836,15 +859,12 @@ describe('SettingsPanel', () => {
         },
       });
 
-      const { rerender } = renderWithI18n(
-        <SettingsPanel
-          {...makeProps({
-            providers: [p1],
-            onSaveProviders,
-            onTestConnection,
-          })}
-        />,
-      );
+      const panelProps = makeProps({
+        providers: [p1],
+        onSaveProviders,
+        onTestConnection,
+      });
+      const { rerender } = renderSettingsWithProps(panelProps);
       await openProviderSettings();
 
       const testBtn = screen.getByRole('button', { name: /测试|test/i });
@@ -858,15 +878,7 @@ describe('SettingsPanel', () => {
           'gpt-new': { id: 'gpt-new', name: 'GPT New' },
         },
       };
-      rerender(
-        <SettingsPanel
-          {...makeProps({
-            providers: [updatedP1],
-            onSaveProviders,
-            onTestConnection,
-          })}
-        />,
-      );
+      rerenderSettings(rerender, { ...panelProps, providers: [updatedP1] });
 
       // 慢请求返回（针对旧模型的测试成功）
       await act(async () => {
@@ -889,14 +901,7 @@ describe('SettingsPanel', () => {
         .fn<(provider: ProviderConfig) => Promise<ConnectionTestResult>>()
         .mockReturnValue(testPromise);
 
-      renderWithI18n(
-        <SettingsPanel
-          {...makeProps({
-            providers: [p1],
-            onTestConnection,
-          })}
-        />,
-      );
+      renderSettings({ providers: [p1], onTestConnection });
       await openProviderSettings();
 
       const testBtn = screen.getByRole('button', { name: /测试|test/i });
@@ -918,62 +923,40 @@ describe('SettingsPanel', () => {
     });
   });
 
-  it('窄屏（<640px，浮窗/侧栏）展示分组列表并支持 Push 导航与返回', async () => {
-    const originalMatchMedia = window.matchMedia;
-    stubViewport(false);
-    try {
-      renderWithI18n(<SettingsPanel {...makeProps()} />);
+  it('抽屉布局下分类导航在抽屉中，内容独立可见并可切换分类', async () => {
+    renderSettings(undefined, { navMode: 'drawer', drawerOpen: true });
 
-      const nav = screen.getByTestId('settings-nav');
-      expect(nav).toHaveAttribute('aria-label', '设置');
-      expect(within(nav).getAllByTestId(/^settings-.*-tab$/)).toHaveLength(9);
-      // Push 导航：初始只有分组列表，没有二级详情与返回按钮
-      expect(screen.queryByTestId('settings-detail')).toBeNull();
-      expect(screen.queryByTestId('settings-back-button')).toBeNull();
-      expect(screen.queryByTestId('add-provider-button')).toBeNull();
+    const navShell = screen.getByTestId('settings-nav-shell');
+    expect(navShell).toHaveAttribute('data-mode', 'drawer');
+    expect(screen.getByTestId('drawer-mask')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('settings-nav')).getAllByTestId(/^settings-.*-tab$/),
+    ).toHaveLength(9);
+    // 中栏内容始终存在，不需要 Push 二级页
+    expect(screen.getByTestId('settings-detail')).toBeTruthy();
+    expect(screen.queryByTestId('settings-back-button')).toBeNull();
 
-      // 选择具体设置项后进入二级详情页，标题跟随当前项
-      await userEvent.click(screen.getByTestId('settings-provider-tab'));
-      expect(screen.queryByTestId('settings-nav')).toBeNull();
-      expect(screen.getByTestId('settings-detail')).toBeTruthy();
-      expect(screen.getByTestId('add-provider-button')).toBeTruthy();
-      expect(screen.getByRole('heading', { name: 'Provider' })).toBeTruthy();
-      const backButton = screen.getByTestId('settings-back-button');
-      expect(backButton).toHaveAttribute('aria-label', '返回设置');
-
-      // 返回后恢复分组列表
-      await userEvent.click(backButton);
-      expect(screen.getByTestId('settings-nav')).toBeTruthy();
-      expect(screen.queryByTestId('settings-detail')).toBeNull();
-      expect(screen.queryByTestId('add-provider-button')).toBeNull();
-    } finally {
-      vi.stubGlobal('matchMedia', originalMatchMedia);
-    }
+    await userEvent.click(screen.getByTestId('settings-provider-tab'));
+    expect(screen.getByTestId('settings-detail')).toBeTruthy();
+    expect(screen.getByTestId('add-provider-button')).toBeTruthy();
+    expect(screen.getByTestId('settings-provider-tab')).toHaveAttribute('aria-current', 'page');
   });
 
-  it('窗口从宽屏缩到窄屏时回到分组列表，不残留双栏', async () => {
-    const originalMatchMedia = window.matchMedia;
-    const viewport = stubViewport(true);
-    try {
-      renderWithI18n(<SettingsPanel {...makeProps()} />);
-      expect(screen.getByTestId('settings-nav')).toBeTruthy();
-      expect(screen.getByTestId('settings-detail')).toBeTruthy();
+  it('抽屉收起时导航不可交互，内容与返回入口不随宽度变化丢失', () => {
+    renderSettings(undefined, { navMode: 'drawer', drawerOpen: false });
 
-      await act(async () => {
-        viewport.resize(false);
-      });
-
-      expect(screen.getByTestId('settings-nav')).toBeTruthy();
-      expect(screen.queryByTestId('settings-detail')).toBeNull();
-    } finally {
-      vi.stubGlobal('matchMedia', originalMatchMedia);
-    }
+    const navShell = screen.getByTestId('settings-nav-shell');
+    expect(navShell).toHaveAttribute('aria-hidden', 'true');
+    expect(navShell).toHaveAttribute('inert');
+    // 内容仍在主区域展示，返回入口在抽屉重开后可用
+    expect(screen.getByTestId('settings-detail')).toBeTruthy();
+    expect(screen.getByTestId('settings-return-button')).toBeInTheDocument();
   });
 
   describe('自动保存与离开分类', () => {
     it('切换分类前提交防抖中的文本，成功直接离开', async () => {
       const props = makeProps();
-      renderWithI18n(<SettingsPanel {...props} />);
+      renderSettingsWithProps(props);
 
       await userEvent.click(screen.getByTestId('settings-agent-tab'));
       const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
@@ -995,7 +978,7 @@ describe('SettingsPanel', () => {
     it('保存失败时停留在当前分类，保留输入并可重试或放弃', async () => {
       const onSaveAgentSettings = vi.fn().mockRejectedValue(new Error('storage down'));
       const props = makeProps({ onSaveAgentSettings });
-      renderWithI18n(<SettingsPanel {...props} />);
+      renderSettingsWithProps(props);
 
       await userEvent.click(screen.getByTestId('settings-agent-tab'));
       const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
@@ -1021,7 +1004,7 @@ describe('SettingsPanel', () => {
       const onSaveProviders = vi.fn();
       const onTestConnection = vi.fn().mockResolvedValue({ ok: true });
       const props = makeProps({ providers: [provider], onSaveProviders, onTestConnection });
-      renderWithI18n(<SettingsPanel {...props} />);
+      renderSettingsWithProps(props);
 
       await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
       const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
@@ -1041,7 +1024,7 @@ describe('SettingsPanel', () => {
         .mockRejectedValueOnce(new Error('write failed'))
         .mockResolvedValueOnce(undefined);
       const props = makeProps({ onSaveReadOnlyMode });
-      renderWithI18n(<SettingsPanel {...props} />);
+      renderSettingsWithProps(props);
 
       await userEvent.click(screen.getByTestId('settings-agent-tab'));
       await userEvent.click(screen.getByTestId('read-only-mode-switch'));
@@ -1068,7 +1051,7 @@ describe('SettingsPanel', () => {
     it('Provider 写入失败时保留编辑表单并提示错误', async () => {
       const onSaveProviders = vi.fn().mockRejectedValue(new Error('quota'));
       const props = makeProps({ onSaveProviders });
-      renderWithI18n(<SettingsPanel {...props} />);
+      renderSettingsWithProps(props);
       await openProviderSettings();
 
       await userEvent.click(screen.getByTestId('add-provider-button'));
@@ -1093,7 +1076,7 @@ describe('SettingsPanel', () => {
 
     it('新建 Provider 未保存时阻止离开，可关闭表单后显式放弃', async () => {
       const props = makeProps();
-      renderWithI18n(<SettingsPanel {...props} />);
+      renderSettingsWithProps(props);
       await openProviderSettings();
 
       await userEvent.click(screen.getByTestId('add-provider-button'));
@@ -1126,7 +1109,7 @@ describe('SettingsPanel', () => {
       const onSaveProviders = vi.fn();
       const onTestConnection = vi.fn().mockResolvedValue({ ok: true });
       const props = makeProps({ providers: [provider], onSaveProviders, onTestConnection });
-      renderWithI18n(<SettingsPanel {...props} />);
+      renderSettingsWithProps(props);
       await openProviderSettings();
 
       await userEvent.click(screen.getByRole('button', { name: '管理' }));
@@ -1159,7 +1142,7 @@ describe('SettingsPanel', () => {
       const onSaveProviders = vi.fn().mockResolvedValue(undefined);
       const onTestConnection = vi.fn().mockResolvedValue({ ok: true });
       const props = makeProps({ providers: [provider], onSaveProviders, onTestConnection });
-      renderWithI18n(<SettingsPanel {...props} />);
+      renderSettingsWithProps(props);
       await openProviderSettings();
 
       await userEvent.click(screen.getByRole('button', { name: '管理' }));
@@ -1193,7 +1176,7 @@ describe('SettingsPanel', () => {
       });
       const onSaveProviders = vi.fn().mockRejectedValue(new Error('storage denied'));
       const props = makeProps({ providers: [provider], onSaveProviders });
-      renderWithI18n(<SettingsPanel {...props} />);
+      renderSettingsWithProps(props);
       await openProviderSettings();
 
       await userEvent.click(screen.getByRole('button', { name: '管理' }));
@@ -1211,7 +1194,7 @@ describe('SettingsPanel', () => {
     });
 
     it('未保存的语音 Provider 草稿阻止离开，取消后可继续', async () => {
-      renderWithI18n(<SettingsPanel {...makeProps()} />);
+      renderSettings();
 
       await userEvent.click(screen.getByTestId('settings-asr-tab'));
       await userEvent.click(screen.getByTestId('asr-add-provider'));
@@ -1252,7 +1235,7 @@ describe('SettingsPanel', () => {
       ]);
       skillStore.update.mockRejectedValueOnce(new Error('idb failed'));
 
-      renderWithI18n(<SettingsPanel {...makeProps()} />);
+      renderSettings();
       await userEvent.click(screen.getByTestId('settings-skills-tab'));
 
       const toggle = await screen.findByRole('switch', { name: 'Fail Skill' });

@@ -1,13 +1,17 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ChatProvider, useChat } from './ChatContext';
 import { ConversationNav } from './components/ConversationNav';
-import { SettingsPanel } from './components/SettingsPanel';
+import { SettingsNav } from './components/SettingsNav';
+import { SettingsPanel, type SettingsLeaveBlocked } from './components/SettingsPanel';
+import { SettingsSaveIndicator, createSettingsSaveRegistry } from './components/settings/auto-save';
+import { DEFAULT_SETTINGS_TAB, type SettingsTabKey } from './components/settings/categories';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DataGrantDialog } from './components/DataGrantDialog';
 import { HandoverCard } from './components/HandoverCard';
 import { ErrorBoundary } from './ErrorBoundary';
 import { VoiceModePanel } from './components/VoiceModePanel';
 import { uid } from './utils';
+import { useI18n } from './i18n/useI18n';
 import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
 import { useEmbeddedHostBridge, type EmbeddedHostInfo } from './hooks/useEmbeddedHostBridge';
 import { useReadOnlyMode } from './hooks/useReadOnlyMode';
@@ -95,6 +99,7 @@ function ChatLayout({
   isEmbedded: boolean;
   widgetSession: UseEmbeddedWidgetSessionResult;
 }) {
+  const { t } = useI18n();
   const handleEmbeddedClose = useCallback(() => {
     const message: CloseRequestMessage = {
       source: WIDGET_MESSAGE_SOURCE,
@@ -190,6 +195,13 @@ function ChatLayout({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { mode: navMode } = useNavMode();
   const [showSettings, setShowSettings] = useState(false);
+  /** 设置分类与聊天会话相互独立：切换分类不改变当前会话 */
+  const [settingsTab, setSettingsTab] = useState<SettingsTabKey>(DEFAULT_SETTINGS_TAB);
+  const [settingsLeaveBlocked, setSettingsLeaveBlocked] = useState<SettingsLeaveBlocked>(null);
+  const [settingsProviderDraft, setSettingsProviderDraft] = useState(false);
+  /** 设置内容区的保存协调器：导航切换/返回会话统一走这里校验 */
+  const [settingsRegistry] = useState(() => createSettingsSaveRegistry());
+  const settingsLeaveBusyRef = useRef(false);
   const [showVoiceMode, setShowVoiceMode] = useState(false);
   const [readOnlyMode, setReadOnlyMode] = useReadOnlyMode();
   const pageTarget = usePageTarget(conversations.activeId);
@@ -677,10 +689,76 @@ function ChatLayout({
     [conversations, reportWidgetConversation],
   );
 
+  /** 离开设置（切分类或返回会话）前统一处理待保存输入；失败则留在原处 */
+  const canLeaveSettings = useCallback(async (): Promise<boolean> => {
+    if (settingsLeaveBusyRef.current) return false;
+    if (settingsProviderDraft) {
+      setSettingsLeaveBlocked('providerDraft');
+      return false;
+    }
+    settingsLeaveBusyRef.current = true;
+    try {
+      const ok = await settingsRegistry.flushAll();
+      setSettingsLeaveBlocked(ok ? null : 'save');
+      return ok;
+    } finally {
+      settingsLeaveBusyRef.current = false;
+    }
+  }, [settingsProviderDraft, settingsRegistry]);
+
+  const handleOpenSettings = useCallback(() => {
+    // 设置只替换左侧导航与中栏内容：不清空引导/聊天，不取消运行或审批。
+    // 抽屉模式下保留当前抽屉，直接展示设置分类。
+    setShowSettings(true);
+    setSettingsTab(DEFAULT_SETTINGS_TAB);
+    setSettingsLeaveBlocked(null);
+  }, []);
+
+  const handleSelectSettingsTab = useCallback(
+    (nextTab: SettingsTabKey) => {
+      if (nextTab === settingsTab) {
+        if (navMode === 'drawer') setDrawerOpen(false);
+        return;
+      }
+      void canLeaveSettings().then((ok) => {
+        if (!ok) return;
+        setSettingsTab(nextTab);
+        if (navMode === 'drawer') setDrawerOpen(false);
+      });
+    },
+    [canLeaveSettings, navMode, settingsTab],
+  );
+
+  const handleReturnToChat = useCallback(() => {
+    void canLeaveSettings().then((ok) => {
+      if (!ok) return;
+      setShowSettings(false);
+      setDrawerOpen(false);
+      setSettingsLeaveBlocked(null);
+    });
+  }, [canLeaveSettings]);
+
+  const handleSettingsProviderDraftChange = useCallback((hasDraft: boolean) => {
+    setSettingsProviderDraft(hasDraft);
+    if (!hasDraft) {
+      setSettingsLeaveBlocked((current) => (current === 'providerDraft' ? null : current));
+    }
+  }, []);
+
+  // 保存成功后清掉「写入失败阻止离开」提示；错误仍由内容区与头部状态负责解释
+  useEffect(() => {
+    return settingsRegistry.subscribe(() => {
+      if (settingsRegistry.snapshot().state !== 'error') {
+        setSettingsLeaveBlocked((current) => (current === 'save' ? null : current));
+      }
+    });
+  }, [settingsRegistry]);
+
   const isHome = messages.length === 0 && !messagesLoading && agent.status === 'idle';
   const lastAssistantText = lastAssistantTextOf(messages);
   const lastAssistantSensitivity = lastAssistantSensitivityOf(messages);
   const activeTitle = conversations.list.find((c) => c.id === conversations.activeId)?.title;
+  const settingsCategoryTitle = t(`settings.tabs.${settingsTab}`);
 
   // ── 会话导出：顶栏菜单（Markdown / JSON）
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -767,34 +845,50 @@ function ChatLayout({
     <MotionConfig reducedMotion="user">
       <div className="h-full flex flex-col bg-canvas relative overflow-hidden">
         <div className="flex-1 min-h-0 flex relative">
-          <ConversationNav
-            conversations={conversations.list.map((conversation) => ({
-              ...conversation,
-              status: conversationStatuses[conversation.id],
-            }))}
-            activeId={conversations.activeId}
-            loading={conversations.loading}
-            error={conversations.error}
-            mode={navMode}
-            open={drawerOpen}
-            onClose={() => setDrawerOpen(false)}
-            onSelect={handleSelectConversation}
-            onNew={handleNewConversation}
-            onRename={conversations.rename}
-            onDelete={handleDeleteConversation}
-            onOpenSettings={() => {
-              setDrawerOpen(false);
-              setOnboardingRequest(null);
-              setShowSettings(true);
-            }}
-          />
+          {showSettings ? (
+            <SettingsNav
+              mode={navMode}
+              open={navMode === 'persistent' || drawerOpen}
+              onClose={() => setDrawerOpen(false)}
+              activeTab={settingsTab}
+              onSelectTab={handleSelectSettingsTab}
+              onReturn={handleReturnToChat}
+            />
+          ) : (
+            <ConversationNav
+              conversations={conversations.list.map((conversation) => ({
+                ...conversation,
+                status: conversationStatuses[conversation.id],
+              }))}
+              activeId={conversations.activeId}
+              loading={conversations.loading}
+              error={conversations.error}
+              mode={navMode}
+              open={drawerOpen}
+              onClose={() => setDrawerOpen(false)}
+              onSelect={handleSelectConversation}
+              onNew={handleNewConversation}
+              onRename={conversations.rename}
+              onDelete={handleDeleteConversation}
+              onOpenSettings={handleOpenSettings}
+            />
+          )}
 
-          <div className="flex-1 flex flex-col min-w-0">
+          <div className="flex-1 flex flex-col min-w-0 min-h-0">
             {/* 主界面展开能力当前固定禁用（#440）；后续由可信扩展通信提供，
                 不从宿主页面可写的 host-info 消息推导。 */}
             <AppHeader
               isEmbedded={isEmbedded}
               onEmbeddedClose={handleEmbeddedClose}
+              mode={showSettings ? 'settings' : 'chat'}
+              settingsTitle={showSettings ? settingsCategoryTitle : null}
+              settingsActions={
+                showSettings ? (
+                  <div className="flex min-w-0 max-w-[62%] justify-end">
+                    <SettingsSaveIndicator registry={settingsRegistry} />
+                  </div>
+                ) : undefined
+              }
               embeddedTitle={activeTitle ?? null}
               embeddedHostname={embeddedHost.hostname || null}
               embeddedCanExpand={false}
@@ -812,30 +906,62 @@ function ChatLayout({
               usage={{ used: tokenUsage.prompt, limit: contextLimit }}
             />
 
-            <HomeContent
-              onboardingRequest={onboardingRequest}
-              onOnboardingSave={handleOnboardingSave}
-              onCloseOnboarding={handleCloseOnboarding}
-              isHome={isHome}
-              inputProps={inputProps}
-              providersLoaded={providersLoaded}
-              completeProvidersCount={completeProviders.length}
-              onReopenWizard={handleReopenWizard}
-              activeProvider={activeProvider}
-              messagesLoading={messagesLoading}
-              messagesError={messagesError}
-              messages={messages}
-              conversationId={conversations.activeId}
-              readPosition={readPosition.position}
-              readPositionReady={readPosition.ready}
-              onReadPositionChange={readPosition.save}
-              onPlanChange={updatePlan}
-              workspace={workspace}
-              onCloseWorkspaceTabs={closeWorkspaceTabs}
-              onCollapseWorkspaceGroup={collapseWorkspaceGroup}
-              onOpenSource={openSource}
-              pageTargetProps={pageTargetBarProps}
-            />
+            {/*
+              聊天区保持挂载：进入设置只叠加内容，不卸载消息流、输入框与滚动容器，
+              因此草稿、阅读位置和正在运行的任务都不受切换影响。
+            */}
+            <div className="flex-1 min-h-0 relative flex flex-col">
+              <div
+                className="absolute inset-0 flex flex-col"
+                inert={showSettings ? true : undefined}
+                aria-hidden={showSettings ? true : undefined}
+              >
+                <HomeContent
+                  onboardingRequest={onboardingRequest}
+                  onOnboardingSave={handleOnboardingSave}
+                  onCloseOnboarding={handleCloseOnboarding}
+                  isHome={isHome}
+                  inputProps={inputProps}
+                  providersLoaded={providersLoaded}
+                  completeProvidersCount={completeProviders.length}
+                  onReopenWizard={handleReopenWizard}
+                  activeProvider={activeProvider}
+                  messagesLoading={messagesLoading}
+                  messagesError={messagesError}
+                  messages={messages}
+                  conversationId={conversations.activeId}
+                  readPosition={readPosition.position}
+                  readPositionReady={readPosition.ready}
+                  onReadPositionChange={readPosition.save}
+                  onPlanChange={updatePlan}
+                  workspace={workspace}
+                  onCloseWorkspaceTabs={closeWorkspaceTabs}
+                  onCollapseWorkspaceGroup={collapseWorkspaceGroup}
+                  onOpenSource={openSource}
+                  pageTargetProps={pageTargetBarProps}
+                />
+              </div>
+
+              {showSettings && (
+                <div className="absolute inset-0 z-10 flex flex-col bg-canvas">
+                  <SettingsPanel
+                    activeTab={settingsTab}
+                    providers={providers}
+                    agentSettings={agentSettings}
+                    expertMode={expertMode}
+                    onSaveProviders={handleSaveProviders}
+                    onSaveAgentSettings={handleSaveAgentSettings}
+                    onSaveExpertMode={handleSaveExpertMode}
+                    onTestConnection={handleTestConnection}
+                    registry={settingsRegistry}
+                    leaveBlocked={settingsLeaveBlocked}
+                    onProviderDraftChange={handleSettingsProviderDraftChange}
+                    readOnlyMode={readOnlyMode}
+                    onSaveReadOnlyMode={(next) => setReadOnlyMode(next)}
+                  />
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -846,20 +972,6 @@ function ChatLayout({
           assistantText={lastAssistantText}
           assistantSensitivity={lastAssistantSensitivity}
           agentStatus={agent.status}
-        />
-
-        <SettingsPanel
-          open={showSettings}
-          providers={providers}
-          agentSettings={agentSettings}
-          expertMode={expertMode}
-          onSaveProviders={handleSaveProviders}
-          onSaveAgentSettings={handleSaveAgentSettings}
-          onSaveExpertMode={handleSaveExpertMode}
-          onTestConnection={handleTestConnection}
-          onClose={() => setShowSettings(false)}
-          readOnlyMode={readOnlyMode}
-          onSaveReadOnlyMode={(next) => setReadOnlyMode(next)}
         />
 
         <ConfirmDialog
