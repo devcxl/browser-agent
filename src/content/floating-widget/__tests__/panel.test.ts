@@ -342,6 +342,17 @@ describe('ChatPanel', () => {
       heightSpy.mockRestore();
     });
 
+    it('已打开时悬浮球换边并移到标题栏高度，卡片随即避让且不重建会话', () => {
+      const { container, panel } = setupPanel('right', undefined, undefined, undefined, 0);
+      panel.open();
+      const iframe = container.querySelector('iframe');
+      const top = parseFloat(container.style.top);
+      panel.setAnchor('left', top);
+      expect(container.style.left).toBe('12px');
+      expect(parseFloat(container.style.top)).toBeGreaterThanOrEqual(top + 60);
+      expect(container.querySelector('iframe')).toBe(iframe);
+    });
+
     it('加宽后重新收敛卡片位置，避免右缘越出视口', () => {
       const { container, panel } = setupPanel('right', undefined, undefined, undefined, 0);
       panel.open();

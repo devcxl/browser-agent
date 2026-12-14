@@ -121,10 +121,12 @@ export class ChatPanel {
 
   /** 更新悬浮球位置；未手动拖动过卡片时，下次打开/尺寸变化会重新避让 */
   setAnchor(side: 'left' | 'right', top: number): void {
+    if (side === this.ballSide && top === this.ballTop) return;
     this.ballSide = side;
     this.ballTop = top;
     if (!this.userPositioned) {
       this.positioned = false;
+      if (this._isOpen) this.positionContainer();
     }
   }
 

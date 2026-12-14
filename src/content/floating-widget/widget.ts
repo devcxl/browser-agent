@@ -493,6 +493,10 @@ export class FloatingWidget {
   /** 应用吸附定位（无拖拽状态） */
   private applyButtonTransform(): void {
     if (this.btn) applyButtonTransform(this.btn, this.position, window.innerHeight);
+    this.chatPanel?.setAnchor(
+      this.position.side,
+      effectiveTop(this.position.top, window.innerHeight),
+    );
   }
 
   /** 应用拖拽期间的瞬时 transform */
