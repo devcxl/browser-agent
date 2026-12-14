@@ -1,5 +1,6 @@
 import type { BrowserAgentDatabase, BrowserAgentDB } from './schema';
-import type { ChatReadPosition, DbConversation } from '@/shared/types';
+import type { ChatReadPosition, ConversationSiteHint, DbConversation } from '@/shared/types';
+import { mergeSiteHint } from '@/shared/conversation-site-hints';
 import { DB_NAME, StoreNames, openBrowserAgentDB } from './schema';
 
 /**
@@ -177,6 +178,30 @@ export class Database {
   async listConversationsByUpdatedAt(): Promise<BrowserAgentDB['conversations']['value'][]> {
     const db = await this.getDB();
     return db.getAllFromIndex(StoreNames.CONVERSATIONS, 'byUpdatedAt');
+  }
+
+  /**
+   * 追加会话的站点线索（最新在前、按 host 去重、最多 3 个）。
+   *
+   * 站点线索只用于会话列表识别，不是对话活动：不更新 `updatedAt`，
+   * 也不触碰草稿、阅读位置等其他并发字段。会话不存在时返回 null。
+   */
+  async appendConversationSiteHint(
+    id: string,
+    hint: ConversationSiteHint,
+  ): Promise<ConversationSiteHint[] | null> {
+    const db = await this.getDB();
+    const tx = db.transaction(StoreNames.CONVERSATIONS, 'readwrite');
+    const existing = await tx.store.get(id);
+    if (!existing) {
+      await tx.done;
+      return null;
+    }
+
+    const siteHints = mergeSiteHint(existing.siteHints, hint);
+    await tx.store.put({ ...existing, siteHints });
+    await tx.done;
+    return siteHints;
   }
 
   // ── Messages CRUD ───────────────────────────────────

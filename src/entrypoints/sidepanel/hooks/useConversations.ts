@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import type { ConversationSummary } from '../types';
+import type { ConversationSiteHint } from '@/shared/types';
 import { ConversationManager } from '@/conversation';
 import { Database } from '@/shared/db/database';
 import { ConfigStore } from '@/shared/storage';
@@ -26,7 +27,12 @@ export function useConversations() {
       const convs = await manager.list();
       setList(
         convs
-          .map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt }))
+          .map((c) => ({
+            id: c.id,
+            title: c.title,
+            updatedAt: c.updatedAt,
+            ...(c.siteHints?.length ? { siteHints: c.siteHints } : {}),
+          }))
           .sort((a, b) => b.updatedAt - a.updatedAt),
       );
     } catch (e) {
@@ -43,9 +49,12 @@ export function useConversations() {
     return conv.id;
   }, [refresh, setActiveIdAndPersist]);
 
-  const select = useCallback((id: string) => {
-    setActiveIdAndPersist(id);
-  }, [setActiveIdAndPersist]);
+  const select = useCallback(
+    (id: string) => {
+      setActiveIdAndPersist(id);
+    },
+    [setActiveIdAndPersist],
+  );
 
   const rename = useCallback(
     async (id: string, title: string) => {
@@ -62,6 +71,30 @@ export function useConversations() {
       await refresh();
     },
     [refresh, activeId, setActiveIdAndPersist],
+  );
+
+  /**
+   * 记录当前会话关联的站点线索（仅列表徽标）。
+   * 只由显式选页或运行绑定触发；浏览网页本身不会创建会话或写入线索。
+   */
+  const recordSiteHint = useCallback(
+    async (id: string, hint: ConversationSiteHint): Promise<boolean> => {
+      try {
+        const siteHints = await manager.addSiteHint(id, hint);
+        if (!siteHints) return false;
+        setList((prev) =>
+          prev.map((conversation) =>
+            conversation.id === id ? { ...conversation, siteHints } : conversation,
+          ),
+        );
+        return true;
+      } catch (error) {
+        // 徽标只是识别辅助：失败不打断选页或对话
+        console.warn('[Conversations] 保存站点线索失败', error);
+        return false;
+      }
+    },
+    [],
   );
 
   // 初始化：先恢复持久化的 activeId，否则选最近会话
@@ -99,5 +132,16 @@ export function useConversations() {
     };
   }, [loading]);
 
-  return { list, activeId, loading, error, create, select, rename, remove, refresh };
+  return {
+    list,
+    activeId,
+    loading,
+    error,
+    create,
+    select,
+    rename,
+    remove,
+    refresh,
+    recordSiteHint,
+  };
 }

@@ -71,6 +71,7 @@ describe('Conversation types', () => {
         getChatState: async () => undefined,
         saveDraft: async () => true,
         saveReadPosition: async () => true,
+        addSiteHint: async () => null,
       };
       expect(typeof manager.create).toBe('function');
     });

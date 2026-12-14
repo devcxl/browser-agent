@@ -21,6 +21,10 @@ interface Props {
   onUseCurrentPage: () => void;
   onLocate: () => void;
   onClear: () => void;
+  /** 是否展示当前展示页行（默认展示；主界面由聊天头部统一展示） */
+  showCurrentPage?: boolean;
+  /** 是否展示定位按钮（默认展示；主界面由聊天头部统一展示） */
+  showLocate?: boolean;
 }
 
 /**
@@ -41,6 +45,8 @@ export function PageTargetBar({
   onUseCurrentPage,
   onLocate,
   onClear,
+  showCurrentPage = true,
+  showLocate = true,
 }: Props) {
   const { t } = useI18n();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -107,15 +113,17 @@ export function PageTargetBar({
           </button>
           {hasTarget && (
             <>
-              <button
-                type="button"
-                data-testid="page-target-locate"
-                onClick={onLocate}
-                disabled={invalid}
-                className="rounded-md border border-hairline px-2 py-0.5 text-[11px] text-ink hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {t('pageTarget.locate')}
-              </button>
+              {showLocate && (
+                <button
+                  type="button"
+                  data-testid="page-target-locate"
+                  onClick={onLocate}
+                  disabled={invalid}
+                  className="rounded-md border border-hairline px-2 py-0.5 text-[11px] text-ink hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {t('pageTarget.locate')}
+                </button>
+              )}
               <button
                 type="button"
                 data-testid="page-target-clear"
@@ -129,26 +137,37 @@ export function PageTargetBar({
         </div>
       </div>
 
-      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-mute">
-        <span data-testid="page-target-current">
-          {loading && !currentPage
-            ? t('pageTarget.loading')
-            : currentLabel
-              ? t('pageTarget.currentPage', { title: currentLabel })
-              : t('pageTarget.noCurrentPage')}
-        </span>
-        {currentPage !== null && !currentPage.operable && (
-          <span className="text-danger">{t('pageTarget.activeUnavailable')}</span>
-        )}
-        {!hasTarget && <span>{t('pageTarget.currentPageHint')}</span>}
-        {isRunning && (
-          <span data-testid="page-target-run-binding" className="text-ink">
+      {showCurrentPage && (
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-mute">
+          <span data-testid="page-target-current">
+            {loading && !currentPage
+              ? t('pageTarget.loading')
+              : currentLabel
+                ? t('pageTarget.currentPage', { title: currentLabel })
+                : t('pageTarget.noCurrentPage')}
+          </span>
+          {currentPage !== null && !currentPage.operable && (
+            <span className="text-danger">{t('pageTarget.activeUnavailable')}</span>
+          )}
+          {!hasTarget && <span>{t('pageTarget.currentPageHint')}</span>}
+          {isRunning && (
+            <span data-testid="page-target-run-binding" className="text-ink">
+              {runTarget
+                ? t('pageTarget.runBound', { title: runTarget.title || runTarget.url })
+                : t('pageTarget.runNone')}
+            </span>
+          )}
+        </div>
+      )}
+      {!showCurrentPage && isRunning && (
+        <div className="mt-1 text-[11px] text-ink">
+          <span data-testid="page-target-run-binding">
             {runTarget
               ? t('pageTarget.runBound', { title: runTarget.title || runTarget.url })
               : t('pageTarget.runNone')}
           </span>
-        )}
-      </div>
+        </div>
+      )}
 
       {invalid && <p className="mt-1 text-[11px] text-danger">{t('pageTarget.issueHint')}</p>}
       {errorKey && (

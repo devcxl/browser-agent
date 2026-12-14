@@ -83,6 +83,27 @@
   "sidebar_delete": {
     "message": "Delete"
   },
+  "conversationNav_title": {
+    "message": "Recent conversations"
+  },
+  "conversationNav_newChat": {
+    "message": "New conversation"
+  },
+  "conversationNav_group_today": {
+    "message": "Today"
+  },
+  "conversationNav_group_earlier": {
+    "message": "Earlier"
+  },
+  "conversationNav_open": {
+    "message": "Open conversation navigation"
+  },
+  "conversationNav_collapse": {
+    "message": "Collapse conversation navigation"
+  },
+  "conversationNav_siteHint": {
+    "message": "Related site: {host}"
+  },
   "sidebar_input": {
     "message": "Input"
   },
@@ -104,11 +125,20 @@
   "sidebar_status_waitingConfirmation": {
     "message": "Awaiting confirmation"
   },
+  "sidebar_status_waitingHandover": {
+    "message": "Awaiting handover"
+  },
+  "sidebar_status_planReview": {
+    "message": "Awaiting plan approval"
+  },
   "chat_emptyState": {
     "message": "Start a conversation, send a message to Browser Agent"
   },
   "chat_input_placeholder": {
     "message": "Type a message... (Enter to send, Shift+Enter for new line)"
+  },
+  "chat_input_addContext": {
+    "message": "Add context"
   },
   "chat_input_disabledPlaceholder": {
     "message": "Agent is running..."

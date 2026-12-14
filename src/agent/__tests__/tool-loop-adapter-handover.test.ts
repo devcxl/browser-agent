@@ -91,6 +91,7 @@ function createMockConversationManager(): IConversationManager {
     getChatState: vi.fn().mockResolvedValue(undefined),
     saveDraft: vi.fn().mockResolvedValue(true),
     saveReadPosition: vi.fn().mockResolvedValue(true),
+    addSiteHint: vi.fn().mockResolvedValue(null),
   };
 }
 

@@ -44,6 +44,7 @@ function createMockDb(): Database {
     touchConversation: vi.fn(),
     updateConversationTitleIfPending: vi.fn().mockResolvedValue(true),
     updateConversationChatState: vi.fn().mockResolvedValue(true),
+    appendConversationSiteHint: vi.fn().mockResolvedValue([{ host: 'camera.example' }]),
     deleteConversation: vi.fn(),
     listConversationsByUpdatedAt: vi.fn(),
     appendMessages: vi.fn().mockImplementation(async (rows: DbMessage[]) => rows),
@@ -1046,6 +1047,51 @@ describe('ConversationManager', () => {
       ).resolves.toBe(true);
       expect(db.updateConversationChatState).not.toHaveBeenCalled();
     });
+  });
+
+  // #443 站点线索：只作会话列表展示线索，不参与站点合并或授权
+  describe('addSiteHint()', () => {
+    it('规范化后写入并返回最新线索列表', async () => {
+      vi.mocked(db.appendConversationSiteHint).mockResolvedValue([
+        { host: 'camera.example', title: '映像馆' },
+      ]);
+
+      await expect(
+        mgr.addSiteHint('c1', { host: '  WWW.Camera.Example ', title: ' 映像馆 ' }),
+      ).resolves.toEqual([{ host: 'camera.example', title: '映像馆' }]);
+      expect(db.appendConversationSiteHint).toHaveBeenCalledWith('c1', {
+        host: 'camera.example',
+        title: '映像馆',
+      });
+    });
+
+    it('非法 host 不写入，返回 null', async () => {
+      await expect(mgr.addSiteHint('c1', { host: 'chrome://extensions' })).resolves.toBeNull();
+      expect(db.appendConversationSiteHint).not.toHaveBeenCalled();
+    });
+
+    it('会话不存在时返回 null', async () => {
+      vi.mocked(db.appendConversationSiteHint).mockResolvedValueOnce(null);
+      await expect(mgr.addSiteHint('gone', { host: 'camera.example' })).resolves.toBeNull();
+    });
+  });
+
+  it('get()/list() 读取站点线索并过滤损坏的旧值', async () => {
+    const broken = mockConv({
+      id: 'c1',
+      siteHints: [{ host: 'Camera.Example', title: '映像馆' }, { host: '' }, null] as never,
+    });
+    vi.mocked(db.getConversation).mockResolvedValue(broken);
+    vi.mocked(db.listConversationsByUpdatedAt).mockResolvedValue([broken]);
+    vi.mocked(db.getMessagesByConversation).mockResolvedValue([]);
+
+    await expect(mgr.get('c1')).resolves.toEqual(
+      expect.objectContaining({
+        siteHints: [{ host: 'camera.example', title: '映像馆' }],
+      }),
+    );
+    const list = await mgr.list();
+    expect(list[0]?.siteHints).toEqual([{ host: 'camera.example', title: '映像馆' }]);
   });
 
   it('update() 保留已有草稿与阅读位置', async () => {

@@ -53,6 +53,19 @@ export interface StoredMessage {
 export const SUMMARY_FORMAT_VERSION = 1;
 
 /**
+ * 会话级站点线索：仅用于最近会话列表的识别徽标。
+ *
+ * 它不表示操作目标、站点策略或授权，也不按域名合并会话；
+ * 旧会话缺少该字段时列表照常展示。
+ */
+export interface ConversationSiteHint {
+  /** 小写主机名（已去掉 www. 前缀） */
+  host: string;
+  /** 页面标题，仅用于徽标文字与悬停提示 */
+  title?: string;
+}
+
+/**
  * 会话级聊天区阅读位置。
  *
  * 仅保存在本地会话记录里：不进入消息历史、模型上下文或运行摘要，
@@ -105,6 +118,8 @@ export interface Conversation {
   draft?: string;
   /** 聊天区阅读位置（仅本地）；缺失表示没有记录 */
   readPosition?: ChatReadPosition;
+  /** 最近关联的站点线索（仅列表展示）；缺失表示旧会话没有记录 */
+  siteHints?: ConversationSiteHint[];
 }
 
 // ==================== Conversation Manager 接口 ====================
@@ -143,4 +158,13 @@ export interface IConversationManager {
   saveReadPosition(conversationId: string, position: ChatReadPosition): Promise<boolean>;
   /** 更新计划状态/步骤（仅 task_propose_plan 消息） */
   updateMessagePlan(conversationId: string, messageId: string, plan: AgentPlan): Promise<void>;
+  /**
+   * 追加站点线索（会话列表展示用）。
+   * 返回最新线索列表；会话不存在或线索无效时返回 null。
+   * 不改变 `updatedAt`，避免选页/运行让最近会话排序漂移。
+   */
+  addSiteHint(
+    conversationId: string,
+    hint: ConversationSiteHint,
+  ): Promise<ConversationSiteHint[] | null>;
 }
