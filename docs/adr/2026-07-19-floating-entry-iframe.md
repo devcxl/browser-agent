@@ -23,6 +23,8 @@
 4. **外层与 iframe 单向通信**：仅 iframe → 外层的 `close-request`（`window.postMessage` + `event.source` 与消息类型白名单校验）；外层 → iframe 无消息，主题/语言/会话全部经共享存储同步。
    - 2026-10-23 增量：为驱动悬浮球头像，新增 iframe → 外层 `status` 消息（同源校验 + 白名单，见 [悬浮球头像 ADR](2026-10-23-float-avatar-grokbot.md)）。方向仍为单向，外层 → iframe 依旧无消息。
 
+> **2026-12-14 增量（#440）**：上述「外层 → iframe 无消息」的单向约定已被 [悬浮浮卡 ADR](2026-12-14-floating-chat-card.md) 取代。为展示标题栏并支持拖动，新增 iframe → 外层 `panel-drag`、外层 → iframe `host-info` / iframe → 外层 `host-info-request`。`host-info` 仅含不可信的宿主主机名，iframe 会与 `event.origin` 主机名比对；`postHostInfo` 使用扩展页面精确 origin 作为 targetOrigin，外层同时校验 `event.origin`，防止 iframe 导航到非扩展文档后伪造请求。展开能力不由 `host-info` 决定，后续通过可信扩展通信提供。
+
 ## 替代方案
 
 ### 方案 A：Shadow DOM 重挂载 React 组件（不采用）

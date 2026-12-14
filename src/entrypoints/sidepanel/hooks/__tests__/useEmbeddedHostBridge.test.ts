@@ -2,59 +2,64 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { parseHostInfoMessage, useEmbeddedHostBridge } from '../useEmbeddedHostBridge';
 
-function dispatch(data: unknown, source: Window = window): void {
-  window.dispatchEvent(new MessageEvent('message', { data, source }));
+function dispatch(data: unknown, source: Window = window, origin = 'https://example.com'): void {
+  window.dispatchEvent(new MessageEvent('message', { data, source, origin }));
 }
 
+const validMessage = {
+  source: 'ba-floating-widget',
+  type: 'host-info',
+  hostname: 'example.com',
+};
+
 describe('parseHostInfoMessage', () => {
-  it('解析合法 host-info 并裁剪主机名', () => {
+  it('解析合法 host-info，主机名与 event.origin 一致时返回展示值', () => {
+    expect(parseHostInfoMessage(validMessage, 'https://example.com')).toEqual({
+      hostname: 'example.com',
+    });
+  });
+
+  it('忽略协议中多余的能力字段：能力不由宿主页面消息决定', () => {
     expect(
-      parseHostInfoMessage({
-        source: 'ba-floating-widget',
-        type: 'host-info',
-        hostname: '  example.com  ',
-        canExpand: false,
-      }),
-    ).toEqual({ hostname: 'example.com', canExpand: false });
+      parseHostInfoMessage({ ...validMessage, canExpand: true }, 'https://example.com'),
+    ).toEqual({ hostname: 'example.com' });
+  });
+
+  it('origin 与声明主机名不一致时拒绝（禁止冒充其他站点）', () => {
+    expect(
+      parseHostInfoMessage({ ...validMessage, hostname: 'bank.example' }, 'https://example.com'),
+    ).toBeNull();
+  });
+
+  it('origin 为 null/非法或主机名为空时拒绝', () => {
+    expect(parseHostInfoMessage(validMessage, '')).toBeNull();
+    expect(parseHostInfoMessage(validMessage, 'null')).toBeNull();
+    expect(parseHostInfoMessage(validMessage, 'not a url')).toBeNull();
+    expect(
+      parseHostInfoMessage({ ...validMessage, hostname: '   ' }, 'https://example.com'),
+    ).toBeNull();
   });
 
   it('拒绝错误来源/类型/字段', () => {
-    expect(parseHostInfoMessage(null)).toBeNull();
-    expect(parseHostInfoMessage('host')).toBeNull();
+    expect(parseHostInfoMessage(null, 'https://example.com')).toBeNull();
+    expect(parseHostInfoMessage('host', 'https://example.com')).toBeNull();
     expect(
-      parseHostInfoMessage({ source: 'other', type: 'host-info', hostname: 'a', canExpand: false }),
+      parseHostInfoMessage(
+        { source: 'other', type: 'host-info', hostname: 'example.com' },
+        'https://example.com',
+      ),
     ).toBeNull();
     expect(
-      parseHostInfoMessage({
-        source: 'ba-floating-widget',
-        type: 'status',
-        hostname: 'a',
-        canExpand: false,
-      }),
+      parseHostInfoMessage(
+        { source: 'ba-floating-widget', type: 'status', hostname: 'example.com' },
+        'https://example.com',
+      ),
     ).toBeNull();
     expect(
-      parseHostInfoMessage({
-        source: 'ba-floating-widget',
-        type: 'host-info',
-        hostname: 1,
-        canExpand: false,
-      }),
-    ).toBeNull();
-    expect(
-      parseHostInfoMessage({
-        source: 'ba-floating-widget',
-        type: 'host-info',
-        hostname: 'a',
-        canExpand: 'yes',
-      }),
-    ).toBeNull();
-    expect(
-      parseHostInfoMessage({
-        source: 'ba-floating-widget',
-        type: 'host-info',
-        hostname: '   ',
-        canExpand: false,
-      }),
+      parseHostInfoMessage(
+        { source: 'ba-floating-widget', type: 'host-info', hostname: 1 },
+        'https://example.com',
+      ),
     ).toBeNull();
   });
 });
@@ -64,20 +69,26 @@ describe('useEmbeddedHostBridge', () => {
     vi.restoreAllMocks();
   });
 
-  it('嵌入模式下接收父窗口 host-info 并回调', () => {
+  it('嵌入模式下接收父窗口 host-info 并回调（capability 字段被丢弃）', () => {
     const onInfo = vi.fn();
     renderHook(() => useEmbeddedHostBridge(true, onInfo));
 
     act(() => {
-      dispatch({
-        source: 'ba-floating-widget',
-        type: 'host-info',
-        hostname: 'example.com',
-        canExpand: true,
-      });
+      dispatch({ ...validMessage, canExpand: true });
     });
 
-    expect(onInfo).toHaveBeenCalledWith({ hostname: 'example.com', canExpand: true });
+    expect(onInfo).toHaveBeenCalledWith({ hostname: 'example.com' });
+  });
+
+  it('拒绝宿主页脚本伪造的其他站点 hostname', () => {
+    const onInfo = vi.fn();
+    renderHook(() => useEmbeddedHostBridge(true, onInfo));
+
+    act(() => {
+      dispatch({ ...validMessage, hostname: 'bank.example' }, window, 'https://example.com');
+    });
+
+    expect(onInfo).not.toHaveBeenCalled();
   });
 
   it('挂载时主动请求宿主信息，避免错过 load 首条消息', () => {
@@ -104,16 +115,12 @@ describe('useEmbeddedHostBridge', () => {
     renderHook(() => useEmbeddedHostBridge(true, onInfo));
 
     act(() => {
+      dispatch(validMessage, {} as Window);
       dispatch(
-        {
-          source: 'ba-floating-widget',
-          type: 'host-info',
-          hostname: 'evil.example',
-          canExpand: true,
-        },
-        {} as Window,
+        { source: 'other', type: 'host-info', hostname: 'example.com' },
+        window,
+        'https://example.com',
       );
-      dispatch({ source: 'other', type: 'host-info', hostname: 'example.com', canExpand: true });
     });
 
     expect(onInfo).not.toHaveBeenCalled();
@@ -125,12 +132,7 @@ describe('useEmbeddedHostBridge', () => {
     unmount();
 
     act(() => {
-      dispatch({
-        source: 'ba-floating-widget',
-        type: 'host-info',
-        hostname: 'example.com',
-        canExpand: false,
-      });
+      dispatch(validMessage);
     });
 
     expect(onInfo).not.toHaveBeenCalled();

@@ -27,13 +27,19 @@ import {
   type ButtonPosition,
 } from './widget-geometry';
 import { SHADOW_CSS } from './widget-styles';
-import { applyButtonTransform, applyDragTransform, computeSnapPosition } from './widget-position';
+import {
+  applyButtonTransform,
+  applyDragTransform,
+  computeSnapPosition,
+  effectiveTop,
+} from './widget-position';
 import { DragController } from './widget-drag-controller';
 import { GazeTracker } from './widget-gaze';
 
 /** 面板句柄：动态导入的 ChatPanel 在本模块使用的最小接口 */
 interface ChatPanelHandle {
   readonly isOpen: boolean;
+  setAnchor(side: 'left' | 'right', top: number): void;
   toggle(): void;
   destroy(): void;
   setWidth(width: number): void;
@@ -461,9 +467,14 @@ export class FloatingWidget {
           this.syncToggleState(false);
         },
         this.settings.panelWidth ?? PANEL_WIDTH_DEFAULT,
+        effectiveTop(this.position.top, window.innerHeight),
       );
     }
 
+    this.chatPanel.setAnchor(
+      this.position.side,
+      effectiveTop(this.position.top, window.innerHeight),
+    );
     this.chatPanel.toggle();
     this.syncToggleState();
   }

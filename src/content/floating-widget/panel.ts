@@ -10,9 +10,10 @@
  */
 
 import { translate } from '@/shared/i18n';
-import { extensionUrl } from '@/shared/extension-url';
+import { extensionOrigin, extensionUrl } from '@/shared/extension-url';
 import { PANEL_WIDTH_DEFAULT, clampPanelWidth } from '@/shared/panel-width';
 import type { WidgetStatusReason } from '@/shared/types';
+import { BUTTON_SIZE } from './widget-geometry';
 import {
   WIDGET_MESSAGE_SOURCE,
   isHostInfoRequestMessage,
@@ -28,11 +29,12 @@ const LOAD_TIMEOUT = 5000;
 const VIEWPORT_MARGIN = 12;
 /** 卡片默认高度（px），窄视口下会按视口收敛 */
 const PANEL_HEIGHT = 548;
+/** 标题栏高度（px），用于避开悬浮球，避免遮住标题/操作按钮 */
+const HEADER_HEIGHT = 44;
+/** 为避开悬浮球而缩小卡片时仍保留的最小可用高度（px） */
+const MIN_AVOID_HEIGHT = 320;
 /** 关闭动画兜底时长（ms） */
 const CLOSE_ANIMATION_MS = 200;
-
-/** 主界面展开能力；当前版本尚不可用，入口保持禁用并解释原因 */
-const MAIN_VIEW_EXPANSION_AVAILABLE = false;
 
 /** 协议允许的结束原因；其他值一律视为缺省（complete），保持向后兼容 */
 const STATUS_REASONS: ReadonlySet<string> = new Set(['complete', 'error', 'abort']);
@@ -53,7 +55,11 @@ interface DragOrigin {
 export class ChatPanel {
   private containerEl: HTMLElement;
   private iframe: HTMLIFrameElement | null = null;
-  private side: 'left' | 'right';
+  /** sidepanel iframe 的扩展 origin（chrome-extension:// 或 moz-extension://） */
+  private iframeOrigin: string | null = null;
+  /** 悬浮球当前停靠侧与可视 top，用于避免浮窗标题栏被球遮挡 */
+  private ballSide: 'left' | 'right';
+  private ballTop: number;
   /** 嵌入页 agent 状态变化回调（由外层注入，用于驱动头像） */
   private onStatus?: (state: string, reason?: WidgetStatusReason) => void;
   /** 面板实际关闭后的回调（按钮关闭 / close-request），用于复位头像状态 */
@@ -62,6 +68,8 @@ export class ChatPanel {
   private loaded = false;
   /** 配置的面板宽度；渲染时经 clampPanelWidth + 视口上限收敛 */
   private width: number;
+  /** 用户手动拖动过卡片后，不再按悬浮球位置自动重排 */
+  private userPositioned = false;
   private loadTimer: ReturnType<typeof setTimeout> | null = null;
   /** close() 的隐藏兜底定时器（transitionend 缺席时使用） */
   private hideTimer: ReturnType<typeof setTimeout> | null = null;
@@ -70,6 +78,8 @@ export class ChatPanel {
   /** 当前卡片左上角；拖动期间作为增量基准 */
   private left = 0;
   private top = 0;
+  /** 当前实际应用的高度（避让悬浮球时可能小于默认高度） */
+  private currentHeight = 0;
   /** 是否已计算过初始位置；重新打开时沿用上次拖动结果 */
   private positioned = false;
   private dragOrigin: DragOrigin | null = null;
@@ -78,6 +88,12 @@ export class ChatPanel {
   private cleanupFns: Array<() => void> = [];
   private readonly handleResize = () => {
     if (!this._isOpen) return;
+    if (!this.userPositioned) {
+      // 自动布局：视口变化后重新计算尺寸与避让位置
+      this.positioned = false;
+      this.positionContainer();
+      return;
+    }
     this.applyGeometry();
     this.setCardPosition(this.left, this.top);
   };
@@ -88,9 +104,11 @@ export class ChatPanel {
     onStatus?: (state: string, reason?: WidgetStatusReason) => void,
     onClose?: () => void,
     width: number = PANEL_WIDTH_DEFAULT,
+    ballTop: number = 0,
   ) {
     this.containerEl = containerEl;
-    this.side = side;
+    this.ballSide = side;
+    this.ballTop = ballTop;
     this.onStatus = onStatus;
     this.onClose = onClose;
     this.width = clampPanelWidth(width);
@@ -101,12 +119,29 @@ export class ChatPanel {
     return this._isOpen;
   }
 
+  /** 更新悬浮球位置；未手动拖动过卡片时，下次打开/尺寸变化会重新避让 */
+  setAnchor(side: 'left' | 'right', top: number): void {
+    this.ballSide = side;
+    this.ballTop = top;
+    if (!this.userPositioned) {
+      this.positioned = false;
+    }
+  }
+
   /** 更新面板宽度：只改卡片样式，不重建 iframe（已打开面板实时生效） */
   setWidth(width: number): void {
     this.width = clampPanelWidth(width);
     // 面板尚未创建时仅记录，open() → applyGeometry() 时统一应用
     if (this.iframe) {
-      this.applyGeometry();
+      if (!this.userPositioned && this.positioned) {
+        // 自动布局下宽度变化可能改变避让结果，重新排版
+        this.positioned = false;
+        this.positionContainer();
+      } else {
+        this.applyGeometry();
+        // 加宽后左侧不变可能让右缘越出视口，需同步收敛位置
+        this.setCardPosition(this.left, this.top);
+      }
     }
   }
 
@@ -132,7 +167,6 @@ export class ChatPanel {
       this.createIframe();
     }
 
-    this.applyGeometry();
     this.positionContainer();
     this.containerEl.style.display = 'block';
     // 强制一次样式计算，让 display 生效后再触发打开过渡
@@ -150,17 +184,23 @@ export class ChatPanel {
     this.containerEl.classList.remove('open');
     this.dragOrigin = null;
 
-    // 动画结束后隐藏；不能只依赖 transitionend：
-    // 元素不可见/无合成帧（如无头浏览器）时该事件不触发，面板会卡在 display: block。
-    const hide = () => {
+    if (this.prefersReducedMotion()) {
+      // 无动效偏好：立即隐藏，避免不可见但可点击的浮层残留到兜底定时器
       this.clearHideTimer();
       this.containerEl.style.display = 'none';
-    };
-    const onTransitionEnd = () => hide();
-    this.pendingHideListener = onTransitionEnd;
-    this.containerEl.addEventListener('transitionend', onTransitionEnd, { once: true });
-    // 兜底：略长于动画时长，确保 transitionend 缺席时仍能隐藏
-    this.hideTimer = setTimeout(hide, CLOSE_ANIMATION_MS + 100);
+    } else {
+      // 动画结束后隐藏；不能只依赖 transitionend：
+      // 元素不可见/无合成帧（如无头浏览器）时该事件不触发，面板会卡在 display: block。
+      const hide = () => {
+        this.clearHideTimer();
+        this.containerEl.style.display = 'none';
+      };
+      const onTransitionEnd = () => hide();
+      this.pendingHideListener = onTransitionEnd;
+      this.containerEl.addEventListener('transitionend', onTransitionEnd, { once: true });
+      // 兜底：略长于动画时长，确保 transitionend 缺席时仍能隐藏
+      this.hideTimer = setTimeout(hide, CLOSE_ANIMATION_MS + 100);
+    }
 
     this._isOpen = false;
     this.onClose?.();
@@ -191,7 +231,9 @@ export class ChatPanel {
 
   private createIframe(): void {
     const iframe = document.createElement('iframe');
-    iframe.src = extensionUrl('sidepanel.html') + '?embedded=1';
+    const src = extensionUrl('sidepanel.html') + '?embedded=1';
+    this.iframeOrigin = extensionOrigin(src);
+    iframe.src = src;
     iframe.setAttribute('title', translate('widget.panelTitle'));
     iframe.setAttribute(
       'allow',
@@ -252,6 +294,9 @@ export class ChatPanel {
     const handler = (event: MessageEvent) => {
       // 安全校验：来源必须是我们的 iframe
       if (event.source !== iframe.contentWindow) return;
+      // 再校验 origin：frame 被导航到非扩展文档（外链/重定向）后，
+      // 页面脚本可以复用相同 source 字段伪造协议消息，但无法获得扩展 origin。
+      if (!this.iframeOrigin || event.origin !== this.iframeOrigin) return;
       if (!event.data || typeof event.data !== 'object') return;
 
       const data = event.data as Record<string, unknown>;
@@ -301,6 +346,7 @@ export class ChatPanel {
     if (!this.dragOrigin) return;
 
     if (message.phase === 'move') {
+      this.userPositioned = true;
       const nextLeft = this.dragOrigin.startLeft + (message.screenX - this.dragOrigin.screenX);
       const nextTop = this.dragOrigin.startTop + (message.screenY - this.dragOrigin.screenY);
       this.setCardPosition(nextLeft, nextTop);
@@ -314,18 +360,18 @@ export class ChatPanel {
 
   private postHostInfo(): void {
     const target = this.iframe?.contentWindow;
-    if (!target) return;
+    if (!target || !this.iframeOrigin) return;
 
     const message: HostInfoMessage = {
       source: WIDGET_MESSAGE_SOURCE,
       type: 'host-info',
       hostname: window.location.hostname,
-      canExpand: MAIN_VIEW_EXPANSION_AVAILABLE,
     };
 
     try {
-      // 宿主页面 origin 任意，targetOrigin 只能是 '*'；消息不含会话内容或凭据。
-      target.postMessage(message, '*');
+      // 目标恒为扩展页面：使用精确 origin，避免 iframe 被导航到非扩展文档后
+      // 仍能接收宿主主机名。消息不含会话内容或凭据。
+      target.postMessage(message, this.iframeOrigin);
     } catch {
       // iframe 尚未建立 browsing context（如加载前）时忽略，load 后会重发
     }
@@ -335,6 +381,7 @@ export class ChatPanel {
   private applyGeometry(): void {
     const width = this.cardWidth();
     const height = this.cardHeight();
+    this.currentHeight = height;
     this.containerEl.style.width = `${width}px`;
     this.containerEl.style.height = `${height}px`;
     this.containerEl.style.maxWidth = `calc(100vw - ${VIEWPORT_MARGIN * 2}px)`;
@@ -360,12 +407,14 @@ export class ChatPanel {
     // 必须低于 .float-btn（2147483647）：否则悬浮球无法作为收起入口。
     style.zIndex = '2147483646';
 
+    this.applyGeometry();
+
     if (!this.positioned) {
-      const width = this.cardWidth();
-      const height = this.cardHeight();
-      this.left =
-        this.side === 'left' ? VIEWPORT_MARGIN : window.innerWidth - width - VIEWPORT_MARGIN;
-      this.top = window.innerHeight - height - VIEWPORT_MARGIN;
+      const placement = this.computePlacement(this.cardWidth(), this.cardHeight());
+      this.left = placement.left;
+      this.top = placement.top;
+      this.currentHeight = placement.height;
+      this.containerEl.style.height = `${placement.height}px`;
       this.positioned = true;
     }
 
@@ -379,10 +428,54 @@ export class ChatPanel {
     }
   }
 
+  /**
+   * 计算卡片初始位置：默认贴当前悬浮球一侧的底部；若会压住悬浮球
+   * （尤其是标题栏与展开/收起按钮），优先移到球上方，其次移到球下方。
+   *
+   * 窄视口无法完整避让时，至少保证标题栏不与球重叠；球可以覆盖部分
+   * 消息区，但球本身始终位于更高层，仍可作为收起入口。
+   */
+  private computePlacement(
+    width: number,
+    preferredHeight: number,
+  ): { left: number; top: number; height: number } {
+    const margin = VIEWPORT_MARGIN;
+    const left = this.ballSide === 'left' ? margin : window.innerWidth - width - margin;
+    let top = window.innerHeight - preferredHeight - margin;
+    let height = preferredHeight;
+
+    const ballStart = this.ballSide === 'left' ? 0 : window.innerWidth - BUTTON_SIZE;
+    const ballEnd = ballStart + BUTTON_SIZE;
+    const ballBottom = this.ballTop + BUTTON_SIZE;
+
+    const horizontallyOverlaps = ballEnd + 4 > left && ballStart - 4 < left + width;
+    const intersects = (cardTop: number, cardHeight: number) =>
+      horizontallyOverlaps && ballBottom + 4 > cardTop && this.ballTop - 4 < cardTop + cardHeight;
+    const headerIntersectsBall = () =>
+      horizontallyOverlaps && ballBottom + 4 > top && this.ballTop - 4 < top + HEADER_HEIGHT;
+
+    if (intersects(top, height)) {
+      const aboveTop = this.ballTop - height - margin;
+      if (aboveTop >= margin) {
+        top = aboveTop;
+      } else {
+        const belowTop = ballBottom + margin;
+        const belowHeight = window.innerHeight - margin - belowTop;
+        // 整卡避让优先；若空间不足但标题栏会被遮挡，则宁可缩小也先保证操作可达。
+        if (belowHeight >= MIN_AVOID_HEIGHT || (headerIntersectsBall() && belowHeight > 0)) {
+          top = belowTop;
+          height = Math.min(height, Math.max(0, belowHeight));
+        }
+      }
+    }
+
+    return { left, top, height };
+  }
+
   /** 应用卡片位置并做视口收敛；记录收敛后的坐标供拖动使用 */
   private setCardPosition(left: number, top: number): void {
     const width = this.cardWidth();
-    const height = this.cardHeight();
+    const height = this.currentHeight || this.cardHeight();
     const maxLeft = Math.max(VIEWPORT_MARGIN, window.innerWidth - width - VIEWPORT_MARGIN);
     const maxTop = Math.max(VIEWPORT_MARGIN, window.innerHeight - height - VIEWPORT_MARGIN);
 
@@ -398,6 +491,14 @@ export class ChatPanel {
       clearTimeout(this.loadTimer);
       this.loadTimer = null;
     }
+  }
+
+  /** 尊重系统「减少动效」偏好：CSS 已去掉过渡，关闭时也立即隐藏 */
+  private prefersReducedMotion(): boolean {
+    return (
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
   }
 
   private clearHideTimer(): void {

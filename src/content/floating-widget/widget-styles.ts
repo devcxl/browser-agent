@@ -170,6 +170,14 @@ export const SHADOW_CSS = /* css */ `
   display: block;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .panel-container,
+  .panel-container.open {
+    transition: none;
+    transform: none;
+  }
+}
+
 @keyframes menu-fade-in {
   from { opacity: 0; transform: scale(0.95); }
   to   { opacity: 1; transform: scale(1); }

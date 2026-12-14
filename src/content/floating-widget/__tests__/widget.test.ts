@@ -40,6 +40,9 @@ vi.mock('../panel', () => ({
     get isOpen(): boolean {
       return panelIsOpen;
     }
+    setAnchor(): void {
+      /* no-op */
+    }
     toggle(): void {
       toggleMock();
       panelIsOpen = !panelIsOpen;
@@ -157,6 +160,17 @@ describe('FloatingWidget', () => {
       expect(btnRule).toMatch(/height:\s*60px/);
       expect(canvasRule).toMatch(/width:\s*60px/);
       expect(canvasRule).toMatch(/height:\s*60px/);
+    });
+
+    it('浮窗 CSS 尊重 prefers-reduced-motion，不强制播放缩放/位移过渡', () => {
+      const shadow = mountWithShadow();
+      const css = shadow.querySelector('style')?.textContent ?? '';
+      const reduceBlock =
+        /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+
+      expect(reduceBlock).toContain('.panel-container');
+      expect(reduceBlock).toContain('transition: none');
+      expect(reduceBlock).toContain('transform: none');
     });
 
     it('Canvas 2D 不可用时安全降级：按钮仍可点击', async () => {

@@ -389,9 +389,80 @@ test.describe('浮动按钮 E2E', () => {
     await expect(frame.locator(`#${describedBy}`)).toHaveText(/尚不支持/);
   });
 
+  test('左右两侧停靠时浮窗避开悬浮球，标题栏操作可点击', async () => {
+    for (const side of ['right', 'left'] as const) {
+      await seedFloatingButtonSettings(context, extensionId, {
+        enabled: true,
+        position: { side, top: 200 },
+        blacklist: [],
+        panelWidth: 420,
+      });
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+
+      const frame = await openPanel(page, cdp);
+      const headerBox = await frame.getByTestId('embedded-header').boundingBox();
+      const { buttonCenter } = await inspectShadow(cdp);
+      expect(headerBox).not.toBeNull();
+      expect(buttonCenter).not.toBeNull();
+
+      // 默认球 200–260；卡片必须整体下移，标题栏不能被球遮住
+      expect(buttonCenter!.y + 30).toBeLessThanOrEqual(headerBox!.y);
+      expect(await frame.getByTestId('embedded-title').isVisible()).toBe(true);
+
+      // 真实点击标题栏收起按钮：若被悬浮球拦截，Playwright 的可点击性检查会失败
+      await frame.getByTestId('embedded-collapse-button').click();
+      await expect
+        .poll(async () => (await inspectShadow(cdp)).panelDisplay, { timeout: 10000 })
+        .toBe('none');
+    }
+  });
+
+  test('窄屏且球靠近顶部时，标题栏与收起按钮仍可点击', async () => {
+    await seedFloatingButtonSettings(context, extensionId, {
+      enabled: true,
+      position: { side: 'right', top: 20 },
+      blacklist: [],
+      panelWidth: 420,
+    });
+    await page.setViewportSize({ width: 360, height: 480 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+
+    const frame = await openPanel(page, cdp);
+    const headerBox = await frame.getByTestId('embedded-header').boundingBox();
+    const { buttonCenter } = await inspectShadow(cdp);
+    expect(headerBox).not.toBeNull();
+    expect(buttonCenter).not.toBeNull();
+
+    // 球 20–80；标题栏被移动到球下方，按钮可直接命中
+    expect(buttonCenter!.y + 30).toBeLessThanOrEqual(headerBox!.y);
+    expect(headerBox!.x).toBeGreaterThanOrEqual(0);
+    expect(headerBox!.y).toBeGreaterThanOrEqual(0);
+    expect(headerBox!.x + headerBox!.width).toBeLessThanOrEqual(360);
+    expect(headerBox!.y + headerBox!.height).toBeLessThanOrEqual(480);
+
+    await frame.getByTestId('embedded-collapse-button').click();
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelDisplay, { timeout: 10000 })
+      .toBe('none');
+    await expect.poll(async () => (await inspectShadow(cdp)).buttonAriaLabel).toBe(BUTTON_LABEL);
+  });
+
   test('拖动标题栏移动浮窗，松开不触发展开', async () => {
+    await seedFloatingButtonSettings(context, extensionId, {
+      enabled: true,
+      position: null,
+      blacklist: [],
+      panelWidth: 420,
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+
     const frame = await openPanel(page, cdp);
     const header = frame.getByTestId('embedded-header');
+    // 等待打开过渡结束，避免在卡片仍缩放/位移时取样
+    await page.waitForTimeout(250);
     const box = await header.boundingBox();
     expect(box).not.toBeNull();
     const before = await inspectShadow(cdp);
@@ -416,7 +487,16 @@ test.describe('浮动按钮 E2E', () => {
   });
 
   test('窄窗口下标题栏与收起入口仍可达', async () => {
+    await seedFloatingButtonSettings(context, extensionId, {
+      enabled: true,
+      position: null,
+      blacklist: [],
+      panelWidth: 420,
+    });
     await page.setViewportSize({ width: 360, height: 480 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+
     const frame = await openPanel(page, cdp);
 
     const snapshot = await inspectShadow(cdp);

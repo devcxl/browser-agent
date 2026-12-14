@@ -44,16 +44,16 @@ export interface PanelDragMessage {
 }
 
 /**
- * 外层 → iframe：宿主页面信息与主界面展开能力。
+ * 外层 → iframe：宿主页面信息。
  *
- * 只包含宿主站点主机名与能力布尔值，不携带页面正文、会话内容或凭据。
+ * `hostname` 来自宿主页面，是不可信的展示数据：禁止用于权限、站点策略、
+ * 数据外发或展开能力判断。iframe 侧会与 `event.origin` 解析出的主机名比对，
+ * 只允许显示消息来源页面自己的主机名。
  */
 export interface HostInfoMessage {
   source: typeof WIDGET_MESSAGE_SOURCE;
   type: 'host-info';
   hostname: string;
-  /** 主界面展开能力是否可用；当前版本固定 false */
-  canExpand: boolean;
 }
 
 /** iframe → 外层：请求宿主信息（iframe 挂载完成时发送，避免错过 load 时的首条消息） */
@@ -81,14 +81,13 @@ export function isPanelDragMessage(data: unknown): data is PanelDragMessage {
   return Number.isFinite(data.screenX) && Number.isFinite(data.screenY);
 }
 
-/** 校验宿主信息消息；主机名必须是字符串，能力位只接受布尔 */
+/** 校验宿主信息消息；主机名必须是字符串 */
 export function isHostInfoMessage(data: unknown): data is HostInfoMessage {
   if (!isRecord(data)) return false;
   return (
     data.source === WIDGET_MESSAGE_SOURCE &&
     data.type === 'host-info' &&
-    typeof data.hostname === 'string' &&
-    typeof data.canExpand === 'boolean'
+    typeof data.hostname === 'string'
   );
 }
 
