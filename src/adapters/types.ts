@@ -112,6 +112,23 @@ export interface IBrowserAdapter {
     deleteAll(): Promise<void>;
   };
 
+  // ── 原生分屏 ────────────────────────────────────────
+
+  /**
+   * 原生分屏（Chromium 138+）。Firefox 没有对应能力，适配层必须显式返回不支持，
+   * 后台不得仅凭版本号或方法存在就直接放行，创建后仍要核验配对。
+   */
+  splitView: {
+    /** 当前运行时是否具备创建/解除分屏的方法。 */
+    isSupported(): boolean;
+    /** 新建一个与指定标签同窗口配对的标签（Chrome `tabs.create` + `splitWithTabId`）。 */
+    createPaired(url: string, pageTabId: number, index: number): Promise<Tab>;
+    /** 把两个已存在的标签组合为原生分屏（Chrome `tabs.createSplit`）。 */
+    createSplit(tabIds: [number, number]): Promise<void>;
+    /** 解除指定分屏分组；不关闭任何标签。 */
+    unsplit(splitViewId: number): Promise<void>;
+  };
+
   // ── Event 注册 ──────────────────────────────────────
 
   /** 添加事件监听器，返回取消监听的函数 */

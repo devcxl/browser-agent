@@ -16,6 +16,7 @@ import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
 import { useEmbeddedHostBridge, type EmbeddedHostInfo } from './hooks/useEmbeddedHostBridge';
 import { useReadOnlyMode } from './hooks/useReadOnlyMode';
 import { usePageTarget } from './hooks/usePageTarget';
+import { useSplitView } from './hooks/useSplitView';
 import { useRunDispatch } from './hooks/useRunDispatch';
 import { useConversationReadPosition } from './hooks/useConversationReadPosition';
 import { useNavMode } from './hooks/useNavMode';
@@ -45,6 +46,7 @@ import { MotionConfig } from 'motion/react';
 import { exportConversationMarkdown, exportConversationJson } from '@/shared/data-transfer';
 
 import { AppHeader } from './components/AppHeader';
+import { SplitViewNotice } from './components/SplitViewNotice';
 import { HomeContent } from './components/HomeContent';
 import type { OnboardingRequest } from './components/HomeContent';
 import { getProviderReadiness } from './provider-readiness';
@@ -205,6 +207,12 @@ function ChatLayout({
   const [showVoiceMode, setShowVoiceMode] = useState(false);
   const [readOnlyMode, setReadOnlyMode] = useReadOnlyMode();
   const pageTarget = usePageTarget(conversations.activeId);
+  // 原生分屏入口：只在主界面（非内嵌）展示，创建/复用与退出都由后台核验。
+  const splitView = useSplitView(pageTarget.target, pageTarget.verification);
+  /** 常驻导航变宽后关闭残留抽屉；只改布局，不移动焦点 */
+  useEffect(() => {
+    if (navMode === 'persistent') setDrawerOpen(false);
+  }, [navMode]);
   /** 上次已记录的站点线索键，避免重复写入同一会话/站点 */
   const recordedSiteHintRef = useRef<string | null>(null);
   // 站点线索只来自显式选页或运行绑定；浏览网页本身不创建会话、不按域名合并会话。
@@ -903,6 +911,18 @@ function ChatLayout({
               onExport={handleExport}
               onOpenVoiceMode={() => setShowVoiceMode((value) => !value)}
               pageTargetProps={pageTargetBarProps}
+              splitViewProps={{
+                capability: splitView.capability,
+                canOpen: splitView.canOpen,
+                canExit: splitView.canExit,
+                busy: splitView.busy,
+                onOpen: () => {
+                  void splitView.open();
+                },
+                onExit: () => {
+                  void splitView.exit();
+                },
+              }}
               usage={{ used: tokenUsage.prompt, limit: contextLimit }}
             />
 
@@ -911,6 +931,10 @@ function ChatLayout({
               因此草稿、阅读位置和正在运行的任务都不受切换影响。
             */}
             <div className="flex-1 min-h-0 relative flex flex-col">
+              {splitView.noticeKey && (
+                <SplitViewNotice messageKey={splitView.noticeKey} onDismiss={splitView.dismiss} />
+              )}
+
               <div
                 className="absolute inset-0 flex flex-col"
                 inert={showSettings ? true : undefined}

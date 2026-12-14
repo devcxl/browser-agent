@@ -6,6 +6,7 @@ import { cn } from '../utils';
 import { EmbeddedHeader } from './EmbeddedHeader';
 import { ContextUsageRing } from './ContextUsageRing';
 import { PageTargetSummary } from './PageTargetSummary';
+import { SplitViewControl, type SplitViewControlProps } from './SplitViewControl';
 import type { PageTargetBar } from './PageTargetBar';
 import type { NavMode } from '../hooks/useNavMode';
 
@@ -34,6 +35,8 @@ interface Props {
   onOpenVoiceMode?: () => void;
   /** 复用网页目标条的状态与能力，只展示当前页与定位入口 */
   pageTargetProps: ComponentProps<typeof PageTargetBar>;
+  /** 原生分屏入口；内嵌形态不展示，避免出现两个操作端。 */
+  splitViewProps?: SplitViewControlProps;
   /** 本轮上下文占用；额度口径与隐藏规则沿用 ContextUsageRing */
   usage: { used: number; limit: number };
 }
@@ -65,6 +68,7 @@ export function AppHeader({
   onExport,
   onOpenVoiceMode,
   pageTargetProps,
+  splitViewProps,
   usage,
 }: Props) {
   const { t } = useI18n();
@@ -142,6 +146,8 @@ export function AppHeader({
             settingsActions
           ) : (
             <>
+              {!isEmbedded && splitViewProps && <SplitViewControl {...splitViewProps} />}
+
               <ContextUsageRing used={usage.used} limit={usage.limit} />
 
               {onOpenVoiceMode && (

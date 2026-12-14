@@ -279,6 +279,23 @@ export class FirefoxAdapter implements IBrowserAdapter {
     },
   };
 
+  // ── 原生分屏 ────────────────────────────────────────
+  // Firefox 162 实测没有 createSplit / unsplit，tabs.create 也不接受 splitWithTabId；
+  // 明确返回不支持，界面据此说明不可用并保留浮窗与工具栏标签页入口。
+
+  splitView = {
+    isSupported: (): boolean => false,
+
+    createPaired: (_url: string, _pageTabId: number, _index: number): Promise<Tab> =>
+      Promise.reject(new Error('当前浏览器不支持自动分屏')),
+
+    createSplit: (_tabIds: [number, number]): Promise<void> =>
+      Promise.reject(new Error('当前浏览器不支持自动分屏')),
+
+    unsplit: (_splitViewId: number): Promise<void> =>
+      Promise.reject(new Error('当前浏览器不支持自动分屏')),
+  };
+
   // ── Clipboard ──────────────────────────────────────
   // Firefox background 同样无 DOM，clipboard 需 content script 上下文
 

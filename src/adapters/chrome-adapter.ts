@@ -251,6 +251,33 @@ export class ChromeAdapter implements IBrowserAdapter {
     },
   };
 
+  // ── 原生分屏 ────────────────────────────────────────
+  // Chromium 138+ 提供 createSplit / unsplit；tabs.create 的 splitWithTabId
+  // 用于直接新建一个与目标网页配对的扩展标签。方法缺失时一律视为不支持，
+  // 由后台在创建后核验同窗口与配对，而不是仅凭版本号放行。
+
+  splitView = {
+    isSupported: (): boolean =>
+      typeof (chrome.tabs as any).createSplit === 'function' &&
+      typeof (chrome.tabs as any).unsplit === 'function',
+
+    createPaired: (url: string, pageTabId: number, index: number): Promise<Tab> =>
+      chrome.tabs.create({
+        url,
+        active: true,
+        index,
+        splitWithTabId: pageTabId,
+      } as unknown as chrome.tabs.CreateProperties) as Promise<Tab>,
+
+    createSplit: async (tabIds: [number, number]): Promise<void> => {
+      await (chrome.tabs as any).createSplit(tabIds);
+    },
+
+    unsplit: async (splitViewId: number): Promise<void> => {
+      await (chrome.tabs as any).unsplit(splitViewId);
+    },
+  };
+
   // ── Clipboard ──────────────────────────────────────
   // Chrome MV3 中 background 无 DOM，navigator.clipboard 不可用
   // 需通过 offscreen document，此处标记为不支持，由调用方处理

@@ -95,6 +95,11 @@ export const RPC_METHOD_POLICIES: Record<string, RpcMethodPolicy> = {
   'target.verifyTabs': { riskLevel: 'low' },
   'target.focus': { riskLevel: 'low' },
 
+  // 原生分屏：只改变窗口布局，目标由本连接的后台核验，不放宽任何页面权限。
+  'split.capability': { riskLevel: 'low' },
+  'split.open': { riskLevel: 'medium' },
+  'split.exit': { riskLevel: 'medium' },
+
   // Browser snapshot / Misc
   'browser.getState': { riskLevel: 'low' },
   'notifications.create': { riskLevel: 'low' },

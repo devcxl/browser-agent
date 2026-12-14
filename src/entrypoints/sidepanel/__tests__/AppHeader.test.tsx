@@ -147,6 +147,26 @@ describe('AppHeader', () => {
     expect(screen.getByTestId('chat-header-page')).toHaveTextContent('正在读取网页');
   });
 
+  it('主界面提供原生分屏入口；内嵌形态不渲染，避免出现两个操作端', async () => {
+    const user = userEvent.setup();
+    const splitViewProps = {
+      capability: { supported: true },
+      canOpen: true,
+      canExit: false,
+      busy: false,
+      onOpen: vi.fn(),
+      onExit: vi.fn(),
+    };
+
+    const main = renderHeader({ splitViewProps });
+    await user.click(screen.getByTestId('split-view-open'));
+    expect(splitViewProps.onOpen).toHaveBeenCalledOnce();
+    main.unmount();
+
+    renderHeader({ isEmbedded: true, splitViewProps });
+    expect(screen.queryByTestId('split-view-open')).toBeNull();
+  });
+
   it('设置模式展示分类标题、当前网页与定位入口，并让出会话专用工具', async () => {
     const user = userEvent.setup();
     const { props } = renderHeader({

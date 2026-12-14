@@ -689,6 +689,25 @@ describe('FirefoxAdapter', () => {
     });
   });
 
+  // ── 原生分屏 ────────────────────────────────────
+
+  describe('splitView', () => {
+    it('Firefox 没有原生分屏方法时明确报告不支持', () => {
+      expect(adapter.splitView.isSupported()).toBe(false);
+    });
+
+    it('调用创建或解除都以“不支持自动分屏”拒绝，不触碰标签', async () => {
+      await expect(
+        adapter.splitView.createPaired('moz-extension://ext/sidepanel.html?split=1', 2, 0),
+      ).rejects.toThrow('不支持自动分屏');
+      await expect(adapter.splitView.createSplit([5, 2])).rejects.toThrow('不支持自动分屏');
+      await expect(adapter.splitView.unsplit(77)).rejects.toThrow('不支持自动分屏');
+
+      expect(mockBrowser.tabs.create).not.toHaveBeenCalled();
+      expect(mockBrowser.tabs.remove).not.toHaveBeenCalled();
+    });
+  });
+
   // ── Events ───────────────────────────────────────
 
   describe('addListener', () => {

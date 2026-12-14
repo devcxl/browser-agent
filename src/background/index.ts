@@ -25,6 +25,7 @@ import { DebuggerProxy } from './proxies/debugger-proxy';
 import { DnrProxy } from './proxies/dnr-proxy';
 import { AsrProxy } from './asr-proxy';
 import { PageTargets } from './page-targets';
+import { SplitView } from './split-view';
 import {
   WidgetTabSessionStore,
   getWidgetSessionStorage,
@@ -38,7 +39,7 @@ export function initBackground(): {
   router: JsonRpcRouter;
   eventHub: BrowserEventHub;
   rpcPolicy: RpcPolicy;
-  createTargetSession: (trustedWindowId?: number) => PageTargets;
+  createTargetSession: (trustedWindowId?: number, callerTabId?: number) => PageTargets;
   destroy: () => void;
 } {
   const adapter = getAdapter();
@@ -62,9 +63,10 @@ export function initBackground(): {
   const debuggerProxy = new DebuggerProxy(adapter);
   const dnrProxy = new DnrProxy(adapter);
   const asrProxy = new AsrProxy();
+  const splitView = new SplitView(adapter);
   /** 每个连接创建独立目标会话；窗口固定后不与其他连接共享授权。 */
-  const createTargetSession = (trustedWindowId?: number) =>
-    new PageTargets(adapter, trustedWindowId);
+  const createTargetSession = (trustedWindowId?: number, callerTabId?: number) =>
+    new PageTargets(adapter, trustedWindowId, callerTabId);
   const requireTargetSession = (context?: { pageTargetSession?: PageTargets }) => {
     if (!context?.pageTargetSession) throw new Error('缺少本连接的网页目标会话');
     return context.pageTargetSession;
@@ -168,6 +170,15 @@ export function initBackground(): {
   );
   router.register('target.focus', (p, context) => requireTargetSession(context).focus(p as any));
 
+  // ── 原生分屏 ─────────────────────────────────────────
+  router.register('split.capability', async () => splitView.capability());
+  router.register('split.open', (p, context) =>
+    splitView.open(requireTargetSession(context), p as any),
+  );
+  router.register('split.exit', (p, context) =>
+    splitView.exit(requireTargetSession(context), p as any),
+  );
+
   // ── Capability & Content ────────────────────────────
   router.register('capability.detect', async () => capabilityDetector.detect());
   router.register('content.execute', async (p, context) => {
@@ -262,11 +273,12 @@ export function initBackground(): {
     connectedPorts.add(port as any);
 
     // 扩展页在标签页中打开时，sender.tab 是可信发起窗口；连接创建时即固定，不再接受其他窗口。
-    const senderTab = sender.tab as { windowId?: unknown } | undefined;
+    const senderTab = sender.tab as { windowId?: unknown; id?: unknown } | undefined;
     const pageTargetSession = createTargetSession(
       typeof senderTab?.windowId === 'number' && Number.isFinite(senderTab.windowId)
         ? senderTab.windowId
         : undefined,
+      typeof senderTab?.id === 'number' && Number.isFinite(senderTab.id) ? senderTab.id : undefined,
     );
 
     port.onMessage.addListener(async (message: unknown) => {

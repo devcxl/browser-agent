@@ -72,6 +72,12 @@ describe('Background initialization', () => {
         duplicate: vi.fn(),
         highlight: vi.fn(),
       },
+      splitView: {
+        isSupported: vi.fn(() => true),
+        createPaired: vi.fn(),
+        createSplit: vi.fn(),
+        unsplit: vi.fn(),
+      },
       windows: {
         getAll: vi.fn().mockResolvedValue([]),
         get: vi.fn(),
@@ -131,6 +137,45 @@ describe('Background initialization', () => {
   it('所有注册方法都有后台策略', () => {
     const { router, rpcPolicy, destroy } = initBackground();
     expect(rpcPolicy.missingMethods(router.listMethods())).toEqual([]);
+    destroy();
+  });
+
+  it('split 能力经后台适配层判定，并拒绝缺少本连接会话的创建请求', async () => {
+    const adapter = getAdapter() as any;
+    const { router, createTargetSession, destroy } = initBackground();
+
+    const capability = await router.handle({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'split.capability',
+    });
+    expect(capability.result).toEqual({ supported: true });
+
+    adapter.splitView.isSupported.mockReturnValue(false);
+    const open = await router.handle(
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'split.open',
+        params: { binding: { windowId: 1, tabId: 5, url: 'https://example.com/', boundAt: 1 } },
+      },
+      { pageTargetSession: createTargetSession(1) },
+    );
+    expect(open.result).toMatchObject({
+      status: 'unsupported',
+      capability: { supported: false },
+    });
+    expect(adapter.tabs.create).not.toHaveBeenCalled();
+    expect(adapter.splitView.createPaired).not.toHaveBeenCalled();
+
+    const missingSession = await router.handle({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'split.exit',
+      params: { pair: { splitViewId: 1, windowId: 1, pageTabId: 5, chatTabId: 6 } },
+    });
+    expect(missingSession.error?.message).toContain('网页目标会话');
+
     destroy();
   });
 

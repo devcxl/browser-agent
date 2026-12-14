@@ -24,6 +24,8 @@ function createMockChrome() {
       reload: vi.fn().mockResolvedValue(undefined),
       duplicate: vi.fn().mockResolvedValue(mockTab),
       highlight: vi.fn().mockResolvedValue({ id: 1, focused: true, incognito: false, alwaysOnTop: false }),
+      createSplit: vi.fn().mockResolvedValue(undefined),
+      unsplit: vi.fn().mockResolvedValue(undefined),
       onCreated: mockEvent,
       onUpdated: mockEvent,
       onRemoved: mockEvent,
@@ -217,6 +219,38 @@ describe('ChromeAdapter', () => {
     it('highlight 正确转发到 chrome.tabs.highlight', async () => {
       await adapter.tabs.highlight({ tabs: [1] });
       expect(mockChrome.tabs.highlight).toHaveBeenCalledWith({ tabs: [1] });
+    });
+  });
+
+  // ── 原生分屏 ────────────────────────────────────
+
+  describe('splitView', () => {
+    it('运行时方法存在时报告支持', () => {
+      expect(adapter.splitView.isSupported()).toBe(true);
+    });
+
+    it('createPaired 用 splitWithTabId 新建配对的扩展标签', async () => {
+      await adapter.splitView.createPaired('chrome-extension://ext/sidepanel.html?split=1', 2, 3);
+
+      expect(mockChrome.tabs.create).toHaveBeenCalledWith({
+        url: 'chrome-extension://ext/sidepanel.html?split=1',
+        active: true,
+        index: 3,
+        splitWithTabId: 2,
+      });
+    });
+
+    it('createSplit / unsplit 正确转发，方法缺失时报告不支持', async () => {
+      await adapter.splitView.createSplit([5, 2]);
+      expect(mockChrome.tabs.createSplit).toHaveBeenCalledWith([5, 2]);
+
+      await adapter.splitView.unsplit(77);
+      expect(mockChrome.tabs.unsplit).toHaveBeenCalledWith(77);
+
+      const legacy = { ...mockChrome, tabs: { ...mockChrome.tabs } } as any;
+      delete legacy.tabs.createSplit;
+      vi.stubGlobal('chrome', legacy);
+      expect(new ChromeAdapter().splitView.isSupported()).toBe(false);
     });
   });
 
