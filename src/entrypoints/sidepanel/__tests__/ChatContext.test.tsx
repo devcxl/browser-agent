@@ -52,6 +52,8 @@ const mockAgent = vi.hoisted(() => {
     status: 'idle',
     error: null,
     runningConversationId: null as string | null,
+    historyRevision: 0,
+    attachConversation: vi.fn(),
     callbacks,
     setCallbacks: (cb: typeof callbacks) => {
       Object.assign(callbacks, cb);
@@ -393,6 +395,7 @@ describe('ChatContext message loading', () => {
     mockConversationManager.create.mockReset();
     mockConversationManager.list.mockReset();
     mockConversationManager.list.mockResolvedValue([]);
+    mockAgent.historyRevision = 0;
     mockAgent.closeWorkspaceTabs.mockReset();
     mockAgent.closeWorkspaceTabs.mockResolvedValue(null);
     mockAgent.collapseWorkspaceGroup.mockReset();
@@ -1181,5 +1184,86 @@ describe('ChatContext message loading', () => {
       'plan-1',
       expect.objectContaining({ consumedAt: expect.any(Number) }),
     );
+  });
+
+  it('执行者丢失后按 historyRevision 重载历史：中断片段覆盖旧的流式内存气泡', async () => {
+    const now = Date.now();
+    mockConversationManager.list.mockResolvedValue([
+      {
+        id: 'conv-A',
+        title: 'Conv A',
+        titleGenerated: true,
+        updatedAt: now,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
+    ]);
+    mockConversationManager.get.mockResolvedValue({
+      id: 'conv-A',
+      title: 'Conv A',
+      titleGenerated: true,
+      updatedAt: now,
+      createdAt: now,
+      sensitiveDataGranted: false,
+      messages: [
+        {
+          id: 'draft-1',
+          role: 'assistant',
+          content: '已知片段',
+          timestamp: now,
+          runId: 'run-1',
+          runStatus: 'interrupted',
+        },
+      ],
+    });
+    mockAgent.status = 'idle';
+    mockAgent.runningConversationId = null;
+    mockAgent.historyRevision = 0;
+
+    function FragmentInspector() {
+      const chat = useChat();
+      const msg = chat.messages.find((item) => item.id === 'draft-1');
+      return (
+        <div>
+          <div data-testid="fragment-content">{msg?.content ?? '(none)'}</div>
+          <div data-testid="fragment-run-status">{msg?.runStatus ?? '(none)'}</div>
+          <div data-testid="fragment-status">{msg?.status ?? '(none)'}</div>
+        </div>
+      );
+    }
+
+    render(
+      <ChatProvider>
+        <FragmentInspector />
+      </ChatProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('fragment-content').textContent).toBe('已知片段'));
+    expect(mockAgent.attachConversation).toHaveBeenCalledWith('conv-A');
+
+    // 模拟连接断开前残留的旧流式气泡（同 ID）
+    act(() => {
+      mockAgent.callbacks.onMessage?.(
+        {
+          id: 'draft-1',
+          role: 'assistant',
+          content: '更长的旧流式内容',
+          timestamp: now,
+          status: 'streaming',
+        },
+        'conv-A',
+      );
+    });
+    expect(screen.getByTestId('fragment-content').textContent).toBe('更长的旧流式内容');
+
+    // 后台识别执行者丢失，界面重新载入历史
+    act(() => {
+      mockAgent.historyRevision = 1;
+      mockAgent.callbacks.onTokenUsage?.({ prompt: 1, completion: 1 });
+    });
+    await waitFor(() => expect(screen.getByTestId('fragment-content').textContent).toBe('已知片段'));
+    expect(screen.getByTestId('fragment-run-status').textContent).toBe('interrupted');
+    expect(screen.getByTestId('fragment-status').textContent).toBe('complete');
   });
 });

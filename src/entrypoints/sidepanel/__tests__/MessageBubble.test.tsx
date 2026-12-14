@@ -819,3 +819,36 @@ describe('MessageBubble 运行摘要', () => {
     expect(screen.queryByTestId('run-summary')).toBeNull();
   });
 });
+
+describe('MessageBubble 运行中断标记', () => {
+  it('展示中断片段与结果未知提示', () => {
+    wrappedRender(
+      <MessageBubble
+        message={{
+          id: 'a1',
+          role: 'assistant',
+          content: '已知片段',
+          timestamp: Date.now(),
+          status: 'complete',
+          runStatus: 'interrupted',
+        }}
+      />,
+    );
+    expect(screen.getByText('已知片段')).toBeDefined();
+    expect(screen.getByTestId('message-interrupted')).toBeDefined();
+
+    wrappedRender(
+      <MessageBubble
+        message={{
+          id: 'a2',
+          role: 'assistant',
+          content: '片段',
+          timestamp: Date.now(),
+          status: 'complete',
+          runStatus: 'resultUnknown',
+        }}
+      />,
+    );
+    expect(screen.getAllByTestId('message-interrupted')).toHaveLength(2);
+  });
+});

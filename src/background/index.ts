@@ -33,6 +33,12 @@ import {
 import { isWidgetTabSessionMessage } from '@/shared/widget-session';
 import { getAdapter } from '@/adapters';
 import { registerBuiltinSkills } from '@/shared/skills/builtin-skills';
+import { AGENT_RUN_PORT } from '@/shared/agent-run';
+import { AgentRunHost, type AgentRunMessageStore } from './agent-run-host';
+import { LocalRpcClient } from './local-rpc-client';
+import { ConversationManager } from '@/conversation';
+import { Database } from '@/shared/db/database';
+import { buildAgentDeps } from '@/agent/agent-run-engine';
 
 export function initBackground(): {
   router: JsonRpcRouter;
@@ -342,6 +348,50 @@ export function initBackground(): {
   };
   browser.tabs.onRemoved.addListener(onWidgetTabRemoved);
 
+  // ── Agent 运行宿主（#447） ──────────────────────────
+  // 运行与界面生命周期分离：后台持有唯一执行者，界面重载通过端口重新附着。
+  let agentRunHost: AgentRunHost | null = null;
+  const localRpc = new LocalRpcClient(
+    router,
+    rpcPolicy,
+    () => agentRunHost?.getActiveTargetSession() as PageTargets | undefined,
+  );
+  let backgroundDeps: ReturnType<typeof buildAgentDeps> | null = null;
+  const conversationManager = new ConversationManager(Database.getInstance());
+  const runMessageStore: AgentRunMessageStore = {
+    saveRunMessage: (conversationId, message) =>
+      conversationManager.saveRunMessage(conversationId, message),
+    markRunMessages: (conversationId, runId, status) =>
+      conversationManager.markRunMessages(conversationId, runId, status),
+    deleteRunMessages: (conversationId, runId) =>
+      conversationManager.deleteRunMessages(conversationId, runId),
+  };
+  agentRunHost = new AgentRunHost({
+    messageStore: runMessageStore,
+    getDeps: () => (backgroundDeps ??= buildAgentDeps(localRpc)),
+    createTargetSession: (windowId) => createTargetSession(windowId),
+    onPlanConsumed: async (conversationId, plan) => {
+      const conversation = await conversationManager.get(conversationId);
+      const existing = conversation?.messages.find((message) => message.id === plan.id);
+      if (!existing?.plan || existing.plan.consumedAt) return;
+      await conversationManager.updateMessagePlan(conversationId, plan.id, {
+        ...existing.plan,
+        consumedAt: Date.now(),
+      });
+    },
+  });
+
+  const onAgentRunConnectHandler = (port: any) => {
+    if (port.name !== AGENT_RUN_PORT) return;
+    const sender = port.sender as
+      { id?: string; url?: string; tab?: { windowId?: number } } | undefined;
+    if (!sender || sender.id !== browser.runtime.id) return;
+    const extensionOrigin = browser.runtime.getURL('');
+    if (!sender.url?.startsWith(extensionOrigin)) return;
+    agentRunHost?.connectPort(port, sender);
+  };
+  browser.runtime.onConnect.addListener(onAgentRunConnectHandler as any);
+
   registerBuiltinSkills();
 
   return {
@@ -352,8 +402,10 @@ export function initBackground(): {
     destroy: () => {
       eventHub.stop();
       browser.runtime.onConnect.removeListener(onConnectHandler as any);
+      browser.runtime.onConnect.removeListener(onAgentRunConnectHandler as any);
       browser.runtime.onMessage.removeListener(onWidgetSessionMessage as any);
       browser.tabs.onRemoved.removeListener(onWidgetTabRemoved);
+      agentRunHost?.dispose();
       connectedPorts.clear();
       rpcPolicy.clear();
     },

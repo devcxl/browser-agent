@@ -1771,5 +1771,11 @@
   },
   "pageTarget_error_verifyTimeout": {
     "message": "Page target verification timed out; continuing without a target"
+  },
+  "chat_message_interrupted": {
+    "message": "Response interrupted; showing known content"
+  },
+  "chat_message_resultUnknown": {
+    "message": "Result unknown; verify the page before continuing"
   }
 }

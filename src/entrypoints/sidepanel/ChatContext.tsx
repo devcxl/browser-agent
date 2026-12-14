@@ -107,11 +107,15 @@ export function ChatProvider({
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [tokenUsage, setTokenUsage] = useState<TokenUsage>({ prompt: 0, completion: 0 });
   const prevActiveIdRef = useRef<string | null>(null);
+  const prevHistoryRevisionRef = useRef<number>(0);
+  const loadedHistoryRef = useRef<Set<string>>(new Set());
+  const runningConversationIdRef = useRef<string | null>(null);
   const prevTokenResetIdRef = useRef<string | null>(null);
   /** 本次运行中通过计划卡批准的计划 ID；run 结束统一标记消费 */
   const runningPlanIdRef = useRef<string | null>(null);
   const activeId = conversations.activeId;
   const runningConversationId = agent.runningConversationId;
+  runningConversationIdRef.current = runningConversationId;
   const restoreWorkspace = agent.restoreWorkspace;
   const conversationStatuses: Record<string, AgentStatus> = agent.runningConversationId
     ? { [agent.runningConversationId]: agent.status }
@@ -156,6 +160,13 @@ export function ChatProvider({
       void conversations.refresh();
     },
   });
+
+  // 界面重载或会话切换后附上后台运行：若原运行仍在执行，接续同一条流式消息；
+  // 已丢失则由后台标记中断并递增 historyRevision 重新载入带标记的片段。
+  const attachConversation = agent.attachConversation;
+  useEffect(() => {
+    attachConversation?.(conversations.activeId);
+  }, [attachConversation, conversations.activeId]);
 
   // Reset tokenUsage on conversation switch
   useEffect(() => {
@@ -282,10 +293,15 @@ export function ChatProvider({
   }, [activeId, runningConversationId]);
 
   // 加载会话历史消息
+  const historyRevision = agent.historyRevision ?? 0;
   useEffect(() => {
     const active = conversations.activeId;
-    if (active === prevActiveIdRef.current) return;
+    const sameActive = active === prevActiveIdRef.current;
+    const sameRevision = historyRevision === prevHistoryRevisionRef.current;
+    const revisionChanged = !sameRevision;
+    if (sameActive && sameRevision) return;
     prevActiveIdRef.current = active;
+    prevHistoryRevisionRef.current = historyRevision;
 
     if (!active) {
       setMessageState({ entries: [], error: null });
@@ -294,8 +310,11 @@ export function ChatProvider({
       return;
     }
 
-    // 运行中的会话由内存持有（上面的清理会保留它）：重载历史会把正在输出的气泡复制一份
-    if (active === runningConversationId) {
+    // 运行中的会话由内存持有（上面的清理会保留它）：已在本次界面生命周期内载入过
+    // 历史就跳过，避免重载把正在输出的气泡复制一份。但界面刚重载时尚未载入过
+    // 历史（loadedHistoryRef 没有记录），仍应载入旧消息并与后台快照合并。
+    const running = runningConversationIdRef.current;
+    if (active === running && loadedHistoryRef.current.has(active) && !revisionChanged) {
       setMessagesLoading(false);
       // 工作区可能已在本次运行中更新：优先用内存缓存，避免为了读工作区重复读库。
       setWorkspace(workspaceCacheRef.current[active] ?? null);
@@ -304,7 +323,6 @@ export function ChatProvider({
 
     setMessagesLoading(true);
     setMessageState((prev) => ({ ...prev, error: null }));
-    const running = runningConversationId;
     let cancelled = false;
 
     (async () => {
@@ -319,20 +337,31 @@ export function ChatProvider({
         workspaceCacheRef.current[active] = nextWorkspace;
         setWorkspace(nextWorkspace);
         const history = conv ? storedMessagesToUIMessages(conv.messages) : [];
-        const historyIds = new Set(history.map((m) => m.id));
+        loadedHistoryRef.current.add(active);
         setMessageState((prev) => {
           // 载入期间到达、且不可能已在历史里的消息接在后面：
           // 否则新建会话的第一条消息会被空历史顶掉。
           // - 用户消息：落库后 id 不变（UI 生成、Agent 复用），在历史里就能按 id 去掉
-          // - 还在输出的助手/工具气泡：落库后 id 会变，只能靠状态判定“尚未落库”
-          const live = prev.entries.filter(
-            (e) => e.owner === active && !historyIds.has(e.msg.id) && isNotYetPersisted(e.msg),
+          // - 还在输出的助手/工具气泡：落库后 id 会变，只能靠状态判定“尚未落库”；
+          //   若同 id 已有运行草稿行，则以内存中的更新内容为准，避免重连后显示旧片段
+          // 执行者丢失后历史里的同 ID 行已带 interrupted/resultUnknown 标记：
+          // 此时中断片段必须覆盖内存里的旧流式气泡，不能让它继续显示为生成中。
+          const terminatedIds = new Set(
+            history
+              .filter((msg) => msg.runStatus === 'interrupted' || msg.runStatus === 'resultUnknown')
+              .map((msg) => msg.id),
           );
+          const live = prev.entries.filter(
+            (e) => e.owner === active && isNotYetPersisted(e.msg) && !terminatedIds.has(e.msg.id),
+          );
+          const liveIds = new Set(live.map((e) => e.msg.id));
           const runningEntries = prev.entries.filter((e) => e.owner === running);
           return {
             entries: [
               ...runningEntries,
-              ...history.map((msg) => ({ msg, owner: active })),
+              ...history
+                .filter((msg) => !liveIds.has(msg.id))
+                .map((msg) => ({ msg, owner: active })),
               ...live,
             ],
             error: null,
@@ -356,7 +385,7 @@ export function ChatProvider({
     return () => {
       cancelled = true;
     };
-  }, [conversations.activeId, runningConversationId, restoreWorkspace]);
+  }, [conversations.activeId, restoreWorkspace, historyRevision]);
 
   return (
     <ChatContext.Provider

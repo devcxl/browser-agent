@@ -1771,5 +1771,11 @@
   },
   "pageTarget_error_verifyTimeout": {
     "message": "核验网页目标超时，本轮按无目标继续"
+  },
+  "chat_message_interrupted": {
+    "message": "回复已中断，以上为已保留的内容"
+  },
+  "chat_message_resultUnknown": {
+    "message": "执行结果未知，请先核对页面再继续"
   }
 }

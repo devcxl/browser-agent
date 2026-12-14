@@ -2,7 +2,7 @@ import type { ProviderConfig, ProviderModelConfig, ReasoningEffort } from './llm
 import type { BrowserEnv, LowSensitivityContext } from './browser';
 import type { CitationSource } from './citation';
 import type { AgentPlan } from './plan';
-import type { RiskLevel, SensitivityLevel, ToolResult } from './tool';
+import type { RiskLevel, SensitivityLevel, ToolResult, ToolSideEffect } from './tool';
 import type { SitePolicy } from './site-policy';
 import type { Skill } from './skill';
 import type { ExpertModeSettings } from './storage';
@@ -49,10 +49,23 @@ export type DataGrantScope = 'once' | 'session' | 'deny';
 
 export type OnRequestDataGrant = (request: DataGrantRequest) => Promise<DataGrantScope>;
 
+export interface AgentToolLifecycleInfo {
+  toolName: string;
+  sideEffect: ToolSideEffect;
+  riskLevel: RiskLevel;
+  toolCallId?: string;
+}
+
 export interface AgentRunCallbacks {
   onStreamChunk?: (chunk: string) => void;
   onReasoningChunk?: (chunk: string) => void;
   onToolCall?: (record: ToolCallRecord) => void;
+  /** 工具真正开始执行前的低敏生命周期通知（用于识别执行中丢失的结果未知） */
+  onToolStart?: (info: AgentToolLifecycleInfo) => void;
+  /** 工具执行结束（成功或失败）后的清理通知 */
+  onToolEnd?: (info: AgentToolLifecycleInfo) => void;
+  /** 最终 assistant 消息落库时复用的 ID，保证流式气泡与历史记录同一条 */
+  getFinalAssistantMessageId?: () => string;
   /** 需要在发送敏感数据前请求用户授权 */
   onRequestDataGrant?: OnRequestDataGrant;
   /**
@@ -143,3 +156,14 @@ export interface IAgentRuntime {
   /** 设置/清空本次运行已批准的计划（计划批准后仍不扩大工具集） */
   setApprovedPlan?(plan: AgentPlan | null): void;
 }
+
+/** 面向界面与后台运行记录的运行状态（与流式/工具执行细节分开表达） */
+export type AgentRunState =
+  | 'idle'
+  | 'running'
+  | 'waitingConfirmation'
+  | 'waitingHandover'
+  | 'planReview'
+  | 'aborted'
+  | 'interrupted'
+  | 'resultUnknown';

@@ -1111,4 +1111,97 @@ describe('ConversationManager', () => {
       }),
     );
   });
+
+  it('saveRunMessage/markRunMessages/deleteRunMessages 保留已知片段并兼容旧消息', async () => {
+    const conv = mockConv({ id: 'c-run' });
+    vi.mocked(db.getConversation).mockResolvedValue(conv);
+    vi.mocked(db.getMessagesByConversation).mockResolvedValue([]);
+
+    await mgr.saveRunMessage('c-run', {
+      id: 'draft-1',
+      role: 'assistant',
+      content: '已知片段',
+      timestamp: 10,
+      runId: 'run-1',
+      runStatus: 'streaming',
+    });
+    expect(db.putMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'draft-1',
+        conversationId: 'c-run',
+        content: '已知片段',
+        runId: 'run-1',
+        runStatus: 'streaming',
+      }),
+    );
+
+    // 会话不存在时不写孤儿消息
+    vi.mocked(db.getConversation).mockResolvedValue(undefined);
+    vi.mocked(db.putMessage).mockClear();
+    await mgr.saveRunMessage('missing', {
+      id: 'draft-x',
+      role: 'assistant',
+      content: 'x',
+      timestamp: 1,
+      runId: 'run-1',
+      runStatus: 'streaming',
+    });
+    expect(db.putMessage).not.toHaveBeenCalled();
+
+    // 执行者丢失：同 runId 的草稿片段标记为中断，旧消息（无 runStatus）不动
+    vi.mocked(db.getConversation).mockResolvedValue(conv);
+    vi.mocked(db.getMessagesByConversation).mockResolvedValue([
+      mockMsg('c-run', {
+        id: 'draft-1',
+        role: 'assistant',
+        content: '已知片段',
+        timestamp: 10,
+        runId: 'run-1',
+        runStatus: 'streaming',
+      }),
+      mockMsg('c-run', { id: 'old-1', role: 'assistant', content: '旧回复', timestamp: 5 }),
+      mockMsg('c-run', {
+        id: 'other-run',
+        role: 'assistant',
+        content: '别轮',
+        timestamp: 11,
+        runId: 'run-2',
+        runStatus: 'streaming',
+      }),
+    ]);
+    await mgr.markRunMessages('c-run', 'run-1', 'interrupted');
+    expect(db.putMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'draft-1', runStatus: 'interrupted', runId: 'run-1' }),
+    );
+    expect(db.putMessage).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'old-1' }));
+    expect(db.putMessage).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'other-run' }));
+
+    vi.mocked(db.deleteMessage).mockClear();
+    await mgr.deleteRunMessages('c-run', 'run-1');
+    expect(db.deleteMessage).toHaveBeenCalledWith('draft-1');
+    expect(db.deleteMessage).not.toHaveBeenCalledWith('old-1');
+    expect(db.deleteMessage).not.toHaveBeenCalledWith('other-run');
+  });
+
+  it('get() 映射 runId/runStatus，旧消息缺省保持 undefined', async () => {
+    vi.mocked(db.getConversation).mockResolvedValue(mockConv({ id: 'c2' }));
+    vi.mocked(db.getMessagesByConversation).mockResolvedValue([
+      mockMsg('c2', {
+        id: 'm1',
+        role: 'assistant',
+        content: '片段',
+        timestamp: 1,
+        runId: 'run-1',
+        runStatus: 'resultUnknown',
+      }),
+      mockMsg('c2', { id: 'm2', role: 'assistant', content: '旧', timestamp: 2 }),
+    ]);
+    const conversation = await mgr.get('c2');
+    expect(conversation?.messages[0]).toMatchObject({
+      runId: 'run-1',
+      runStatus: 'resultUnknown',
+    });
+    expect(conversation?.messages[1]?.runId).toBeUndefined();
+    expect(conversation?.messages[1]?.runStatus).toBeUndefined();
+  });
 });

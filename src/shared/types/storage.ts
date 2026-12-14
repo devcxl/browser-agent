@@ -184,6 +184,10 @@ export interface DbMessage {
   sources?: CitationSource[];
   /** 运行摘要（仅最终 assistant 消息）；JSON 结构随消息一起持久化，不新增表 */
   runSummary?: RunSummary;
+  /** 运行草稿/中断片段所属的运行 ID；旧行缺省 */
+  runId?: string;
+  /** 运行草稿/中断片段状态；旧行缺省按正常消息处理 */
+  runStatus?: 'streaming' | 'interrupted' | 'resultUnknown';
   timestamp: number;
 }
 

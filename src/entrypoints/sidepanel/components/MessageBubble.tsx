@@ -315,6 +315,17 @@ function MessageBubbleLegacy({
           {isStreaming && message.content && (
             <span className="block h-0.5 w-2/5 mt-2 bg-primary rounded-full animate-breathe" />
           )}
+          {message.role === 'assistant' &&
+          (message.runStatus === 'interrupted' || message.runStatus === 'resultUnknown') ? (
+            <div
+              data-testid="message-interrupted"
+              className="mt-1.5 text-[11px] font-medium text-orange-600"
+            >
+              {message.runStatus === 'resultUnknown'
+                ? t('chat.message.resultUnknown')
+                : t('chat.message.interrupted')}
+            </div>
+          ) : null}
         </div>
         {message.role === 'assistant' && !isStreaming && message.sources?.length ? (
           <SourceCard sources={message.sources} onOpen={onOpenSource} />

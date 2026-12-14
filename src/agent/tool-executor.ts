@@ -56,6 +56,10 @@ interface Deps {
   onPlanRequired?: () => void;
   /** 单次工具执行耗时（含 guardrail 与结果过滤），用于运行摘要时间线 */
   onToolTiming?: (toolCallId: string, durationMs: number) => void;
+  /** 工具开始真正执行（已通过审批/护栏）时通知运行层，用于记录未结算的副作用 */
+  onToolStart?: (tool: ToolDefinition) => void;
+  /** 工具执行结束（成功/失败/中止）后清理副作用标记 */
+  onToolEnd?: (tool: ToolDefinition) => void;
 }
 
 /** 把 ToolDefinition 转成 AI SDK 工具，并负责 guardrail → preflight → execute → 过滤/截断。 */
@@ -149,7 +153,15 @@ export class ToolExecutor {
       await tool.preflight(effectiveParams);
     }
 
-    const { result, failed } = await this.runTool(tool, effectiveParams);
+    const startedTool = tool;
+    this.deps.onToolStart?.(startedTool);
+    let runOutcome: { result: ToolResult; failed: boolean };
+    try {
+      runOutcome = await this.runTool(tool, effectiveParams);
+    } finally {
+      this.deps.onToolEnd?.(startedTool);
+    }
+    const { result, failed } = runOutcome;
     // 本地启发式只针对页面/WebMCP 结果；命中后敏感级至少提升为 sensitive，并通知运行层。
     const scan: SuspiciousScanResult =
       tool.category === 'page' ? scanSuspicious(result) : { suspicious: false, rules: [] };
