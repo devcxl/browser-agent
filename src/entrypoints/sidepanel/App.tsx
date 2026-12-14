@@ -10,6 +10,7 @@ import { VoiceModePanel } from './components/VoiceModePanel';
 import { uid } from './utils';
 import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
 import { useReadOnlyMode } from './hooks/useReadOnlyMode';
+import { useConversationReadPosition } from './hooks/useConversationReadPosition';
 import { ConfigStore } from '@/shared/storage';
 import { ProviderCatalog } from '@/provider/provider-catalog';
 import { normalizeProviderConfig } from '@/provider/provider-config';
@@ -117,6 +118,8 @@ function ChatLayout() {
   // 嵌入 iframe 时把 agent 状态同步给外层悬浮球（T3 协议，T4 消费）
   // lastRunOutcome 仅在 idle 时随消息发送，让外层区分完成/出错/中止
   useEmbeddedStatusBridge(isEmbedded, agent.status, agent.lastRunOutcome ?? undefined);
+  // 会话级阅读位置：按会话恢复聊天区滚动位置，不随站点或焦点变化
+  const readPosition = useConversationReadPosition(conversations.activeId);
   // 消息队列：agent 运行期间发送的消息按序挂起，回合结束后依次发出
   const [pendingQueue, setPendingQueue] = useState<
     Array<{ id: string; conversationId: string; text: string; tabs?: MentionableTab[] }>
@@ -375,28 +378,29 @@ function ChatLayout() {
   );
 
   const handleSend = useCallback(
-    (text: string, tabs?: MentionableTab[]) => {
-      if (!activeProvider || !activeModel) return;
+    (text: string, tabs?: MentionableTab[]): boolean => {
+      if (!activeProvider || !activeModel) return false;
 
       // 回复进行中：仅当查看的会话正是运行中的会话时入队；
       // 其他会话在执行期间不接收发送（避免消息跨会话）
       if (agent.status !== 'idle') {
         if (!conversations.activeId || conversations.activeId !== agent.runningConversationId)
-          return;
+          return false;
         setPendingQueue((prev) => [
           ...prev,
           { id: uid(), conversationId: conversations.activeId!, text, tabs },
         ]);
-        return;
+        return true;
       }
 
       if (!conversations.activeId) {
         conversations.create().then((id) => {
           runMessage(id, text, tabs);
         });
-        return;
+        return true;
       }
       runMessage(conversations.activeId, text, tabs);
+      return true;
     },
     [conversations, agent, activeProvider, activeModel, reasoningEffort, runMessage],
   );
@@ -565,6 +569,10 @@ function ChatLayout() {
           messagesLoading={messagesLoading}
           messagesError={messagesError}
           messages={messages}
+          conversationId={conversations.activeId}
+          readPosition={readPosition.position}
+          readPositionReady={readPosition.ready}
+          onReadPositionChange={readPosition.save}
           onPlanChange={updatePlan}
           workspace={workspace}
           onCloseWorkspaceTabs={closeWorkspaceTabs}

@@ -483,4 +483,53 @@ describe('Database', () => {
     await db.deleteSkillContent('skill-1');
     await expect(db.getSkillContent('skill-1')).resolves.toBeUndefined();
   });
+
+  // #439 会话级草稿与阅读位置：只更新本地聊天状态，不把草稿算作对话活动
+  describe('updateConversationChatState', () => {
+    it('保存草稿与阅读位置，且不改写 updatedAt', async () => {
+      const db = Database.getInstance();
+      const conv = makeConv({ id: 'conv-chat-state', updatedAt: 1_000 });
+      await db.putConversation(conv);
+
+      const position = { scrollTop: 120, atBottom: false };
+      await expect(
+        db.updateConversationChatState(conv.id, { draft: '未发送文本', readPosition: position }),
+      ).resolves.toBe(true);
+
+      const saved = await db.getConversation(conv.id);
+      expect(saved?.draft).toBe('未发送文本');
+      expect(saved?.readPosition).toEqual(position);
+      // 草稿/阅读位置不是对话活动：最近会话排序不应因输入而漂移
+      expect(saved?.updatedAt).toBe(1_000);
+    });
+
+    it('空草稿与 null 阅读位置表示删除字段，兼容旧记录', async () => {
+      const db = Database.getInstance();
+      const conv = makeConv({ id: 'conv-chat-state-clear' });
+      await db.putConversation(conv);
+      await db.updateConversationChatState(conv.id, {
+        draft: '临时',
+        readPosition: { scrollTop: 10, atBottom: true },
+      });
+
+      await expect(
+        db.updateConversationChatState(conv.id, { draft: '', readPosition: null }),
+      ).resolves.toBe(true);
+
+      const saved = await db.getConversation(conv.id);
+      expect(saved).toBeDefined();
+      expect(saved).not.toHaveProperty('draft');
+      expect(saved).not.toHaveProperty('readPosition');
+      // 其他字段不受影响
+      expect(saved?.title).toBe(conv.title);
+    });
+
+    it('会话不存在时返回 false 且不新建记录', async () => {
+      const db = Database.getInstance();
+      await expect(db.updateConversationChatState('missing-conv', { draft: 'x' })).resolves.toBe(
+        false,
+      );
+      await expect(db.getConversation('missing-conv')).resolves.toBeUndefined();
+    });
+  });
 });

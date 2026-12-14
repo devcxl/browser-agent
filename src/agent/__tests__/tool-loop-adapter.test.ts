@@ -112,6 +112,9 @@ function createMockConversationManager(): IConversationManager {
     }),
     generateTitle: vi.fn(),
     updateMessagePlan: vi.fn(),
+    getChatState: vi.fn().mockResolvedValue(undefined),
+    saveDraft: vi.fn().mockResolvedValue(true),
+    saveReadPosition: vi.fn().mockResolvedValue(true),
   };
 }
 

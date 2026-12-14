@@ -13,7 +13,11 @@ import { ChatSelect } from './ChatSelect';
 import { ContextUsageRing } from './ContextUsageRing';
 
 interface Props {
-  onSend: (text: string, tabs?: MentionableTab[]) => void;
+  /**
+   * 发送一条消息；返回 `false` 表示本次发送未被接受（例如会话状态已变化），
+   * 此时输入框保留草稿，不清空。
+   */
+  onSend: (text: string, tabs?: MentionableTab[]) => boolean | void;
   onAbort: () => void;
   disabled: boolean;
   isRunning: boolean;
@@ -45,7 +49,21 @@ interface Props {
   onMentionOpen?: () => void;
   /** @ 最多可选标签数，默认 5 */
   maxMentionTabs?: number;
+  /**
+   * 受控草稿：由会话级草稿状态提供。缺省时组件自管输入（保留独立使用场景）；
+   * 传入时父组件负责按会话恢复/保存，草稿不进入消息历史或模型请求。
+   */
+  draft?: string;
+  /** 草稿变化（编辑、转写追加、发送后清空）；输入法组字期间只上报最终文本 */
+  onDraftChange?: (text: string) => void;
+  /**
+   * 草稿归属键（会话 ID）。变化时清空随本次输入存在的 @ 标签选择，
+   * 避免把上一会话的显式上下文带进新会话。
+   */
+  draftScope?: string | null;
 }
+
+export type MessageInputProps = Props;
 
 const SpinnerIcon = (
   <svg
@@ -85,14 +103,44 @@ export function MessageInput({
   availableTabs = [],
   onMentionOpen = () => {},
   maxMentionTabs = 5,
+  draft,
+  onDraftChange,
+  draftScope,
 }: Props) {
   const { t } = useI18n();
-  const [text, setText] = useState('');
+  const [text, setText] = useState(draft ?? '');
+  const isDraftControlled = draft !== undefined;
   const [selectedTabs, setSelectedTabs] = useState<MentionableTab[]>([]);
   const [mentionOpen, setMentionOpen] = useState(false);
   const [readOnlyHint, setReadOnlyHint] = useState(false);
   const prevReadOnlyRef = useRef(readOnlyMode);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // 会话级草稿：受控模式下文本以父组件为准。
+  // 在渲染期同步（而不是 effect）——切换会话时必须先替换输入框内容再绘制，
+  // 否则上一会话的草稿会短暂显示在新会话下，甚至被误发到新会话。
+  const [syncedDraft, setSyncedDraft] = useState(draft);
+  if (isDraftControlled && draft !== syncedDraft) {
+    setSyncedDraft(draft);
+    setText(draft);
+  }
+
+  // 草稿归属会话变化时，丢弃上一会话的 @ 标签选择（显式上下文随会话隔离）
+  const [mentionScope, setMentionScope] = useState(draftScope);
+  if (draftScope !== mentionScope) {
+    setMentionScope(draftScope);
+    setSelectedTabs([]);
+    setMentionOpen(false);
+  }
+
+  /** 统一的文本更新入口：组件内状态与草稿回调同时更新，保证草稿与输入框一致 */
+  const updateDraft = useCallback(
+    (next: string) => {
+      setText(next);
+      onDraftChange?.(next);
+    },
+    [onDraftChange],
+  );
 
   useEffect(() => {
     if (isRunning && prevReadOnlyRef.current !== readOnlyMode) {
@@ -113,12 +161,13 @@ export function MessageInput({
   // 上下文上限解析链：模型 limit.context → agentSettings.contextWindowTokens → 默认 128000
   const contextLimit = activeModel?.limit?.context ?? contextWindowTokens ?? 128000;
 
-  const handleTranscribed = useCallback((transcribedText: string) => {
-    setText((prev) => {
-      const separator = prev.trim() ? ' ' : '';
-      return prev + separator + transcribedText;
-    });
-  }, []);
+  const handleTranscribed = useCallback(
+    (transcribedText: string) => {
+      const separator = text.trim() ? ' ' : '';
+      updateDraft(text + separator + transcribedText);
+    },
+    [text, updateDraft],
+  );
 
   const {
     voiceState,
@@ -140,9 +189,10 @@ export function MessageInput({
     const trimmed = text.trim();
     if (!trimmed || disabled || (activeProvider && !activeModel)) return;
     // 显式选择随本轮发送；发送后清空，不保留隐式上下文。
-    if (selectedTabs.length > 0) onSend(trimmed, selectedTabs);
-    else onSend(trimmed);
-    setText('');
+    const accepted = selectedTabs.length > 0 ? onSend(trimmed, selectedTabs) : onSend(trimmed);
+    // 未被接受（例如会话状态已变化）：保留草稿与已选标签，避免静默丢输入
+    if (accepted === false) return;
+    updateDraft('');
     setSelectedTabs([]);
     setMentionOpen(false);
   };
@@ -161,7 +211,7 @@ export function MessageInput({
 
   const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const next = e.target.value;
-    setText(next);
+    updateDraft(next);
     if (disabled) return;
     // 仅在本次输入新增结尾 “@” 时打开选择器；继续输入普通文本则收起。
     const openedByAt = next.length > text.length && next.endsWith('@');
@@ -181,7 +231,7 @@ export function MessageInput({
     if (selectedTabs.length >= maxMentionTabs) return;
     setSelectedTabs((prev) => [...prev, tab]);
     // 移除触发选择器的 “@”，避免它被当成消息正文发送。
-    setText((prev) => (prev.endsWith('@') ? prev.slice(0, -1) : prev));
+    if (text.endsWith('@')) updateDraft(text.slice(0, -1));
     setMentionOpen(false);
   };
 

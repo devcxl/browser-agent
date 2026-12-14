@@ -1,12 +1,13 @@
 import type { ComponentProps } from 'react';
 import { motion } from 'motion/react';
-import type { AgentPlan, CitationSource, ProviderConfig } from '@/shared/types';
+import type { AgentPlan, ChatReadPosition, CitationSource, ProviderConfig } from '@/shared/types';
 import type { UIMessage } from '../types';
 import type { ProviderWizardStep } from '../provider-readiness';
 import { useI18n } from '../i18n/useI18n';
 import { riseIn, staggerContainer } from '../motion';
 import { ChatContentContainer } from './ChatContentContainer';
 import { ChatView } from './ChatView';
+import { ConversationMessageInput } from './ConversationMessageInput';
 import { MessageInput } from './MessageInput';
 import { ProviderQuickSetup } from './ProviderQuickSetup';
 import { ProviderWizard } from './ProviderWizard';
@@ -39,6 +40,14 @@ interface Props {
   messagesLoading: boolean;
   messagesError: string | null;
   messages: UIMessage[];
+  /** 当前会话；输入草稿与阅读位置按它归属 */
+  conversationId: string | null;
+  /** 当前会话的阅读位置（null 表示没有记录） */
+  readPosition: ChatReadPosition | null;
+  /** 阅读位置是否已就绪 */
+  readPositionReady: boolean;
+  /** 用户滚动时上报阅读位置 */
+  onReadPositionChange: (position: ChatReadPosition) => void;
   onPlanChange?: (messageId: string, plan: AgentPlan) => void;
   /** 本会话最近一次运行的 agent 工作区 */
   workspace: AgentWorkspaceRecord | null;
@@ -61,6 +70,10 @@ export function HomeContent({
   messagesLoading,
   messagesError,
   messages,
+  conversationId,
+  readPosition,
+  readPositionReady,
+  onReadPositionChange,
   onPlanChange,
   workspace,
   onCloseWorkspaceTabs,
@@ -120,7 +133,11 @@ export function HomeContent({
             <p className="text-xs text-mute mt-1">{t('home.subtitle')}</p>
           </div>
 
-          <MessageInput {...inputProps} variant="home" />
+          <ConversationMessageInput
+            {...inputProps}
+            conversationId={conversationId}
+            variant="home"
+          />
 
           <motion.div
             className="grid grid-cols-2 gap-2.5"
@@ -193,13 +210,26 @@ export function HomeContent({
             </div>
           )}
           <ChatContentContainer className="flex-1 flex flex-col min-w-0 overflow-hidden">
-            <ChatView messages={messages} onPlanChange={onPlanChange} onOpenSource={onOpenSource} />
+            <ChatView
+              messages={messages}
+              conversationId={conversationId}
+              readPosition={readPosition}
+              readPositionReady={readPositionReady}
+              messagesLoading={messagesLoading}
+              onReadPositionChange={onReadPositionChange}
+              onPlanChange={onPlanChange}
+              onOpenSource={onOpenSource}
+            />
             <WorkspaceCard
               workspace={workspace}
               onCloseTabs={onCloseWorkspaceTabs}
               onCollapseGroup={onCollapseWorkspaceGroup}
             />
-            <MessageInput {...inputProps} variant="chat" />
+            <ConversationMessageInput
+              {...inputProps}
+              conversationId={conversationId}
+              variant="chat"
+            />
           </ChatContentContainer>
         </div>
       )}

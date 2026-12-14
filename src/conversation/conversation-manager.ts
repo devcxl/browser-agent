@@ -1,5 +1,7 @@
 import type {
   Conversation,
+  ConversationChatState,
+  ChatReadPosition,
   StoredMessage,
   IConversationManager,
 } from '@/shared/types/conversation';
@@ -11,6 +13,17 @@ import type { ILlmClient } from '@/shared/types/llm';
 import type { Database } from '@/shared/db/database';
 
 const MAX_TITLE_LENGTH = 40;
+
+/** 本地阅读位置归一化：结构非法或损坏时返回 null，由界面保守回退到底部 */
+function normalizeReadPosition(value: ChatReadPosition | undefined): ChatReadPosition | null {
+  if (!value || typeof value.scrollTop !== 'number' || !Number.isFinite(value.scrollTop)) {
+    return null;
+  }
+  return {
+    scrollTop: Math.max(0, value.scrollTop),
+    atBottom: value.atBottom === true,
+  };
+}
 
 function normalizeTitle(rawTitle: string): string {
   const firstLine = rawTitle.split(/\r?\n/).find((line) => line.trim()) ?? '';
@@ -101,6 +114,8 @@ export class ConversationManager implements IConversationManager {
       summarySensitivity: conv.summarySensitivity,
       sensitiveDataGrants: conv.sensitiveDataGrants,
       agentWorkspace: conv.agentWorkspace,
+      draft: conv.draft,
+      readPosition: conv.readPosition,
     };
   }
 
@@ -119,6 +134,8 @@ export class ConversationManager implements IConversationManager {
       summarySensitivity: c.summarySensitivity,
       sensitiveDataGrants: c.sensitiveDataGrants,
       agentWorkspace: c.agentWorkspace,
+      draft: c.draft,
+      readPosition: c.readPosition,
     }));
   }
 
@@ -145,6 +162,23 @@ export class ConversationManager implements IConversationManager {
 
   async delete(id: string): Promise<void> {
     await this.db.deleteConversation(id);
+  }
+
+  async getChatState(id: string): Promise<ConversationChatState | undefined> {
+    const conv = await this.db.getConversation(id);
+    if (!conv) return undefined;
+    return {
+      draft: typeof conv.draft === 'string' ? conv.draft : '',
+      readPosition: normalizeReadPosition(conv.readPosition),
+    };
+  }
+
+  async saveDraft(id: string, draft: string): Promise<boolean> {
+    return this.db.updateConversationChatState(id, { draft });
+  }
+
+  async saveReadPosition(id: string, position: ChatReadPosition): Promise<boolean> {
+    return this.db.updateConversationChatState(id, { readPosition: position });
   }
 
   async addMessage(conversationId: string, message: StoredMessage): Promise<void> {

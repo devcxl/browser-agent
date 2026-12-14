@@ -88,6 +88,9 @@ function createMockConversationManager(): IConversationManager {
     getRecentMessages: vi.fn().mockResolvedValue([]),
     generateTitle: vi.fn(),
     updateMessagePlan: vi.fn(),
+    getChatState: vi.fn().mockResolvedValue(undefined),
+    saveDraft: vi.fn().mockResolvedValue(true),
+    saveReadPosition: vi.fn().mockResolvedValue(true),
   };
 }
 
