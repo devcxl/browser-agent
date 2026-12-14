@@ -54,3 +54,22 @@ export class ConversationFieldWriter<T> {
     this.flush();
   }
 }
+
+/**
+ * 页面被隐藏或即将离开时 flush。
+ *
+ * 跨站导航时 React 卸载回调不保证执行，只靠 `dispose()` 可能丢掉最后几个字符；
+ * `pagehide` 与 `visibilitychange` 覆盖刷新、前进后退和切换标签。返回解绑函数。
+ */
+export function flushOnPageHide(writer: { flush: () => void }): () => void {
+  const flush = () => writer.flush();
+  const onVisibilityChange = () => {
+    if (document.visibilityState === 'hidden') flush();
+  };
+  window.addEventListener('pagehide', flush);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  return () => {
+    window.removeEventListener('pagehide', flush);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+  };
+}

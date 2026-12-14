@@ -37,6 +37,7 @@ import {
   type CDPSession,
 } from '@playwright/test';
 import path from 'path';
+import { createMockResponder, helloResponse } from '../helpers/mock-llm';
 
 /** 构建产物的扩展目录（Chrome MV3） */
 const EXTENSION_PATH = path.resolve(import.meta.dirname, '../../dist/chrome-mv3');
@@ -249,6 +250,84 @@ async function openPanel(page: Page, cdp: CDPSession): Promise<Frame> {
   return frame;
 }
 
+/** 跨站恢复用例的测试站点（本地静态 HTML，不依赖外网） */
+const RESTORE_SITE_A = 'https://widget-a.example.test/';
+const RESTORE_SITE_B = 'https://widget-b.example.test/';
+const RESTORE_SITE_BLOCKED = 'https://widget-blocked.example.test/';
+/** 首个回复的固定标题（mock 的标题生成响应） */
+const RESTORE_TITLE = '只读比价任务';
+
+/** 拦截测试站点，返回最小静态页面，避免 e2e 依赖真实网络 */
+async function routeRestoreSites(target: Pick<BrowserContext, 'route'>): Promise<void> {
+  for (const [origin, label] of [
+    ['https://widget-a.example.test', '站点 A'],
+    ['https://widget-b.example.test', '站点 B'],
+    ['https://widget-blocked.example.test', '禁用站点'],
+  ] as const) {
+    await target.route(`${origin}/**`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><html><head><title>${label}</title></head><body><h1>${label}</h1></body></html>`,
+      }),
+    );
+  }
+}
+
+/**
+ * 拦截 LLM：标题生成走 JSON，其余轮次返回 SSE。
+ * 返回请求计数，用于断言“恢复界面不产生新的模型请求”。
+ */
+async function mockWidgetChat(page: Page): Promise<{ count: number }> {
+  const tracker = { count: 0 };
+  await page.route('https://mock-api.example.com/**', async (route) => {
+    tracker.count += 1;
+    const body = route.request().postData() ?? '';
+    if (body.includes('生成一个准确、简洁的会话标题')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 'mock-title',
+          object: 'chat.completion',
+          created: Date.now(),
+          model: 'mock-model',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: RESTORE_TITLE },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+        }),
+      });
+      return;
+    }
+    await createMockResponder([helloResponse])(route);
+  });
+  return tracker;
+}
+
+/** 等待当前页面的浮窗恢复出目标标题，返回最新的 iframe（跨站后旧 Frame 会失效） */
+async function expectRestoredPanel(page: Page): Promise<Frame> {
+  await expect
+    .poll(
+      async () => {
+        const frame = panelFrames(page)[0];
+        if (!frame) return null;
+        try {
+          return await frame.getByTestId('embedded-title').textContent({ timeout: 1000 });
+        } catch {
+          return null;
+        }
+      },
+      { timeout: 20000 },
+    )
+    .toBe(RESTORE_TITLE);
+  return panelFrames(page)[0]!;
+}
+
 test.describe('浮动按钮 E2E', () => {
   let context: BrowserContext;
   let page: Page;
@@ -274,6 +353,8 @@ test.describe('浮动按钮 E2E', () => {
       .waitForEvent('serviceworker', { timeout: 30000 })
       .catch(() => context.serviceWorkers()[0] ?? null);
     extensionId = ready?.url().split('/')[2] ?? '';
+    // 跨站恢复用例的静态站点：注册在 context 上，后续新标签也能命中
+    await routeRestoreSites(context);
   });
 
   test.afterAll(async () => {
@@ -641,6 +722,196 @@ test.describe('浮动按钮 E2E', () => {
       expect(buttonCenter).not.toBeNull();
       expect(buttonCenter!.y).toBeGreaterThanOrEqual(0);
       expect(buttonCenter!.y).toBeLessThan(720);
+    } finally {
+      await seedFloatingButtonSettings(context, extensionId, {
+        enabled: true,
+        position: null,
+        blacklist: [],
+        panelWidth: 420,
+      });
+    }
+  });
+
+  test('同一标签页跨站/刷新/前进后退恢复会话、消息与草稿，且不重发消息', async () => {
+    test.setTimeout(120000);
+    await seedStorage(context, extensionId, {
+      providers: [MOCK_PROVIDER],
+      floatingButtonSettings: {
+        enabled: true,
+        position: null,
+        blacklist: [],
+        panelWidth: 420,
+      },
+    });
+    const tracker = await mockWidgetChat(page);
+
+    await page.goto(RESTORE_SITE_A, { waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+
+    let frame = await openPanel(page, cdp);
+    const input = frame.getByTestId('message-input');
+    await expect(input).toBeVisible({ timeout: 15000 });
+
+    // 建立一条已保存消息与固定标题
+    await input.fill('帮我比价');
+    await frame.getByTestId('send-button').click();
+    await expect(frame.getByText('你好！我是 Browser Agent。')).toBeVisible({ timeout: 20000 });
+    await expect(frame.getByTestId('embedded-title')).toHaveText(RESTORE_TITLE, {
+      timeout: 20000,
+    });
+    // 首轮对话 + 分类/标题的请求数；之后的恢复不得再增加
+    const baselineRequests = tracker.count;
+
+    // 留在输入框里的跨站草稿：等待去抖落库（pagehide flush 由单测覆盖）
+    await input.fill('尚未发送的跨站草稿');
+    await page.waitForTimeout(600);
+
+    const waitForOpen = async () => {
+      await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+      await expect
+        .poll(async () => (await inspectShadow(cdp)).panelDisplay, { timeout: 20000 })
+        .toBe('block');
+    };
+
+    const assertRestoredConversation = async () => {
+      const restored = await expectRestoredPanel(page);
+      await expect(restored.getByText('你好！我是 Browser Agent。')).toBeVisible({
+        timeout: 20000,
+      });
+      await expect(restored.getByTestId('message-input')).toHaveValue('尚未发送的跨站草稿', {
+        timeout: 20000,
+      });
+      // 一次用户发送只有一条用户消息：恢复不重复发送
+      await expect(restored.getByText('帮我比价', { exact: true })).toHaveCount(1);
+    };
+
+    // 跨站：iframe 重建，仍恢复同一标签会话
+    await page.goto(RESTORE_SITE_B, { waitUntil: 'domcontentloaded' });
+    await waitForOpen();
+    await assertRestoredConversation();
+
+    // 刷新
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await waitForOpen();
+    await assertRestoredConversation();
+
+    // 后退 / 前进
+    await page.goBack({ waitUntil: 'domcontentloaded' });
+    await waitForOpen();
+    await assertRestoredConversation();
+    await page.goForward({ waitUntil: 'domcontentloaded' });
+    await waitForOpen();
+    await assertRestoredConversation();
+
+    // 主动收起后导航不自动弹出
+    frame = await expectRestoredPanel(page);
+    await frame.getByTestId('embedded-collapse-button').click();
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelDisplay, { timeout: 10000 })
+      .toBe('none');
+    await page.waitForTimeout(500);
+
+    await page.goto(RESTORE_SITE_A, { waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+    await page.waitForTimeout(1200);
+    expect((await inspectShadow(cdp)).panelDisplay).toBe('none');
+    expect(panelFrames(page)).toHaveLength(0);
+
+    // 用户主动打开仍接回同一会话与草稿
+    await openPanel(page, cdp);
+    await assertRestoredConversation();
+
+    // 整个恢复过程没有新增模型请求
+    expect(tracker.count).toBe(baselineRequests);
+  });
+
+  test('另开同站标签不继承其他标签的会话与草稿', async () => {
+    test.setTimeout(90000);
+    await seedStorage(context, extensionId, {
+      providers: [MOCK_PROVIDER],
+      floatingButtonSettings: {
+        enabled: true,
+        position: null,
+        blacklist: [],
+        panelWidth: 420,
+      },
+    });
+    await mockWidgetChat(page);
+
+    await page.goto(RESTORE_SITE_A, { waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+
+    const firstFrame = await openPanel(page, cdp);
+    await firstFrame.getByTestId('message-input').fill('第一标签的问题');
+    await firstFrame.getByTestId('send-button').click();
+    await expect(firstFrame.getByText('你好！我是 Browser Agent。')).toBeVisible({
+      timeout: 20000,
+    });
+    await firstFrame.getByTestId('message-input').fill('第一标签的草稿');
+
+    // 同站另开标签：不得继承上一个标签的会话/草稿
+    const second = await context.newPage();
+    const secondCdp = await context.newCDPSession(second);
+    await secondCdp.send('DOM.enable');
+    await secondCdp.send('CSS.enable');
+    try {
+      await second.goto(RESTORE_SITE_A, { waitUntil: 'domcontentloaded' });
+      await second.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+      const secondFrame = await openPanel(second, secondCdp);
+
+      await expect(secondFrame.getByTestId('embedded-title')).toHaveText('BrowserAgent', {
+        timeout: 20000,
+      });
+      await expect(secondFrame.getByTestId('message-input')).toHaveValue('');
+      await expect(secondFrame.getByText('第一标签的问题', { exact: true })).toHaveCount(0);
+      await expect(secondFrame.getByText('第一标签的草稿', { exact: true })).toHaveCount(0);
+    } finally {
+      await second.close();
+    }
+  });
+
+  test('禁用站点不挂载浮窗，返回允许页面后恢复开合与草稿', async () => {
+    test.setTimeout(90000);
+    await seedStorage(context, extensionId, {
+      providers: [MOCK_PROVIDER],
+      floatingButtonSettings: {
+        enabled: true,
+        position: null,
+        blacklist: ['widget-blocked.example.test'],
+        panelWidth: 420,
+      },
+    });
+    await mockWidgetChat(page);
+
+    try {
+      await page.goto(RESTORE_SITE_A, { waitUntil: 'domcontentloaded' });
+      await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+      const frame = await openPanel(page, cdp);
+      const input = frame.getByTestId('message-input');
+      await expect(input).toBeVisible({ timeout: 15000 });
+      await input.fill('禁用页往返的问题');
+      await frame.getByTestId('send-button').click();
+      await expect(frame.getByText('你好！我是 Browser Agent。')).toBeVisible({ timeout: 20000 });
+      await expect(frame.getByTestId('embedded-title')).toHaveText(RESTORE_TITLE, {
+        timeout: 20000,
+      });
+      await input.fill('允许页面上的草稿');
+      await page.waitForTimeout(600);
+
+      // 禁用/受限站点不注入：没有浮窗宿主，也就不会读取标签会话
+      await page.goto(RESTORE_SITE_BLOCKED, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator(HOST_ID)).toHaveCount(0);
+
+      // 回到允许页面：同一标签记录仍在，开合与草稿都恢复
+      await page.goto(RESTORE_SITE_A, { waitUntil: 'domcontentloaded' });
+      await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+      await expect
+        .poll(async () => (await inspectShadow(cdp)).panelDisplay, { timeout: 20000 })
+        .toBe('block');
+      const restored = await waitForEmbeddedFrame(page);
+      await expect(restored.getByTestId('message-input')).toHaveValue('允许页面上的草稿', {
+        timeout: 20000,
+      });
     } finally {
       await seedFloatingButtonSettings(context, extensionId, {
         enabled: true,

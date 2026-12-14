@@ -8,7 +8,18 @@ const db = Database.getInstance();
 const manager = new ConversationManager(db);
 const store = ConfigStore.getInstance();
 
-export function useConversations() {
+export interface UseConversationsOptions {
+  /**
+   * 是否在初始化时恢复全局 activeConversationId / 最近会话。
+   *
+   * 内嵌浮窗按标签记录恢复会话，不能继承其他标签写下的全局选择，
+   * 因此传 false，等 WidgetSession 明确给出会话（或无会话）后再决定。
+   */
+  restoreActive?: boolean;
+}
+
+export function useConversations(options: UseConversationsOptions = {}) {
+  const restoreActive = options.restoreActive ?? true;
   const [list, setList] = useState<ConversationSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,9 +54,22 @@ export function useConversations() {
     return conv.id;
   }, [refresh, setActiveIdAndPersist]);
 
-  const select = useCallback((id: string) => {
-    setActiveIdAndPersist(id);
-  }, [setActiveIdAndPersist]);
+  const select = useCallback(
+    (id: string | null) => {
+      setActiveIdAndPersist(id);
+    },
+    [setActiveIdAndPersist],
+  );
+
+  /** 会话是否仍存在（记录指向已删除会话时不按域名或最近会话猜测替代目标） */
+  const exists = useCallback(async (id: string): Promise<boolean> => {
+    try {
+      const state = await manager.getChatState(id);
+      return state !== undefined;
+    } catch {
+      return false;
+    }
+  }, []);
 
   const rename = useCallback(
     async (id: string, title: string) => {
@@ -72,6 +96,8 @@ export function useConversations() {
   useEffect(() => {
     if (initialRestoredRef.current || loading) return;
     initialRestoredRef.current = true;
+    // 内嵌浮窗按标签记录决定会话：既不恢复全局选择，也不回退到“最近会话”
+    if (!restoreActive) return;
     let cancelled = false;
 
     (async () => {
@@ -97,7 +123,18 @@ export function useConversations() {
     return () => {
       cancelled = true;
     };
-  }, [loading]);
+  }, [loading, restoreActive]);
 
-  return { list, activeId, loading, error, create, select, rename, remove, refresh };
+  return {
+    list,
+    activeId,
+    loading,
+    error,
+    create,
+    select,
+    exists,
+    rename,
+    remove,
+    refresh,
+  };
 }

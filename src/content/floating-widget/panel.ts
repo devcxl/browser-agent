@@ -83,6 +83,8 @@ export class ChatPanel {
   /** 是否已计算过初始位置；重新打开时沿用上次拖动结果 */
   private positioned = false;
   private dragOrigin: DragOrigin | null = null;
+  /** 后台签发的标签令牌：拼进 iframe 地址，供内嵌页跨站后继续认领同一标签会话 */
+  private readonly sessionToken?: string;
 
   /** 清理函数引用 */
   private cleanupFns: Array<() => void> = [];
@@ -105,6 +107,7 @@ export class ChatPanel {
     onClose?: () => void,
     width: number = PANEL_WIDTH_DEFAULT,
     ballTop: number = 0,
+    sessionToken?: string,
   ) {
     this.containerEl = containerEl;
     this.ballSide = side;
@@ -112,6 +115,7 @@ export class ChatPanel {
     this.onStatus = onStatus;
     this.onClose = onClose;
     this.width = clampPanelWidth(width);
+    this.sessionToken = sessionToken;
     window.addEventListener('resize', this.handleResize);
   }
 
@@ -233,7 +237,11 @@ export class ChatPanel {
 
   private createIframe(): void {
     const iframe = document.createElement('iframe');
-    const src = extensionUrl('sidepanel.html') + '?embedded=1';
+    // 令牌只标识标签的展示状态（会话 ID/开合），随地址传递以便 iframe
+    // 在跨站重建后认领同一记录；不含消息、草稿或页面内容。
+    const query = new URLSearchParams({ embedded: '1' });
+    if (this.sessionToken) query.set('ws', this.sessionToken);
+    const src = extensionUrl('sidepanel.html') + '?' + query.toString();
     this.iframeOrigin = extensionOrigin(src);
     iframe.src = src;
     iframe.setAttribute('title', translate('widget.panelTitle'));

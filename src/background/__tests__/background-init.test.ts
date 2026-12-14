@@ -30,6 +30,16 @@ describe('Background initialization', () => {
           addListener: vi.fn(),
           removeListener: vi.fn(),
         },
+        onMessage: {
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+        },
+      },
+      tabs: {
+        onRemoved: {
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+        },
       },
       storage: {
         local: {
@@ -114,6 +124,8 @@ describe('Background initialization', () => {
     destroy();
 
     expect(browser.runtime.onConnect.removeListener).toHaveBeenCalled();
+    expect(browser.runtime.onMessage.removeListener).toHaveBeenCalled();
+    expect(browser.tabs.onRemoved.removeListener).toHaveBeenCalled();
   });
 
   it('所有注册方法都有后台策略', () => {

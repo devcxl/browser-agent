@@ -682,6 +682,72 @@ describe('FloatingWidget', () => {
     });
   });
 
+  describe('标签页会话恢复', () => {
+    const SESSION = { token: 'tab-token', open: true, conversationId: 'conv-1' };
+
+    it('恢复开合状态时不回写后台，也不误报为用户操作', async () => {
+      mountWithShadow();
+      const toggleSpy = vi.fn();
+      widget!.setOnPanelToggle(toggleSpy);
+
+      widget!.applyTabSession(SESSION);
+      await flush();
+
+      expect(panelIsOpen).toBe(true);
+      expect(toggleSpy).not.toHaveBeenCalled();
+    });
+
+    it('用户再次点球收起后按用户操作上报 false', async () => {
+      const shadow = mountWithShadow();
+      const toggleSpy = vi.fn();
+      widget!.setOnPanelToggle(toggleSpy);
+
+      widget!.applyTabSession(SESSION);
+      await flush();
+
+      const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
+      firePointer(btn, 'pointerdown', 100, 100);
+      firePointer(btn, 'pointerup', 100, 100);
+      await flush();
+
+      expect(panelIsOpen).toBe(false);
+      expect(toggleSpy).toHaveBeenCalledTimes(1);
+      expect(toggleSpy).toHaveBeenCalledWith(false);
+    });
+
+    it('恢复为收起状态时关闭已打开的浮窗，且不重复上报', async () => {
+      mountWithShadow();
+      const toggleSpy = vi.fn();
+      widget!.setOnPanelToggle(toggleSpy);
+
+      widget!.applyTabSession({ ...SESSION, open: true });
+      await flush();
+      widget!.applyTabSession({ ...SESSION, open: false });
+      await flush();
+
+      expect(panelIsOpen).toBe(false);
+      expect(toggleSpy).not.toHaveBeenCalled();
+    });
+
+    it('回调关闭浮窗（标题栏/close-request）也按用户操作上报', async () => {
+      const shadow = mountWithShadow();
+      const toggleSpy = vi.fn();
+      widget!.setOnPanelToggle(toggleSpy);
+
+      // 首次打开面板并拿到 panel.onClose 回调
+      const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
+      firePointer(btn, 'pointerdown', 100, 100);
+      firePointer(btn, 'pointerup', 100, 100);
+      await flush();
+      toggleSpy.mockClear();
+
+      panelCloseCallback?.();
+      await flush();
+
+      expect(toggleSpy).toHaveBeenCalledWith(false);
+    });
+  });
+
   describe('健壮性分支', () => {
     it('未按下拖拽时 pointermove / pointerup 不移动按钮', () => {
       const shadow = mountWithShadow();

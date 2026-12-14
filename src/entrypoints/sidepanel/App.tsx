@@ -14,6 +14,8 @@ import { useReadOnlyMode } from './hooks/useReadOnlyMode';
 import { usePageTarget } from './hooks/usePageTarget';
 import { useRunDispatch } from './hooks/useRunDispatch';
 import { useConversationReadPosition } from './hooks/useConversationReadPosition';
+import { useEmbeddedWidgetSession } from './hooks/useEmbeddedWidgetSession';
+import type { UseEmbeddedWidgetSessionResult } from './hooks/useEmbeddedWidgetSession';
 import { ConfigStore } from '@/shared/storage';
 import { ProviderCatalog } from '@/provider/provider-catalog';
 import { normalizeProviderConfig } from '@/provider/provider-config';
@@ -84,9 +86,13 @@ function lastAssistantTextOf(messages: UIMessage[]): string | undefined {
   return undefined;
 }
 
-function ChatLayout() {
-  const isEmbedded = new URLSearchParams(location.search).get('embedded') === '1';
-
+function ChatLayout({
+  isEmbedded,
+  widgetSession,
+}: {
+  isEmbedded: boolean;
+  widgetSession: UseEmbeddedWidgetSessionResult;
+}) {
   const handleEmbeddedClose = useCallback(() => {
     const message: CloseRequestMessage = {
       source: WIDGET_MESSAGE_SOURCE,
@@ -124,8 +130,52 @@ function ChatLayout() {
   // 外层同步宿主页面信息；仅用于内嵌标题栏展示，不作为能力/权限依据
   const [embeddedHost, setEmbeddedHost] = useState<EmbeddedHostInfo>({ hostname: '' });
   useEmbeddedHostBridge(isEmbedded, setEmbeddedHost);
+  // 标签页级浮窗会话：跨站/刷新/前进后退后恢复同一会话，只读会话 ID，不重放消息
+  const reportWidgetConversation = widgetSession.reportConversation;
   // 会话级阅读位置：按会话恢复聊天区滚动位置，不随站点或焦点变化
   const readPosition = useConversationReadPosition(conversations.activeId);
+  // 标签页会话恢复：只切到记录里的既有会话；恢复本身不发送、不休改记录
+  const appliedWidgetSessionRef = useRef(0);
+  const { select: selectConversation, exists: conversationExists } = conversations;
+  const activeConversationId = conversations.activeId;
+  useEffect(() => {
+    if (!isEmbedded || !widgetSession.loaded) return;
+    if (appliedWidgetSessionRef.current === widgetSession.revision) return;
+    appliedWidgetSessionRef.current = widgetSession.revision;
+
+    const id = widgetSession.conversationId;
+    if (id === null) {
+      // 本标签没有记录：不继承全局当前会话，避免同站新标签串会话
+      if (activeConversationId !== null) selectConversation(null);
+      return;
+    }
+    if (id === activeConversationId) return;
+
+    let cancelled = false;
+    void (async () => {
+      const exists = await conversationExists(id);
+      // 读取期间用户已切换会话（effect 清理）或出现了更新的恢复：不要覆盖
+      if (cancelled) return;
+      if (exists) {
+        selectConversation(id);
+        return;
+      }
+      // 记录指向已删除的会话：清理记录，不按域名或最近会话猜测替代目标
+      reportWidgetConversation(null);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isEmbedded,
+    widgetSession.loaded,
+    widgetSession.conversationId,
+    widgetSession.revision,
+    activeConversationId,
+    selectConversation,
+    conversationExists,
+    reportWidgetConversation,
+  ]);
   // 消息队列：agent 运行期间发送的消息按序挂起，回合结束后依次发出
   const [pendingQueue, setPendingQueue] = useState<
     Array<{ id: string; conversationId: string; text: string; tabs?: MentionableTab[] }>
@@ -425,12 +475,19 @@ function ChatLayout() {
   const ensureConversation = useCallback((): Promise<string> => {
     if (conversations.activeId) return Promise.resolve(conversations.activeId);
     if (!creatingConversationRef.current) {
-      creatingConversationRef.current = conversations.create().finally(() => {
-        creatingConversationRef.current = null;
-      });
+      creatingConversationRef.current = conversations
+        .create()
+        .then((id) => {
+          // 首次发送会新建会话：这是用户操作，可更新本标签记录
+          reportWidgetConversation(id);
+          return id;
+        })
+        .finally(() => {
+          creatingConversationRef.current = null;
+        });
     }
     return creatingConversationRef.current;
-  }, [conversations]);
+  }, [conversations, reportWidgetConversation]);
 
   const handleSend = useCallback(
     (text: string, tabs?: MentionableTab[]): boolean | Promise<boolean> => {
@@ -560,16 +617,28 @@ function ChatLayout() {
   );
 
   const handleNewConversation = useCallback(async () => {
-    await conversations.create();
+    const id = await conversations.create();
+    reportWidgetConversation(id);
     setDrawerOpen(false);
-  }, [conversations]);
+  }, [conversations, reportWidgetConversation]);
 
   const handleSelectConversation = useCallback(
     (id: string) => {
       conversations.select(id);
+      reportWidgetConversation(id);
       setDrawerOpen(false);
     },
-    [conversations],
+    [conversations, reportWidgetConversation],
+  );
+
+  const handleDeleteConversation = useCallback(
+    async (id: string) => {
+      const wasActive = conversations.activeId === id;
+      await conversations.remove(id);
+      // 删除当前会话后本标签没有可恢复的会话，不按域名或最近会话猜一个
+      if (wasActive) reportWidgetConversation(null);
+    },
+    [conversations, reportWidgetConversation],
   );
 
   const isHome = messages.length === 0 && !messagesLoading && agent.status === 'idle';
@@ -727,7 +796,7 @@ function ChatLayout() {
           onSelect={handleSelectConversation}
           onNew={handleNewConversation}
           onRename={conversations.rename}
-          onDelete={conversations.remove}
+          onDelete={handleDeleteConversation}
           tokenUsage={tokenUsage}
         />
 
@@ -773,10 +842,17 @@ function ChatLayout() {
 }
 
 export default function App() {
+  // 内嵌浮窗按标签记录恢复会话；嵌入模式由查询参数切换，不重建页面
+  const isEmbedded = new URLSearchParams(location.search).get('embedded') === '1';
+  const widgetSession = useEmbeddedWidgetSession(isEmbedded);
   return (
     <ErrorBoundary>
-      <ChatProvider>
-        <ChatLayout />
+      <ChatProvider
+        // bfcache 恢复后重建聊天状态，避免冻结前的消息/草稿覆盖较新记录
+        key={widgetSession.restoreEpoch}
+        restoreActiveConversation={!isEmbedded}
+      >
+        <ChatLayout isEmbedded={isEmbedded} widgetSession={widgetSession} />
       </ChatProvider>
     </ErrorBoundary>
   );

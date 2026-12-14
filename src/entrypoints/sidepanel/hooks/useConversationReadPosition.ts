@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getChatConversationManager } from './chat-conversation';
 import type { ChatReadPosition } from '@/shared/types';
-import { ConversationFieldWriter } from './conversation-field-writer';
+import { ConversationFieldWriter, flushOnPageHide } from './conversation-field-writer';
 
 /** 去抖：滚动事件密集，只落最后一次位置 */
 const READ_POSITION_SAVE_DELAY_MS = 300;
@@ -94,6 +94,9 @@ export function useConversationReadPosition(
   }, [conversationId, writer]);
 
   useEffect(() => () => writer.dispose(), [writer]);
+
+  // 页面被隐藏/跨站导航时 React 卸载不一定执行：显式 flush 阅读位置
+  useEffect(() => flushOnPageHide(writer), [writer]);
 
   const save = useCallback(
     (position: ChatReadPosition) => {
