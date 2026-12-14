@@ -133,6 +133,8 @@ export interface AgentRunSnapshot extends AgentRunStateSnapshot {
   tokenUsage: TokenUsage | null;
   workspace: AgentWorkspaceRecord | null;
   control: boolean;
+  /** 操作端代次：每次控制器变化递增，用于拒绝旧端迟到/重复的接管命令 */
+  controlEpoch?: number;
 }
 
 export interface AgentRunStartPayload {
@@ -172,6 +174,18 @@ export type AgentRunClientCommand =
       type: 'abort';
       requestId: string;
       conversationId: string;
+      /** 可选运行身份：传入时拒绝旧运行迟到停止命令命中已更换的新运行 */
+      runId?: string;
+    }
+  | {
+      protocol: typeof AGENT_RUN_PROTOCOL;
+      type: 'takeControl';
+      requestId: string;
+      conversationId: string;
+      /** 请求接管的运行身份；不匹配表示目标已改变，交接失败（必需，不可省略代次校验） */
+      runId: string;
+      /** 发起方看到的操作端代次；用于拒绝旧端迟到的重复接管（必需） */
+      expectedEpoch: number;
     }
   | {
       protocol: typeof AGENT_RUN_PROTOCOL;
@@ -179,6 +193,8 @@ export type AgentRunClientCommand =
       requestId: string;
       conversationId: string;
       runId: string;
+      /** 宿主生成的待确认请求身份（不是 RPC requestId） */
+      pendingRequestId: string;
       decision: ConfirmDecision;
     }
   | {
@@ -187,6 +203,7 @@ export type AgentRunClientCommand =
       requestId: string;
       conversationId: string;
       runId: string;
+      pendingRequestId: string;
       scope: DataGrantScope;
     }
   | {
@@ -195,6 +212,7 @@ export type AgentRunClientCommand =
       requestId: string;
       conversationId: string;
       runId: string;
+      pendingRequestId: string;
       outcome: HandoverOutcome;
     }
   | {
@@ -202,6 +220,8 @@ export type AgentRunClientCommand =
       type: 'setApprovedPlan';
       requestId: string;
       conversationId: string;
+      /** 可选运行身份：传入时拒绝把旧运行的批准同步到已更换的新运行 */
+      runId?: string;
       plan: AgentPlan | null;
     }
   | {
@@ -240,6 +260,14 @@ export type AgentRunStartResponse =
   | { started: true; runId: string; existing: boolean }
   | { started: false; runId?: string; reason: 'another-run' | 'invalid' };
 
+export type AgentRunControlFailureReason =
+  'no-active-run' | 'conversation-mismatch' | 'run-mismatch' | 'not-attached' | 'control-changed';
+
+/** 显式接管操作端的响应；失败时原控制器保持不变。 */
+export type AgentRunControlResponse =
+  | { granted: true; runId: string; control: true; controlEpoch: number }
+  | { granted: false; reason: AgentRunControlFailureReason };
+
 export type AgentRunHostMessage =
   | { protocol: typeof AGENT_RUN_PROTOCOL; type: 'hello'; clientId: string }
   | {
@@ -272,6 +300,7 @@ export type AgentRunHostMessage =
       conversationId: string;
       runId: string;
       control: boolean;
+      controlEpoch?: number;
     }
   | {
       protocol: typeof AGENT_RUN_PROTOCOL;
@@ -286,6 +315,7 @@ export type AgentRunHostMessage =
       conversationId: string;
       runId: string;
       request: ConfirmRequest | null;
+      pendingRequestId?: string | null;
     }
   | {
       protocol: typeof AGENT_RUN_PROTOCOL;
@@ -293,6 +323,7 @@ export type AgentRunHostMessage =
       conversationId: string;
       runId: string;
       request: DataGrantRequest | null;
+      pendingRequestId?: string | null;
     }
   | {
       protocol: typeof AGENT_RUN_PROTOCOL;
@@ -300,6 +331,7 @@ export type AgentRunHostMessage =
       conversationId: string;
       runId: string;
       request: HandoverRequest | null;
+      pendingRequestId?: string | null;
     }
   | {
       protocol: typeof AGENT_RUN_PROTOCOL;
@@ -346,17 +378,45 @@ export function isAgentRunClientCommand(value: unknown): value is AgentRunClient
     case 'start':
       return isRecord(value.payload);
     case 'abort':
+      return isId(value.conversationId) && (value.runId === undefined || isId(value.runId));
     case 'closeWorkspaceTabs':
     case 'collapseWorkspaceGroup':
       return isId(value.conversationId);
+    case 'takeControl':
+      return (
+        isId(value.conversationId) &&
+        isId(value.runId) &&
+        isFiniteNumber(value.expectedEpoch) &&
+        Number.isInteger(value.expectedEpoch) &&
+        value.expectedEpoch >= 0
+      );
     case 'resolveConfirm':
-      return isId(value.conversationId) && isId(value.runId) && typeof value.decision === 'string';
+      return (
+        isId(value.conversationId) &&
+        isId(value.runId) &&
+        isId(value.pendingRequestId) &&
+        typeof value.decision === 'string'
+      );
     case 'resolveDataGrant':
-      return isId(value.conversationId) && isId(value.runId) && typeof value.scope === 'string';
+      return (
+        isId(value.conversationId) &&
+        isId(value.runId) &&
+        isId(value.pendingRequestId) &&
+        typeof value.scope === 'string'
+      );
     case 'resolveHandover':
-      return isId(value.conversationId) && isId(value.runId) && typeof value.outcome === 'string';
+      return (
+        isId(value.conversationId) &&
+        isId(value.runId) &&
+        isId(value.pendingRequestId) &&
+        typeof value.outcome === 'string'
+      );
     case 'setApprovedPlan':
-      return isId(value.conversationId) && (value.plan === null || isRecord(value.plan));
+      return (
+        isId(value.conversationId) &&
+        (value.runId === undefined || isId(value.runId)) &&
+        (value.plan === null || isRecord(value.plan))
+      );
     case 'focusHandoverTab':
       return isRecord(value.request);
     case 'openSource':

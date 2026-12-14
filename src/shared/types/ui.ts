@@ -80,6 +80,8 @@ export interface ExpertModeSettings {
 }
 
 export interface ConfirmRequest {
+  /** 宿主为每个待确认请求生成的独立身份；客户端结算时必须回传，避免旧回调命中新请求 */
+  pendingRequestId?: string;
   affectedObjects: Array<{
     type: string;
     title?: string;

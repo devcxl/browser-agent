@@ -1846,5 +1846,14 @@
   },
   "splitView_error_exit": {
     "message": "The release request failed; the original page stays open."
+  },
+  "control_takeControl": {
+    "message": "Take over here"
+  },
+  "control_takingControl": {
+    "message": "Taking over..."
+  },
+  "chat_input_controlPlaceholder": {
+    "message": "Another view is controlling this run — take over to act"
   }
 }

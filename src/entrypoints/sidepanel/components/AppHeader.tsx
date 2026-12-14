@@ -37,6 +37,15 @@ interface Props {
   pageTargetProps: ComponentProps<typeof PageTargetBar>;
   /** 原生分屏入口；内嵌形态不展示，避免出现两个操作端。 */
   splitViewProps?: SplitViewControlProps;
+  /**
+   * 操作端交接入口：仅在当前视图非操作端时展示，必须由用户显式点击触发；
+   * 视图获得焦点或切换不构成接管。
+   */
+  controlProps?: {
+    canTakeControl: boolean;
+    pending?: boolean;
+    onTakeControl: () => void;
+  };
   /** 本轮上下文占用；额度口径与隐藏规则沿用 ContextUsageRing */
   usage: { used: number; limit: number };
 }
@@ -69,6 +78,7 @@ export function AppHeader({
   onOpenVoiceMode,
   pageTargetProps,
   splitViewProps,
+  controlProps,
   usage,
 }: Props) {
   const { t } = useI18n();
@@ -146,6 +156,24 @@ export function AppHeader({
             settingsActions
           ) : (
             <>
+              {controlProps?.canTakeControl && (
+                <button
+                  type="button"
+                  data-testid="take-control-button"
+                  onClick={controlProps.onTakeControl}
+                  disabled={controlProps.pending}
+                  aria-label={
+                    controlProps.pending ? t('control.takingControl') : t('control.takeControl')
+                  }
+                  title={
+                    controlProps.pending ? t('control.takingControl') : t('control.takeControl')
+                  }
+                  className="shrink-0 rounded-md border border-hairline px-2 py-1 text-[11px] font-medium text-primary hover:bg-accent-soft transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {controlProps.pending ? t('control.takingControl') : t('control.takeControl')}
+                </button>
+              )}
+
               {!isEmbedded && splitViewProps && <SplitViewControl {...splitViewProps} />}
 
               <ContextUsageRing used={usage.used} limit={usage.limit} />
