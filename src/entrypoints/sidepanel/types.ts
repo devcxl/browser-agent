@@ -1,4 +1,5 @@
 import type { AgentPlan, CitationSource, RiskLevel, ToolResult } from '@/shared/types';
+import type { ConversationSiteHint } from '@/shared/types';
 import type { RunSummary } from '@/shared/types/run-summary';
 import type { UIMessage as AiUIMessage } from 'ai';
 
@@ -55,6 +56,8 @@ export interface ConversationSummary {
   title: string;
   updatedAt: number;
   status?: AgentStatus;
+  /** 最近关联的站点线索；旧会话可能没有 */
+  siteHints?: ConversationSiteHint[];
 }
 
 export interface AgentSettings {

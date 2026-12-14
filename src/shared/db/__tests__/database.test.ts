@@ -533,6 +533,61 @@ describe('Database', () => {
     });
   });
 
+  // #443 会话站点线索：轻量持久字段，不改写 updatedAt
+  describe('appendConversationSiteHint', () => {
+    it('最新站点在前、按 host 去重，且不改写排序时间', async () => {
+      const db = Database.getInstance();
+      const conv = makeConv({
+        id: 'conv-site-hints',
+        updatedAt: 1_000,
+        siteHints: [{ host: 'camera.example', title: '映像馆' }],
+      });
+      await db.putConversation(conv);
+
+      await expect(
+        db.appendConversationSiteHint(conv.id, { host: 'flight.example', title: '航班' }),
+      ).resolves.toEqual([
+        { host: 'flight.example', title: '航班' },
+        { host: 'camera.example', title: '映像馆' },
+      ]);
+      await expect(
+        db.appendConversationSiteHint(conv.id, { host: 'camera.example', title: '相机店' }),
+      ).resolves.toEqual([
+        { host: 'camera.example', title: '相机店' },
+        { host: 'flight.example', title: '航班' },
+      ]);
+
+      const saved = await db.getConversation(conv.id);
+      expect(saved?.updatedAt).toBe(1_000);
+      expect(saved?.siteHints?.[0]?.title).toBe('相机店');
+    });
+
+    it('最多保留 3 个站点线索', async () => {
+      const db = Database.getInstance();
+      const conv = makeConv({ id: 'conv-site-limit' });
+      await db.putConversation(conv);
+
+      for (const host of ['a.example', 'b.example', 'c.example', 'd.example']) {
+        await db.appendConversationSiteHint(conv.id, { host });
+      }
+
+      const saved = await db.getConversation(conv.id);
+      expect(saved?.siteHints?.map((hint) => hint.host)).toEqual([
+        'd.example',
+        'c.example',
+        'b.example',
+      ]);
+    });
+
+    it('会话不存在时返回 null 且不新建记录', async () => {
+      const db = Database.getInstance();
+      await expect(
+        db.appendConversationSiteHint('missing-conv', { host: 'camera.example' }),
+      ).resolves.toBeNull();
+      await expect(db.getConversation('missing-conv')).resolves.toBeUndefined();
+    });
+  });
+
   // #439 消息写入后用单事务刷新 updatedAt，避免整条写回覆盖并发草稿
   describe('touchConversation', () => {
     it('只刷新 updatedAt，保留草稿与阅读位置', async () => {

@@ -189,4 +189,25 @@ describe('PageTargetBar', () => {
     expect(screen.getByTestId('page-target-use-current')).toBeDisabled();
     expect(screen.getByText('当前页不可作为操作目标')).toBeInTheDocument();
   });
+
+  it('主界面已把当前页与定位移到头部时，目标条不再重复展示', () => {
+    const target = {
+      windowId: 10,
+      tabId: 3,
+      url: productPage.url,
+      title: productPage.title,
+      boundAt: 1,
+    };
+    renderBar({
+      target,
+      verification: { status: 'valid', binding: target, tab: productPage },
+      showCurrentPage: false,
+      showLocate: false,
+    });
+
+    expect(screen.queryByTestId('page-target-current')).toBeNull();
+    expect(screen.queryByTestId('page-target-locate')).toBeNull();
+    expect(screen.getByTestId('page-target-clear')).toBeInTheDocument();
+    expect(screen.getByTestId('page-target-label')).toHaveTextContent('Product');
+  });
 });

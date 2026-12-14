@@ -1,6 +1,7 @@
 import type {
   Conversation,
   ConversationChatState,
+  ConversationSiteHint,
   ChatReadPosition,
   StoredMessage,
   IConversationManager,
@@ -11,6 +12,7 @@ import type { RunSummary } from '@/shared/types/run-summary';
 import type { SensitivityLevel } from '@/shared/types/tool';
 import type { ILlmClient } from '@/shared/types/llm';
 import type { Database } from '@/shared/db/database';
+import { normalizeSiteHint, normalizeSiteHints } from '@/shared/conversation-site-hints';
 
 const MAX_TITLE_LENGTH = 40;
 
@@ -117,6 +119,7 @@ export class ConversationManager implements IConversationManager {
       draft: conv.draft,
       // 与 getChatState() 共用归一化：损坏/旧格式的阅读位置不进入公共类型
       readPosition: normalizeReadPosition(conv.readPosition) ?? undefined,
+      siteHints: normalizeSiteHints(conv.siteHints),
     };
   }
 
@@ -137,6 +140,7 @@ export class ConversationManager implements IConversationManager {
       agentWorkspace: c.agentWorkspace,
       draft: c.draft,
       readPosition: normalizeReadPosition(c.readPosition) ?? undefined,
+      siteHints: normalizeSiteHints(c.siteHints),
     }));
   }
 
@@ -181,6 +185,15 @@ export class ConversationManager implements IConversationManager {
     const normalized = normalizeReadPosition(position);
     if (!normalized) return true;
     return this.db.updateConversationChatState(id, { readPosition: normalized });
+  }
+
+  async addSiteHint(
+    conversationId: string,
+    hint: ConversationSiteHint,
+  ): Promise<ConversationSiteHint[] | null> {
+    const normalized = normalizeSiteHint(hint);
+    if (!normalized) return null;
+    return this.db.appendConversationSiteHint(conversationId, normalized);
   }
 
   async addMessage(conversationId: string, message: StoredMessage): Promise<void> {
