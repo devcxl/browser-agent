@@ -58,7 +58,7 @@ export interface PageTargetFocusResult {
 /** 多个页面标签的实时核验（用于 page_read_many 的 tabIds 与显式 tabId）。 */
 export interface PageTargetTabCheck {
   tabId: number;
-  status: 'valid' | 'missing' | 'restricted';
+  status: 'valid' | 'missing' | 'restricted' | 'untrustedWindow';
   page?: PageTargetPageInfo;
 }
 

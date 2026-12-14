@@ -100,7 +100,7 @@ An explicit, model-initiated request during a run for additional tool categories
 _Avoid_: automatic tool expansion.
 
 **网页操作目标**:
-The tab and window a user explicitly selects for this conversation and the background re-verifies at run start, before page-tool approval, and before execution. It is distinct from the current displayed page and from the run-start low-sensitivity context; page tools may only act on this target, tabs the user explicitly selected for the turn, or tabs this run provably opened. A target that closes, moves window, becomes restricted, or navigates to another site pauses page operations and invalidates the old approval/site-policy applicability. The target carries no site policy, action approval, read-only mode, or data-egress authorization.
+The tab and window a user explicitly selects for this conversation and the background re-verifies at run start, before page-tool approval, and before execution. It is distinct from the current displayed page and from the run-start low-sensitivity context; page tools may only act on this target, tabs the user explicitly selected for the turn, or tabs this run provably opened. The trusted window is fixed per extension connection, preferring the sender tab and otherwise the panel's own `windows.getCurrent`; target RPCs never accept another connection's window. A target that closes, moves window, becomes restricted, or navigates to another site pauses page operations and invalidates the old approval/site-policy applicability. The target carries no site policy, action approval, read-only mode, or data-egress authorization.
 _Avoid_: treating the active tab, current focused page, or same-domain tab in another window as a default page target.
 
 **运行上下文绑定**:

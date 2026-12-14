@@ -71,7 +71,7 @@ describe('PageTargets', () => {
     const targets = new PageTargets(adapter as never);
     await allowWindow(targets, 10);
 
-    await expect(targets.listCandidates({ windowId: 20 })).rejects.toThrow('发起窗口');
+    await expect(targets.listCandidates({ windowId: 20 })).rejects.toThrow('发起来源窗口');
     expect(adapter.tabs.query).not.toHaveBeenCalled();
   });
 
@@ -83,12 +83,13 @@ describe('PageTargets', () => {
       }
       return [tab({ id: 22, windowId: 20, url: 'https://shop.example/order/b' })];
     });
-    const targets = new PageTargets(adapter as never);
-    await allowWindow(targets, 10);
-    await allowWindow(targets, 20);
+    const firstTargets = new PageTargets(adapter as never);
+    const secondTargets = new PageTargets(adapter as never);
+    await allowWindow(firstTargets, 10);
+    await allowWindow(secondTargets, 20);
 
-    const first = await targets.listCandidates({ windowId: 10 });
-    const second = await targets.listCandidates({ windowId: 20 });
+    const first = await firstTargets.listCandidates({ windowId: 10 });
+    const second = await secondTargets.listCandidates({ windowId: 20 });
 
     expect(first.candidates.map((item) => item.tabId)).toEqual([2]);
     expect(second.candidates.map((item) => item.tabId)).toEqual([22]);
@@ -145,15 +146,54 @@ describe('PageTargets', () => {
     expect(adapter.tabs.create).not.toHaveBeenCalled();
   });
 
-  it('未登记窗口的绑定一律拒绝，即使标签存在', async () => {
+  it('未登记发起窗口时 target RPC 一律失败，而不是回退猜窗口', async () => {
     const adapter = createAdapter();
     adapter.tabs.get.mockResolvedValue(tab());
     const targets = new PageTargets(adapter as never);
 
-    await expect(targets.verify({ binding })).resolves.toMatchObject({
+    await expect(targets.verify({ binding })).rejects.toThrow('尚未登记发起窗口');
+    expect(adapter.tabs.get).not.toHaveBeenCalled();
+  });
+
+  it('同一连接首次登记窗口后拒绝再登记其他窗口', async () => {
+    const adapter = createAdapter();
+    const targets = new PageTargets(adapter as never);
+    await allowWindow(targets, 10);
+
+    await expect(targets.registerWindow({ windowId: 20 })).rejects.toThrow('已绑定其他发起窗口');
+  });
+
+  it('两个连接各自固定窗口，A 不能验证、定位或批量核验 B 的标签', async () => {
+    const adapter = createAdapter();
+    adapter.tabs.get.mockImplementation(async (tabId: number) =>
+      tab({
+        id: tabId,
+        windowId: tabId === 22 ? 20 : 10,
+        url: 'https://shop.example/order',
+      }),
+    );
+    const sessionA = new PageTargets(adapter as never);
+    const sessionB = new PageTargets(adapter as never);
+    await allowWindow(sessionA, 10);
+    await allowWindow(sessionB, 20);
+    const bindingB: PageTargetBinding = {
+      windowId: 20,
+      tabId: 22,
+      url: 'https://shop.example/order',
+      boundAt: 1,
+    };
+
+    await expect(sessionA.verify({ binding: bindingB })).resolves.toMatchObject({
       status: 'untrustedWindow',
     });
-    expect(adapter.tabs.get).not.toHaveBeenCalled();
+    await expect(sessionA.focus({ binding: bindingB })).resolves.toMatchObject({
+      success: false,
+      status: 'untrustedWindow',
+    });
+    await expect(sessionA.verifyTabs({ tabIds: [22] })).resolves.toMatchObject({
+      tabs: [{ tabId: 22, status: 'untrustedWindow' }],
+    });
+    expect(adapter.tabs.update).not.toHaveBeenCalled();
   });
 
   it('定位只聚焦有效标签与所属窗口，不导航、不创建标签', async () => {
@@ -190,6 +230,7 @@ describe('PageTargets', () => {
       .mockRejectedValueOnce(new Error('No tab'))
       .mockResolvedValueOnce(tab({ id: 4, url: 'chrome://settings' }));
     const targets = new PageTargets(adapter as never);
+    await allowWindow(targets);
 
     const result = await targets.verifyTabs({ tabIds: [2, 3, 4, 2, 'x'] });
 
@@ -200,15 +241,19 @@ describe('PageTargets', () => {
     ]);
   });
 
-  it('内容脚本请求前核验标签存在且是可操作网页', async () => {
+  it('内容脚本请求前核验标签存在、属于发起窗口且是可操作网页', async () => {
     const adapter = createAdapter();
     const targets = new PageTargets(adapter as never);
+    await allowWindow(targets);
 
     adapter.tabs.get.mockResolvedValueOnce(tab());
     await expect(targets.assertOperable(2)).resolves.toBeUndefined();
 
     adapter.tabs.get.mockResolvedValueOnce(tab({ url: 'chrome://settings' }));
     await expect(targets.assertOperable(2)).rejects.toThrow('不是可操作的网页');
+
+    adapter.tabs.get.mockResolvedValueOnce(tab({ windowId: 11 }));
+    await expect(targets.assertOperable(2)).rejects.toThrow('不属于本连接的发起来源窗口');
 
     adapter.tabs.get.mockRejectedValueOnce(new Error('No tab'));
     await expect(targets.assertOperable(2)).rejects.toThrow('不存在');

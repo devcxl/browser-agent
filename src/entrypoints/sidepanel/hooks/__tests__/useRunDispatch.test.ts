@@ -1,3 +1,4 @@
+import { StrictMode, createElement } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useRunDispatch } from '../useRunDispatch';
@@ -31,6 +32,23 @@ describe('useRunDispatch', () => {
     });
 
     expect(dispatched).toBe(true);
+    expect(run).toHaveBeenCalledWith('conv-1', target);
+    expect(result.current.dispatching).toBe(false);
+    expect(result.current.isDispatching()).toBe(false);
+  });
+
+  it('StrictMode 二次挂载后仍能复位 dispatching', async () => {
+    vi.useRealTimers();
+    const resolvePageTarget = vi.fn().mockResolvedValue(target);
+    const run = vi.fn().mockResolvedValue(undefined);
+    const { result } = renderHook(() => useRunDispatch({ resolvePageTarget }), {
+      wrapper: ({ children }) => createElement(StrictMode, null, children),
+    });
+
+    await act(async () => {
+      await result.current.dispatch('conv-1', run);
+    });
+
     expect(run).toHaveBeenCalledWith('conv-1', target);
     expect(result.current.dispatching).toBe(false);
     expect(result.current.isDispatching()).toBe(false);

@@ -27,12 +27,14 @@ export function useRunDispatch({ resolvePageTarget, onTargetTimeout, timeoutMs =
   const lockedRef = useRef(false);
   const mountedRef = useRef(true);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // StrictMode 会 mount → cleanup → mount；每次 effect setup 都必须恢复 true，
+    // 否则第二次挂载后永远无法复位 dispatching。
+    mountedRef.current = true;
+    return () => {
       mountedRef.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   const isDispatching = useCallback(() => lockedRef.current, []);
 

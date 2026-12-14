@@ -32,6 +32,7 @@ export function initBackground(): {
   router: JsonRpcRouter;
   eventHub: BrowserEventHub;
   rpcPolicy: RpcPolicy;
+  createTargetSession: (trustedWindowId?: number) => PageTargets;
   destroy: () => void;
 } {
   const adapter = getAdapter();
@@ -55,7 +56,13 @@ export function initBackground(): {
   const debuggerProxy = new DebuggerProxy(adapter);
   const dnrProxy = new DnrProxy(adapter);
   const asrProxy = new AsrProxy();
-  const pageTargets = new PageTargets(adapter);
+  /** 每个连接创建独立目标会话；窗口固定后不与其他连接共享授权。 */
+  const createTargetSession = (trustedWindowId?: number) =>
+    new PageTargets(adapter, trustedWindowId);
+  const requireTargetSession = (context?: { pageTargetSession?: PageTargets }) => {
+    if (!context?.pageTargetSession) throw new Error('缺少本连接的网页目标会话');
+    return context.pageTargetSession;
+  };
 
   /** 页面工具必须带明确 tabId；绝不回退到活动标签页，否则会猜测操作目标。 */
   const resolveContentTabId = async (tabId: unknown): Promise<number> => {
@@ -143,18 +150,24 @@ export function initBackground(): {
   );
 
   // ── 网页操作目标 ─────────────────────────────────────
-  router.register('target.registerWindow', (p) => pageTargets.registerWindow(p as any));
-  router.register('target.listCandidates', (p) => pageTargets.listCandidates(p as any));
-  router.register('target.verify', (p) => pageTargets.verify(p as any));
-  router.register('target.verifyTabs', (p) => pageTargets.verifyTabs(p as any));
-  router.register('target.focus', (p) => pageTargets.focus(p as any));
+  router.register('target.registerWindow', (p, context) =>
+    requireTargetSession(context).registerWindow(p as any),
+  );
+  router.register('target.listCandidates', (p, context) =>
+    requireTargetSession(context).listCandidates(p as any),
+  );
+  router.register('target.verify', (p, context) => requireTargetSession(context).verify(p as any));
+  router.register('target.verifyTabs', (p, context) =>
+    requireTargetSession(context).verifyTabs(p as any),
+  );
+  router.register('target.focus', (p, context) => requireTargetSession(context).focus(p as any));
 
   // ── Capability & Content ────────────────────────────
   router.register('capability.detect', async () => capabilityDetector.detect());
-  router.register('content.execute', async (p) => {
+  router.register('content.execute', async (p, context) => {
     const params = p as any;
     const tabId = await resolveContentTabId(params.tabId);
-    await pageTargets.assertOperable(tabId);
+    await requireTargetSession(context).assertOperable(tabId);
     return contentBridge.sendToContent(tabId, params.method, params.params);
   });
 
@@ -242,11 +255,13 @@ export function initBackground(): {
 
     connectedPorts.add(port as any);
 
-    // 扩展页在标签页中打开时，sender.tab 是可信发起窗口；提前登记并在 target RPC 中复核。
+    // 扩展页在标签页中打开时，sender.tab 是可信发起窗口；连接创建时即固定，不再接受其他窗口。
     const senderTab = sender.tab as { windowId?: unknown } | undefined;
-    if (typeof senderTab?.windowId === 'number' && Number.isFinite(senderTab.windowId)) {
-      void pageTargets.registerWindow({ windowId: senderTab.windowId }).catch(() => {});
-    }
+    const pageTargetSession = createTargetSession(
+      typeof senderTab?.windowId === 'number' && Number.isFinite(senderTab.windowId)
+        ? senderTab.windowId
+        : undefined,
+    );
 
     port.onMessage.addListener(async (message: unknown) => {
       const msg = message as JsonRpcRequest;
@@ -264,7 +279,7 @@ export function initBackground(): {
           port.postMessage(response);
           return;
         }
-        const response: JsonRpcResponse = await router.handle(msg);
+        const response: JsonRpcResponse = await router.handle(msg, { pageTargetSession });
         port.postMessage(response);
       }
     });
@@ -300,6 +315,7 @@ export function initBackground(): {
     router,
     eventHub,
     rpcPolicy,
+    createTargetSession,
     destroy: () => {
       eventHub.stop();
       browser.runtime.onConnect.removeListener(onConnectHandler as any);

@@ -47,42 +47,55 @@ function normalizeWindowId(value: unknown): number | undefined {
  * 也不会在目标失效后寻找同域替代页或重开旧网址。
  */
 export class PageTargets {
-  /** 只允许使用用户实际见过的窗口，拒绝调用端凭空伪造 windowId 跨窗。 */
-  private readonly allowedWindowIds = new Set<number>();
+  /** 本连接固定的可信发起窗口；无 sender.tab 时由首次 registerWindow 固定。 */
+  private trustedWindowId?: number;
 
-  constructor(private readonly adapter: TargetAdapter) {}
+  constructor(
+    private readonly adapter: TargetAdapter,
+    trustedWindowId?: number,
+  ) {
+    this.trustedWindowId = trustedWindowId;
+  }
 
   /**
-   * 固定发起窗口：扩展页用自身 `windows.getCurrent` 得到窗口，后台复核窗口存在后记录。
-   * 后续 target RPC 只接受已登记窗口，避免调用端逐次伪造 windowId 跨窗。
+   * 固定发起窗口：sender.tab 可直接固定；无 sender.tab 的扩展页面只允许本连接首次登记。
+   * 后续任何不同窗口（包括 target 参数里的 windowId）一律拒绝。
    */
   async registerWindow(params?: { windowId?: unknown }): Promise<{ windowId: number }> {
     const windowId = normalizeWindowId(params?.windowId);
     if (windowId === undefined) throw new Error('缺少发起窗口');
+    if (this.trustedWindowId !== undefined && this.trustedWindowId !== windowId) {
+      throw new Error('本连接已绑定其他发起窗口');
+    }
     try {
       await this.adapter.windows.get(windowId);
     } catch {
       throw new Error('发起窗口不存在');
     }
-    this.allowedWindowIds.add(windowId);
+    this.trustedWindowId = windowId;
     return { windowId };
   }
 
+  private requireWindow(): number {
+    if (this.trustedWindowId === undefined) throw new Error('尚未登记发起窗口');
+    return this.trustedWindowId;
+  }
+
   async listCandidates(params?: { windowId?: unknown }): Promise<PageTargetCandidatesResult> {
+    const trustedWindowId = this.requireWindow();
     const requestedWindowId = normalizeWindowId(params?.windowId);
-    if (requestedWindowId === undefined) throw new Error('缺少选页窗口');
-    if (!this.allowedWindowIds.has(requestedWindowId)) {
-      throw new Error('选页窗口不是本次面板的发起窗口');
+    if (requestedWindowId !== undefined && requestedWindowId !== trustedWindowId) {
+      throw new Error('选页窗口不是本连接的发起来源窗口');
     }
 
-    const tabs = await this.adapter.tabs.query({ windowId: requestedWindowId });
+    const tabs = await this.adapter.tabs.query({ windowId: trustedWindowId });
     const pages = tabs
       .map(toPageTargetPageInfo)
       .filter((page): page is PageTargetPageInfo => page !== null);
     const activePage = pages.find((page) => page.active) ?? null;
 
     return {
-      windowId: requestedWindowId,
+      windowId: trustedWindowId,
       activePage,
       candidates: pages.filter((page) => page.operable),
     };
@@ -90,7 +103,8 @@ export class PageTargets {
 
   async verify(params?: { binding?: unknown }): Promise<PageTargetVerification> {
     const binding = normalizeBinding(params?.binding);
-    if (!this.allowedWindowIds.has(binding.windowId)) {
+    const trustedWindowId = this.requireWindow();
+    if (binding.windowId !== trustedWindowId) {
       return { status: 'untrustedWindow', binding };
     }
 
@@ -103,6 +117,7 @@ export class PageTargets {
 
     const page = toPageTargetPageInfo(tab);
     if (!page) return { status: 'missing', binding };
+    // binding.windowId 已等于本连接可信窗口；标签移窗时仍是明确失效，而不是跨窗授权。
     if (page.windowId !== binding.windowId) return { status: 'moved', binding, tab: page };
     if (!page.operable) return { status: 'restricted', binding, tab: page };
 
@@ -140,8 +155,9 @@ export class PageTargets {
     return { success: true, status: 'valid' };
   }
 
-  /** 批量读取标签实时身份；调用方再与显式目标/用户选择/本运行新开标签比对窗口与站点。 */
+  /** 批量读取标签实时身份；只返回本连接发起窗口内的标签。 */
   async verifyTabs(params?: { tabIds?: unknown }): Promise<PageTargetTabsResult> {
+    const trustedWindowId = this.requireWindow();
     const rawIds = Array.isArray(params?.tabIds) ? params.tabIds : [];
     const tabIds = [
       ...new Set(
@@ -161,6 +177,8 @@ export class PageTargets {
       const page = toPageTargetPageInfo(tab);
       if (!page) {
         tabs.push({ tabId, status: 'missing' });
+      } else if (page.windowId !== trustedWindowId) {
+        tabs.push({ tabId, status: 'untrustedWindow' });
       } else if (!page.operable) {
         tabs.push({ tabId, status: 'restricted', page });
       } else {
@@ -172,11 +190,15 @@ export class PageTargets {
 
   /** 内容脚本执行前再次确认标签存在且是可操作网页。 */
   async assertOperable(tabId: number): Promise<void> {
+    const trustedWindowId = this.requireWindow();
     let tab: Tab;
     try {
       tab = await this.adapter.tabs.get(tabId);
     } catch {
       throw new Error(`目标标签页 ${tabId} 不存在`);
+    }
+    if (tab.windowId !== trustedWindowId) {
+      throw new Error(`目标标签页 ${tabId} 不属于本连接的发起来源窗口`);
     }
     if (!isOperablePageUrl(tab.url)) {
       throw new Error(`目标标签页 ${tabId} 不是可操作的网页`);

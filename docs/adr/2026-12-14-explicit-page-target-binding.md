@@ -18,9 +18,10 @@
 
 ### 2. 固定发起窗口，拒绝伪造窗口
 
-- 扩展页使用自身 `windows.getCurrent` 确定面板窗口，并通过 `target.registerWindow` 让后台复核窗口存在后登记。
-- 后台 `target.listCandidates` / `target.verify` / `target.focus` 只接受已登记窗口；不再使用 service worker 的 `currentWindow` / `lastFocusedWindow` 猜窗口。
-- 扩展页位于标签页时，后台优先使用可信 `port.sender.tab.windowId` 登记发起窗口。
+- 每个端口连接拥有独立的目标会话，各自固定一个可信发起窗口；窗口授权不在连接之间共享。
+- 扩展页位于标签页时，后台优先使用可信 `port.sender.tab.windowId` 在连接创建时固定窗口。
+- 没有 `sender.tab` 的扩展页面使用自身 `windows.getCurrent`，后台 `target.registerWindow` 复核窗口存在后固定；该连接此后拒绝登记其他窗口。
+- `target.listCandidates` / `target.verify` / `target.focus` / `target.verifyTabs` 与 `content.execute` 都只使用本连接发起窗口；不再使用 service worker 的 `currentWindow` / `lastFocusedWindow` 猜窗口，也不接受其他连接窗口的绑定或 tabId。
 
 ### 3. 运行绑定与实时核验
 
