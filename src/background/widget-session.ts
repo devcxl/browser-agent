@@ -99,11 +99,11 @@ export function getWidgetSessionStorage(): WidgetSessionArea | null {
 export class WidgetTabSessionStore {
   private readonly memory = new Map<number, WidgetTabSessionRecord>();
   private readonly tokenToTab = new Map<string, number>();
-  /** 同一标签的读改写串行化，避免开合与会话 ID 的并发更新互相覆盖 */
-  private readonly locks = new Map<number, Promise<unknown>>();
-
-  /** 跨标签迁移/互斥关闭串行化，避免两个标签并发展开同一会话 */
-  private migrationChain: Promise<void> = Promise.resolve();
+  /**
+   * 全局变更串行锁：ensure/patch/remove/transfer/closeOtherOpenTabs 共用同一临界区，
+   * 避免同标签并发覆盖与跨标签互斥关闭/迁移交错导致两个浮窗同时展开。
+   */
+  private mutationChain: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly storage: WidgetSessionArea | null,
@@ -118,7 +118,7 @@ export class WidgetTabSessionStore {
 
   /** 读取标签记录；不存在时创建一条空记录（open=false / conversationId=null） */
   async ensure(tabId: number): Promise<WidgetTabSessionRecord> {
-    return this.withLock(tabId, async () => {
+    return this.withMutationLock(async () => {
       const existing = await this.load(tabId);
       if (existing) return existing;
       const record = this.create(tabId);
@@ -141,17 +141,38 @@ export class WidgetTabSessionStore {
 
   /** 合并更新记录；缺失字段保持不变，未显式提供的会话 ID 不会被猜成其他值 */
   async patch(tabId: number, patch: WidgetSessionPatch): Promise<WidgetTabSessionRecord> {
-    return this.withLock(tabId, async () => {
-      const current = (await this.load(tabId)) ?? this.create(tabId);
-      const next: WidgetTabSessionRecord = {
-        ...current,
-        ...(patch.open === undefined ? {} : { open: patch.open }),
-        ...(patch.conversationId === undefined ? {} : { conversationId: patch.conversationId }),
-        updatedAt: this.now(),
-      };
-      await this.save(next);
-      return next;
+    return this.withMutationLock(() => this.patchUnlocked(tabId, patch));
+  }
+
+  /**
+   * 在同一临界区更新记录并在展开同会话时收起其他承载页，返回被收起的记录。
+   * 避免 patch 与 closeOtherOpenTabs 分成两次加锁期间被并发迁移/展开插队。
+   */
+  async patchWithExclusiveClose(
+    tabId: number,
+    patch: WidgetSessionPatch,
+  ): Promise<{ record: WidgetTabSessionRecord; closed: WidgetTabSessionRecord[] }> {
+    return this.withMutationLock(async () => {
+      const record = await this.patchUnlocked(tabId, patch);
+      if (!record.open || !record.conversationId) return { record, closed: [] };
+      const closed = await this.closeOtherOpenTabsUnlocked(record.tabId, record.conversationId);
+      return { record, closed };
     });
+  }
+
+  private async patchUnlocked(
+    tabId: number,
+    patch: WidgetSessionPatch,
+  ): Promise<WidgetTabSessionRecord> {
+    const current = (await this.load(tabId)) ?? this.create(tabId);
+    const next: WidgetTabSessionRecord = {
+      ...current,
+      ...(patch.open === undefined ? {} : { open: patch.open }),
+      ...(patch.conversationId === undefined ? {} : { conversationId: patch.conversationId }),
+      updatedAt: this.now(),
+    };
+    await this.save(next);
+    return next;
   }
 
   /**
@@ -170,7 +191,7 @@ export class WidgetTabSessionStore {
       const record = await this.load(params.fromTabId);
       return { migrated: false, source: record, target: record };
     }
-    return this.withMigrationLock(async () => {
+    return this.withMutationLock(async () => {
       const source = await this.load(params.fromTabId);
       const target = await this.load(params.toTabId);
       if (!source || source.conversationId !== params.conversationId) {
@@ -207,22 +228,29 @@ export class WidgetTabSessionStore {
     tabId: number,
     conversationId: string,
   ): Promise<WidgetTabSessionRecord[]> {
+    return this.withMutationLock(() => this.closeOtherOpenTabsUnlocked(tabId, conversationId));
+  }
+
+  private async closeOtherOpenTabsUnlocked(
+    tabId: number,
+    conversationId: string,
+  ): Promise<WidgetTabSessionRecord[]> {
     const all = await this.loadAll();
     const closed: WidgetTabSessionRecord[] = [];
     for (const record of all) {
       if (record.tabId === tabId || record.conversationId !== conversationId || !record.open) {
         continue;
       }
-      const updated = await this.patch(record.tabId, { open: false });
+      const updated = await this.patchUnlocked(record.tabId, { open: false });
       closed.push(updated);
     }
     return closed;
   }
 
-  private withMigrationLock<T>(task: () => Promise<T>): Promise<T> {
-    const previous = this.migrationChain;
+  private withMutationLock<T>(task: () => Promise<T>): Promise<T> {
+    const previous = this.mutationChain;
     const next = previous.then(task, task);
-    this.migrationChain = next.then(
+    this.mutationChain = next.then(
       () => undefined,
       () => undefined,
     );
@@ -231,7 +259,7 @@ export class WidgetTabSessionStore {
 
   /** 标签关闭时清理；不影响其他标签 */
   async remove(tabId: number): Promise<void> {
-    await this.withLock(tabId, async () => {
+    await this.withMutationLock(async () => {
       const cached = this.memory.get(tabId);
       if (cached) this.tokenToTab.delete(cached.token);
       this.memory.delete(tabId);
@@ -312,18 +340,6 @@ export class WidgetTabSessionStore {
     this.tokenToTab.set(record.token, record.tabId);
   }
 
-  private withLock<T>(tabId: number, task: () => Promise<T>): Promise<T> {
-    const previous = this.locks.get(tabId) ?? Promise.resolve();
-    const next = previous.then(task, task);
-    this.locks.set(
-      tabId,
-      next.then(
-        () => undefined,
-        () => undefined,
-      ),
-    );
-    return next;
-  }
 }
 
 /**
@@ -362,15 +378,12 @@ export async function handleWidgetTabSessionMessage(
     if ('error' in record) return record;
     const tabId = record.record?.tabId ?? sender.tab?.id;
     if (!isValidTabId(tabId)) return { error: '缺少标签标识' };
-    const updated = await store.patch(tabId, {
+    // 同一会话只允许一个浮窗展开：用户在原页主动点球接回时，在同一临界区收起另一承载页。
+    const { record: updated, closed } = await store.patchWithExclusiveClose(tabId, {
       open: message.open,
       conversationId: message.conversationId,
     });
-    // 同一会话只允许一个浮窗展开：用户在原页主动点球接回时，收起另一承载页。
-    if (updated.open && updated.conversationId) {
-      const closed = await store.closeOtherOpenTabs(updated.tabId, updated.conversationId);
-      for (const record of closed) onOtherTabClosed?.(record);
-    }
+    for (const record of closed) onOtherTabClosed?.(record);
     return { session: toSnapshot(updated) };
   }
 

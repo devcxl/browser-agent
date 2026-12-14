@@ -37,9 +37,9 @@ import type { StoredMessage } from '@/shared/types/conversation';
 import {
   createPageTaskPauseInfo,
   type ContinuationDecision,
+  type ContinuationResumeTarget,
   type PageTaskPauseInfo,
   type RunContinuityCheckpoint,
-  type RunTabIdentity,
 } from '@/shared/run-continuity';
 import type { AgentRunContinuationInput } from '@/shared/types/agent';
 import {
@@ -126,7 +126,7 @@ export interface AgentRunContinuationHooks {
   }) => Promise<ContinuationDecision>;
   resolveProvider: (args: {
     record: AgentRunRecord;
-    target: RunTabIdentity;
+    target: ContinuationResumeTarget;
   }) => Promise<AgentRunContinuationCandidate | null>;
 }
 
@@ -163,6 +163,8 @@ export interface AgentRunHostOptions {
     active: boolean;
     sourceTabId?: number;
     sourceEmbedded: boolean;
+    /** 事件发生时当前操作端代次；迁移前需复核仍匹配 */
+    controlEpoch?: number;
   }) => void;
   /** 跨站只读续跑核验与 Provider 恢复（#449）；未提供时只标记中断/结果未知 */
   continuation?: AgentRunContinuationHooks;
@@ -223,9 +225,6 @@ interface ActiveRun {
   draftWorker: Promise<void> | null;
   persistChain: Promise<void>;
   finished: boolean;
-  /** 发起本次运行的界面来源：用于前台新标签跟随判定（不改变授权） */
-  controllerTabId?: number;
-  controllerEmbedded: boolean;
   pause?: PageTaskPauseInfo;
   /** 重启恢复出的运行正在核验/续跑，避免并发连接重复启动 */
   recovery?: Promise<void>;
@@ -257,6 +256,8 @@ function toStoredDraft(runId: string, msg: UIMessage): StoredMessage {
 
 export class AgentRunHost {
   private readonly clients = new Map<string, ClientConnection>();
+  /** 按会话串行化恢复/手动继续（读取-核验-解析-启动-写回整个临界区） */
+  private readonly conversationLocks = new Map<string, Promise<void>>();
   private active: ActiveRun | null = null;
   private readonly memoryRecords = new Map<string, AgentRunRecord>();
   private readonly engine: AgentRunEngineLike;
@@ -285,6 +286,28 @@ export class AgentRunHost {
 
   getActiveRunId(): string | null {
     return this.active?.runId ?? null;
+  }
+
+  /**
+   * 前台新标签跟随在最终迁移前复核的依据：事件发生时的控制端代次与来源。
+   * 控制器可能已接管/断线转移，因此每次读取当前活动连接而非启动时快照。
+   */
+  getActiveRunControl(runId: string): {
+    controlEpoch: number;
+    sourceTabId?: number;
+    sourceEmbedded: boolean;
+  } | null {
+    const active = this.active;
+    if (!active || active.finished || active.runId !== runId) return null;
+    const controller = active.controllerId ? this.clients.get(active.controllerId) : undefined;
+    const sourceTabId = controller?.sender.tab?.id;
+    return {
+      controlEpoch: active.controlEpoch,
+      ...(typeof sourceTabId === 'number' && Number.isFinite(sourceTabId)
+        ? { sourceTabId }
+        : {}),
+      sourceEmbedded: isEmbeddedSenderUrl(controller?.sender.url),
+    };
   }
 
   /** 端口接入：只处理扩展自身页面连接（调用方已完成 sender 校验）。 */
@@ -558,12 +581,19 @@ export class AgentRunHost {
       },
       onOpenedTab: (info) => {
         if (active.finished) return;
+        // 来源取自当前操作端对应的实时连接（接管/断线转移后会变化）；来源不明时
+        // 不提供 sourceTabId 且 sourceEmbedded=false，由跟随控制器保守取消。
+        const controller = active.controllerId ? this.clients.get(active.controllerId) : undefined;
+        const sourceTabId = controller?.sender.tab?.id;
         this.options.onOpenedTab?.({
           runId: active.runId,
           conversationId: active.conversationId,
           ...info,
-          ...(active.controllerTabId !== undefined ? { sourceTabId: active.controllerTabId } : {}),
-          sourceEmbedded: active.controllerEmbedded,
+          ...(typeof sourceTabId === 'number' && Number.isFinite(sourceTabId)
+            ? { sourceTabId }
+            : {}),
+          sourceEmbedded: isEmbeddedSenderUrl(controller?.sender.url),
+          controlEpoch: active.controlEpoch,
         });
       },
     };
@@ -864,10 +894,6 @@ export class AgentRunHost {
       draftWorker: null,
       persistChain: Promise.resolve(),
       finished: false,
-      ...(typeof client.sender.tab?.id === 'number' && Number.isFinite(client.sender.tab.id)
-        ? { controllerTabId: client.sender.tab.id }
-        : {}),
-      controllerEmbedded: isEmbeddedSenderUrl(client.sender.url),
     };
     active.callbacks = this.createCallbacks(active);
     this.active = active;
@@ -1041,8 +1067,14 @@ export class AgentRunHost {
     }
 
     if (conversationId && !snapshot) {
-      const record = await this.readRecord(conversationId);
-      if (record) {
+      await this.withConversationLock(conversationId, async () => {
+        // 进入临界区后重新检查：另一视图可能已启动同会话续跑或活动运行。
+        if (this.active?.conversationId === conversationId) {
+          snapshot = this.buildSnapshot(this.active, client.id);
+          return;
+        }
+        const record = await this.readRecord(conversationId);
+        if (!record) return;
         if (isActiveRunState(record.status)) {
           recovered = classifyLostRunOutcome(record);
           const handoverPending = record.status === 'waitingHandover';
@@ -1050,6 +1082,7 @@ export class AgentRunHost {
             const pause = this.options.continuation
               ? createPageTaskPauseInfo('result-unknown', record.continuity, false)
               : undefined;
+            if (!this.isClientActive(client, conversationId)) return;
             await this.markLost(record, recovered, pause);
             snapshot = this.lostSnapshot(
               record.conversationId,
@@ -1060,6 +1093,12 @@ export class AgentRunHost {
             );
           } else {
             const outcome = await this.recoverInterruptedRecord(record, client, handoverPending);
+            if (outcome.aborted) {
+              if (this.active?.conversationId === conversationId) {
+                snapshot = this.buildSnapshot(this.active, client.id);
+              }
+              return;
+            }
             if (outcome.active) {
               snapshot = this.buildSnapshot(outcome.active, client.id);
             } else if (this.active?.conversationId === conversationId) {
@@ -1067,6 +1106,15 @@ export class AgentRunHost {
               // 不能用旧记录 markLost 覆盖新运行的持久化记录。
               snapshot = this.buildSnapshot(this.active, client.id);
             } else {
+              if (!this.isClientActive(client, conversationId)) return;
+              // 提交暂停状态前重新读取，旧记录变化后绝不覆盖新运行记录。
+              const latest = await this.readRecord(conversationId);
+              if (!latest || latest.runId !== record.runId || !isActiveRunState(latest.status)) {
+                if (this.active?.conversationId === conversationId) {
+                  snapshot = this.buildSnapshot(this.active, client.id);
+                }
+                return;
+              }
               await this.markLost(record, 'interrupted', outcome.pause);
               snapshot = this.lostSnapshot(
                 record.conversationId,
@@ -1086,7 +1134,7 @@ export class AgentRunHost {
             ...(record.pause ? { pause: record.pause } : {}),
           };
         }
-      }
+      });
     }
 
     this.send(client.port, {
@@ -1100,6 +1148,29 @@ export class AgentRunHost {
     });
   }
 
+  private withConversationLock<T>(conversationId: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.conversationLocks.get(conversationId) ?? Promise.resolve();
+    const next = previous.then(task, task);
+    const tail = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.conversationLocks.set(conversationId, tail);
+    return next.finally(() => {
+      if (this.conversationLocks.get(conversationId) === tail) {
+        this.conversationLocks.delete(conversationId);
+      }
+    });
+  }
+
+  /** 请求方连接仍存活且仍附着该会话；核验期间断开/切走不得成为新控制端。 */
+  private isClientActive(client: ClientConnection, conversationId?: string): boolean {
+    if (this.disposed) return false;
+    if (this.clients.get(client.id) !== client) return false;
+    if (conversationId !== undefined && client.conversationId !== conversationId) return false;
+    return true;
+  }
+
   /**
    * 执行者丢失后的核验/恢复：
    * - 仅在条件全部核实且下一项为只读步骤时自动续跑（同任务、不重发消息、不复用旧快照）；
@@ -1109,13 +1180,14 @@ export class AgentRunHost {
     record: AgentRunRecord,
     client: ClientConnection,
     handoverPending: boolean,
-  ): Promise<{ active?: ActiveRun; pause?: PageTaskPauseInfo }> {
+  ): Promise<{ active?: ActiveRun; pause?: PageTaskPauseInfo; aborted?: boolean }> {
     if (!this.options.continuation) return {};
     if (this.active) {
       return {
         pause: createPageTaskPauseInfo('executor-conflict', record.continuity, false),
       };
     }
+    if (!this.isClientActive(client, record.conversationId)) return { aborted: true };
     let decision: ContinuationDecision;
     try {
       decision = await this.options.continuation.verify({ record, mode: 'auto' });
@@ -1125,6 +1197,7 @@ export class AgentRunHost {
         pause: createPageTaskPauseInfo('target-unverified', record.continuity, false),
       };
     }
+    if (!this.isClientActive(client, record.conversationId)) return { aborted: true };
     if (decision.action !== 'resume') return { pause: decision.pause };
     if (handoverPending) {
       return { pause: createPageTaskPauseInfo('handover-pending', record.continuity, false) };
@@ -1142,6 +1215,7 @@ export class AgentRunHost {
     } catch (err) {
       console.warn('[AgentRunHost] 解析续跑配置失败', err);
     }
+    if (!this.isClientActive(client, record.conversationId)) return { aborted: true };
     if (!candidate) {
       return {
         pause: createPageTaskPauseInfo('provider-unavailable', record.continuity, false),
@@ -1150,8 +1224,15 @@ export class AgentRunHost {
     if (this.active) {
       return { pause: createPageTaskPauseInfo('executor-conflict', record.continuity, false) };
     }
+    // 提交前重新读取并核对旧记录身份仍匹配（同会话锁内防止并发恢复/继续重复消费）。
+    const latest = await this.readRecord(record.conversationId);
+    if (!latest || latest.runId !== record.runId || !isActiveRunState(latest.status)) {
+      return { aborted: true };
+    }
+    if (!this.isClientActive(client, record.conversationId)) return { aborted: true };
     // 先把旧执行的已知流式片段标记中断，再以新 runId 启动同一任务的只读续跑。
     await this.markLost(record, 'interrupted');
+    if (!this.isClientActive(client, record.conversationId)) return { aborted: true };
     if (this.active) {
       return { pause: createPageTaskPauseInfo('executor-conflict', record.continuity, false) };
     }
@@ -1208,10 +1289,6 @@ export class AgentRunHost {
       draftWorker: null,
       persistChain: Promise.resolve(),
       finished: false,
-      ...(typeof client.sender.tab?.id === 'number' && Number.isFinite(client.sender.tab.id)
-        ? { controllerTabId: client.sender.tab.id }
-        : {}),
-      controllerEmbedded: isEmbeddedSenderUrl(client.sender.url),
     };
     if (this.options.createTargetSession) {
       active.pageTargetSession = this.options.createTargetSession(pageTarget.windowId);
@@ -1273,68 +1350,112 @@ export class AgentRunHost {
     conversationId: string,
     runId: string,
   ): Promise<void> {
-    if (this.active) {
-      this.respond(client.port, requestId, false, undefined, '已有活动运行');
-      return;
-    }
-    if (client.conversationId !== conversationId) {
+    if (!this.isClientActive(client, conversationId)) {
       this.respond(client.port, requestId, false, undefined, '当前界面未附着该会话');
       return;
     }
-    const record = await this.readRecord(conversationId);
-    if (!record || record.runId !== runId) {
-      this.respond(client.port, requestId, false, undefined, '运行不存在');
-      return;
-    }
-    const respondPause = async (pause: PageTaskPauseInfo): Promise<void> => {
-      await this.writeRecord({ ...record, pause, updatedAt: this.now() });
-      this.respond(client.port, requestId, true, { resumed: false, pause });
-    };
-    if (record.status === 'resultUnknown') {
-      await respondPause(
-        record.pause ?? createPageTaskPauseInfo('result-unknown', record.continuity, false),
-      );
-      return;
-    }
-    if (!this.options.continuation) {
-      await respondPause(
-        record.pause ?? createPageTaskPauseInfo('progress-unknown', record.continuity, false),
-      );
-      return;
-    }
-    let decision: ContinuationDecision;
-    try {
-      decision = await this.options.continuation.verify({ record, mode: 'manual' });
-    } catch (err) {
-      console.warn('[AgentRunHost] 手动继续核验失败', err);
-      await respondPause(createPageTaskPauseInfo('target-unverified', record.continuity, false));
-      return;
-    }
-    if (decision.action !== 'resume') {
-      await respondPause(decision.pause);
-      return;
-    }
-    let candidate: AgentRunContinuationCandidate | null = null;
-    try {
-      candidate = await this.options.continuation.resolveProvider({
-        record,
-        target: decision.target,
-      });
-    } catch (err) {
-      console.warn('[AgentRunHost] 解析续跑配置失败', err);
-    }
-    if (!candidate) {
-      await respondPause(createPageTaskPauseInfo('provider-unavailable', record.continuity, false));
-      return;
-    }
-    if (this.active) {
-      await respondPause(createPageTaskPauseInfo('executor-conflict', record.continuity, false));
-      return;
-    }
-    const recordWithoutPause: AgentRunRecord = { ...record };
-    delete recordWithoutPause.pause;
-    const active = this.createContinuationActive(recordWithoutPause, client, candidate);
-    this.respond(client.port, requestId, true, { resumed: true, runId: active.runId });
+    await this.withConversationLock(conversationId, async () => {
+      if (this.active) {
+        this.respond(client.port, requestId, false, undefined, '已有活动运行');
+        return;
+      }
+      if (!this.isClientActive(client, conversationId)) return;
+      const record = await this.readRecord(conversationId);
+      if (!record || record.runId !== runId) {
+        this.respond(client.port, requestId, false, undefined, '运行不存在');
+        return;
+      }
+      if (!this.isClientActive(client, conversationId)) return;
+
+      const respondPause = async (pause: PageTaskPauseInfo): Promise<void> => {
+        // 提交前重新读取并核对：失败方绝不能覆盖同一会话已启动的新运行记录。
+        if (this.active?.conversationId === conversationId) {
+          if (this.isClientActive(client, conversationId)) {
+            this.respond(client.port, requestId, false, undefined, '运行已变更');
+          }
+          return;
+        }
+        const latest = await this.readRecord(conversationId);
+        if (!latest || latest.runId !== runId || latest.status !== record.status) {
+          if (this.isClientActive(client, conversationId)) {
+            this.respond(client.port, requestId, false, undefined, '运行已变更');
+          }
+          return;
+        }
+        await this.writeRecord({ ...latest, pause, updatedAt: this.now() });
+        if (!this.isClientActive(client, conversationId)) return;
+        this.respond(client.port, requestId, true, { resumed: false, pause });
+      };
+
+      if (record.pause && record.pause.canResume === false) {
+        // 不可恢复原因（result-unknown / handover-pending 等）持久化并直接拒绝，避免死循环重试。
+        await respondPause(record.pause);
+        return;
+      }
+      if (record.status === 'resultUnknown') {
+        await respondPause(
+          record.pause ?? createPageTaskPauseInfo('result-unknown', record.continuity, false),
+        );
+        return;
+      }
+      if (!this.options.continuation) {
+        await respondPause(
+          record.pause ?? createPageTaskPauseInfo('progress-unknown', record.continuity, false),
+        );
+        return;
+      }
+      let decision: ContinuationDecision;
+      try {
+        decision = await this.options.continuation.verify({ record, mode: 'manual' });
+      } catch (err) {
+        console.warn('[AgentRunHost] 手动继续核验失败', err);
+        if (!this.isClientActive(client, conversationId)) return;
+        await respondPause(createPageTaskPauseInfo('target-unverified', record.continuity, false));
+        return;
+      }
+      if (!this.isClientActive(client, conversationId)) return;
+      if (decision.action !== 'resume') {
+        await respondPause(decision.pause);
+        return;
+      }
+      let candidate: AgentRunContinuationCandidate | null = null;
+      try {
+        candidate = await this.options.continuation.resolveProvider({
+          record,
+          target: decision.target,
+        });
+      } catch (err) {
+        console.warn('[AgentRunHost] 解析续跑配置失败', err);
+      }
+      if (!this.isClientActive(client, conversationId)) return;
+      if (!candidate) {
+        await respondPause(
+          createPageTaskPauseInfo('provider-unavailable', record.continuity, false),
+        );
+        return;
+      }
+      if (this.active) {
+        await respondPause(createPageTaskPauseInfo('executor-conflict', record.continuity, false));
+        return;
+      }
+      const latest = await this.readRecord(conversationId);
+      if (
+        !latest ||
+        latest.runId !== record.runId ||
+        latest.status !== record.status ||
+        (latest.pause?.pausedAt ?? null) !== (record.pause?.pausedAt ?? null)
+      ) {
+        if (this.isClientActive(client, conversationId)) {
+          this.respond(client.port, requestId, false, undefined, '运行已变更');
+        }
+        return;
+      }
+      if (!this.isClientActive(client, conversationId)) return;
+      const recordWithoutPause: AgentRunRecord = { ...record };
+      delete recordWithoutPause.pause;
+      const active = this.createContinuationActive(recordWithoutPause, client, candidate);
+      this.respond(client.port, requestId, true, { resumed: true, runId: active.runId });
+    });
   }
 
   private async markLost(

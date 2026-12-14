@@ -91,8 +91,6 @@ export interface AgentRunCallbacks {
 export interface AgentRunContinuationInput {
   /** 上一次运行留下的低敏续跑检查点 */
   previous: RunContinuityCheckpoint;
-  /** 续跑前重新获取的页面状态（已按不可信内容包裹的文本） */
-  freshPageStateText?: string;
 }
 
 export interface AgentRunInput {

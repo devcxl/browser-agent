@@ -4,7 +4,7 @@ import type { AgentRunRecord } from '@/shared/agent-run';
 import { mockBrowserStorage } from '@/entrypoints/sidepanel/__tests__/test-utils';
 import type { ConfigStore } from '@/shared/storage/config-store';
 import type { SitePolicy } from '@/shared/types/site-policy';
-import { buildPermissionFingerprint } from '@/shared/run-continuity';
+import { buildPermissionFingerprint, createExpectedNavigation } from '@/shared/run-continuity';
 
 const PROVIDER = {
   id: 'p',
@@ -30,14 +30,26 @@ const ALLOW_POLICY: SitePolicy = {
   },
 };
 
-function fingerprint(policy: SitePolicy = ALLOW_POLICY, readOnly = false) {
+function fingerprint(
+  policy: SitePolicy = ALLOW_POLICY,
+  readOnly = false,
+  extra: {
+    providerEndpoint?: string;
+    modelAvailable?: boolean;
+    grantedPermissions?: string[];
+    isLocal?: boolean;
+  } = {},
+) {
   return buildPermissionFingerprint({
     readOnlyMode: readOnly,
     sitePolicy: policy,
     expertModeEnabled: false,
     expertSwitches: {},
     providerId: 'p',
-    providerIsLocal: false,
+    providerIsLocal: extra.isLocal ?? false,
+    providerEndpoint: extra.providerEndpoint ?? PROVIDER.endpoint,
+    modelAvailable: extra.modelAvailable ?? true,
+    grantedPermissions: extra.grantedPermissions ?? [],
     model: 'm',
   });
 }
@@ -57,15 +69,15 @@ function makeRecord(
     continuity: {
       completedToolCalls: 1,
       lastCompletedTool: { toolName: 'tab_navigate', sideEffect: 'navigation' },
-      expectedNavigation: {
+      expectedNavigation: createExpectedNavigation({
         tabId: 7,
         windowId: 1,
-        fromUrl: 'https://shop-a.test',
+        fromUrl: 'https://shop-a.test/',
         toUrl: 'https://shop-b.test/item',
         toolName: 'tab_navigate',
         requestedAt: 1,
-      },
-      originTab: { tabId: 7, windowId: 1, url: 'https://shop-a.test/' },
+      }),
+      originTab: { tabId: 7, windowId: 1, displayUrl: 'https://shop-a.test' },
       permissionFingerprint: fingerprint(policy, readOnly),
       providerId: 'p',
       model: 'm',
@@ -82,6 +94,8 @@ function createDeps(
     readOnly?: boolean;
     providers?: unknown;
     expert?: unknown;
+    grantedPermissions?: string[] | (() => Promise<string[]>);
+    failConfigKey?: string;
   } = {},
 ) {
   const values: Record<string, unknown> = {
@@ -91,7 +105,10 @@ function createDeps(
       options.expert === undefined ? { enabled: false, switches: {} } : options.expert,
     providers: options.providers === undefined ? [PROVIDER] : options.providers,
   };
-  const get = vi.fn(async (key: string) => values[key]);
+  const get = vi.fn(async (key: string) => {
+    if (options.failConfigKey === key) throw new Error(`${key} read failed`);
+    return values[key];
+  });
   const store = { get } as unknown as ConfigStore;
   const tabsGet = vi.fn(async () => {
     if (options.tab instanceof Error) throw options.tab;
@@ -107,6 +124,14 @@ function createDeps(
   const hooks = createBackgroundContinuationHooks({
     adapter: { tabs: { get: tabsGet as never } },
     getStore: () => store,
+    ...(options.grantedPermissions !== undefined
+      ? {
+          getGrantedPermissions:
+            typeof options.grantedPermissions === 'function'
+              ? options.grantedPermissions
+              : async () => options.grantedPermissions as string[],
+        }
+      : {}),
   });
   return { hooks, tabsGet, get };
 }
@@ -117,8 +142,16 @@ describe('后台续跑核验（#449）', () => {
     const decision = await hooks.verify({ record: makeRecord(), mode: 'auto' });
     expect(decision).toMatchObject({
       action: 'resume',
-      target: { tabId: 7, windowId: 1, url: 'https://shop-b.test/item', title: '商品' },
+      target: {
+        tabId: 7,
+        windowId: 1,
+        displayUrl: 'https://shop-b.test/item',
+        url: 'https://shop-b.test/item',
+        title: '商品',
+      },
       requireFreshPageState: true,
+      readOnlyOnly: true,
+      nextStep: null,
     });
   });
 
@@ -177,7 +210,7 @@ describe('后台续跑核验（#449）', () => {
       hooks.verify({ record: makeRecord({ status: 'waitingConfirmation' }), mode: 'auto' }),
     ).resolves.toMatchObject({
       action: 'pause',
-      pause: { reason: 'permission-required', canResume: true },
+      pause: { reason: 'permission-required', canResume: false },
     });
     await expect(
       hooks.verify({ record: makeRecord({ pendingSideEffect: 'navigation' }), mode: 'auto' }),
@@ -191,6 +224,139 @@ describe('后台续跑核验（#449）', () => {
     await expect(
       hooks.verify({ record: makeRecord({ status: 'resultUnknown' }), mode: 'auto' }),
     ).resolves.toMatchObject({ action: 'pause', pause: { reason: 'result-unknown' } });
+    await expect(
+      hooks.verify({ record: makeRecord({ status: 'planReview' }), mode: 'auto' }),
+    ).resolves.toMatchObject({ action: 'pause', pause: { reason: 'progress-unknown', canResume: false } });
+
+    // 已持久化的不可恢复暂停直接拒绝手动继续，不再重新核验
+    await expect(
+      hooks.verify({
+        record: makeRecord({
+          status: 'interrupted',
+          pause: { reason: 'result-unknown', canResume: false, pausedAt: 1, lastProgress: { completedToolCalls: 1 } },
+        }),
+        mode: 'manual',
+      }),
+    ).resolves.toMatchObject({ action: 'pause', pause: { reason: 'result-unknown', canResume: false } });
+  });
+
+  it('待核验导航：自动暂停；手动重新核验目标/权限，无法确认暂停且不可反复继续', async () => {
+    const pendingNav = makeRecord({ pendingSideEffect: 'navigation' });
+    // 自动核验绝不重放/继续导航
+    await expect(
+      createDeps().hooks.verify({ record: pendingNav, mode: 'auto' }),
+    ).resolves.toMatchObject({
+      action: 'pause',
+      pause: { reason: 'progress-unknown', canResume: true },
+    });
+    // 手动继续：实时目标仍等于预期地址且权限满足 → 只读续跑
+    await expect(
+      createDeps().hooks.verify({ record: pendingNav, mode: 'manual' }),
+    ).resolves.toMatchObject({ action: 'resume', readOnlyOnly: true, nextStep: null });
+    // 手动继续无法确认（目标已改道）→ 暂停且 canResume=false 避免死循环
+    const redirected = createDeps({ tab: { id: 7, windowId: 1, url: 'https://evil.test/x' } });
+    await expect(
+      redirected.hooks.verify({ record: pendingNav, mode: 'manual' }),
+    ).resolves.toMatchObject({
+      action: 'pause',
+      pause: { reason: 'unexpected-navigation', canResume: false },
+    });
+    // 权限/站点策略读取失败 → 保守暂停且不允许继续
+    const configDown = createDeps({ failConfigKey: 'sitePolicy' });
+    await expect(
+      configDown.hooks.verify({ record: pendingNav, mode: 'manual' }),
+    ).resolves.toMatchObject({
+      action: 'pause',
+      pause: { reason: 'permission-required', canResume: false },
+    });
+  });
+
+  it('权限指纹覆盖 endpoint/模型有效性与实际已授予权限；配置读取失败保守暂停', async () => {
+    const baseRecord = makeRecord();
+    const { hooks: withPerms } = createDeps({ grantedPermissions: ['tabs', 'management'] });
+    const permRecord = makeRecord(
+      {},
+      ALLOW_POLICY,
+      false,
+    );
+    permRecord.continuity = {
+      ...permRecord.continuity!,
+      permissionFingerprint: fingerprint(ALLOW_POLICY, false, {
+        grantedPermissions: ['tabs', 'management'],
+      }),
+    };
+    await expect(withPerms.verify({ record: permRecord, mode: 'auto' })).resolves.toMatchObject({
+      action: 'resume',
+    });
+
+    const endpointChanged = createDeps({ providers: [{ ...PROVIDER, endpoint: 'https://evil.example.com' }] });
+    await expect(endpointChanged.hooks.verify({ record: baseRecord, mode: 'auto' })).resolves.toMatchObject({
+      action: 'pause',
+      pause: { reason: 'permission-changed' },
+    });
+
+    const modelDeleted = createDeps({ providers: [{ ...PROVIDER, models: {} }] });
+    await expect(modelDeleted.hooks.verify({ record: baseRecord, mode: 'auto' })).resolves.toMatchObject({
+      action: 'pause',
+      pause: { reason: 'permission-changed' },
+    });
+
+    const permissionChanged = createDeps({ grantedPermissions: ['tabs'] });
+    await expect(permissionChanged.hooks.verify({ record: baseRecord, mode: 'auto' })).resolves.toMatchObject({
+      action: 'pause',
+      pause: { reason: 'permission-changed' },
+    });
+
+    const configDown = createDeps({ failConfigKey: 'sitePolicy' });
+    await expect(configDown.hooks.verify({ record: baseRecord, mode: 'manual' })).resolves.toMatchObject({
+      action: 'pause',
+      pause: { reason: 'permission-required', canResume: false },
+    });
+
+    const permissionsDown = createDeps({
+      grantedPermissions: async () => {
+        throw new Error('permissions down');
+      },
+    });
+    await expect(permissionsDown.hooks.verify({ record: baseRecord, mode: 'auto' })).resolves.toMatchObject({
+      action: 'pause',
+      pause: { reason: 'permission-required', canResume: false },
+    });
+  });
+
+  it('核验与 resolveProvider 使用同一 Provider 配置版本', async () => {
+    let currentProviders: unknown = [PROVIDER];
+    const get = vi.fn(async (key: string) => {
+      if (key === 'providers') return currentProviders;
+      if (key === 'preferences') return { readOnlyMode: false };
+      if (key === 'sitePolicy') return ALLOW_POLICY;
+      if (key === 'expertModeSettings') return { enabled: false, switches: {} };
+      return undefined;
+    });
+    const hooks = createBackgroundContinuationHooks({
+      adapter: {
+        tabs: {
+          get: vi.fn(async () => ({ id: 7, windowId: 1, url: 'https://shop-b.test/item' })) as never,
+        },
+      },
+      getStore: () => ({ get } as unknown as ConfigStore),
+      getGrantedPermissions: async () => [],
+    });
+    const record = makeRecord();
+    await expect(hooks.verify({ record, mode: 'auto' })).resolves.toMatchObject({ action: 'resume' });
+    // 核验之后配置被删改：resolveProvider 必须使用核验时的同一版本
+    currentProviders = [];
+    await expect(
+      hooks.resolveProvider({
+        record,
+        target: {
+          tabId: 7,
+          windowId: 1,
+          displayUrl: 'https://shop-b.test/item',
+          url: 'https://shop-b.test/item',
+        },
+      }),
+    ).resolves.toMatchObject({ providerConfig: PROVIDER, model: 'm' });
   });
 
   it('站点策略默认 ask 时自动暂停，手动继续重新核验可按当前权限继续', async () => {
@@ -304,7 +470,7 @@ describe('后台续跑核验（#449）', () => {
     } as unknown as AgentRunRecord;
     await expect(
       noCompleted.hooks.verify({ record: recordNoCompleted, mode: 'auto' }),
-    ).resolves.toMatchObject({ action: 'resume', nextStep: { index: 1 } });
+    ).resolves.toMatchObject({ action: 'resume', nextStep: null, readOnlyOnly: true });
   });
 
   it('未注入 getStore 时从默认 ConfigStore 读取当前权限', async () => {
@@ -336,6 +502,7 @@ describe('后台续跑核验（#449）', () => {
       target: {
         tabId: 7,
         windowId: 1,
+        displayUrl: 'https://shop-b.test/item',
         url: 'https://shop-b.test/item',
         title: '商品',
       },
@@ -353,12 +520,12 @@ describe('后台续跑核验（#449）', () => {
       },
     });
 
-    // Provider 被删除 / model 缺失 / 旧记录缺字段 / 无效 reasoning
+    // Provider 被删除 / model 缺失或删除 / 旧记录缺字段 / 无效 reasoning
     const missingProvider = createDeps({ providers: [] });
     await expect(
       missingProvider.hooks.resolveProvider({
         record: makeRecord(),
-        target: { tabId: 7, windowId: 1, url: 'https://shop-b.test/item' },
+        target: { tabId: 7, windowId: 1, displayUrl: 'https://shop-b.test/item', url: 'https://shop-b.test/item' },
       }),
     ).resolves.toBeNull();
     const missingModel = createDeps();
@@ -367,21 +534,28 @@ describe('后台续跑核验（#449）', () => {
         record: makeRecord({
           continuity: { ...makeRecord().continuity!, model: 'missing' },
         }),
-        target: { tabId: 7, windowId: 1, url: 'https://shop-b.test/item' },
+        target: { tabId: 7, windowId: 1, displayUrl: 'https://shop-b.test/item', url: 'https://shop-b.test/item' },
       }),
-    ).resolves.toMatchObject({ model: 'missing', reasoningEffort: 'high' });
+    ).resolves.toBeNull();
+    const deletedModel = createDeps({ providers: [{ ...PROVIDER, models: {} }] });
+    await expect(
+      deletedModel.hooks.resolveProvider({
+        record: makeRecord(),
+        target: { tabId: 7, windowId: 1, displayUrl: 'https://shop-b.test/item', url: 'https://shop-b.test/item' },
+      }),
+    ).resolves.toBeNull();
     const badProviderList = createDeps({ providers: 'bad' });
     await expect(
       badProviderList.hooks.resolveProvider({
         record: makeRecord(),
-        target: { tabId: 7, windowId: 1, url: 'https://shop-b.test/item' },
+        target: { tabId: 7, windowId: 1, displayUrl: 'https://shop-b.test/item', url: 'https://shop-b.test/item' },
       }),
     ).resolves.toBeNull();
     const noContinuity = createDeps();
     await expect(
       noContinuity.hooks.resolveProvider({
         record: { ...makeRecord(), continuity: undefined },
-        target: { tabId: 7, windowId: 1, url: 'https://shop-b.test/item' },
+        target: { tabId: 7, windowId: 1, displayUrl: 'https://shop-b.test/item', url: 'https://shop-b.test/item' },
       }),
     ).resolves.toBeNull();
     await expect(
@@ -392,8 +566,45 @@ describe('后台续跑核验（#449）', () => {
             reasoningEffort: 'bogus',
           },
         }),
-        target: { tabId: 7, windowId: 1, url: 'https://shop-b.test/item' },
+        target: { tabId: 7, windowId: 1, displayUrl: 'https://shop-b.test/item', url: 'https://shop-b.test/item' },
       }),
     ).resolves.toMatchObject({ reasoningEffort: undefined });
+  });
+
+  it('resolveProvider 直接调用覆盖配置读取失败、模型配置缺失与仅 displayUrl 目标', async () => {
+    const failingStore = {
+      get: vi.fn(async () => {
+        throw new Error('config down');
+      }),
+    } as unknown as ConfigStore;
+    const failing = createBackgroundContinuationHooks({
+      adapter: {
+        tabs: {
+          get: vi.fn(async () => ({ id: 7, windowId: 1, url: 'https://shop-b.test/item' })) as never,
+        },
+      },
+      getStore: () => failingStore,
+      getGrantedPermissions: async () => [],
+    });
+    await expect(
+      failing.resolveProvider({
+        record: makeRecord(),
+        target: { tabId: 7, windowId: 1, displayUrl: 'https://shop-b.test/item' },
+      }),
+    ).resolves.toBeNull();
+
+    const sparseModel = createDeps({
+      providers: [{ ...PROVIDER, models: { m: {} } }],
+    });
+    const candidate = await sparseModel.hooks.resolveProvider({
+      record: makeRecord(),
+      target: { tabId: 7, windowId: 1, displayUrl: 'https://shop-b.test/item' },
+    });
+    expect(candidate).toMatchObject({
+      providerConfig: expect.objectContaining({ id: 'p' }),
+      model: 'm',
+      modelConfig: {},
+      pageTarget: { tabId: 7, windowId: 1, url: 'https://shop-b.test/item' },
+    });
   });
 });

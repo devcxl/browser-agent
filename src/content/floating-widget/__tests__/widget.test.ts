@@ -14,11 +14,12 @@ import {
 } from './helpers/widget-harness';
 
 // ChatPanel 通过动态 import 延迟加载；用 mock 隔离 iframe 依赖并记录调用。
-const { toggleMock, ctorMock, destroyMock, setWidthMock } = vi.hoisted(() => ({
+const { toggleMock, ctorMock, destroyMock, setWidthMock, markReloadMock } = vi.hoisted(() => ({
   toggleMock: vi.fn(),
   ctorMock: vi.fn(),
   destroyMock: vi.fn(),
   setWidthMock: vi.fn(),
+  markReloadMock: vi.fn(),
 }));
 
 let panelIsOpen = false;
@@ -42,6 +43,9 @@ vi.mock('../panel', () => ({
     }
     setAnchor(): void {
       /* no-op */
+    }
+    markReloadOnNextOpen(): void {
+      markReloadMock();
     }
     toggle(): void {
       toggleMock();
@@ -79,6 +83,7 @@ describe('FloatingWidget', () => {
     ctorMock.mockClear();
     destroyMock.mockClear();
     setWidthMock.mockClear();
+    markReloadMock.mockClear();
     widget = null;
     panelIsOpen = false;
     panelCloseCallback = null;
@@ -786,6 +791,27 @@ describe('FloatingWidget', () => {
 
       expect(document.getElementById('ba-floating-host')).toBeNull();
       expect(toggleSpy).not.toHaveBeenCalled();
+    });
+
+    it('展示被迁移/收起（reload）时标记已有面板下次打开重载；未创建面板则稍后应用', async () => {
+      mountWithShadow();
+      widget!.applyTabSession(SESSION);
+      await flush();
+      expect(ctorMock).toHaveBeenCalledTimes(1);
+
+      widget!.applyTabSession({ ...SESSION, open: false }, { reload: true });
+      await flush();
+      expect(markReloadMock).toHaveBeenCalledTimes(1);
+
+      // 面板尚未创建时收到 reload：创建后立即标记
+      const fresh = mountWithShadow();
+      widget!.applyTabSession({ ...SESSION, open: false }, { reload: true });
+      expect(markReloadMock).toHaveBeenCalledTimes(1);
+      const btn = fresh.querySelector('button.float-btn') as HTMLButtonElement;
+      firePointer(btn, 'pointerdown', 100, 100);
+      firePointer(btn, 'pointerup', 100, 100);
+      await flush();
+      expect(markReloadMock).toHaveBeenCalledTimes(2);
     });
   });
 

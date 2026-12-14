@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WIDGET_TAB_SESSION_SYNC } from '@/shared/widget-session';
+import { WIDGET_TAB_SESSION_PING, WIDGET_TAB_SESSION_SYNC } from '@/shared/widget-session';
 
 /**
  * content 入口接收后台推送的展示迁移/互斥收起同步消息。
@@ -30,7 +30,8 @@ vi.mock('@/shared/storage/config-store', () => ({
 const widgetState = vi.hoisted(() => {
   interface FakeInstance {
     session: unknown;
-    applyTabSession: (session: unknown) => void;
+    applyOptions: unknown;
+    applyTabSession: (session: unknown, options?: unknown) => void;
     setOnPositionChange: (fn: unknown) => void;
     setOnPanelToggle: (fn: unknown) => void;
     mount: () => void;
@@ -40,13 +41,15 @@ const widgetState = vi.hoisted(() => {
   const instances: FakeInstance[] = [];
   class FakeWidget implements FakeInstance {
     session: unknown = null;
+    applyOptions: unknown = undefined;
     setOnPositionChange = vi.fn();
     constructor() {
       instances.push(this);
     }
     setOnPanelToggle = vi.fn();
-    applyTabSession(session: unknown): void {
+    applyTabSession(session: unknown, options?: unknown): void {
       this.session = session;
+      this.applyOptions = options;
     }
     mount(): void {}
     apply(): boolean {
@@ -67,8 +70,13 @@ const ENABLED_SETTINGS = {
 };
 
 let stop: (() => void) | null = null;
-const listeners = new Set<(message: unknown) => void>();
-const removeListener = vi.fn((fn: (message: unknown) => void) => listeners.delete(fn));
+const listeners = new Set<
+  (message: unknown, sender?: unknown, sendResponse?: (response: unknown) => void) => unknown
+>();
+const removeListener = vi.fn(
+  (fn: (message: unknown, sender?: unknown, sendResponse?: (response: unknown) => void) => unknown) =>
+    listeners.delete(fn),
+);
 
 beforeEach(() => {
   vi.resetModules();
@@ -90,7 +98,9 @@ beforeEach(() => {
   vi.stubGlobal('browser', {
     runtime: {
       onMessage: {
-        addListener: (fn: (message: unknown) => void) => {
+        addListener: (
+          fn: (message: unknown, sender?: unknown, sendResponse?: (response: unknown) => void) => unknown,
+        ) => {
           listeners.add(fn);
         },
         removeListener,
@@ -123,6 +133,24 @@ describe('浮窗展示同步消息', () => {
       listener({ type: WIDGET_TAB_SESSION_SYNC, session: next });
     }
     expect(instance.session).toEqual(next);
+    expect(instance.applyOptions).toEqual({ reload: false });
+
+    // 迁移/互斥收起携带 reload:true，要求原页下次打开重载 iframe
+    for (const listener of listeners) {
+      listener({ type: WIDGET_TAB_SESSION_SYNC, session: next, reload: true });
+    }
+    expect(instance.applyOptions).toEqual({ reload: true });
+  });
+
+  it('响应后台 ping 探测（仅已挂载浮窗时）', async () => {
+    const { startFloatingWidget, stopFloatingWidget } = await import('../index');
+    stop = stopFloatingWidget;
+    await startFloatingWidget();
+    const responses: unknown[] = [];
+    for (const listener of listeners) {
+      listener({ type: WIDGET_TAB_SESSION_PING }, undefined, (res: unknown) => responses.push(res));
+    }
+    expect(responses).toEqual([{ ok: true }]);
   });
 
   it('停止浮窗时移除同步消息监听', async () => {

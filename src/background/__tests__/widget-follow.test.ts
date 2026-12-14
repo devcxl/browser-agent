@@ -36,7 +36,7 @@ function createHarness() {
     active: true,
     status: 'complete',
   });
-  const notifications: Array<{ tabId: number; session: unknown }> = [];
+  const notifications: Array<{ tabId: number; session: unknown; options?: { reload?: boolean } }> = [];
   const controller = new WidgetFollowController({
     store,
     tabs: {
@@ -47,7 +47,7 @@ function createHarness() {
       }),
     },
     getSettings: async () => ({ enabled: true, blacklist: [] }),
-    notifyTab: (tabId, session) => notifications.push({ tabId, session }),
+    notifyTab: (tabId, session, options) => notifications.push({ tabId, session, options }),
     now: () => 500,
   });
   return { store, tabs, notifications, controller };
@@ -100,6 +100,7 @@ describe('前台新标签跟随（#449）', () => {
     expect(notifications).toHaveLength(2);
     expect(notifications[0]?.tabId).toBe(10);
     expect(notifications[0]?.session).toMatchObject({ conversationId: 'conv-1', open: false });
+    expect(notifications[0]?.options).toEqual({ reload: true });
     expect(notifications[1]?.tabId).toBe(20);
     expect(notifications[1]?.session).toMatchObject({ conversationId: 'conv-1', open: true });
     expect(controller.getStats()).toMatchObject({ pending: 0, migrated: 1, cancelled: 0 });
@@ -514,5 +515,223 @@ describe('前台新标签跟随（#449）', () => {
     );
     expect((await store.get(10))?.open).toBe(true);
     expect((await store.get(20))?.open).toBe(false);
+  });
+});
+
+describe('前台新标签跟随安全加固（#449 复审）', () => {
+  async function flush(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  it('仅显式 status=complete 才处理，无 status 更新忽略', async () => {
+    const { store, tabs, controller } = createHarness();
+    await setupSource(store);
+    tabs.set(20, {
+      id: 20,
+      windowId: 1,
+      url: 'https://shop-b.test/item',
+      active: true,
+      status: 'loading',
+    });
+    controller.handleOpenedTab(OPEN_INFO);
+    await flush();
+    await expect(controller.handleTabUpdated(20, {})).resolves.toBe(false);
+    await expect(controller.handleTabUpdated(20, { status: 'loading' })).resolves.toBe(false);
+    expect(controller.getStats().pending).toBe(1);
+    tabs.get(20)!.status = 'complete';
+    await expect(controller.handleTabUpdated(20, { status: 'complete' })).resolves.toBe(true);
+    expect(controller.getStats()).toMatchObject({ pending: 0, migrated: 1 });
+  });
+
+  it('加载完成前切换标签或窗口失焦立即取消 pending；切回不补触发', async () => {
+    const { store, tabs, controller } = createHarness();
+    await setupSource(store);
+    tabs.set(20, {
+      id: 20,
+      windowId: 1,
+      url: 'https://shop-b.test/item',
+      active: true,
+      status: 'loading',
+    });
+    controller.handleOpenedTab(OPEN_INFO);
+    controller.handleTabActivated({ tabId: 10, windowId: 1 });
+    expect(controller.getStats()).toMatchObject({ pending: 0, cancelled: 1 });
+    tabs.get(20)!.status = 'complete';
+    await expect(controller.handleTabUpdated(20, { status: 'complete' })).resolves.toBe(false);
+    expect(await store.get(20)).toBeNull();
+
+    // 激活目标自身不取消；窗口失焦（-1）取消
+    await setupSource(store, { open: true });
+    controller.handleOpenedTab({ ...OPEN_INFO, tabId: 21 });
+    tabs.set(21, {
+      id: 21,
+      windowId: 1,
+      url: 'https://shop-b.test/item',
+      active: true,
+      status: 'loading',
+    });
+    controller.handleTabActivated({ tabId: 21, windowId: 1 });
+    expect(controller.getStats().pending).toBe(1);
+    controller.handleWindowFocusChanged(-1);
+    expect(controller.getStats()).toMatchObject({ pending: 0, cancelled: 2 });
+
+    // 切到其他窗口取消；同窗口保持
+    controller.handleOpenedTab({ ...OPEN_INFO, tabId: 22 });
+    tabs.set(22, {
+      id: 22,
+      windowId: 1,
+      url: 'https://shop-b.test/item',
+      active: true,
+      status: 'loading',
+    });
+    controller.handleWindowFocusChanged(1);
+    expect(controller.getStats().pending).toBe(1);
+    controller.handleWindowFocusChanged(2);
+    expect(controller.getStats()).toMatchObject({ pending: 0, cancelled: 3 });
+  });
+
+  it('登记时标签已 complete 的快速情况自动完成核验与迁移', async () => {
+    const { store, tabs, notifications, controller } = createHarness();
+    await setupSource(store);
+    tabs.set(20, {
+      id: 20,
+      windowId: 1,
+      url: 'https://shop-b.test/item',
+      active: true,
+      status: 'complete',
+    });
+    controller.handleOpenedTab(OPEN_INFO);
+    await flush();
+    await flush();
+    expect(controller.getStats()).toMatchObject({ pending: 0, migrated: 1 });
+    expect((await store.get(10))?.open).toBe(false);
+    expect((await store.get(20))?.conversationId).toBe('conv-1');
+    expect(notifications).toHaveLength(2);
+  });
+
+  it('迁移前探测目标 content script 可接收/可挂载，失败取消', async () => {
+    const store = createStore();
+    await store.patch(10, { conversationId: 'conv-1', open: true });
+    const tabs = new Map<number, FakeTab>([
+      [
+        20,
+        {
+          id: 20,
+          windowId: 1,
+          url: 'https://shop-b.test/item',
+          active: true,
+          status: 'complete',
+        },
+      ],
+    ]);
+    const canDisplayTab = vi.fn(async () => false);
+    const controller = new WidgetFollowController({
+      store,
+      tabs: { get: async (id) => tabs.get(id)! },
+      getSettings: async () => ({ enabled: true, blacklist: [] }),
+      canDisplayTab,
+      notifyTab: () => {},
+    });
+    controller.handleOpenedTab(OPEN_INFO);
+    await expect(controller.handleTabUpdated(20, { status: 'complete' })).resolves.toBe(false);
+    expect(canDisplayTab).toHaveBeenCalledWith(20);
+    expect((await store.get(10))?.open).toBe(true);
+    expect(await store.get(20)).toBeNull();
+
+    // 探测抛错同样取消
+    const throwingStore = createStore();
+    await throwingStore.patch(10, { conversationId: 'conv-1', open: true });
+    const failing = new WidgetFollowController({
+      store: throwingStore,
+      tabs: { get: async (id) => tabs.get(id)! },
+      getSettings: async () => ({ enabled: true, blacklist: [] }),
+      canDisplayTab: async () => {
+        throw new Error('tab gone');
+      },
+      notifyTab: () => {},
+    });
+    failing.handleOpenedTab(OPEN_INFO);
+    await expect(failing.handleTabUpdated(20, { status: 'complete' })).resolves.toBe(false);
+    expect((await throwingStore.get(10))?.open).toBe(true);
+  });
+
+  it('最终迁移前复核控制端代次/来源，失配或来源缺失取消', async () => {
+    const { store, tabs, notifications } = createHarness();
+    await setupSource(store);
+    tabs.set(20, {
+      id: 20,
+      windowId: 1,
+      url: 'https://shop-b.test/item',
+      active: true,
+      status: 'complete',
+    });
+    const verifyControl = vi.fn(async () => false);
+    const checking = new WidgetFollowController({
+      store,
+      tabs: { get: async (id) => tabs.get(id)! },
+      getSettings: async () => ({ enabled: true, blacklist: [] }),
+      verifyControl,
+      notifyTab: () => {},
+    });
+    checking.handleOpenedTab({ ...OPEN_INFO, controlEpoch: 1 });
+    await expect(checking.handleTabUpdated(20, { status: 'complete' })).resolves.toBe(false);
+    expect(verifyControl).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: 'run-1',
+        controlEpoch: 1,
+        sourceTabId: 10,
+        targetTabId: 20,
+      }),
+    );
+    expect((await store.get(10))?.open).toBe(true);
+
+    // verifyControl 存在但事件未携带代次（来源不明）：取消
+    const missingEpoch = new WidgetFollowController({
+      store,
+      tabs: { get: async (id) => tabs.get(id)! },
+      getSettings: async () => ({ enabled: true, blacklist: [] }),
+      verifyControl: async () => true,
+      notifyTab: () => {},
+    });
+    missingEpoch.handleOpenedTab(OPEN_INFO);
+    await expect(missingEpoch.handleTabUpdated(20, { status: 'complete' })).resolves.toBe(false);
+
+    // 代次匹配则迁移
+    const ok = new WidgetFollowController({
+      store,
+      tabs: { get: async (id) => tabs.get(id)! },
+      getSettings: async () => ({ enabled: true, blacklist: [] }),
+      verifyControl: async () => true,
+      notifyTab: (tabId, session, options) => notifications.push({ tabId, session, options }),
+    });
+    ok.handleOpenedTab({ ...OPEN_INFO, controlEpoch: 2 });
+    await expect(ok.handleTabUpdated(20, { status: 'complete' })).resolves.toBe(true);
+    expect((await store.get(10))?.open).toBe(false);
+
+    // verifyControl 抛错保守取消；其他窗口的标签激活不影响本窗口 pending
+    await setupSource(store, { open: true });
+    const throwing = new WidgetFollowController({
+      store,
+      tabs: { get: async (id) => tabs.get(id)! },
+      getSettings: async () => ({ enabled: true, blacklist: [] }),
+      verifyControl: async () => {
+        throw new Error('control down');
+      },
+      notifyTab: () => {},
+    });
+    tabs.set(21, {
+      id: 21,
+      windowId: 1,
+      url: 'https://shop-b.test/item',
+      active: true,
+      status: 'loading',
+    });
+    throwing.handleOpenedTab({ ...OPEN_INFO, tabId: 21, controlEpoch: 3 });
+    await flush();
+    throwing.handleTabActivated({ tabId: 99, windowId: 2 });
+    expect(throwing.getStats().pending).toBe(1);
+    tabs.get(21)!.status = 'complete';
+    await expect(throwing.handleTabUpdated(21, { status: 'complete' })).resolves.toBe(false);
+    expect((await store.get(10))?.open).toBe(true);
   });
 });

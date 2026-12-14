@@ -432,3 +432,16 @@ describe('element snapshot', () => {
     expect(missing.reason).toBe('not-found');
   });
 });
+
+describe('元素快照文档级编号（#449 复审）', () => {
+  it('新文档首次快照使用随机种子，避免跨文档从固定编号 1 复用旧 ref', async () => {
+    document.body.innerHTML = '<button id="go">Go</button>';
+    vi.resetModules();
+    const fresh = await import('../element-snapshot');
+    const snapshot = fresh.captureElementSnapshot();
+    expect(snapshot.snapshotId).toBeGreaterThanOrEqual(1_000_000);
+    expect(snapshot.items[0]?.ref).toBe(`s${snapshot.snapshotId}:0`);
+    fresh.resetElementSnapshotState();
+    expect(fresh.captureElementSnapshot().snapshotId).toBe(1);
+  });
+});

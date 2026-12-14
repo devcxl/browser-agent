@@ -32,8 +32,11 @@ import {
   handleWidgetTabSessionMessage,
 } from './widget-session';
 import {
+  WIDGET_TAB_SESSION_PING,
   WIDGET_TAB_SESSION_SYNC,
   isWidgetTabSessionMessage,
+  isWidgetTabSessionPingResponse,
+  type WidgetTabSessionPingMessage,
   type WidgetTabSessionSnapshot,
   type WidgetTabSessionSyncMessage,
 } from '@/shared/widget-session';
@@ -345,8 +348,13 @@ export function initBackground(): {
 
   // ── 浮窗标签会话（#444） ────────────────────────────
   // 只按 sender.tab / 标签令牌登记会话 ID 与开合状态，不涉及消息、草稿或页面内容。
+  let agentRunHost: AgentRunHost | null = null;
   const widgetSessionStore = new WidgetTabSessionStore(getWidgetSessionStorage());
-  const notifyWidgetTabSession = (tabId: number, session: WidgetTabSessionSnapshot): void => {
+  const notifyWidgetTabSession = (
+    tabId: number,
+    session: WidgetTabSessionSnapshot,
+    options?: { reload?: boolean },
+  ): void => {
     try {
       const tabsApi = browser.tabs as unknown as {
         sendMessage?: (tabId: number, message: unknown) => Promise<unknown> | void;
@@ -355,6 +363,7 @@ export function initBackground(): {
       const message: WidgetTabSessionSyncMessage = {
         type: WIDGET_TAB_SESSION_SYNC,
         session,
+        ...(options?.reload ? { reload: true } : {}),
       };
       const result = tabsApi.sendMessage(tabId, message);
       if (result && typeof (result as Promise<unknown>).catch === 'function') {
@@ -364,17 +373,41 @@ export function initBackground(): {
       // 标签尚未注入 content script 或已关闭：下次加载会自行读取会话
     }
   };
+  const canDisplayTab = async (tabId: number): Promise<boolean> => {
+    try {
+      const tabsApi = browser.tabs as unknown as {
+        sendMessage?: (tabId: number, message: unknown) => Promise<unknown> | undefined;
+      };
+      if (typeof tabsApi.sendMessage !== 'function') return false;
+      const ping: WidgetTabSessionPingMessage = { type: WIDGET_TAB_SESSION_PING };
+      const response = await tabsApi.sendMessage(tabId, ping);
+      return isWidgetTabSessionPingResponse(response);
+    } catch {
+      // content script 未注入/页面不可接收：保守取消迁移
+      return false;
+    }
+  };
   const widgetFollow = new WidgetFollowController({
     store: widgetSessionStore,
     tabs: { get: (tabId) => adapter.tabs.get(tabId) },
     getSettings: async () => {
-      try {
-        const settings =
-          await ConfigStore.getInstance().get<FloatingButtonSettings>('floatingButtonSettings');
-        return settings ? { enabled: settings.enabled, blacklist: settings.blacklist } : undefined;
-      } catch {
-        return undefined;
+      // 读取异常必须向上传播，由跟随控制器保守取消迁移。
+      const settings =
+        await ConfigStore.getInstance().get<FloatingButtonSettings>('floatingButtonSettings');
+      return settings ? { enabled: settings.enabled, blacklist: settings.blacklist } : undefined;
+    },
+    canDisplayTab,
+    verifyControl: (info) => {
+      const current = agentRunHost?.getActiveRunControl(info.runId);
+      if (!current) return false;
+      if (info.controlEpoch === undefined || current.controlEpoch !== info.controlEpoch) {
+        return false;
       }
+      if (!current.sourceEmbedded) return false;
+      if (info.sourceTabId !== undefined && current.sourceTabId !== info.sourceTabId) {
+        return false;
+      }
+      return true;
     },
     notifyTab: notifyWidgetTabSession,
   });
@@ -390,11 +423,15 @@ export function initBackground(): {
       sender as { id?: string; tab?: { id?: number } },
       browser.runtime.id,
       (closed) => {
-        notifyWidgetTabSession(closed.tabId, {
-          token: closed.token,
-          conversationId: closed.conversationId,
-          open: closed.open,
-        });
+        notifyWidgetTabSession(
+          closed.tabId,
+          {
+            token: closed.token,
+            conversationId: closed.conversationId,
+            open: closed.open,
+          },
+          { reload: true },
+        );
       },
     )
       .then((result) => sendResponse(result))
@@ -418,10 +455,24 @@ export function initBackground(): {
   const cleanupFollowTabRemoved = adapter.addListener(BrowserEvent.TAB_REMOVED, (tabId) => {
     widgetFollow.handleTabRemoved(tabId as number);
   });
+  const cleanupFollowTabActivated = adapter.addListener(BrowserEvent.TAB_ACTIVATED, (info) => {
+    const activeInfo = info as { tabId?: unknown; windowId?: unknown };
+    if (typeof activeInfo?.tabId === 'number') {
+      widgetFollow.handleTabActivated({
+        tabId: activeInfo.tabId,
+        ...(typeof activeInfo.windowId === 'number' ? { windowId: activeInfo.windowId } : {}),
+      });
+    }
+  });
+  const cleanupFollowWindowFocus = adapter.addListener(
+    BrowserEvent.WINDOW_FOCUS_CHANGED,
+    (windowId) => {
+      if (typeof windowId === 'number') widgetFollow.handleWindowFocusChanged(windowId);
+    },
+  );
 
   // ── Agent 运行宿主（#447） ──────────────────────────
   // 运行与界面生命周期分离：后台持有唯一执行者，界面重载通过端口重新附着。
-  let agentRunHost: AgentRunHost | null = null;
   const localRpc = new LocalRpcClient(
     router,
     rpcPolicy,
@@ -480,6 +531,8 @@ export function initBackground(): {
       browser.tabs.onRemoved.removeListener(onWidgetTabRemoved);
       cleanupTabUpdated();
       cleanupFollowTabRemoved();
+      cleanupFollowTabActivated();
+      cleanupFollowWindowFocus();
       agentRunHost?.dispose();
       connectedPorts.clear();
       rpcPolicy.clear();

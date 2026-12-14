@@ -2,8 +2,8 @@
  * 后台续跑核验适配器（#449）。
  *
  * 每次核验都重新读取实时标签与当前权限配置（站点策略、只读模式、Expert、
- * Provider 模型），不信任界面快照，也不复用旧页面快照；Provider 凭据只从
- * 本地配置读取，绝不写入运行记录。
+ * Provider endpoint/模型有效性、浏览器已授予权限），不信任界面快照，也不复用
+ * 旧页面快照；Provider 凭据只从本地配置读取，绝不写入运行记录。
  */
 
 import type { IBrowserAdapter } from '@/adapters/types';
@@ -11,6 +11,7 @@ import {
   buildPermissionFingerprint,
   createPageTaskPauseInfo,
   evaluateRunContinuation,
+  isProviderModelValid,
   type ContinuationDecision,
   type ContinuationLiveTab,
   type PageTaskPauseInfo,
@@ -21,6 +22,7 @@ import { ConfigStore } from '@/shared/storage/config-store';
 import { normalizeSitePolicy, evaluateSitePolicy } from '@/shared/site-policy';
 import { resolveSiteFromUrl } from '@/shared/site';
 import { isOperablePageUrl } from '@/shared/page-target';
+import { getGrantedPermissions } from '@/shared/permissions';
 import type {
   ExpertModeSettings,
   ProviderConfig,
@@ -31,6 +33,7 @@ import type {
 export interface BackgroundContinuationDeps {
   adapter: { tabs: Pick<IBrowserAdapter['tabs'], 'get'> };
   getStore?: () => ConfigStore;
+  getGrantedPermissions?: () => Promise<string[]>;
 }
 
 function asReasoningEffort(
@@ -56,22 +59,45 @@ export function createBackgroundContinuationHooks(
   deps: BackgroundContinuationDeps,
 ): AgentRunContinuationHooks {
   const store = () => (deps.getStore ?? ConfigStore.getInstance)();
+  const readPermissions = deps.getGrantedPermissions ?? getGrantedPermissions;
+  /**
+   * 核验时读取的 Provider 配置版本缓存：resolveProvider 优先复用同一版本，
+   * 避免两次读取之间配置变化导致核验与解析使用不同配置。
+   */
+  const verifiedProviders = new Map<
+    string,
+    { providers: ProviderConfig[] | null; providerId: string }
+  >();
+  const cacheKey = (conversationId: string, runId: string) => `${conversationId}:${runId}`;
 
   const verify: AgentRunContinuationHooks['verify'] = async ({ record, mode }) => {
     const checkpoint = record.continuity;
+    if (record.pause && record.pause.canResume === false) {
+      // 已持久化的不可恢复暂停原因（result-unknown/handover-pending 等）直接拒绝继续。
+      return { action: 'pause', pause: record.pause };
+    }
     if (record.status === 'waitingHandover') {
       return pauseFor('handover-pending', checkpoint, false);
     }
-    if (record.status === 'waitingConfirmation' && mode === 'auto') {
-      // 原页面待确认操作已失效，不能沿用旧确认自动续跑；手动继续时重新核验。
-      return pauseFor('permission-required', checkpoint, true);
+    if (record.status === 'waitingConfirmation') {
+      // 原页面待确认操作已失效：不自动沿用旧确认，也不在缺少当前页/权限核验时直接恢复。
+      return pauseFor('permission-required', checkpoint, false);
     }
-    if (record.pendingSideEffect === 'navigation') {
-      // 导航动作执行中丢失：结果未知，不得自动重放导航。
-      return pauseFor('progress-unknown', checkpoint, true);
+    if (record.status === 'planReview') {
+      // 计划审阅未完成时丢失：不能跳过计划审批直接恢复。
+      return pauseFor('progress-unknown', checkpoint, false);
+    }
+    if (record.status === 'resultUnknown') {
+      return pauseFor('result-unknown', checkpoint, false);
     }
     if (record.pendingSideEffect === 'write' || record.pendingSideEffect === 'destructive') {
       return pauseFor('result-unknown', checkpoint, false);
+    }
+    if (record.pendingSideEffect === 'navigation') {
+      // 导航动作执行中丢失：自动核验不得重放导航；仅在手动继续时重新核验实时目标。
+      if (mode === 'auto') {
+        return pauseFor('progress-unknown', checkpoint, true);
+      }
     }
 
     const origin = checkpoint?.originTab;
@@ -120,16 +146,34 @@ export function createBackgroundContinuationHooks(
     }
 
     const configStore = store();
-    const [preferences, rawSitePolicy, expertModeSettings, providers] = await Promise.all([
-      configStore.get<UserPreferences>('preferences'),
-      configStore.get<SitePolicy>('sitePolicy'),
-      configStore.get<ExpertModeSettings>('expertModeSettings'),
-      configStore.get<ProviderConfig[]>('providers'),
-    ]);
+    let preferences: UserPreferences | undefined;
+    let rawSitePolicy: SitePolicy | undefined;
+    let expertModeSettings: ExpertModeSettings | undefined;
+    let providers: ProviderConfig[] | undefined;
+    let grantedPermissions: string[];
+    try {
+      [preferences, rawSitePolicy, expertModeSettings, providers, grantedPermissions] =
+        await Promise.all([
+          configStore.get<UserPreferences>('preferences'),
+          configStore.get<SitePolicy>('sitePolicy'),
+          configStore.get<ExpertModeSettings>('expertModeSettings'),
+          configStore.get<ProviderConfig[]>('providers'),
+          readPermissions(),
+        ]);
+    } catch (err) {
+      // 权限/站点策略/配置读取失败时无法确认当前边界，必须保守暂停。
+      console.warn('[RunContinuation] 读取当前权限配置失败，保持暂停', err);
+      return pauseFor('permission-required', checkpoint, false);
+    }
     const sitePolicy = normalizeSitePolicy(rawSitePolicy);
     const provider = Array.isArray(providers)
       ? providers.find((item) => item.id === checkpoint?.providerId)
       : undefined;
+    const modelAvailable = isProviderModelValid(provider, checkpoint?.model);
+    verifiedProviders.set(cacheKey(record.conversationId, record.runId), {
+      providers: Array.isArray(providers) ? providers : null,
+      providerId: checkpoint?.providerId ?? '',
+    });
     const fingerprintNow = buildPermissionFingerprint({
       readOnlyMode: preferences?.readOnlyMode === true,
       sitePolicy,
@@ -137,6 +181,9 @@ export function createBackgroundContinuationHooks(
       expertSwitches: expertModeSettings?.switches ?? {},
       providerId: provider?.id ?? checkpoint?.providerId ?? '',
       providerIsLocal: provider?.isLocal === true,
+      providerEndpoint: provider?.endpoint,
+      modelAvailable,
+      grantedPermissions,
       model: checkpoint?.model ?? '',
     });
     const site = liveTab.url ? resolveSiteFromUrl(liveTab.url) : undefined;
@@ -145,27 +192,20 @@ export function createBackgroundContinuationHooks(
         ? evaluateSitePolicy({ policy: sitePolicy, site, sideEffect: 'none' }).decision
         : 'unknown';
 
-    const completed = checkpoint?.completedToolCalls ?? 0;
-    const nextStep = {
-      index: completed + 1,
-      toolName: 'continuation_read_step',
-      sideEffect: 'none' as const,
-      usesSnapshotRef: false,
-    };
-
-    return evaluateRunContinuation(
+    const decision = evaluateRunContinuation(
       {
         task: { conversationId: record.conversationId, runId: record.runId },
         record: {
           conversationId: record.conversationId,
           runId: record.runId,
-          // 执行者丢失后记录处于中断/未知态；原状态由上面的 handover/pending 检查处理。
-          status: record.status === 'resultUnknown' ? 'resultUnknown' : 'interrupted',
+          // 执行者丢失后处于中断态；原状态由上面的保守检查处理。
+          status: 'interrupted',
           continuity: checkpoint,
         },
         activeExecutor: null,
         liveTab,
-        nextStep,
+        nextStep: null,
+        modelDrivenReadOnlyPolicy: true,
         readOnlyMode: preferences?.readOnlyMode === true,
         sitePolicyDecision,
         permissionFingerprintNow: fingerprintNow,
@@ -173,6 +213,19 @@ export function createBackgroundContinuationHooks(
       },
       { mode },
     );
+
+    if (
+      decision.action === 'pause' &&
+      record.pendingSideEffect === 'navigation' &&
+      mode === 'manual'
+    ) {
+      // 手动继续也未能确认实时标签已到达预期目标：不能再给出可反复点击的继续入口。
+      return {
+        action: 'pause',
+        pause: { ...decision.pause, canResume: false },
+      };
+    }
+    return decision;
   };
 
   const resolveProvider: AgentRunContinuationHooks['resolveProvider'] = async ({
@@ -181,21 +234,34 @@ export function createBackgroundContinuationHooks(
   }) => {
     const continuity = record.continuity;
     if (!continuity?.providerId || !continuity.model) return null;
-    const configStore = store();
-    const providers = await configStore.get<ProviderConfig[]>('providers');
-    if (!Array.isArray(providers)) return null;
+    const key = cacheKey(record.conversationId, record.runId);
+    const cached = verifiedProviders.get(key);
+    verifiedProviders.delete(key);
+    let providers: ProviderConfig[] | null;
+    if (cached) {
+      providers = cached.providers;
+    } else {
+      try {
+        const result = await store().get<ProviderConfig[]>('providers');
+        providers = Array.isArray(result) ? result : null;
+      } catch {
+        return null;
+      }
+    }
+    if (!providers) return null;
     const provider = providers.find((item) => item.id === continuity.providerId);
     if (!provider) return null;
-    const modelConfig = provider.models?.[continuity.model];
+    if (!isProviderModelValid(provider, continuity.model)) return null;
+    const modelConfig = provider.models![continuity.model]!;
     return {
       providerConfig: provider,
       model: continuity.model,
       reasoningEffort: asReasoningEffort(continuity.reasoningEffort),
-      ...(modelConfig ? { modelConfig } : {}),
+      modelConfig,
       pageTarget: {
         windowId: target.windowId,
         tabId: target.tabId,
-        url: target.url,
+        url: target.url ?? target.displayUrl,
         ...(target.title ? { title: target.title } : {}),
         boundAt: Date.now(),
       },

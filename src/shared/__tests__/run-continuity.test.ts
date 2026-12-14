@@ -1,28 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildPermissionFingerprint,
+  createExpectedNavigation,
   createPageTaskPauseInfo,
   evaluateRunContinuation,
+  hashNavigationUrl,
+  isProviderModelValid,
   matchesExpectedNavigation,
   normalizeNavigationUrl,
   normalizePageTaskPauseInfo,
   normalizeRunContinuityCheckpoint,
+  sanitizeDisplayUrl,
+  sanitizeProviderEndpoint,
   type ContinuationVerificationInput,
   type RunContinuityCheckpoint,
 } from '../run-continuity';
 
+const EXPECTED_NAV = createExpectedNavigation({
+  tabId: 7,
+  windowId: 1,
+  fromUrl: 'https://shop-a.test/',
+  toUrl: 'https://shop-b.test/item?id=2',
+  toolName: 'tab_navigate',
+  requestedAt: 1,
+})!;
+
 const checkpoint: RunContinuityCheckpoint = {
   completedToolCalls: 1,
   lastCompletedTool: { toolName: 'tab_navigate', sideEffect: 'navigation' },
-  expectedNavigation: {
-    tabId: 7,
-    windowId: 1,
-    fromUrl: 'https://shop-a.test/',
-    toUrl: 'https://shop-b.test/item?id=2',
-    toolName: 'tab_navigate',
-    requestedAt: 1,
-  },
-  originTab: { tabId: 7, windowId: 1, url: 'https://shop-a.test/' },
+  expectedNavigation: EXPECTED_NAV,
+  originTab: { tabId: 7, windowId: 1, displayUrl: 'https://shop-a.test' },
   permissionFingerprint: 'fp-1',
   providerId: 'p',
   model: 'm',
@@ -66,14 +73,37 @@ describe('run-continuity 续跑策略', () => {
     expect(normalizeNavigationUrl('')).toBeNull();
   });
 
-  it('预期导航匹配要求归一化地址完全一致', () => {
-    const expected = { toUrl: 'https://shop-b.test/item?id=2' };
+  it('预期导航匹配要求归一化地址完全一致（摘要比对）', () => {
+    const expected = { toDigest: hashNavigationUrl('https://shop-b.test/item?id=2')! };
     expect(matchesExpectedNavigation(expected, 'https://shop-b.test/item?id=2#top')).toBe(true);
     expect(matchesExpectedNavigation(expected, 'https://shop-b.test/item?id=3')).toBe(false);
     expect(matchesExpectedNavigation(expected, 'https://other.test/item?id=2')).toBe(false);
+    expect(matchesExpectedNavigation({ toDigest: '' }, 'https://shop-b.test/item?id=2')).toBe(false);
+    expect(matchesExpectedNavigation(expected, 'chrome://settings')).toBe(false);
   });
 
-  it('权限指纹稳定且随只读/策略/Provider 变化', () => {
+  it('脱敏展示地址/Provider endpoint 与模型有效性辅助', () => {
+    expect(sanitizeDisplayUrl('https://u:p@Example.test/a/b/?token=secret#x')).toBe(
+      'https://example.test/a/b',
+    );
+    expect(sanitizeDisplayUrl('https://example.test/')).toBe('https://example.test');
+    expect(sanitizeDisplayUrl('chrome://settings')).toBeNull();
+    expect(sanitizeProviderEndpoint('https://user:pass@API.Example.com/v1/?key=secret#x')).toBe(
+      'https://api.example.com/v1',
+    );
+    expect(sanitizeProviderEndpoint('not-a-url')).not.toContain('not-a-url');
+    expect(sanitizeProviderEndpoint(undefined)).toBe('');
+    expect(sanitizeProviderEndpoint('   ')).toBe('');
+    const provider = { models: { m: { id: 'm' }, bad: null, text: 'nope' } };
+    expect(isProviderModelValid(provider, 'm')).toBe(true);
+    expect(isProviderModelValid(provider, 'missing')).toBe(false);
+    expect(isProviderModelValid(provider, 'bad')).toBe(false);
+    expect(isProviderModelValid(provider, 'text')).toBe(false);
+    expect(isProviderModelValid(undefined, 'm')).toBe(false);
+    expect(isProviderModelValid(provider, '')).toBe(false);
+  });
+
+  it('权限指纹稳定且随只读/策略/Provider/endpoint/模型/已授予权限变化', () => {
     const base = {
       readOnlyMode: false,
       sitePolicy: {
@@ -87,12 +117,36 @@ describe('run-continuity 续跑策略', () => {
       expertSwitches: { x: true },
       providerId: 'p',
       providerIsLocal: false,
+      providerEndpoint: 'https://api.example.com/v1',
+      modelAvailable: true,
+      grantedPermissions: ['tabs', 'management'],
       model: 'm',
     };
     const first = buildPermissionFingerprint(base);
     expect(buildPermissionFingerprint({ ...base })).toBe(first);
     expect(buildPermissionFingerprint({ ...base, readOnlyMode: true })).not.toBe(first);
     expect(buildPermissionFingerprint({ ...base, model: 'm2' })).not.toBe(first);
+    expect(
+      buildPermissionFingerprint({ ...base, providerEndpoint: 'https://other.example.com/v1' }),
+    ).not.toBe(first);
+    expect(buildPermissionFingerprint({ ...base, modelAvailable: false })).not.toBe(first);
+    expect(
+      buildPermissionFingerprint({ ...base, grantedPermissions: ['tabs'] }),
+    ).not.toBe(first);
+    // 相同权限集合顺序不同不影响指纹
+    expect(
+      buildPermissionFingerprint({
+        ...base,
+        grantedPermissions: ['management', 'tabs', 'tabs'],
+      }),
+    ).toBe(first);
+    // endpoint 凭据/query 不参与差异，且原始密钥不进入计算输入概念
+    expect(
+      buildPermissionFingerprint({
+        ...base,
+        providerEndpoint: 'https://u:p@api.example.com/v1/?key=secret',
+      }),
+    ).toBe(first);
   });
 
   it('全部条件核实且下一步只读时自动续跑，并要求重新获取页面状态', () => {
@@ -102,11 +156,23 @@ describe('run-continuity 续跑策略', () => {
       target: {
         tabId: 7,
         windowId: 1,
+        displayUrl: 'https://shop-b.test/item',
         url: 'https://shop-b.test/item?id=2',
         title: '商品',
       },
       nextStep: { index: 2, toolName: 'page_read_markdown', sideEffect: 'none' },
       requireFreshPageState: true,
+      readOnlyOnly: true,
+    });
+    // 模型驱动续跑：无预生成步骤，但明确只读工具集 + runReadOnly 策略时允许
+    expect(
+      evaluateRunContinuation(
+        baseInput({ nextStep: null, modelDrivenReadOnlyPolicy: true }),
+      ),
+    ).toMatchObject({
+      action: 'resume',
+      nextStep: null,
+      readOnlyOnly: true,
     });
   });
 
@@ -363,8 +429,8 @@ describe('run-continuity 续跑策略', () => {
     // 同 key 不同 value 的稳定排序与无 query 路径
     expect(normalizeNavigationUrl('https://e.test/p?k=z&k=a#x')).toBe('https://e.test/p?k=a&k=z');
     // 空输入默认值
-    expect(buildPermissionFingerprint({})).toHaveLength(8);
-    expect(buildPermissionFingerprint({ expertSwitches: { b: true, a: false } })).toHaveLength(8);
+    expect(buildPermissionFingerprint({})).toHaveLength(16);
+    expect(buildPermissionFingerprint({ expertSwitches: { b: true, a: false } })).toHaveLength(16);
     expect(createPageTaskPauseInfo('progress-unknown', undefined, false, 5).lastProgress).toEqual({
       completedToolCalls: 0,
     });
@@ -494,7 +560,9 @@ describe('run-continuity 续跑策略', () => {
       },
     });
     expect(navNoFrom?.expectedNavigation).toMatchObject({
-      fromUrl: '',
+      fromDisplayUrl: '',
+      toDisplayUrl: 'https://e.test/a',
+      toDigest: hashNavigationUrl('https://e.test/a'),
       requestedAt: 0,
     });
     expect(normalizePageTaskPauseInfo({ reason: 'progress-unknown' })).toBeUndefined();
@@ -530,10 +598,18 @@ describe('run-continuity 续跑策略', () => {
     });
     expect(normalized).toMatchObject({
       completedToolCalls: 2,
-      expectedNavigation: { fromUrl: '', toUrl: 'https://e.test/a' },
-      originTab: { tabId: 1, windowId: 2, title: 'A' },
+      expectedNavigation: {
+        fromDisplayUrl: '',
+        toDisplayUrl: 'https://e.test/a',
+        toDigest: hashNavigationUrl('https://e.test/a'),
+      },
+      originTab: { tabId: 1, windowId: 2, displayUrl: 'https://a.test' },
       reasoningEffort: 'high',
     });
+    // 旧记录中的 title 与原始 URL/query 不再保留
+    expect(JSON.stringify(normalized)).not.toContain('"title"');
+    expect(JSON.stringify(normalized)).not.toContain('toUrl');
+    expect(JSON.stringify(normalized)).not.toContain('secret');
     // 损坏字段被忽略而不是保留脏值
     expect(
       normalizeRunContinuityCheckpoint({
@@ -552,7 +628,7 @@ describe('run-continuity 续跑策略', () => {
       lastProgress: {
         completedToolCalls: 1,
         lastTool: { toolName: 'tab_navigate', sideEffect: 'navigation' },
-        expectedUrl: 'https://shop-b.test/item?id=2',
+        expectedUrl: 'https://shop-b.test/item',
         tabId: 7,
         windowId: 1,
       },
@@ -583,6 +659,39 @@ describe('run-continuity 续跑策略', () => {
       },
     });
     expect(minimalPause?.lastProgress.lastTool).toBeUndefined();
+    // 旧暂停信息中的原始 URL query/token 读取时脱敏
+    const legacyPause = normalizePageTaskPauseInfo({
+      reason: 'unexpected-navigation',
+      canResume: true,
+      pausedAt: 1,
+      lastProgress: {
+        completedToolCalls: 1,
+        expectedUrl: 'https://shop-b.test/item?token=secret#frag',
+      },
+    });
+    expect(legacyPause?.lastProgress.expectedUrl).toBe('https://shop-b.test/item');
+    expect(JSON.stringify(legacyPause)).not.toContain('secret');
+    // 旧检查点缺失 title/url 时保守可降级
+    const legacy = normalizeRunContinuityCheckpoint({
+      completedToolCalls: 1,
+      originTab: { tabId: 1, windowId: 2, url: 'https://a.test/p?k=v', title: 'T' },
+      expectedNavigation: {
+        tabId: 1,
+        windowId: 2,
+        fromUrl: 'https://a.test/?token=secret',
+        toUrl: 'https://b.test/x?token=secret',
+        toolName: 'tab_navigate',
+        requestedAt: 1,
+      },
+    });
+    expect(legacy?.originTab).toEqual({ tabId: 1, windowId: 2, displayUrl: 'https://a.test/p' });
+    expect(legacy?.expectedNavigation).toMatchObject({
+      fromDisplayUrl: 'https://a.test',
+      toDisplayUrl: 'https://b.test/x',
+      toDigest: hashNavigationUrl('https://b.test/x?token=secret'),
+    });
+    expect(JSON.stringify(legacy)).not.toContain('secret');
+    expect(JSON.stringify(legacy)).not.toContain('"title"');
     expect(
       normalizeRunContinuityCheckpoint({
         completedToolCalls: 1,
@@ -591,5 +700,58 @@ describe('run-continuity 续跑策略', () => {
         permissionFingerprint: 'x'.repeat(65),
       }),
     ).toEqual({ completedToolCalls: 1 });
+    // 旧记录缺 URL / 非法展示地址、摘要缺失或损坏都保守降级/拒绝
+    expect(
+      normalizeRunContinuityCheckpoint({
+        completedToolCalls: 1,
+        originTab: { tabId: 1, windowId: 2 },
+      }),
+    ).toEqual({ completedToolCalls: 1 });
+    expect(
+      normalizeRunContinuityCheckpoint({
+        completedToolCalls: 1,
+        originTab: { tabId: 1, windowId: 2, displayUrl: 'chrome://settings' },
+      })?.originTab,
+    ).toEqual({ tabId: 1, windowId: 2, displayUrl: '' });
+    expect(
+      normalizeRunContinuityCheckpoint({
+        completedToolCalls: 1,
+        expectedNavigation: {
+          tabId: 1,
+          windowId: 2,
+          toolName: 'tab_navigate',
+          toDisplayUrl: 'https://b.test/x',
+        },
+      }),
+    ).toEqual({ completedToolCalls: 1 });
+    expect(
+      normalizeRunContinuityCheckpoint({
+        completedToolCalls: 1,
+        expectedNavigation: {
+          tabId: 1,
+          windowId: 2,
+          toolName: 'tab_navigate',
+          toDigest: 'digest',
+          toDisplayUrl: 'chrome://settings',
+        },
+      }),
+    ).toEqual({ completedToolCalls: 1 });
+    expect(
+      normalizeRunContinuityCheckpoint({
+        completedToolCalls: 1,
+        expectedNavigation: {
+          tabId: 1,
+          windowId: 2,
+          toolName: 'tab_navigate',
+          toDigest: 'digest',
+          toDisplayUrl: 'https://b.test/x',
+          fromDisplayUrl: 123,
+        },
+      })?.expectedNavigation,
+    ).toMatchObject({
+      fromDisplayUrl: '',
+      toDisplayUrl: 'https://b.test/x',
+      toDigest: 'digest',
+    });
   });
 });

@@ -12,6 +12,7 @@ import { ConfigStore } from '@/shared/storage/config-store';
 import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from '@/shared/accent-palette';
 import { loadWidgetTabSession, updateWidgetTabSession } from '@/shared/widget-session-client';
 import {
+  isWidgetTabSessionPingMessage,
   isWidgetTabSessionSyncMessage,
   type WidgetTabSessionSnapshot,
 } from '@/shared/widget-session';
@@ -35,7 +36,9 @@ let sessionRevision = 0;
 /** bfcache 恢复监听 */
 let pageShowHandler: ((event: PageTransitionEvent) => void) | null = null;
 /** 后台推送的展示迁移/互斥收起同步监听 */
-let sessionSyncListener: ((message: unknown) => void) | null = null;
+let sessionSyncListener:
+  | ((message: unknown, sender?: unknown, sendResponse?: (response: unknown) => void) => unknown)
+  | null = null;
 
 /**
  * 启动浮动控件（仅在 content script 中调用）。
@@ -64,20 +67,30 @@ export async function startFloatingWidget(): Promise<void> {
     browser as unknown as {
       runtime?: {
         onMessage?: {
-          addListener?: (fn: (message: unknown) => void) => void;
-          removeListener?: (fn: (message: unknown) => void) => void;
+          addListener?: (fn: (...args: any[]) => unknown) => void;
+          removeListener?: (fn: (...args: any[]) => unknown) => void;
         };
       };
     }
   ).runtime?.onMessage;
   if (runtimeOnMessage?.addListener) {
-    sessionSyncListener = (message) => {
+    const listener = (
+      message: unknown,
+      _sender?: unknown,
+      sendResponse?: (response: unknown) => void,
+    ) => {
+      if (isWidgetTabSessionPingMessage(message)) {
+        // 仅已挂载浮窗的内容脚本会响应，用于后台迁移前确认目标页可接收展示。
+        sendResponse?.({ ok: true });
+        return;
+      }
       if (!isWidgetTabSessionSyncMessage(message)) return;
       sessionRevision += 1;
       tabSession = message.session;
-      activeWidget?.applyTabSession(message.session);
+      activeWidget?.applyTabSession(message.session, { reload: message.reload === true });
     };
-    runtimeOnMessage.addListener(sessionSyncListener);
+    sessionSyncListener = listener;
+    runtimeOnMessage.addListener(listener);
   }
 
   // bfcache 恢复：页面被冻结期间记录可能已在同一标签的其他页面更新，
@@ -191,7 +204,7 @@ export function stopFloatingWidget(): void {
         runtime?: { onMessage?: { removeListener?: (fn: (message: unknown) => void) => void } };
       }
     ).runtime?.onMessage;
-    runtimeOnMessage?.removeListener?.(sessionSyncListener);
+    runtimeOnMessage?.removeListener?.(sessionSyncListener as (...args: any[]) => unknown);
     sessionSyncListener = null;
   }
 

@@ -15,7 +15,11 @@ import type {
   AgentRunRecord,
 } from '@/shared/agent-run';
 import { AGENT_RUN_PROTOCOL } from '@/shared/agent-run';
-import type { ContinuationDecision, PageTaskPauseInfo } from '@/shared/run-continuity';
+import {
+  createExpectedNavigation,
+  type ContinuationDecision,
+  type PageTaskPauseInfo,
+} from '@/shared/run-continuity';
 import type { StoredMessage } from '@/shared/types/conversation';
 import type { PageTargetBinding } from '@/shared/types/page-target';
 
@@ -93,15 +97,15 @@ function connect(host: AgentRunHost, sender: AgentRunHostSender = { tab: { windo
 const BASE_CONTINUITY: AgentRunRecord['continuity'] = {
   completedToolCalls: 2,
   lastCompletedTool: { toolName: 'tab_navigate', sideEffect: 'navigation' },
-  expectedNavigation: {
+  expectedNavigation: createExpectedNavigation({
     tabId: 7,
     windowId: 1,
     fromUrl: 'https://shop-a.test',
     toUrl: 'https://shop-b.test/item',
     toolName: 'tab_navigate',
     requestedAt: 1,
-  },
-  originTab: { tabId: 7, windowId: 1, url: 'https://shop-a.test/' },
+  }),
+  originTab: { tabId: 7, windowId: 1, displayUrl: 'https://shop-a.test' },
   permissionFingerprint: 'fp-1',
   providerId: 'p',
   model: 'm',
@@ -119,6 +123,7 @@ const PROVIDER = {
 const RESUME_TARGET = {
   tabId: 7,
   windowId: 1,
+  displayUrl: 'https://shop-b.test/item',
   url: 'https://shop-b.test/item',
   title: 'B',
 };
@@ -126,8 +131,9 @@ const RESUME_TARGET = {
 const RESUME_DECISION: ContinuationDecision = {
   action: 'resume',
   target: RESUME_TARGET,
-  nextStep: { index: 3, toolName: 'page_read_markdown', sideEffect: 'none' },
+  nextStep: null,
   requireFreshPageState: true,
+  readOnlyOnly: true,
 };
 
 const PAUSE_INFO: PageTaskPauseInfo = {
@@ -1241,6 +1247,515 @@ describe('跨站安全续跑（#449）', () => {
     await flush();
     await flush();
   });
+
+  it('手动继续检查 record.pause.canResume=false：持久化原因并拒绝，不重新核验', async () => {
+    const unrecoverable: PageTaskPauseInfo = {
+      ...PAUSE_INFO,
+      reason: 'handover-pending',
+      canResume: false,
+    };
+    const { host, engine, verify, storage } = setup({
+      record: lostRecord({ status: 'interrupted', pause: unrecoverable }),
+      continuation: {
+        verify: async () => RESUME_DECISION,
+        resolveProvider: async () => null,
+      },
+    });
+    const client = connect(host);
+    client.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'a1',
+      conversationId: 'conv-1',
+    });
+    await flush();
+    client.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'resumeTask',
+      requestId: 'r1',
+      conversationId: 'conv-1',
+      runId: 'run-old',
+    });
+    await flush();
+    const res = client.ofType('response').find((r) => r.requestId === 'r1');
+    expect(res?.ok).toBe(true);
+    expect(res?.result).toMatchObject({ resumed: false, pause: unrecoverable });
+    expect(verify).not.toHaveBeenCalled();
+    expect(engine.run).not.toHaveBeenCalled();
+    expect((storage.data['ba:agent-run:conv-1'] as AgentRunRecord).pause).toEqual(unrecoverable);
+  });
+
+  it('并发手动继续只启动一次，第二个视图失败且不覆盖新运行记录', async () => {
+    let releaseVerify: () => void = () => {};
+    const verifyGate = new Promise<void>((resolve) => {
+      releaseVerify = resolve;
+    });
+    let releaseEngine: () => void = () => {};
+    const engineGate = new Promise<void>((resolve) => {
+      releaseEngine = resolve;
+    });
+    const verify = vi.fn<AgentRunContinuationHooks['verify']>(async () => {
+      await verifyGate;
+      return RESUME_DECISION;
+    });
+    const { host, engine, storage } = setup({
+      record: lostRecord({ status: 'interrupted', pause: PAUSE_INFO }),
+      continuation: {
+        verify,
+        resolveProvider: async () => ({
+          providerConfig: PROVIDER,
+          model: 'm',
+          pageTarget: {
+            windowId: 1,
+            tabId: 7,
+            url: RESUME_TARGET.url,
+            boundAt: 10,
+          },
+        }),
+      },
+      engineRun: async () => {
+        await engineGate;
+      },
+    });
+    const a = connect(host);
+    const b = connect(host);
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'a1',
+      conversationId: 'conv-1',
+    });
+    b.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'b1',
+      conversationId: 'conv-1',
+    });
+    await flush();
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'resumeTask',
+      requestId: 'r-a',
+      conversationId: 'conv-1',
+      runId: 'run-old',
+    });
+    b.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'resumeTask',
+      requestId: 'r-b',
+      conversationId: 'conv-1',
+      runId: 'run-old',
+    });
+    await flush();
+    releaseVerify();
+    await flush();
+    await flush();
+    await flush();
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(engine.run).toHaveBeenCalledTimes(1);
+    const aRes = a.ofType('response').find((r) => r.requestId === 'r-a');
+    expect((aRes?.result as { resumed: boolean }).resumed).toBe(true);
+    const bRes = b.ofType('response').find((r) => r.requestId === 'r-b');
+    expect(bRes?.ok).toBe(false);
+    const activeRunId = host.getActiveRunId();
+    expect(activeRunId).toBeTruthy();
+    expect((storage.data['ba:agent-run:conv-1'] as AgentRunRecord).runId).toBe(activeRunId);
+    expect((storage.data['ba:agent-run:conv-1'] as AgentRunRecord).status).toBe('running');
+    releaseEngine();
+    await flush();
+    await flush();
+  });
+
+  it('手动继续期间客户端断开或切换会话：不得启动续跑或成为新控制端', async () => {
+    let releaseVerify: () => void = () => {};
+    const verifyGate = new Promise<void>((resolve) => {
+      releaseVerify = resolve;
+    });
+    const verify = vi.fn<AgentRunContinuationHooks['verify']>(async () => {
+      await verifyGate;
+      return RESUME_DECISION;
+    });
+    const { host, engine, storage } = setup({
+      record: lostRecord({ status: 'interrupted', pause: PAUSE_INFO }),
+      continuation: {
+        verify,
+        resolveProvider: async () => ({
+          providerConfig: PROVIDER,
+          model: 'm',
+          pageTarget: {
+            windowId: 1,
+            tabId: 7,
+            url: RESUME_TARGET.url,
+            boundAt: 10,
+          },
+        }),
+      },
+    });
+    const a = connect(host);
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'a1',
+      conversationId: 'conv-1',
+    });
+    await flush();
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'resumeTask',
+      requestId: 'r-a',
+      conversationId: 'conv-1',
+      runId: 'run-old',
+    });
+    await flush();
+    a.disconnect();
+    releaseVerify();
+    await flush();
+    await flush();
+    expect(engine.run).not.toHaveBeenCalled();
+    expect(host.getActiveRunId()).toBeNull();
+    expect((storage.data['ba:agent-run:conv-1'] as AgentRunRecord).status).toBe('interrupted');
+    expect((storage.data['ba:agent-run:conv-1'] as AgentRunRecord).runId).toBe('run-old');
+
+    // 核验期间切换会话（同一连接重新 attach 其他会话）也中止，不成为控制端
+    let releaseVerify2: () => void = () => {};
+    const verifyGate2 = new Promise<void>((resolve) => {
+      releaseVerify2 = resolve;
+    });
+    const second = setup({
+      record: lostRecord({ status: 'interrupted', pause: PAUSE_INFO }),
+      continuation: {
+        verify: async () => {
+          await verifyGate2;
+          return RESUME_DECISION;
+        },
+        resolveProvider: async () => ({
+          providerConfig: PROVIDER,
+          model: 'm',
+          pageTarget: {
+            windowId: 1,
+            tabId: 7,
+            url: RESUME_TARGET.url,
+            boundAt: 10,
+          },
+        }),
+      },
+    });
+    const b = connect(second.host);
+    b.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'b1',
+      conversationId: 'conv-1',
+    });
+    await flush();
+    b.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'resumeTask',
+      requestId: 'r-b',
+      conversationId: 'conv-1',
+      runId: 'run-old',
+    });
+    await flush();
+    b.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'b2',
+      conversationId: 'conv-2',
+    });
+    await flush();
+    releaseVerify2();
+    await flush();
+    await flush();
+    expect(second.engine.run).not.toHaveBeenCalled();
+    expect(second.host.getActiveRunId()).toBeNull();
+    expect((second.storage.data['ba:agent-run:conv-1'] as AgentRunRecord).status).toBe(
+      'interrupted',
+    );
+  });
+
+  it('失败方 respondPause 不覆盖同会话已启动的新运行记录', async () => {
+    let releaseVerify: () => void = () => {};
+    const verifyGate = new Promise<void>((resolve) => {
+      releaseVerify = resolve;
+    });
+    const updatedPause: PageTaskPauseInfo = {
+      ...PAUSE_INFO,
+      reason: 'permission-changed',
+      pausedAt: 20,
+    };
+    const verify = vi.fn<AgentRunContinuationHooks['verify']>(async () => {
+      await verifyGate;
+      return { action: 'pause', pause: updatedPause };
+    });
+    let releaseEngine: () => void = () => {};
+    const engineGate = new Promise<void>((resolve) => {
+      releaseEngine = resolve;
+    });
+    const { host, engine, storage } = setup({
+      record: lostRecord({ status: 'interrupted', pause: PAUSE_INFO }),
+      continuation: {
+        verify,
+        resolveProvider: async () => null,
+      },
+      engineRun: async () => {
+        await engineGate;
+      },
+    });
+    const client = connect(host);
+    client.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'a1',
+      conversationId: 'conv-1',
+    });
+    await flush();
+    client.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'resumeTask',
+      requestId: 'r1',
+      conversationId: 'conv-1',
+      runId: 'run-old',
+    });
+    await flush();
+    // 核验未完成时同会话启动了新运行
+    client.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'start',
+      requestId: 's1',
+      payload: {
+        conversationId: 'conv-1',
+        userMessage: 'new task',
+        providerConfig: PROVIDER,
+        model: 'm',
+      },
+    });
+    await flush();
+    const newRunId = host.getActiveRunId();
+    expect(newRunId).toBeTruthy();
+    releaseVerify();
+    await flush();
+    await flush();
+    const res = client.ofType('response').find((r) => r.requestId === 'r1');
+    expect(res?.ok).toBe(false);
+    const record = storage.data['ba:agent-run:conv-1'] as AgentRunRecord;
+    expect(record.runId).toBe(newRunId);
+    expect(record.status).toBe('running');
+    expect(record.pause).toBeUndefined();
+    expect(engine.run).toHaveBeenCalledTimes(1);
+    releaseEngine();
+    await flush();
+    await flush();
+  });
+
+
+  it('新标签跟随来源动态取当前 controller 连接并携带 controlEpoch；来源不明不伪造', async () => {
+    const opened: Array<Record<string, unknown>> = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { host, getHooks } = setup({
+      hostOptions: {
+        onOpenedTab: (info) => opened.push(info as unknown as Record<string, unknown>),
+      },
+      engineRun: async () => {
+        await gate;
+      },
+    });
+    const a = connect(host, {
+      tab: { id: 5, windowId: 1 },
+      url: 'chrome-extension://ext/sidepanel.html?embedded=1',
+    });
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'a1',
+      conversationId: 'conv-1',
+    });
+    await flush();
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'start',
+      requestId: 's1',
+      payload: {
+        conversationId: 'conv-1',
+        userMessage: 'q',
+        providerConfig: PROVIDER,
+        model: 'm',
+      },
+    });
+    await flush();
+    await flush();
+    const runId = host.getActiveRunId()!;
+    getHooks().getCallbacks().onOpenedTab?.({
+      tabId: 20,
+      windowId: 1,
+      url: 'https://shop-b.test/item',
+      active: true,
+    });
+    expect(opened[0]).toMatchObject({
+      runId,
+      tabId: 20,
+      sourceTabId: 5,
+      sourceEmbedded: true,
+      controlEpoch: 1,
+    });
+    expect(host.getActiveRunControl(runId)).toMatchObject({
+      sourceTabId: 5,
+      sourceEmbedded: true,
+      controlEpoch: 1,
+    });
+
+    // B 接入并显式接管：来源与代次切换为当前 controller 的实时连接
+    const b = connect(host, {
+      tab: { id: 6, windowId: 1 },
+      url: 'chrome-extension://ext/sidepanel.html?embedded=1',
+    });
+    b.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'b1',
+      conversationId: 'conv-1',
+    });
+    await flush();
+    b.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'takeControl',
+      requestId: 'tc',
+      conversationId: 'conv-1',
+      runId,
+      expectedEpoch: 1,
+    });
+    await flush();
+    expect(host.getActiveRunControl(runId)).toMatchObject({
+      sourceTabId: 6,
+      controlEpoch: 2,
+    });
+    getHooks().getCallbacks().onOpenedTab?.({
+      tabId: 21,
+      windowId: 1,
+      url: 'https://shop-b.test/next',
+      active: true,
+    });
+    expect(opened[1]).toMatchObject({
+      tabId: 21,
+      sourceTabId: 6,
+      sourceEmbedded: true,
+      controlEpoch: 2,
+    });
+
+    // 所有操作端连接断开后来源不明：不带 sourceTabId 且 sourceEmbedded=false
+    b.disconnect();
+    a.disconnect();
+    await flush();
+    getHooks().getCallbacks().onOpenedTab?.({
+      tabId: 22,
+      windowId: 1,
+      url: 'https://shop-b.test/other',
+      active: true,
+    });
+    expect(opened[2]?.sourceTabId).toBeUndefined();
+    expect(opened[2]?.sourceEmbedded).toBe(false);
+    expect(host.getActiveRunControl(runId)?.sourceEmbedded).toBe(false);
+    // 非活动/旧 runId 查询返回 null，跟随控制器据此取消迁移
+    expect(host.getActiveRunControl('other-run')).toBeNull();
+    release();
+    await flush();
+    await flush();
+  });
+
+
+  it('自动恢复核验期间客户端断开：不启动续跑也不把记录误写为中断/运行中', async () => {
+    let releaseVerify: () => void = () => {};
+    const verifyGate = new Promise<void>((resolve) => {
+      releaseVerify = resolve;
+    });
+    const verify = vi.fn<AgentRunContinuationHooks['verify']>(async () => {
+      await verifyGate;
+      return RESUME_DECISION;
+    });
+    const { host, engine, storage } = setup({
+      record: lostRecord(),
+      continuation: {
+        verify,
+        resolveProvider: async () => null,
+      },
+    });
+    const a = connect(host);
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'a1',
+      conversationId: 'conv-1',
+    });
+    await flush();
+    expect(verify).toHaveBeenCalledTimes(1);
+    a.disconnect();
+    releaseVerify();
+    await flush();
+    await flush();
+    expect(engine.run).not.toHaveBeenCalled();
+    expect(host.getActiveRunId()).toBeNull();
+    expect(storage.data['ba:agent-run:conv-1']).toMatchObject({
+      runId: 'run-old',
+      status: 'running',
+    });
+  });
+
+  it('失败方 respondPause 发现记录已被替换/删除时不写回', async () => {
+    for (const mutate of ['replace', 'remove'] as const) {
+      const updatedPause: PageTaskPauseInfo = {
+        ...PAUSE_INFO,
+        reason: 'permission-changed',
+        pausedAt: 20,
+      };
+      let storageRef: ReturnType<typeof createArea> | undefined;
+      const { host, storage } = setup({
+        record: lostRecord({ status: 'interrupted', pause: PAUSE_INFO }),
+        continuation: {
+          verify: async () => {
+            if (mutate === 'replace') {
+              storageRef!.data['ba:agent-run:conv-1'] = {
+                ...lostRecord({ status: 'running' }),
+                runId: 'run-new',
+              };
+            } else {
+              delete storageRef!.data['ba:agent-run:conv-1'];
+            }
+            return { action: 'pause', pause: updatedPause };
+          },
+          resolveProvider: async () => null,
+        },
+      });
+      storageRef = storage;
+      const client = connect(host);
+      client.send({
+        protocol: AGENT_RUN_PROTOCOL,
+        type: 'attach',
+        requestId: 'a1',
+        conversationId: 'conv-1',
+      });
+      await flush();
+      client.send({
+        protocol: AGENT_RUN_PROTOCOL,
+        type: 'resumeTask',
+        requestId: 'r1',
+        conversationId: 'conv-1',
+        runId: 'run-old',
+      });
+      await flush();
+      const res = client.ofType('response').find((r) => r.requestId === 'r1');
+      expect(res?.ok).toBe(false);
+      expect(res?.error).toContain('运行已变更');
+      if (mutate === 'replace') {
+        expect((storage.data['ba:agent-run:conv-1'] as AgentRunRecord).runId).toBe('run-new');
+        expect((storage.data['ba:agent-run:conv-1'] as AgentRunRecord).pause).toBeUndefined();
+      } else {
+        expect(storage.data['ba:agent-run:conv-1']).toBeUndefined();
+      }
+    }
+  });
+
 });
 
 function testRunId(host: AgentRunHost): string {

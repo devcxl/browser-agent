@@ -6,6 +6,8 @@ import type { IGuardrail, GuardrailCheck } from '@/shared/types/guardrail';
 import type { IConversationManager, StoredMessage } from '@/shared/types/conversation';
 import type { ProviderConfig } from '@/shared/types/llm';
 import type { SitePolicy } from '@/shared/types/site-policy';
+import { createExpectedNavigation } from '@/shared/run-continuity';
+import { Guardrail } from '@/guardrail/guardrail';
 
 /**
  * 说明：ToolLoopAdapter 的主测试文件依赖完整的 ai/ToolClassifier mock，
@@ -412,7 +414,7 @@ describe('ToolLoopAdapter 跨站续跑分支（#449）', () => {
       (m) => m.role === 'system' && String(m.content).includes('任务只读续跑'),
     );
     expect(String(msg?.content)).toContain('最后完成步骤：未知');
-    expect(String(msg?.content)).toContain('预期导航目标：未知');
+    expect(String(msg?.content)).toContain('预期导航目标（脱敏）：未知');
   });
 
   it('补齐目标核验失败状态与暂停回调分支', async () => {
@@ -523,7 +525,13 @@ describe('ToolLoopAdapter 跨站续跑分支（#449）', () => {
     internal.pauseForInvalidPageTarget(999, 'target-missing');
     expect(pauses.at(-1)).toBe('target-missing');
     internal.selectedTabs = [];
-    internal.expectedNavigation = { tabId: 7, windowId: 1, toUrl: 'https://shop-b.test/item' };
+    internal.expectedNavigation = createExpectedNavigation({
+      tabId: 7,
+      windowId: 1,
+      toUrl: 'https://shop-b.test/item',
+      toolName: 'tab_navigate',
+      requestedAt: 1,
+    });
     internal.pauseForInvalidPageTarget(7, 'restricted-page');
 
     internal.selectedTabs = [{ tabId: 7, windowId: 1, url: 'https://a.test', title: 'A' }];
@@ -547,14 +555,14 @@ describe('ToolLoopAdapter 跨站续跑分支（#449）', () => {
 
     // 跨站核验：目标缺 windowId/url/title、live URL 无法解析站点、无标题页
     internal.selectedTabs = [{ tabId: 30 }];
-    internal.expectedNavigation = {
+    internal.expectedNavigation = createExpectedNavigation({
       tabId: 30,
       windowId: 5,
       fromUrl: 'https://a.test',
       toUrl: 'https://shop-b.test/item',
       toolName: 'tab_navigate',
       requestedAt: 1,
-    };
+    });
     await internal.verifyCrossSitePageContinuation(pageRead(), {}, 30, {
       tabId: 30,
       windowId: 5,
@@ -566,14 +574,14 @@ describe('ToolLoopAdapter 跨站续跑分支（#449）', () => {
       url: '',
     });
     internal.selectedTabs = [{ tabId: 32, url: '' }];
-    internal.expectedNavigation = {
+    internal.expectedNavigation = createExpectedNavigation({
       tabId: 32,
       windowId: 1,
       fromUrl: 'https://a.test',
       toUrl: 'https://shop-b.test/item',
       toolName: 'tab_navigate',
       requestedAt: 1,
-    };
+    });
     internal.pauseForInvalidPageTarget(32, 'restricted-page');
     runtime.verifyTabs.mockResolvedValueOnce({
       tabs: [
@@ -639,5 +647,379 @@ describe('ToolLoopAdapter 跨站续跑分支（#449）', () => {
     expect(result.success).toBe(true);
     expect(read.execute).toHaveBeenCalledTimes(1);
     expect(selected.url).toBe(PAGE_B.url);
+  });
+});
+
+describe('安全加固（#449 复审）', () => {
+  it('旧 ref 在续跑/导航后全部受限，重新 page_snapshot 后才可用；同站改道暂停', async () => {
+    const runtime = makeRuntime();
+    const { adapter } = await makeAdapter([pageRead()], { pageTarget: OLD_BINDING }, runtime);
+    const internal = adapter as unknown as {
+      verifyExpectedNavigationForTool: (
+        tool: ToolDefinition,
+        params: Record<string, unknown>,
+      ) => Promise<{ valid: boolean; reason?: string }>;
+      recordToolCompleted: (
+        name: string,
+        effect: ToolDefinition['sideEffect'],
+        result: ToolResult | undefined,
+        params: Record<string, unknown>,
+      ) => void;
+      runCallbacks?: { onPageTaskPause?: (info: { reason: string }) => void };
+      freshSnapshotReady: boolean;
+      pageDocumentDirty: boolean;
+      expectedNavigation?: unknown;
+    };
+    const pauses: string[] = [];
+    internal.runCallbacks = { onPageTaskPause: (info) => pauses.push(info.reason) };
+    internal.pageDocumentDirty = true;
+    internal.freshSnapshotReady = false;
+    const blocked = await internal.verifyExpectedNavigationForTool(pageRead(), { ref: 's1:0' });
+    expect(blocked.valid).toBe(false);
+    expect(blocked.reason).toContain('旧页面快照');
+
+    internal.recordToolCompleted('page_snapshot', 'none', { success: true, data: {} }, {});
+    expect(
+      await internal.verifyExpectedNavigationForTool(pageRead(), { ref: 's1:0' }),
+    ).toEqual({ valid: true });
+
+    // 导航完成后旧快照 ref 再次失效
+    internal.recordToolCompleted(
+      'tab_navigate',
+      'navigation',
+      { success: true, data: { id: 7 } },
+      { tabId: 7, url: PAGE_B.url },
+    );
+    const blockedAfterNav = await internal.verifyExpectedNavigationForTool(pageRead(), {
+      ref: 's1:0',
+    });
+    expect(blockedAfterNav.valid).toBe(false);
+
+    // 同站改道/异常重定向同样按预期目标完整摘要核验并暂停
+    internal.freshSnapshotReady = true;
+    internal.pageDocumentDirty = false;
+    runtime.verifyTabs.mockResolvedValue({
+      tabs: [
+        {
+          tabId: 7,
+          status: 'valid',
+          page: { ...PAGE_B, url: 'https://shop-b.test/elsewhere' },
+        },
+      ],
+    });
+    const detour = await internal.verifyExpectedNavigationForTool(pageRead(), {});
+    expect(detour.valid).toBe(false);
+    expect(pauses.at(-1)).toBe('unexpected-navigation');
+  });
+
+  it('跨站核验时站点策略读取失败：保守暂停且不启用后续放行', async () => {
+    const runtime = makeRuntime();
+    const registry = createMockToolRegistry([pageRead()]);
+    const guardrail = createMockGuardrail();
+    const adapter = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      createMockConversationManager(),
+      PROVIDER,
+      'test-model',
+      {
+        maxToolRounds: 99,
+        contextWindowTokens: 128000,
+        tokenBudgetMargin: 4096,
+        readOnlyMode: false,
+        sitePolicy: ALLOW_POLICY,
+      },
+      undefined,
+      undefined,
+      async () => {
+        throw new Error('site policy storage down');
+      },
+      runtime,
+    );
+    mockState.stream.mockResolvedValueOnce({
+      stream: (async function* () {})(),
+      finalStep: Promise.resolve({ text: '完成', usage: { inputTokens: 1, outputTokens: 1 } }),
+      usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }),
+    });
+    await adapter.run({ ...basicInput, pageTarget: OLD_BINDING });
+    const internal = adapter as unknown as {
+      expectedNavigation?: unknown;
+      runCallbacks?: { onPageTaskPause?: (info: { reason: string }) => void };
+      continuationOnlyReadOnly: boolean;
+      permissionFingerprint?: string;
+      verifyCrossSitePageContinuation: (
+        tool: ToolDefinition,
+        params: Record<string, unknown>,
+        tabId: number,
+        page: { tabId: number; windowId: number; url: string; title?: string },
+      ) => Promise<{ valid: boolean; reason?: string }>;
+    };
+    const pauses: string[] = [];
+    internal.runCallbacks = { onPageTaskPause: (info) => pauses.push(info.reason) };
+    internal.expectedNavigation = createExpectedNavigation({
+      tabId: 7,
+      windowId: 1,
+      fromUrl: OLD_BINDING.url,
+      toUrl: PAGE_B.url,
+      toolName: 'tab_navigate',
+      requestedAt: 1,
+    });
+    const result = await internal.verifyCrossSitePageContinuation(pageRead(), {}, 7, PAGE_B);
+    expect(result.valid).toBe(false);
+    expect(pauses.at(-1)).toBe('permission-required');
+    expect(internal.continuationOnlyReadOnly).toBe(false);
+  });
+
+  it('跨站成功后剩余步骤仅只读：真实 Guardrail 拒绝导航/写，步骤工具集也过滤', async () => {
+    const read = pageRead();
+    const write = {
+      ...createMockTool('page_write', { success: true, data: { ok: true } }, 'write', true),
+      category: 'page' as const,
+      schema: {
+        type: 'object' as const,
+        properties: { tabId: { type: 'number' } },
+      },
+    };
+    const nav = {
+      ...createMockTool(
+        'tab_navigate',
+        { success: true, data: { id: 7, windowId: 1, url: PAGE_B.url } },
+        'navigation',
+        false,
+      ),
+      schema: {
+        type: 'object' as const,
+        properties: { tabId: { type: 'number' }, url: { type: 'string' } },
+      },
+    };
+    const registry = createMockToolRegistry([read, write, nav]);
+    const guardrail = new Guardrail(registry);
+    const runtime = makeRuntime();
+    const adapter = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      createMockConversationManager(),
+      PROVIDER,
+      'test-model',
+      {
+        maxToolRounds: 99,
+        contextWindowTokens: 128000,
+        tokenBudgetMargin: 4096,
+        readOnlyMode: false,
+        sitePolicy: ALLOW_POLICY,
+      },
+      undefined,
+      undefined,
+      undefined,
+      runtime,
+    );
+    mockState.stream.mockResolvedValueOnce({
+      stream: (async function* () {})(),
+      finalStep: Promise.resolve({ text: '完成', usage: { inputTokens: 1, outputTokens: 1 } }),
+      usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }),
+    });
+    await adapter.run({ ...basicInput, pageTarget: OLD_BINDING });
+    const tools = toolsOf();
+    const navResult = await tools['tab_navigate']!.execute({ tabId: 7, url: PAGE_B.url });
+    expect(navResult.success).toBe(true);
+    const readResult = await tools['page_read']!.execute({ tabId: 7 });
+    expect(readResult.success).toBe(true);
+
+    const writeResult = await tools['page_write']!.execute({ tabId: 7 });
+    expect(writeResult.success).toBe(false);
+    expect(writeResult.error).toContain('只读续跑');
+    const secondNav = await tools['tab_navigate']!.execute({ tabId: 7, url: PAGE_B.url });
+    expect(secondNav.success).toBe(false);
+    expect(secondNav.error).toContain('只读续跑');
+
+    const prepareStep = mockState.capturedOptions?.['prepareStep'] as (args: {
+      messages: Array<{ role: string; content: string }>;
+      stepNumber: number;
+      model: unknown;
+    }) => Promise<{ activeTools?: string[] }>;
+    const prepared = await prepareStep({
+      messages: [{ role: 'user', content: '继续读取' }],
+      stepNumber: 0,
+      model: {},
+    });
+    expect(prepared.activeTools).toContain('page_read');
+    expect(prepared.activeTools).not.toContain('page_write');
+    expect(prepared.activeTools).not.toContain('tab_navigate');
+  });
+
+  it('页面暂停 AbortError 收尾不写普通错误最终消息覆盖草稿', async () => {
+    const registry = createMockToolRegistry([pageRead()]);
+    const guardrail = createMockGuardrail();
+    const conversationManager = createMockConversationManager();
+    const adapter = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      conversationManager,
+      PROVIDER,
+      'test-model',
+      {
+        maxToolRounds: 99,
+        contextWindowTokens: 128000,
+        tokenBudgetMargin: 4096,
+        readOnlyMode: false,
+        sitePolicy: ALLOW_POLICY,
+      },
+    );
+    const internal = adapter as unknown as {
+      notifyPageTaskPause: (info: {
+        reason: 'unexpected-navigation';
+        canResume: boolean;
+        pausedAt: number;
+        lastProgress: { completedToolCalls: number };
+      }) => void;
+    };
+    mockState.stream.mockResolvedValueOnce({
+      stream: (async function* () {
+        internal.notifyPageTaskPause({
+          reason: 'unexpected-navigation',
+          canResume: true,
+          pausedAt: 1,
+          lastProgress: { completedToolCalls: 0 },
+        });
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        throw err;
+      })(),
+      finalStep: Promise.resolve({ text: '', usage: { inputTokens: 1, outputTokens: 1 } }),
+      usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }),
+    });
+    await expect(adapter.run({ ...basicInput })).rejects.toMatchObject({ name: 'AbortError' });
+    const calls = vi.mocked(conversationManager.addMessage).mock.calls as Array<
+      [string, StoredMessage]
+    >;
+    expect(calls.some(([, msg]) => msg.role === 'assistant')).toBe(false);
+  });
+});
+
+describe('运行级预期导航核验分支（#449 复审）', () => {
+  it('无 runtime/查询失败/目标缺失/移窗/受限/不可核对状态分别暂停', async () => {
+    const runtime = makeRuntime();
+    const { adapter } = await makeAdapter([pageRead()], { pageTarget: OLD_BINDING }, runtime);
+    const internal = adapter as unknown as {
+      verifyExpectedNavigationForTool: (
+        tool: ToolDefinition,
+        params: Record<string, unknown>,
+      ) => Promise<{ valid: boolean; reason?: string }>;
+      expectedNavigation?: unknown;
+      pageTargetRuntime?: typeof runtime;
+      freshSnapshotReady: boolean;
+      pageDocumentDirty: boolean;
+      runCallbacks?: { onPageTaskPause?: (info: { reason: string }) => void };
+    };
+    const pauses: string[] = [];
+    internal.runCallbacks = { onPageTaskPause: (info) => pauses.push(info.reason) };
+    internal.freshSnapshotReady = true;
+    internal.pageDocumentDirty = false;
+    internal.expectedNavigation = createExpectedNavigation({
+      tabId: 7,
+      windowId: 1,
+      fromUrl: OLD_BINDING.url,
+      toUrl: PAGE_B.url,
+      toolName: 'tab_navigate',
+      requestedAt: 1,
+    });
+
+    const savedRuntime = internal.pageTargetRuntime!;
+    internal.pageTargetRuntime = undefined;
+    expect(
+      (await internal.verifyExpectedNavigationForTool(pageRead(), {})).valid,
+    ).toBe(false);
+    expect(pauses.at(-1)).toBe('target-unverified');
+    internal.pageTargetRuntime = savedRuntime;
+
+    runtime.verifyTabs.mockRejectedValueOnce(new Error('rpc down'));
+    const err = await internal.verifyExpectedNavigationForTool(pageRead(), {});
+    expect(err.valid).toBe(false);
+    expect(err.reason).toContain('rpc down');
+    runtime.verifyTabs.mockRejectedValueOnce('boom');
+    const strErr = await internal.verifyExpectedNavigationForTool(pageRead(), {});
+    expect(strErr.reason).toContain('通信失败');
+
+    runtime.verifyTabs.mockResolvedValueOnce({ tabs: [] } as never);
+    expect((await internal.verifyExpectedNavigationForTool(pageRead(), {})).valid).toBe(false);
+    expect(pauses.at(-1)).toBe('target-missing');
+
+    runtime.verifyTabs.mockResolvedValueOnce({
+      tabs: [{ tabId: 7, status: 'untrustedWindow', page: PAGE_B }],
+    } as never);
+    expect((await internal.verifyExpectedNavigationForTool(pageRead(), {})).valid).toBe(false);
+    expect(pauses.at(-1)).toBe('target-unverified');
+
+    runtime.verifyTabs.mockResolvedValueOnce({
+      tabs: [{ tabId: 7, status: 'restricted', page: PAGE_B }],
+    } as never);
+    expect((await internal.verifyExpectedNavigationForTool(pageRead(), {})).valid).toBe(false);
+    expect(pauses.at(-1)).toBe('restricted-page');
+
+    runtime.verifyTabs.mockResolvedValueOnce({
+      tabs: [{ tabId: 7, status: 'valid', page: { ...PAGE_B, windowId: 9 } }],
+    } as never);
+    expect((await internal.verifyExpectedNavigationForTool(pageRead(), {})).valid).toBe(false);
+    expect(pauses.at(-1)).toBe('target-moved');
+
+    // 同站目标匹配且无跨站：核验通过
+    internal.expectedNavigation = createExpectedNavigation({
+      tabId: 7,
+      windowId: 1,
+      fromUrl: PAGE_B.url,
+      toUrl: PAGE_B.url,
+      toolName: 'tab_navigate',
+      requestedAt: 1,
+    });
+    runtime.verifyTabs.mockResolvedValue({
+      tabs: [{ tabId: 7, status: 'valid', page: PAGE_B }],
+    });
+    expect(await internal.verifyExpectedNavigationForTool(pageRead(), {})).toEqual({
+      valid: true,
+    });
+  });
+
+  it('续跑提示展示低敏最后步骤与脱敏目标，不注入页面正文', async () => {
+    const adapter = new ToolLoopAdapter(
+      createMockToolRegistry([pageRead()]),
+      createMockGuardrail(),
+      createMockConversationManager(),
+      PROVIDER,
+      'test-model',
+    );
+    mockState.stream.mockResolvedValueOnce({
+      stream: (async function* () {})(),
+      finalStep: Promise.resolve({ text: '继续', usage: { inputTokens: 1, outputTokens: 1 } }),
+      usage: Promise.resolve({ inputTokens: 1, outputTokens: 1 }),
+    });
+    const expected = createExpectedNavigation({
+      tabId: 7,
+      windowId: 1,
+      fromUrl: 'https://shop-a.test/private?token=old',
+      toUrl: 'https://shop-b.test/item?token=secret',
+      toolName: 'tab_navigate',
+      requestedAt: 1,
+    })!;
+    await adapter.run({
+      ...basicInput,
+      continuation: {
+        previous: {
+          completedToolCalls: 1,
+          lastCompletedTool: { toolName: 'tab_navigate', sideEffect: 'navigation' },
+          expectedNavigation: expected,
+        },
+      },
+    });
+    const streamOptions = mockState.stream.mock.calls.at(-1)?.[0] as {
+      messages: Array<{ role: string; content: unknown }>;
+    };
+    const msg = streamOptions.messages.find(
+      (m) => m.role === 'system' && String(m.content).includes('任务只读续跑'),
+    );
+    expect(String(msg?.content)).toContain('最后完成步骤：tab_navigate（navigation）');
+    expect(String(msg?.content)).toContain('预期导航目标（脱敏）：https://shop-b.test/item');
+    expect(String(msg?.content)).not.toContain('secret');
+    expect(String(msg?.content)).not.toContain('token');
+    expect(String(msg?.content)).toContain('page_snapshot');
   });
 });

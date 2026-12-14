@@ -12,6 +12,7 @@ import {
 import type { AgentRunRecord } from '@/shared/agent-run';
 import type { AgentRunState } from '@/shared/types/agent';
 import type { UIMessage } from '@/shared/types/ui';
+import { createExpectedNavigation } from '@/shared/run-continuity';
 
 const PAYLOAD_PROVIDER = {
   id: 'p',
@@ -223,9 +224,8 @@ describe('useAgent 后台运行连接（#447）', () => {
       });
       release();
     });
-    await act(async () => {
-      await firstRun;
-    });
+    // 旧视图已卸载，其本地派发等待者不再接收广播；这里等待仍在线的重载视图收到终态。
+    void firstRun;
     await waitFor(() => expect(reloadedMessages.get('a1')).toBe('最终结果'));
     const finalCount = [...reloadedMessages.values()].filter((c) => c === '最终结果').length;
     expect(finalCount).toBe(1);
@@ -235,6 +235,7 @@ describe('useAgent 后台运行连接（#447）', () => {
     expect(connect.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(second.result.current.runState).toBe('idle');
   });
+
 
   it('多个视图同时连接同一会话：只启动一次运行，观察视图也看到进度但不重复请求', async () => {
     let release: () => void = () => {};
@@ -622,15 +623,15 @@ describe('useAgent 后台运行连接（#447）', () => {
       continuity: {
         completedToolCalls: 2,
         lastCompletedTool: { toolName: 'tab_navigate', sideEffect: 'navigation' as const },
-        expectedNavigation: {
+        expectedNavigation: createExpectedNavigation({
           tabId: 7,
           windowId: 1,
-          fromUrl: 'https://shop-a.test',
+          fromUrl: 'https://shop-a.test/',
           toUrl: 'https://shop-b.test/item',
           toolName: 'tab_navigate',
           requestedAt: 1,
-        },
-        originTab: { tabId: 7, windowId: 1, url: 'https://shop-a.test/' },
+        })!,
+        originTab: { tabId: 7, windowId: 1, displayUrl: 'https://shop-a.test' },
         providerId: 'p',
         model: 'm',
       },
@@ -642,9 +643,16 @@ describe('useAgent 后台运行连接（#447）', () => {
     });
     const verify = vi.fn(async () => ({
       action: 'resume' as const,
-      target: { tabId: 7, windowId: 1, url: 'https://shop-b.test/item', title: 'B' },
-      nextStep: { index: 3, toolName: 'page_read_markdown', sideEffect: 'none' as const },
+      target: {
+        tabId: 7,
+        windowId: 1,
+        displayUrl: 'https://shop-b.test/item',
+        url: 'https://shop-b.test/item',
+        title: 'B',
+      },
+      nextStep: null,
       requireFreshPageState: true as const,
+      readOnlyOnly: true as const,
     }));
     const harness = createHostHarness(
       async () => {
@@ -689,5 +697,150 @@ describe('useAgent 后台运行连接（#447）', () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+  });
+
+  it('实时暂停收到 interrupted finished 后保留 pausedRunRef，使继续按钮可用', async () => {
+    const pause = {
+      reason: 'unexpected-navigation' as const,
+      canResume: true,
+      pausedAt: 10,
+      lastProgress: { completedToolCalls: 2 },
+    };
+    const updated = { ...pause, reason: 'permission-changed' as const, pausedAt: 20 };
+    const verify = vi.fn(async () => ({ action: 'pause' as const, pause: updated }));
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const harness = createHostHarness(
+      async (h) => {
+        h.hooks().onRunProgress({ pause });
+        await gate;
+      },
+      createArea(),
+      {
+        continuation: {
+          verify,
+          resolveProvider: async () => null,
+        },
+      },
+    );
+    installRuntime(harness);
+    const view = renderHook(() => useAgent({ mode: 'background' }));
+    act(() => {
+      view.result.current.setCallbacks({});
+      view.result.current.attachConversation('conv-1');
+    });
+    let runPromise: Promise<void> = Promise.resolve();
+    act(() => {
+      runPromise = view.result.current.run('conv-1', '任务', PAYLOAD_PROVIDER, 'm');
+    });
+    await waitFor(() => expect(harness.engine.run).toHaveBeenCalledTimes(1));
+    release();
+    await act(async () => {
+      await runPromise;
+    });
+    await waitFor(() => expect(view.result.current.runState).toBe('interrupted'));
+    const record = harness.storage.data['ba:agent-run:conv-1'] as AgentRunRecord;
+    expect(record.runId).toBeTruthy();
+
+    let resumed = true;
+    await act(async () => {
+      resumed = await view.result.current.resumeTask();
+    });
+    expect(resumed).toBe(false);
+    expect(verify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: 'manual',
+        record: expect.objectContaining({ runId: record.runId }),
+      }),
+    );
+    expect(view.result.current.pause).toEqual(updated);
+  });
+
+  it('恢复 snapshot 出现新 runId 时结算该会话旧 runId 的派发等待者', async () => {
+    const listeners: Array<(msg: unknown) => void> = [];
+    const posted: Array<Record<string, unknown>> = [];
+    const clientPort = {
+      name: 'agent-run',
+      postMessage: (message: Record<string, unknown>) => {
+        posted.push(message);
+        if (message.type === 'start') {
+          for (const fn of [...listeners]) {
+            fn({
+              protocol: 'agent-run',
+              type: 'response',
+              requestId: message.requestId,
+              ok: true,
+              result: { started: true, runId: 'run-old', existing: false },
+            });
+          }
+        }
+      },
+      onMessage: { addListener: (fn: (msg: unknown) => void) => listeners.push(fn) },
+      onDisconnect: { addListener: vi.fn() },
+      disconnect: vi.fn(),
+    };
+    (globalThis.browser as unknown as { runtime: { connect: unknown } }).runtime.connect = vi.fn(
+      () => clientPort,
+    );
+    const view = renderHook(() => useAgent({ mode: 'background' }));
+    act(() => {
+      view.result.current.setCallbacks({});
+      view.result.current.attachConversation('conv-1');
+    });
+    const emit = (msg: unknown) => {
+      act(() => {
+        for (const fn of [...listeners]) fn(msg);
+      });
+    };
+    // 初始快照：无活动运行
+    emit({
+      protocol: 'agent-run',
+      type: 'snapshot',
+      requestId: 's0',
+      conversationId: 'conv-1',
+      run: null,
+      activeRun: null,
+    });
+    let runDone = false;
+    let runPromise: Promise<void> = Promise.resolve();
+    act(() => {
+      runPromise = view.result.current.run('conv-1', '任务', PAYLOAD_PROVIDER, 'm').then(() => {
+        runDone = true;
+      });
+    });
+    await waitFor(() => expect(posted.some((m) => m.type === 'start')).toBe(true));
+    // 后台恢复出新 runId 的 snapshot（recovered=interrupted），旧 runId 的等待者必须结算
+    emit({
+      protocol: 'agent-run',
+      type: 'snapshot',
+      requestId: 's1',
+      conversationId: 'conv-1',
+      recovered: 'interrupted',
+      run: {
+        runId: 'run-new',
+        conversationId: 'conv-1',
+        status: 'running',
+        runState: 'running',
+        error: null,
+        lastRunOutcome: null,
+        runningConversationId: 'conv-1',
+        runPageTarget: null,
+        messages: [],
+        confirmRequest: null,
+        dataGrantRequest: null,
+        handoverRequest: null,
+        tokenUsage: null,
+        workspace: null,
+        control: true,
+        controlEpoch: 1,
+      },
+      activeRun: null,
+    });
+    await act(async () => {
+      await runPromise;
+    });
+    expect(runDone).toBe(true);
   });
 });

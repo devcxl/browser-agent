@@ -322,7 +322,8 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
         }
         if (recovered) {
           setHistoryRevision((value) => value + 1);
-          resolveWaiters(run.conversationId, run.runId ?? undefined);
+          // 恢复出新的续跑 runId 时，原 runId 的派发等待者必须被结算，不能永久卡住。
+          resolveWaiters(run.conversationId);
         } else if (run.runState === 'idle' && run.status === 'idle') {
           // 运行在断线期间已经完成：等待中的派发锁释放，历史消息由既有载入逻辑展示
           resolveWaiters(run.conversationId, run.runId ?? undefined);
@@ -456,7 +457,13 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
             // 终态清除运行级上下文/代次，恢复空闲态输入资格；过期终态不影响后续新运行。
             runContextRef.current = null;
             controlEpochRef.current = 0;
-            if (msg.runState !== 'interrupted' && msg.runState !== 'resultUnknown') {
+            if (msg.runState === 'interrupted' || msg.runState === 'resultUnknown') {
+              // 实时暂停同样保留原运行身份，使「重新核验并继续」按钮可用。
+              pausedRunRef.current = {
+                conversationId: msg.conversationId,
+                runId: msg.runId,
+              };
+            } else {
               pausedRunRef.current = null;
             }
             setHasControl(true);

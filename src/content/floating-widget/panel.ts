@@ -86,8 +86,10 @@ export class ChatPanel {
   /** 后台签发的标签令牌：拼进 iframe 地址，供内嵌页跨站后继续认领同一标签会话 */
   private readonly sessionToken?: string;
 
-  /** 清理函数引用 */
-  private cleanupFns: Array<() => void> = [];
+  /** 展示被迁移/互斥收起后，下次打开需重建 iframe 从存储重载 */
+  private reloadOnNextOpen = false;
+  /** 当前 iframe 专属清理（重载 iframe 时只移除旧消息监听） */
+  private iframeCleanupFns: Array<() => void> = [];
   private readonly handleResize = () => {
     if (!this._isOpen) return;
     if (!this.userPositioned) {
@@ -151,6 +153,11 @@ export class ChatPanel {
     }
   }
 
+  /** 标记下次打开时重建 iframe，确保从会话存储重载而不是保留旧草稿 */
+  markReloadOnNextOpen(): void {
+    this.reloadOnNextOpen = true;
+  }
+
   /** 切换打开/关闭状态 */
   toggle(): void {
     if (this._isOpen) {
@@ -168,7 +175,11 @@ export class ChatPanel {
     // 取消上轮 close() 可能尚未触发的隐藏兜底，避免刚打开又被隐藏
     this.clearHideTimer();
 
-    // 首次打开 → 懒加载 iframe
+    // 首次打开或展示迁移后 → 懒加载/重建 iframe
+    if (this.reloadOnNextOpen) {
+      this.reloadOnNextOpen = false;
+      if (this.iframe) this.disposeIframe();
+    }
     if (!this.iframe) {
       this.createIframe();
     }
@@ -219,10 +230,8 @@ export class ChatPanel {
     window.removeEventListener('resize', this.handleResize);
 
     // 清理 message listener
-    for (const fn of this.cleanupFns) {
-      fn();
-    }
-    this.cleanupFns = [];
+    for (const fn of this.iframeCleanupFns) fn();
+    this.iframeCleanupFns = [];
 
     if (this.iframe) {
       this.iframe.remove();
@@ -231,6 +240,19 @@ export class ChatPanel {
     this.loaded = false;
     this._isOpen = false;
     this.dragOrigin = null;
+  }
+
+  /** 只销毁当前 iframe 与其消息监听，保留 resize/close 状态，供下次打开重建 */
+  private disposeIframe(): void {
+    this.clearLoadTimer();
+    for (const fn of this.iframeCleanupFns) fn();
+    this.iframeCleanupFns = [];
+    if (this.iframe) {
+      this.iframe.remove();
+      this.iframe = null;
+    }
+    this.iframeOrigin = null;
+    this.loaded = false;
   }
 
   // ── 内部方法 ───────────────────────────────────────────
@@ -339,7 +361,7 @@ export class ChatPanel {
     };
 
     window.addEventListener('message', handler);
-    this.cleanupFns.push(() => window.removeEventListener('message', handler));
+    this.iframeCleanupFns.push(() => window.removeEventListener('message', handler));
   }
 
   private handlePanelDrag(message: PanelDragMessage): void {

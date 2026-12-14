@@ -3999,7 +3999,7 @@ describe('toolApproval 站点策略', () => {
     );
   });
 
-  it('站点策略读取失败时沿用上次快照', async () => {
+  it('站点策略读取失败时保守拒绝，不沿用旧快照放行', async () => {
     mockSiteCheck('allow');
     const loadSitePolicy = vi.fn(async () => {
       throw new Error('storage down');
@@ -4011,7 +4011,8 @@ describe('toolApproval 站点策略', () => {
       toolCall: { toolName: 'page_read_content', input: { url: 'https://example.com/a' } },
     });
 
-    expect(result).toEqual({ type: 'approved' });
+    expect(result).toMatchObject({ type: 'denied' });
+    if (result.type === 'denied') expect(result.reason).toContain('站点策略');
     expect(loadSitePolicy).toHaveBeenCalledTimes(1);
   });
 });

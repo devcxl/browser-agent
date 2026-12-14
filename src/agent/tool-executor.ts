@@ -35,6 +35,11 @@ interface Deps {
     tool: ToolDefinition,
     params: Record<string, unknown>,
   ) => Promise<PageTargetToolCheck>;
+  /** 执行前对任意工具统一核验运行级预期导航/同站改道/旧 ref 约束。 */
+  verifyRunTool?: (
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ) => Promise<PageTargetToolCheck>;
   /** 解析 siteScoped 工具的目标站点；解析失败返回 undefined，由策略层 fail closed */
   resolveSite?: (tool: ToolDefinition, params: Record<string, unknown>) => SiteContext | undefined;
   /**
@@ -131,6 +136,13 @@ export class ToolExecutor {
     params: Record<string, unknown>,
   ): Promise<ToolResult> {
     const effectiveParams = this.applyBoundTab(tool, params);
+    const runCheck = await this.deps.verifyRunTool?.(tool, effectiveParams);
+    if (runCheck && !runCheck.valid) {
+      return {
+        success: false,
+        error: runCheck.reason ?? '运行级页面目标核验失败，已拒绝执行该工具',
+      };
+    }
     const targetFailure = await this.checkPageTarget(tool, effectiveParams);
     if (targetFailure) return targetFailure;
     const baseContext = this.deps.getGuardrailContext();

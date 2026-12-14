@@ -2,9 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   WIDGET_TAB_SESSION_GET,
   WIDGET_TAB_SESSION_PATCH,
+  WIDGET_TAB_SESSION_PING,
+  WIDGET_TAB_SESSION_SYNC,
   isWidgetTabSessionGetRequest,
   isWidgetTabSessionMessage,
   isWidgetTabSessionPatchRequest,
+  isWidgetTabSessionPingMessage,
+  isWidgetTabSessionPingResponse,
+  isWidgetTabSessionSyncMessage,
   normalizeWidgetTabSessionResponse,
   readWidgetSessionToken,
 } from '../widget-session';
@@ -94,5 +99,33 @@ describe('浮窗标签会话协议', () => {
     } finally {
       vi.stubGlobal('URLSearchParams', original);
     }
+  });
+});
+
+describe('浮窗同步 reload 与目标探测协议（#449 复审）', () => {
+  it('同步消息允许可选 reload 布尔值，非法类型拒绝', () => {
+    const session = { token: 't', open: false, conversationId: 'c' };
+    expect(isWidgetTabSessionSyncMessage({ type: WIDGET_TAB_SESSION_SYNC, session })).toBe(true);
+    expect(
+      isWidgetTabSessionSyncMessage({ type: WIDGET_TAB_SESSION_SYNC, session, reload: true }),
+    ).toBe(true);
+    expect(
+      isWidgetTabSessionSyncMessage({ type: WIDGET_TAB_SESSION_SYNC, session, reload: 'yes' }),
+    ).toBe(false);
+    expect(isWidgetTabSessionSyncMessage({ type: WIDGET_TAB_SESSION_SYNC, session: null })).toBe(
+      false,
+    );
+    expect(isWidgetTabSessionSyncMessage(null)).toBe(false);
+    expect(isWidgetTabSessionSyncMessage({ type: 'other' })).toBe(false);
+  });
+
+  it('ping 消息与 ok 响应识别', () => {
+    expect(WIDGET_TAB_SESSION_PING).toBe('widget-tab-session:ping');
+    expect(isWidgetTabSessionPingMessage({ type: WIDGET_TAB_SESSION_PING })).toBe(true);
+    expect(isWidgetTabSessionPingMessage({ type: WIDGET_TAB_SESSION_SYNC })).toBe(false);
+    expect(isWidgetTabSessionPingMessage(null)).toBe(false);
+    expect(isWidgetTabSessionPingResponse({ ok: true })).toBe(true);
+    expect(isWidgetTabSessionPingResponse({ ok: false })).toBe(false);
+    expect(isWidgetTabSessionPingResponse(null)).toBe(false);
   });
 });
