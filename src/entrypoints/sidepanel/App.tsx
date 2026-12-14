@@ -11,6 +11,8 @@ import { uid } from './utils';
 import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
 import { useEmbeddedHostBridge, type EmbeddedHostInfo } from './hooks/useEmbeddedHostBridge';
 import { useReadOnlyMode } from './hooks/useReadOnlyMode';
+import { usePageTarget } from './hooks/usePageTarget';
+import { useRunDispatch } from './hooks/useRunDispatch';
 import { useConversationReadPosition } from './hooks/useConversationReadPosition';
 import { ConfigStore } from '@/shared/storage';
 import { ProviderCatalog } from '@/provider/provider-catalog';
@@ -130,10 +132,14 @@ function ChatLayout() {
   >([]);
   const mentionTabs = useMentionableTabs();
   const dequeueLockRef = useRef(false);
+  const creatingConversationRef = useRef<Promise<string> | null>(null);
+  /** 首次发送的同一文本在创建会话期间只受理一次，避免双击重复发送。 */
+  const firstSendRef = useRef<{ key: string; promise: Promise<boolean> } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showVoiceMode, setShowVoiceMode] = useState(false);
   const [readOnlyMode, setReadOnlyMode] = useReadOnlyMode();
+  const pageTarget = usePageTarget(conversations.activeId);
   const [providersLoaded, setProvidersLoaded] = useState(false);
   const [autoWizardAttempted, setAutoWizardAttempted] = useState(false);
   const [onboardingRequest, setOnboardingRequest] = useState<OnboardingRequest | null>(null);
@@ -372,6 +378,12 @@ function ChatLayout() {
     [activeProvider, activeModel, persistProviderSelection],
   );
 
+  const resolvePageTargetForRun = pageTarget.resolveForRun;
+  const { dispatching, isDispatching, dispatch } = useRunDispatch({
+    resolvePageTarget: resolvePageTargetForRun,
+    onTargetTimeout: () => pageTarget.reportError('pageTarget.error.verifyTimeout'),
+  });
+
   const runMessage = useCallback(
     (conversationId: string, text: string, tabs?: MentionableTab[]) => {
       if (!activeProvider || !activeModel) return;
@@ -382,17 +394,21 @@ function ChatLayout() {
           : undefined;
       const approvedPlan =
         latestPlan?.status === 'approved' && !latestPlan.consumedAt ? latestPlan : undefined;
-      agent.run(
-        conversationId,
-        text,
-        activeProvider,
-        activeModel.id,
-        reasoningEffort,
-        activeModel,
-        approvedPlan,
-        approvedPlan ? () => markPlanConsumed(approvedPlan.id) : undefined,
-        tabs,
-      );
+
+      void dispatch(conversationId, async (_conversationId, pageTargetBinding) => {
+        await agent.run(
+          conversationId,
+          text,
+          activeProvider,
+          activeModel.id,
+          reasoningEffort,
+          activeModel,
+          approvedPlan,
+          approvedPlan ? () => markPlanConsumed(approvedPlan.id) : undefined,
+          tabs,
+          pageTargetBinding ?? undefined,
+        );
+      });
     },
     [
       conversations,
@@ -402,31 +418,38 @@ function ChatLayout() {
       reasoningEffort,
       messages,
       markPlanConsumed,
+      dispatch,
     ],
   );
+
+  const ensureConversation = useCallback((): Promise<string> => {
+    if (conversations.activeId) return Promise.resolve(conversations.activeId);
+    if (!creatingConversationRef.current) {
+      creatingConversationRef.current = conversations.create().finally(() => {
+        creatingConversationRef.current = null;
+      });
+    }
+    return creatingConversationRef.current;
+  }, [conversations]);
 
   const handleSend = useCallback(
     (text: string, tabs?: MentionableTab[]): boolean | Promise<boolean> => {
       if (!activeProvider || !activeModel) return false;
 
-      // 回复进行中：仅当查看的会话正是运行中的会话时入队；
-      // 其他会话在执行期间不接收发送（避免消息跨会话）
-      if (agent.status !== 'idle') {
-        if (!conversations.activeId || conversations.activeId !== agent.runningConversationId)
-          return false;
-        setPendingQueue((prev) => [
-          ...prev,
-          { id: uid(), conversationId: conversations.activeId!, text, tabs },
-        ]);
-        return true;
-      }
-
+      // 首次发送：先创建会话再派发。返回 Promise 让输入框等到受理成功才清空草稿，
+      // 创建失败时保留草稿与 @ 选择；派发只使用创建出的会话 id，不读“当前目标”。
       if (!conversations.activeId) {
-        // 首次发送：先创建会话再派发。返回 Promise 让输入框等到受理成功才清空草稿，
-        // 创建失败时保留草稿与 @ 选择；派发只使用创建出的会话 id，不读“当前目标”。
-        return conversations
-          .create()
+        if (agent.status !== 'idle') return false;
+        const key = `${text}\u0000${(tabs ?? []).map((tab) => tab.id).join(',')}`;
+        const inflight = firstSendRef.current;
+        if (inflight?.key === key) return inflight.promise;
+
+        const promise = ensureConversation()
           .then((id) => {
+            if (isDispatching() || agent.status !== 'idle') {
+              setPendingQueue((prev) => [...prev, { id: uid(), conversationId: id, text, tabs }]);
+              return true;
+            }
             runMessage(id, text, tabs);
             return true;
           })
@@ -434,11 +457,40 @@ function ChatLayout() {
             console.warn('[Chat] 创建会话失败，保留草稿', error);
             return false;
           });
+        firstSendRef.current = { key, promise };
+        void promise.finally(() => {
+          if (firstSendRef.current?.promise === promise) firstSendRef.current = null;
+        });
+        return promise;
       }
+
+      // 回复进行中或运行前派发锁存：仅当查看的会话正是运行中的会话时入队；
+      // 其他会话在执行期间不接收发送（避免消息跨会话）。
+      if (agent.status !== 'idle' || dispatching || isDispatching()) {
+        if (agent.status !== 'idle' && conversations.activeId !== agent.runningConversationId) {
+          return false;
+        }
+        setPendingQueue((prev) => [
+          ...prev,
+          { id: uid(), conversationId: conversations.activeId!, text, tabs },
+        ]);
+        return true;
+      }
+
       runMessage(conversations.activeId, text, tabs);
       return true;
     },
-    [conversations, agent, activeProvider, activeModel, reasoningEffort, runMessage],
+    [
+      conversations,
+      agent,
+      activeProvider,
+      activeModel,
+      reasoningEffort,
+      runMessage,
+      dispatching,
+      isDispatching,
+      ensureConversation,
+    ],
   );
 
   // 队列调度：队列严格归属其会话——只有用户回到目标会话且历史装载
@@ -448,6 +500,7 @@ function ChatLayout() {
       dequeueLockRef.current = false;
       return;
     }
+    if (dispatching || isDispatching()) return;
     if (pendingQueue.length === 0 || dequeueLockRef.current) return;
 
     const next = pendingQueue[0]!;
@@ -456,7 +509,15 @@ function ChatLayout() {
     dequeueLockRef.current = true;
     setPendingQueue((prev) => prev.slice(1));
     runMessage(next.conversationId, next.text, next.tabs);
-  }, [agent.status, pendingQueue, conversations.activeId, messagesLoading, runMessage]);
+  }, [
+    agent.status,
+    pendingQueue,
+    conversations.activeId,
+    messagesLoading,
+    runMessage,
+    dispatching,
+    isDispatching,
+  ]);
 
   const handleTestConnection = useCallback(
     (provider: ProviderConfig): Promise<ConnectionTestResult> =>
@@ -627,6 +688,29 @@ function ChatLayout() {
           onCloseWorkspaceTabs={closeWorkspaceTabs}
           onCollapseWorkspaceGroup={collapseWorkspaceGroup}
           onOpenSource={openSource}
+          pageTargetProps={{
+            currentPage: pageTarget.currentPage,
+            target: pageTarget.target,
+            verification: pageTarget.verification,
+            runTarget:
+              agent.runningConversationId === conversations.activeId ? agent.runPageTarget : null,
+            isRunning:
+              agent.status !== 'idle' && agent.runningConversationId === conversations.activeId,
+            candidates: pageTarget.candidates,
+            loading: pageTarget.loading,
+            errorKey: pageTarget.errorKey,
+            onRefresh: pageTarget.refresh,
+            onSelectTab: (tabId) => {
+              void pageTarget.selectTab(tabId);
+            },
+            onUseCurrentPage: () => {
+              void pageTarget.useCurrentPage();
+            },
+            onLocate: () => {
+              void pageTarget.locate();
+            },
+            onClear: pageTarget.clearTarget,
+          }}
         />
 
         {/* 会话浮层抽屉 */}

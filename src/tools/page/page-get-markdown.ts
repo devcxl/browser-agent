@@ -6,7 +6,7 @@ export function createPageGetMarkdownTool(
   return {
     name: 'page_read_markdown',
     description:
-      '提取当前页面的正文内容并转换为格式化的 Markdown（含 YAML frontmatter、标题降级、代码块语言保留、GFM 表格/删除线、不安全链接过滤）。',
+      '提取聊天中显式选定网页的正文并转换为格式化 Markdown（含 YAML frontmatter、标题降级、代码块语言保留、GFM 表格/删除线、不安全链接过滤）；未选择目标时不可操作。',
     schema: {
       type: 'object',
       properties: {

@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { motion } from 'motion/react';
 import type { AgentPlan, ChatReadPosition, CitationSource, ProviderConfig } from '@/shared/types';
 import type { UIMessage } from '../types';
@@ -7,6 +8,7 @@ import { riseIn, staggerContainer } from '../motion';
 import { ChatContentContainer } from './ChatContentContainer';
 import { ChatView } from './ChatView';
 import { MessageInput, type MessageInputProps } from './MessageInput';
+import { PageTargetBar } from './PageTargetBar';
 import { useConversationDraft } from '../hooks/useConversationDraft';
 import { ProviderQuickSetup } from './ProviderQuickSetup';
 import { ProviderWizard } from './ProviderWizard';
@@ -53,6 +55,8 @@ interface Props {
   onCloseWorkspaceTabs: () => boolean | Promise<boolean>;
   onCollapseWorkspaceGroup: () => boolean | Promise<boolean>;
   onOpenSource?: (source: CitationSource) => boolean | void | Promise<boolean | void>;
+  /** 网页操作目标条：区分当前展示页、显式目标与本次运行绑定 */
+  pageTargetProps: ComponentProps<typeof PageTargetBar>;
 }
 
 /** 主区域：引导页 / 首页 / 聊天流三选一。 */
@@ -78,6 +82,7 @@ export function HomeContent({
   onCloseWorkspaceTabs,
   onCollapseWorkspaceGroup,
   onOpenSource,
+  pageTargetProps,
 }: Props) {
   const { t } = useI18n();
   // 草稿由 HomeContent 统一持有：首页与聊天两种形态是两个不同的输入框位置，
@@ -136,6 +141,8 @@ export function HomeContent({
             <p className="text-xs text-mute mt-1">{t('home.subtitle')}</p>
           </div>
 
+          <PageTargetBar {...pageTargetProps} />
+
           <MessageInput {...inputProps} {...draftProps} variant="home" />
 
           <motion.div
@@ -152,7 +159,20 @@ export function HomeContent({
                 onClick={() => {
                   const prompt = t(s.promptKey);
                   // 发送未被接受（例如其他会话正在运行）时把提示词落到草稿，避免点击后毫无反馈
-                  if (inputProps.onSend(prompt) === false) setDraft(prompt);
+                  const result = inputProps.onSend(prompt);
+                  if (result === false) {
+                    setDraft(prompt);
+                  } else if (
+                    result &&
+                    typeof (result as Promise<boolean | void>).then === 'function'
+                  ) {
+                    const promise = result as Promise<boolean | void>;
+                    void promise
+                      .then((accepted) => {
+                        if (accepted === false) setDraft(prompt);
+                      })
+                      .catch(() => setDraft(prompt));
+                  }
                 }}
                 disabled={!activeProvider}
                 variants={riseIn}
@@ -213,6 +233,7 @@ export function HomeContent({
             </div>
           )}
           <ChatContentContainer className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            <PageTargetBar {...pageTargetProps} />
             <ChatView
               messages={messages}
               conversationId={conversationId}

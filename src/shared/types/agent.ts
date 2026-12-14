@@ -9,6 +9,7 @@ import type { ExpertModeSettings } from './storage';
 import type { EgressPreview } from './egress';
 import type { OnRequestHandover } from './handover';
 import type { RunSummary } from './run-summary';
+import type { PageTargetBinding } from './page-target';
 
 // ==================== Agent 配置 ====================
 
@@ -88,7 +89,12 @@ export interface AgentRunInput {
    * 输入框 @ 显式选择的标签页：仅本轮上下文，不跨轮保留。
    * 供模型据此调用 page_read_many；不构成操作批准，站点策略与风险确认仍然生效。
    */
-  selectedTabs?: Array<{ tabId: number; title?: string; url?: string }>;
+  selectedTabs?: Array<{ tabId: number; windowId?: number; title?: string; url?: string }>;
+  /**
+   * 用户在聊天里显式选定并已核验的网页操作目标。
+   * 缺省表示本轮没有页面目标：页面工具不得回退到活动标签页，也不应猜测 tabId。
+   */
+  pageTarget?: PageTargetBinding;
   /** 浏览器运行环境（版本/语言/时区/平台），注入 system prompt */
   browserEnv?: BrowserEnv;
   abortSignal?: AbortSignal;

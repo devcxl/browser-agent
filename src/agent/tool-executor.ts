@@ -2,6 +2,7 @@ import type { Tool as AISdkTool } from 'ai';
 import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
 import type { SensitivityLevel, ToolResult, ToolResultSource } from '@/shared/types/tool';
+import type { PageTargetToolCheck } from './page-target-guard';
 import type { SiteContext } from '@/shared/site';
 import { computeResultSensitivity, maxSensitivity } from '@/shared/policy';
 import { jsonSchemaToZod } from '@/shared/json-schema-to-zod';
@@ -29,6 +30,11 @@ interface Deps {
   ) => Promise<{ approved: boolean; once?: boolean }>;
   /** 运行起点绑定的标签页；工具缺省 tabId 时注入 */
   getBoundTabId?: () => number | undefined;
+  /** 执行前核验页面工具真实目标（窗口、站点与运行起点/显式选择一致）。 */
+  verifyPageToolTargets?: (
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ) => Promise<PageTargetToolCheck>;
   /** 解析 siteScoped 工具的目标站点；解析失败返回 undefined，由策略层 fail closed */
   resolveSite?: (tool: ToolDefinition, params: Record<string, unknown>) => SiteContext | undefined;
   /**
@@ -121,6 +127,8 @@ export class ToolExecutor {
     params: Record<string, unknown>,
   ): Promise<ToolResult> {
     const effectiveParams = this.applyBoundTab(tool, params);
+    const targetFailure = await this.checkPageTarget(tool, effectiveParams);
+    if (targetFailure) return targetFailure;
     const baseContext = this.deps.getGuardrailContext();
     const sites = tool.siteScoped ? this.deps.resolveSites?.(tool, effectiveParams) : undefined;
     const site =
@@ -209,12 +217,38 @@ export class ToolExecutor {
     }
   }
 
+  /**
+   * 页面工具若操作运行起点绑定的目标，执行前重新核验标签与窗口。
+   * 失效时在审批前返回失败，避免用户为一个已关闭/移窗的标签确认操作。
+   */
+  private async checkPageTarget(
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ): Promise<ToolResult | undefined> {
+    if (tool.category !== 'page' || !this.deps.verifyPageToolTargets) return undefined;
+
+    let check: PageTargetToolCheck;
+    try {
+      check = await this.deps.verifyPageToolTargets(tool, params);
+    } catch (err) {
+      return {
+        success: false,
+        error: `无法核验网页操作目标：${err instanceof Error ? err.message : '通信失败'}。已暂停页面操作。`,
+      };
+    }
+    if (check.valid) return undefined;
+    return {
+      success: false,
+      error: `${check.reason ?? '网页操作目标未通过核验'}，已暂停页面操作。请让用户重新选择本窗口的网页。`,
+    };
+  }
+
   /** 页面工具未显式传 tabId 时，落到运行起点绑定的标签页。 */
   private applyBoundTab(
     tool: ToolDefinition,
     params: Record<string, unknown>,
   ): Record<string, unknown> {
-    if (params.tabId !== undefined) return params;
+    if (tool.category !== 'page' || params.tabId !== undefined) return params;
     const boundTabId = this.deps.getBoundTabId?.();
     if (boundTabId === undefined) return params;
     const properties = tool.schema?.properties ?? {};

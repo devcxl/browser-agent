@@ -3,6 +3,7 @@ import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import { resolveCookieSiteFromParams, type SiteContext } from '@/shared/site';
 import { normalizeRiskLevel, requiresUserConfirmation } from '@/shared/policy';
 import { ALWAYS_ON_META_TOOL_NAMES } from './tool-selection';
+import type { PageTargetToolCheck } from './page-target-guard';
 import type { OnRequestApproval, ToolApprovalRequest, ToolApprovalSite } from './tool-loop-types';
 
 export type ToolApprovalDecision =
@@ -24,6 +25,11 @@ interface Deps {
   refreshContext?: () => Promise<void>;
   /** 变更动作因缺少计划被拦截时通知运行层（累计重试次数） */
   onPlanRequired?: () => void;
+  /** 审批前核验页面工具真实目标；失效时不展示旧确认入口。 */
+  verifyPageToolTargets?: (
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ) => Promise<PageTargetToolCheck>;
 }
 
 /**
@@ -39,6 +45,7 @@ export function createToolApprovalHandler({
   resolveSites,
   refreshContext,
   onPlanRequired,
+  verifyPageToolTargets,
 }: Deps) {
   return async ({
     toolCall,
@@ -57,6 +64,23 @@ export function createToolApprovalHandler({
         : {};
     const baseContext = getGuardrailContext();
     const tool = registry.getTool(toolCall.toolName);
+
+    // 目标失效/窗口站点漂移时在弹出确认前拒绝，避免沿用旧审批与旧站点策略。
+    if (tool?.category === 'page' && verifyPageToolTargets) {
+      let check: PageTargetToolCheck;
+      try {
+        check = await verifyPageToolTargets(tool, params);
+      } catch {
+        return { type: 'denied', reason: '无法核验网页操作目标，已暂停页面操作' };
+      }
+      if (!check.valid) {
+        return {
+          type: 'denied',
+          reason: `${check.reason ?? '网页操作目标未通过核验'}，已暂停页面操作。请重新选择本窗口的网页。`,
+        };
+      }
+    }
+
     const sites = tool?.siteScoped ? resolveSites?.(tool, params) : undefined;
     const site =
       !sites && tool?.siteScoped

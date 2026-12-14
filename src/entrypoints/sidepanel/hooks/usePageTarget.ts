@@ -1,0 +1,322 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  PageTargetBinding,
+  PageTargetCandidatesResult,
+  PageTargetFocusResult,
+  PageTargetPageInfo,
+  PageTargetVerification,
+} from '@/shared/types/page-target';
+import { PageTargetController } from '../page-target-controller';
+import { getSharedRpc } from '../shared-rpc';
+
+export interface PageTargetControllerLike {
+  listCurrentWindow(): Promise<PageTargetCandidatesResult>;
+  verify(binding: PageTargetBinding): Promise<PageTargetVerification>;
+  focus(binding: PageTargetBinding): Promise<PageTargetFocusResult>;
+  onStateChanged?(handler: () => void): () => void;
+}
+
+const EMPTY_VIEW: PageTargetCandidatesResult = {
+  windowId: null,
+  activePage: null,
+  candidates: [],
+};
+
+/** 首页尚未创建会话时的目标暂存槽；首轮运行核验通过后迁移到新会话。 */
+const DRAFT_TARGET_KEY = '__draft__';
+
+export interface UsePageTargetResult {
+  /** 当前会话显式选定的目标；切换会话/聚焦/加载都不会自动填充。 */
+  target: PageTargetBinding | null;
+  /** 最近一次核验结果，用于展示失效原因与禁用定位。 */
+  verification: PageTargetVerification | null;
+  /** 当前展示页（可能不可操作），与操作目标严格区分。 */
+  currentPage: PageTargetPageInfo | null;
+  candidates: PageTargetPageInfo[];
+  loading: boolean;
+  /** i18n key；null 表示没有错误。 */
+  errorKey: string | null;
+  refresh: () => Promise<void>;
+  selectTab: (tabId: number) => Promise<boolean>;
+  useCurrentPage: () => Promise<boolean>;
+  clearTarget: () => void;
+  locate: () => Promise<boolean>;
+  /** 运行启动前重新核验；失效返回 null，由调用方按“纯聊天”继续。 */
+  resolveForRun: (conversationId: string) => Promise<PageTargetBinding | null>;
+  /** 把错误显示在目标条（例如运行前核验超时）。 */
+  reportError: (key: string) => void;
+}
+
+/**
+ * 按会话维护网页操作目标。
+ *
+ * - 只保存用户显式选择的绑定，不把活动标签页自动当成目标；
+ * - 运行前/定位前由后台重新核验标签与窗口身份；
+ * - 目标失效只影响页面操作，聊天仍可继续。
+ */
+export function usePageTarget(
+  conversationId: string | null,
+  controllerOverride?: PageTargetControllerLike,
+): UsePageTargetResult {
+  const [targets, setTargets] = useState<Record<string, PageTargetBinding>>({});
+  const [verifications, setVerifications] = useState<Record<string, PageTargetVerification>>({});
+  const [view, setView] = useState<PageTargetCandidatesResult>(EMPTY_VIEW);
+  const [loading, setLoading] = useState(false);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
+  const conversationKey = conversationId ?? DRAFT_TARGET_KEY;
+
+  const targetsRef = useRef(targets);
+  const conversationRef = useRef(conversationId);
+  const controllerRef = useRef<PageTargetControllerLike | null>(controllerOverride ?? null);
+  const viewRef = useRef(view);
+
+  useEffect(() => {
+    conversationRef.current = conversationId;
+  }, [conversationId]);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+
+  const setTargetFor = useCallback((conversation: string, binding: PageTargetBinding | null) => {
+    const next = { ...targetsRef.current };
+    if (binding) next[conversation] = binding;
+    else delete next[conversation];
+    // 先更新 ref，保证“选择后立即发送”的运行前核验能读到最新目标。
+    targetsRef.current = next;
+    setTargets(next);
+  }, []);
+
+  const setVerificationFor = useCallback(
+    (conversation: string, verification: PageTargetVerification | null) => {
+      setVerifications((prev) => {
+        const next = { ...prev };
+        if (verification) next[conversation] = verification;
+        else delete next[conversation];
+        return next;
+      });
+    },
+    [],
+  );
+
+  const getController = useCallback(async (): Promise<PageTargetControllerLike> => {
+    if (controllerRef.current) return controllerRef.current;
+    const client = getSharedRpc();
+    const controller = new PageTargetController(client);
+    controllerRef.current = {
+      listCurrentWindow: () => controller.listCurrentWindow(),
+      verify: (binding) => controller.verify(binding),
+      focus: (binding) => controller.focus(binding),
+      onStateChanged: (handler) => {
+        client.onNotification('browser.stateChanged', handler);
+        return () => client.offNotification('browser.stateChanged');
+      },
+    };
+    return controllerRef.current;
+  }, []);
+
+  const refresh = useCallback(async () => {
+    let controller: PageTargetControllerLike;
+    try {
+      controller = await getController();
+    } catch (err) {
+      console.warn('[PageTarget] 建立目标查询通道失败', err);
+      setErrorKey('pageTarget.error.loadFailed');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const result = await controller.listCurrentWindow();
+      setView(result);
+      setErrorKey(null);
+    } catch (err) {
+      console.warn('[PageTarget] 读取当前窗口网页失败', err);
+      setErrorKey('pageTarget.error.loadFailed');
+    } finally {
+      setLoading(false);
+    }
+
+    const conversation = conversationRef.current ?? DRAFT_TARGET_KEY;
+    const binding = targetsRef.current[conversation] ?? targetsRef.current[DRAFT_TARGET_KEY];
+    if (!binding) return;
+    try {
+      const verification = await controller.verify(binding);
+      setVerificationFor(conversation, verification);
+    } catch (err) {
+      console.warn('[PageTarget] 核验页面目标失败', err);
+      setErrorKey('pageTarget.error.verifyFailed');
+    }
+  }, [getController, setVerificationFor]);
+
+  const refreshRef = useRef(refresh);
+  useEffect(() => {
+    refreshRef.current = refresh;
+  }, [refresh]);
+
+  useEffect(() => {
+    setErrorKey(null);
+    void refresh();
+  }, [conversationId, refresh]);
+
+  useEffect(() => {
+    let disposed = false;
+    let unsubscribe: (() => void) | undefined;
+    void (async () => {
+      try {
+        const controller = await getController();
+        if (disposed || !controller.onStateChanged) return;
+        unsubscribe = controller.onStateChanged(() => {
+          void refreshRef.current();
+        });
+      } catch {
+        // 通知订阅只是实时性优化；失败时仍可在选择/运行前主动核验。
+      }
+    })();
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
+  }, [getController]);
+
+  const selectTab = useCallback(
+    async (tabId: number): Promise<boolean> => {
+      const conversation = conversationRef.current ?? DRAFT_TARGET_KEY;
+      const page = viewRef.current.candidates.find((candidate) => candidate.tabId === tabId);
+      if (!page) {
+        setErrorKey('pageTarget.error.unavailable');
+        return false;
+      }
+
+      let controller: PageTargetControllerLike;
+      try {
+        controller = await getController();
+      } catch {
+        setErrorKey('pageTarget.error.loadFailed');
+        return false;
+      }
+
+      const binding: PageTargetBinding = {
+        windowId: page.windowId,
+        tabId: page.tabId,
+        url: page.url,
+        ...(page.title ? { title: page.title } : {}),
+        boundAt: Date.now(),
+      };
+      try {
+        const verification = await controller.verify(binding);
+        if (verification.status !== 'valid') {
+          setErrorKey(`pageTarget.status.${verification.status}`);
+          return false;
+        }
+        setTargetFor(conversation, verification.binding);
+        if (conversation !== DRAFT_TARGET_KEY) setTargetFor(DRAFT_TARGET_KEY, null);
+        setVerificationFor(conversation, verification);
+        setErrorKey(null);
+        return true;
+      } catch (err) {
+        console.warn('[PageTarget] 选择网页目标失败', err);
+        setErrorKey('pageTarget.error.selectionFailed');
+        return false;
+      }
+    },
+    [getController, setTargetFor, setVerificationFor],
+  );
+
+  const useCurrentPage = useCallback(async (): Promise<boolean> => {
+    const page = viewRef.current.activePage;
+    if (!page || !page.operable) {
+      setErrorKey('pageTarget.activeUnavailable');
+      return false;
+    }
+    return selectTab(page.tabId);
+  }, [selectTab]);
+
+  const clearTarget = useCallback(() => {
+    const conversation = conversationRef.current ?? DRAFT_TARGET_KEY;
+    const effective = targetsRef.current[conversation] ? conversation : DRAFT_TARGET_KEY;
+    setTargetFor(effective, null);
+    setVerificationFor(effective, null);
+    setErrorKey(null);
+  }, [setTargetFor, setVerificationFor]);
+
+  const locate = useCallback(async (): Promise<boolean> => {
+    const conversation = conversationRef.current ?? DRAFT_TARGET_KEY;
+    const binding = targetsRef.current[conversation] ?? targetsRef.current[DRAFT_TARGET_KEY];
+    if (!binding) return false;
+
+    let controller: PageTargetControllerLike;
+    try {
+      controller = await getController();
+    } catch {
+      setErrorKey('pageTarget.error.loadFailed');
+      return false;
+    }
+
+    try {
+      const result = await controller.focus(binding);
+      if (result.success) {
+        setErrorKey(null);
+        return true;
+      }
+      const verification = await controller.verify(binding);
+      setVerificationFor(conversation, verification);
+      return false;
+    } catch (err) {
+      console.warn('[PageTarget] 定位网页目标失败', err);
+      setErrorKey('pageTarget.error.focusFailed');
+      return false;
+    }
+  }, [getController, setVerificationFor]);
+
+  const resolveForRun = useCallback(
+    async (conversation: string): Promise<PageTargetBinding | null> => {
+      const explicit = targetsRef.current[conversation];
+      const draft = targetsRef.current[DRAFT_TARGET_KEY];
+      const binding = explicit ?? draft;
+      if (!binding) return null;
+
+      try {
+        const controller = await getController();
+        const verification = await controller.verify(binding);
+        if (verification.status === 'valid') {
+          if (!explicit && draft) {
+            // 首页暂存目标在首轮成功核验后迁移到新会话，避免下次运行重复采用旧草稿。
+            setTargetFor(conversation, verification.binding);
+          }
+          if (draft) setTargetFor(DRAFT_TARGET_KEY, null);
+          setVerificationFor(conversation, verification);
+          return verification.binding;
+        }
+        setVerificationFor(conversation, verification);
+        return null;
+      } catch (err) {
+        console.warn('[PageTarget] 运行前核验页面目标失败', err);
+        if (conversationRef.current === conversation) {
+          setErrorKey('pageTarget.error.verifyFailed');
+        }
+        return null;
+      }
+    },
+    [getController, setTargetFor, setVerificationFor],
+  );
+
+  const reportError = useCallback((key: string) => {
+    setErrorKey(key);
+  }, []);
+
+  return {
+    target: targets[conversationKey] ?? targets[DRAFT_TARGET_KEY] ?? null,
+    verification: verifications[conversationKey] ?? verifications[DRAFT_TARGET_KEY] ?? null,
+    currentPage: view.activePage,
+    candidates: view.candidates,
+    loading,
+    errorKey,
+    refresh,
+    selectTab,
+    useCurrentPage,
+    clearTarget,
+    locate,
+    resolveForRun,
+    reportError,
+  };
+}

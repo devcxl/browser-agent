@@ -19,7 +19,10 @@ export function createPageSnapshotTool(executeFn: ExecuteFn): ToolDefinition {
     schema: {
       type: 'object',
       properties: {
-        tabId: { type: 'number', description: '目标标签页 ID，缺省为当前标签页' },
+        tabId: {
+          type: 'number',
+          description: '目标标签页 ID，缺省为聊天中显式选定的网页目标；未选择时不会回退当前标签页',
+        },
       },
     },
     category: 'page',

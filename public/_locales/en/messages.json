@@ -1651,5 +1651,95 @@
   },
   "settings_provider_notConfigured": {
     "message": "Not configured"
+  },
+  "pageTarget_title": {
+    "message": "Operation target"
+  },
+  "pageTarget_none": {
+    "message": "No page selected"
+  },
+  "pageTarget_currentPage": {
+    "message": "Current page: {title}"
+  },
+  "pageTarget_currentPageHint": {
+    "message": "Display only; not an operation target"
+  },
+  "pageTarget_noCurrentPage": {
+    "message": "No current page detected"
+  },
+  "pageTarget_useCurrent": {
+    "message": "Use this page"
+  },
+  "pageTarget_choose": {
+    "message": "Choose page"
+  },
+  "pageTarget_change": {
+    "message": "Change page"
+  },
+  "pageTarget_locate": {
+    "message": "Locate"
+  },
+  "pageTarget_clear": {
+    "message": "Clear"
+  },
+  "pageTarget_runBound": {
+    "message": "This run targets: {title}"
+  },
+  "pageTarget_runNone": {
+    "message": "This run has no bound page"
+  },
+  "pageTarget_status_valid": {
+    "message": "Target is valid"
+  },
+  "pageTarget_status_missing": {
+    "message": "Target tab was closed"
+  },
+  "pageTarget_status_moved": {
+    "message": "Target moved to another window"
+  },
+  "pageTarget_status_restricted": {
+    "message": "Target page cannot be operated"
+  },
+  "pageTarget_issueHint": {
+    "message": "Page actions are paused. Choose a page in this window again."
+  },
+  "pageTarget_loading": {
+    "message": "Reading pages…"
+  },
+  "pageTarget_noCandidates": {
+    "message": "No operable pages in this window"
+  },
+  "pageTarget_activeUnavailable": {
+    "message": "Current page cannot be an operation target"
+  },
+  "pageTarget_selectionHint": {
+    "message": "Choosing a page does not relax site policy, action approval, read-only mode, or data-egress authorization."
+  },
+  "pageTarget_pickerTitle": {
+    "message": "Choose a page in this window"
+  },
+  "pageTarget_error_loadFailed": {
+    "message": "Failed to read page list"
+  },
+  "pageTarget_error_verifyFailed": {
+    "message": "Failed to verify page target"
+  },
+  "pageTarget_error_unavailable": {
+    "message": "That page is no longer available; choose again"
+  },
+  "pageTarget_error_selectionFailed": {
+    "message": "Failed to select that page; choose again"
+  },
+  "pageTarget_error_focusFailed": {
+    "message": "Failed to locate page"
+  },
+  "pageTarget_status_navigated": {
+    "message": "Target navigated to another site"
+  },
+  "pageTarget_status_untrustedWindow": {
+    "message": "Target window was not verified"
+  },
+  "pageTarget_error_verifyTimeout": {
+    "message": "Page target verification timed out; continuing without a target"
   }
 }

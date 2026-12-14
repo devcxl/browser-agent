@@ -406,3 +406,120 @@ describe('createToolApprovalHandler 多站点', () => {
     expect(captured?.sites).toEqual([{ key: 'b.com', host: 'b.com', axis: 'read' }]);
   });
 });
+
+describe('createToolApprovalHandler 网页目标失效', () => {
+  function baseDeps(tool: ToolDefinition, overrides: Record<string, unknown> = {}) {
+    return {
+      guardrail: makeGuardrail(baseCheck),
+      registry: makeRegistry(tool),
+      getGuardrailContext: () => ({
+        providerId: 'p',
+        isLocal: false,
+        expertModeEnabled: false,
+        expertSwitches: {},
+        grantedPermissions: [],
+        sensitiveDataGrants: {},
+      }),
+      resolveSite: vi.fn().mockReturnValue(siteA),
+      ...overrides,
+    };
+  }
+
+  it('目标失效时在请求用户确认与策略检查前拒绝页面操作', async () => {
+    const tool = makeTool();
+    const onRequestApproval = vi.fn();
+    const verifyPageToolTargets = vi.fn().mockResolvedValue({
+      valid: false,
+      reason: '标签页 7 已移到其他窗口',
+    });
+    const deps = baseDeps(tool, { onRequestApproval, verifyPageToolTargets });
+    const handler = createToolApprovalHandler(deps as never);
+
+    const decision = await handler({
+      toolCall: { toolName: 'page_read_many', input: {} },
+    });
+
+    expect(decision).toEqual({
+      type: 'denied',
+      reason: expect.stringContaining('已移到其他窗口'),
+    });
+    expect(verifyPageToolTargets).toHaveBeenCalledWith(tool, {});
+    expect(onRequestApproval).not.toHaveBeenCalled();
+    expect(deps.guardrail.check).not.toHaveBeenCalled();
+  });
+
+  it('显式 tabId 与批量 tabIds 同样进入页面目标核验', async () => {
+    const tool = makeTool();
+    const onRequestApproval = vi.fn().mockResolvedValue('approve');
+    const verifyPageToolTargets = vi.fn().mockResolvedValue({ valid: true });
+    const deps = baseDeps(tool, { onRequestApproval, verifyPageToolTargets });
+    const handler = createToolApprovalHandler(deps as never);
+
+    await handler({ toolCall: { toolName: 'page_read_many', input: { tabIds: [9, 10] } } });
+
+    expect(verifyPageToolTargets).toHaveBeenCalledWith(tool, { tabIds: [9, 10] });
+    expect(onRequestApproval).toHaveBeenCalledTimes(1);
+  });
+
+  it('目标有效时继续正常审批', async () => {
+    const tool = makeTool();
+    const onRequestApproval = vi.fn().mockResolvedValue('approve');
+    const verifyPageToolTargets = vi.fn().mockResolvedValue({ valid: true });
+    const deps = baseDeps(tool, { onRequestApproval, verifyPageToolTargets });
+    const handler = createToolApprovalHandler(deps as never);
+
+    const decision = await handler({ toolCall: { toolName: 'page_read_many', input: {} } });
+
+    expect(decision).toEqual({ type: 'approved' });
+    expect(verifyPageToolTargets).toHaveBeenCalledTimes(1);
+    expect(onRequestApproval).toHaveBeenCalledTimes(1);
+  });
+
+  it('目标核验通道失败时 fail closed，不请求确认', async () => {
+    const tool = makeTool();
+    const onRequestApproval = vi.fn();
+    const deps = baseDeps(tool, {
+      onRequestApproval,
+      verifyPageToolTargets: vi.fn().mockRejectedValue(new Error('rpc down')),
+    });
+    const handler = createToolApprovalHandler(deps as never);
+
+    const decision = await handler({ toolCall: { toolName: 'page_read_many', input: {} } });
+
+    expect(decision).toEqual({
+      type: 'denied',
+      reason: expect.stringContaining('无法核验网页操作目标'),
+    });
+    expect(onRequestApproval).not.toHaveBeenCalled();
+  });
+
+  it('目标核验失败但没有原因时使用通用原因', async () => {
+    const tool = makeTool();
+    const onRequestApproval = vi.fn();
+    const deps = baseDeps(tool, {
+      onRequestApproval,
+      verifyPageToolTargets: vi.fn().mockResolvedValue({ valid: false }),
+    });
+    const handler = createToolApprovalHandler(deps as never);
+
+    const decision = await handler({ toolCall: { toolName: 'page_read_many', input: {} } });
+
+    expect(decision).toEqual({
+      type: 'denied',
+      reason: expect.stringContaining('网页操作目标未通过核验'),
+    });
+    expect(onRequestApproval).not.toHaveBeenCalled();
+  });
+
+  it('非页面工具不触发页面目标核验', async () => {
+    const tool = makeTool({ category: 'tabs', sideEffect: 'none' });
+    const onRequestApproval = vi.fn().mockResolvedValue('approve');
+    const verifyPageToolTargets = vi.fn();
+    const deps = baseDeps(tool, { onRequestApproval, verifyPageToolTargets });
+    const handler = createToolApprovalHandler(deps as never);
+
+    await handler({ toolCall: { toolName: 'page_read_many', input: {} } });
+
+    expect(verifyPageToolTargets).not.toHaveBeenCalled();
+  });
+});

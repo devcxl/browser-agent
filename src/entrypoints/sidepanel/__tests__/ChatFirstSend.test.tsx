@@ -13,6 +13,12 @@ const holders = vi.hoisted(() => {
     store,
     chat: {
       create: vi.fn(),
+      activeId: null as string | null,
+    },
+    agent: {
+      run: vi.fn(),
+      status: 'idle' as 'idle' | 'running',
+      runningConversationId: null as string | null,
     },
     browser: {
       local: { get: vi.fn(), set: vi.fn(), remove: vi.fn(), clear: vi.fn() },
@@ -77,7 +83,7 @@ vi.mock('../ChatContext', async () => {
     useChat: vi.fn(() => ({
       conversations: {
         list: [],
-        activeId: null,
+        activeId: holders.chat.activeId,
         loading: false,
         error: null,
         create: holders.chat.create,
@@ -87,9 +93,9 @@ vi.mock('../ChatContext', async () => {
         refresh: vi.fn(),
       },
       agent: {
-        status: 'idle' as const,
+        status: holders.agent.status,
         error: null,
-        run: vi.fn(),
+        run: holders.agent.run,
         abort: vi.fn(),
         setCallbacks: vi.fn(),
         resolveConfirm: vi.fn(),
@@ -100,7 +106,7 @@ vi.mock('../ChatContext', async () => {
         setApprovedPlan: vi.fn(),
         closeWorkspaceTabs: vi.fn().mockResolvedValue(null),
         collapseWorkspaceGroup: vi.fn().mockResolvedValue(null),
-        runningConversationId: null,
+        runningConversationId: holders.agent.runningConversationId,
         lastRunOutcome: undefined,
       },
       messages: [],
@@ -167,6 +173,10 @@ function inputValue(): string {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  Element.prototype.scrollIntoView = vi.fn();
+  holders.chat.activeId = null;
+  holders.agent.status = 'idle';
+  holders.agent.runningConversationId = null;
   holders.browser.storage = {
     providers: [completeProvider()],
     agentSettings: { maxToolRounds: 10, contextWindowTokens: 128000, systemPrompt: '' },
@@ -242,5 +252,32 @@ describe('首次发送（尚无会话）', () => {
     });
 
     await waitFor(() => expect(inputValue()).toBe(''));
+  });
+  it('快速双击首次发送只创建一个会话并只派发一次', async () => {
+    const pending = deferred<string>();
+    holders.chat.create.mockReturnValue(pending.promise);
+
+    await renderAndType('首条问题');
+    await userEvent.dblClick(screen.getByTestId('send-button'));
+
+    expect(holders.chat.create).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      pending.resolve('conv-new');
+    });
+    await waitFor(() => expect(holders.agent.run).toHaveBeenCalledTimes(1));
+    expect(inputValue()).toBe('');
+  });
+
+  it('已有会话运行中发送进入排队而不是丢弃', async () => {
+    holders.chat.activeId = 'conv-existing';
+    holders.agent.status = 'running';
+    holders.agent.runningConversationId = 'conv-existing';
+
+    const input = await renderAndType('追问');
+    await userEvent.type(input, '{Enter}');
+
+    expect(holders.agent.run).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('queued-messages-chip')).toBeInTheDocument());
   });
 });

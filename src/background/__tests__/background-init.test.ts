@@ -298,14 +298,25 @@ describe('Background initialization', () => {
 
   it('should handle content.execute RPC method with provided tabId', async () => {
     contentBridgeMocks.sendToContent.mockResolvedValue({ title: 'Example' });
-    const { router, destroy } = initBackground();
-
-    const response = await router.handle({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'content.execute',
-      params: { tabId: 5, method: 'page.getMetadata', params: {} },
+    const adapter = getAdapter() as any;
+    adapter.tabs.get.mockResolvedValue({
+      id: 5,
+      windowId: 1,
+      title: 'Example',
+      url: 'https://example.com/',
     });
+    const { router, createTargetSession, destroy } = initBackground();
+    const pageTargetSession = createTargetSession(1);
+
+    const response = await router.handle(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'content.execute',
+        params: { tabId: 5, method: 'page.getMetadata', params: {} },
+      },
+      { pageTargetSession },
+    );
 
     expect(response.error).toBeUndefined();
     expect(response.result).toEqual({ title: 'Example' });
@@ -313,22 +324,125 @@ describe('Background initialization', () => {
     destroy();
   });
 
-  it('should use current active tab when content.execute has no tabId', async () => {
-    contentBridgeMocks.sendToContent.mockResolvedValue({ text: 'selected' });
+  it('content.execute 缺少 tabId 时拒绝执行，不回退到活动标签页', async () => {
     const adapter = getAdapter() as any;
     adapter.tabs.query.mockResolvedValue([{ id: 7 }]);
-    const { router, destroy } = initBackground();
+    const { router, createTargetSession, destroy } = initBackground();
+    const pageTargetSession = createTargetSession(1);
 
-    const response = await router.handle({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'content.execute',
-      params: { method: 'page.getSelection', params: {} },
+    const response = await router.handle(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'content.execute',
+        params: { method: 'page.getSelection', params: {} },
+      },
+      { pageTargetSession },
+    );
+
+    expect(response.error?.message).toContain('明确的 tabId');
+    expect(adapter.tabs.query).not.toHaveBeenCalledWith({ active: true, currentWindow: true });
+    expect(contentBridgeMocks.sendToContent).not.toHaveBeenCalled();
+    destroy();
+  });
+
+  it('content.execute 拒绝活动扩展页等非网页目标', async () => {
+    const adapter = getAdapter() as any;
+    adapter.tabs.get.mockResolvedValue({
+      id: 8,
+      windowId: 1,
+      title: 'Extension',
+      url: 'chrome-extension://ext-test/sidepanel.html',
     });
+    const { router, createTargetSession, destroy } = initBackground();
+    const pageTargetSession = createTargetSession(1);
 
-    expect(response.error).toBeUndefined();
-    expect(adapter.tabs.query).toHaveBeenCalledWith({ active: true, currentWindow: true });
-    expect(contentBridgeMocks.sendToContent).toHaveBeenCalledWith(7, 'page.getSelection', {});
+    const response = await router.handle(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'content.execute',
+        params: { tabId: 8, method: 'page.getSelection', params: {} },
+      },
+      { pageTargetSession },
+    );
+
+    expect(response.error?.message).toContain('不是可操作的网页');
+    expect(contentBridgeMocks.sendToContent).not.toHaveBeenCalled();
+    destroy();
+  });
+  it('content.execute 拒绝本连接发起窗口之外的同域标签', async () => {
+    const adapter = getAdapter() as any;
+    adapter.tabs.get.mockResolvedValue({
+      id: 9,
+      windowId: 2,
+      title: 'Other window',
+      url: 'https://example.com/',
+    });
+    const { router, createTargetSession, destroy } = initBackground();
+    const pageTargetSession = createTargetSession(1);
+
+    const response = await router.handle(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'content.execute',
+        params: { tabId: 9, method: 'page.getSelection', params: {} },
+      },
+      { pageTargetSession },
+    );
+
+    expect(response.error?.message).toContain('不属于本连接的发起来源窗口');
+    expect(contentBridgeMocks.sendToContent).not.toHaveBeenCalled();
+    destroy();
+  });
+  it('两个连接的目标会话互不授权：A 不能核验 B 窗口的绑定', async () => {
+    const adapter = getAdapter() as any;
+    adapter.tabs.get.mockResolvedValue({
+      id: 22,
+      windowId: 2,
+      title: 'B window',
+      url: 'https://example.com/',
+    });
+    const { router, createTargetSession, destroy } = initBackground();
+    const sessionA = createTargetSession(1);
+    const sessionB = createTargetSession(2);
+
+    const responseA = await router.handle(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'target.verify',
+        params: {
+          binding: {
+            windowId: 2,
+            tabId: 22,
+            url: 'https://example.com/',
+            boundAt: 1,
+          },
+        },
+      },
+      { pageTargetSession: sessionA },
+    );
+    expect(responseA.result).toMatchObject({ status: 'untrustedWindow' });
+
+    const responseB = await router.handle(
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'target.verify',
+        params: {
+          binding: {
+            windowId: 2,
+            tabId: 22,
+            url: 'https://example.com/',
+            boundAt: 1,
+          },
+        },
+      },
+      { pageTargetSession: sessionB },
+    );
+    expect(responseB.result).toMatchObject({ status: 'valid' });
     destroy();
   });
 });

@@ -40,6 +40,7 @@ export const RPC_METHOD_POLICIES: Record<string, RpcMethodPolicy> = {
   // Windows
   'windows.getAll': { riskLevel: 'low' },
   'windows.get': { riskLevel: 'low', target: 'window' },
+  'windows.getCurrent': { riskLevel: 'low' },
   'windows.create': { riskLevel: 'high' },
   'windows.update': { riskLevel: 'low', target: 'window' },
   'windows.remove': { riskLevel: 'high', target: 'window' },
@@ -86,6 +87,13 @@ export const RPC_METHOD_POLICIES: Record<string, RpcMethodPolicy> = {
   'storage.local.get': { riskLevel: 'high' },
   'storage.local.set': { riskLevel: 'high' },
   'storage.local.remove': { riskLevel: 'high' },
+
+  // 网页操作目标
+  'target.registerWindow': { riskLevel: 'low' },
+  'target.listCandidates': { riskLevel: 'low' },
+  'target.verify': { riskLevel: 'low' },
+  'target.verifyTabs': { riskLevel: 'low' },
+  'target.focus': { riskLevel: 'low' },
 
   // Browser snapshot / Misc
   'browser.getState': { riskLevel: 'low' },

@@ -44,6 +44,7 @@ export interface UIMessage {
 /** 输入框 @ 可选择的标签页（来自当前窗口）。 */
 export interface MentionableTab {
   id: number;
+  windowId?: number;
   title?: string;
   url?: string;
   active?: boolean;

@@ -60,6 +60,18 @@ export function HomeHarness({
       workspace={null}
       onCloseWorkspaceTabs={() => true}
       onCollapseWorkspaceGroup={() => true}
+      pageTargetProps={{
+        currentPage: null,
+        target: null,
+        verification: null,
+        runTarget: null,
+        isRunning: false,
+        candidates: [],
+        onSelectTab: () => {},
+        onUseCurrentPage: () => {},
+        onLocate: () => {},
+        onClear: () => {},
+      }}
     />
   );
 }

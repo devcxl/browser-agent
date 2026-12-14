@@ -13,6 +13,8 @@ const MAX_GROUP_TITLE_LENGTH = 40;
 export interface OpenedAgentTab {
   tabId: number;
   windowId?: number;
+  url?: string;
+  title?: string;
 }
 
 /** 只取首行并截断，避免把多行用户输入或超长标题塞进分组名。 */
@@ -58,13 +60,16 @@ export function buildAgentGroupTitle(
 /** 从 tab_open 的工具结果中取出新标签；其他工具或失败结果返回 undefined。 */
 export function extractOpenedAgentTab(record: ToolCallRecord): OpenedAgentTab | undefined {
   if (record.toolName !== 'tab_open' || record.result?.success !== true) return undefined;
-  const data = record.result.data as { id?: unknown; windowId?: unknown } | undefined;
+  const data = record.result.data as
+    { id?: unknown; windowId?: unknown; url?: unknown; title?: unknown } | undefined;
   if (!data || typeof data.id !== 'number' || !Number.isFinite(data.id)) return undefined;
   return {
     tabId: data.id,
     ...(typeof data.windowId === 'number' && Number.isFinite(data.windowId)
       ? { windowId: data.windowId }
       : {}),
+    ...(typeof data.url === 'string' ? { url: data.url } : {}),
+    ...(typeof data.title === 'string' ? { title: data.title } : {}),
   };
 }
 

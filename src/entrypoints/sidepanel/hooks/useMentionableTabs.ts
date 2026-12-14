@@ -4,6 +4,7 @@ import type { MentionableTab } from '../types';
 
 interface RpcTab {
   id?: number;
+  windowId?: number;
   title?: string;
   url?: string;
   active?: boolean;
@@ -36,6 +37,7 @@ export function useMentionableTabs(): {
           .filter((tab): tab is RpcTab & { id: number } => typeof tab.id === 'number')
           .map((tab) => ({
             id: tab.id,
+            ...(typeof tab.windowId === 'number' ? { windowId: tab.windowId } : {}),
             ...(tab.title ? { title: tab.title } : {}),
             ...(tab.url ? { url: tab.url } : {}),
             active: tab.active === true,

@@ -1,4 +1,15 @@
-import type { JsonRpcRequest, JsonRpcResponse, RpcMethodHandler } from '@/shared/types';
+import type { JsonRpcRequest, JsonRpcResponse } from '@/shared/types';
+import type { PageTargets } from './page-targets';
+
+/** 端口级请求上下文：目标 RPC 必须使用本连接自己的可信窗口。 */
+export interface RpcHandlerContext {
+  pageTargetSession?: PageTargets;
+}
+
+type RouterHandler = (
+  params?: Record<string, unknown>,
+  context?: RpcHandlerContext,
+) => Promise<unknown>;
 
 /**
  * Background 端 JSON-RPC 路由器
@@ -6,9 +17,9 @@ import type { JsonRpcRequest, JsonRpcResponse, RpcMethodHandler } from '@/shared
  * 接收来自 Chat Page 的请求并路由到对应 handler。
  */
 export class JsonRpcRouter {
-  private handlers = new Map<string, RpcMethodHandler>();
+  private handlers = new Map<string, RouterHandler>();
 
-  register(method: string, handler: RpcMethodHandler): void {
+  register(method: string, handler: RouterHandler): void {
     this.handlers.set(method, handler);
   }
 
@@ -17,7 +28,7 @@ export class JsonRpcRouter {
     return [...this.handlers.keys()];
   }
 
-  async handle(request: JsonRpcRequest): Promise<JsonRpcResponse> {
+  async handle(request: JsonRpcRequest, context?: RpcHandlerContext): Promise<JsonRpcResponse> {
     const handler = this.handlers.get(request.method);
 
     if (!handler) {
@@ -29,7 +40,7 @@ export class JsonRpcRouter {
     }
 
     try {
-      const result = await handler(request.params);
+      const result = await handler(request.params, context);
       return { jsonrpc: '2.0', id: request.id, result };
     } catch (err) {
       return {
