@@ -52,6 +52,14 @@ function getLatestMockReturn(): UseVoiceInputReturn & { __onTranscribed: (text: 
   return mockUseVoiceInput.mock.results[mockUseVoiceInput.mock.results.length - 1]!.value;
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 const EMPTY_PROVIDERS: ProviderConfig[] = [];
 
 /** 模型未配置 limit.context → 上限回退 contextWindowTokens / 默认 128000 */
@@ -993,5 +1001,224 @@ describe('MessageInput @ 标签选择', () => {
     const { input } = await openPicker();
     await userEvent.type(input, 'x');
     expect(screen.queryByTestId('mention-tab-picker')).toBeNull();
+  });
+});
+
+// ── 会话级草稿（受控输入）────────────────────────────
+
+describe('MessageInput 会话草稿', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUseVoiceInput.mockReturnValue(defaultMock());
+  });
+
+  function renderDraftInput(overrides: Partial<React.ComponentProps<typeof MessageInput>> = {}) {
+    return render(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+        {...overrides}
+      />,
+    );
+  }
+
+  function inputValue(): string {
+    return (screen.getByTestId('message-input') as HTMLTextAreaElement).value;
+  }
+
+  it('受控 draft 展示父组件提供的草稿', () => {
+    renderDraftInput({ draft: '上次没发完' });
+    expect(inputValue()).toBe('上次没发完');
+  });
+
+  it('draft 随会话切换变化时同步输入框', () => {
+    const { rerender } = renderDraftInput({ draft: '甲的草稿' });
+    expect(inputValue()).toBe('甲的草稿');
+
+    rerender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+        draft="乙的草稿"
+      />,
+    );
+    expect(inputValue()).toBe('乙的草稿');
+  });
+
+  it('输入时通过 onDraftChange 上报最新文本', async () => {
+    const onDraftChange = vi.fn();
+    renderDraftInput({ draft: '', onDraftChange });
+
+    await userEvent.type(screen.getByTestId('message-input'), 'abc');
+
+    expect(onDraftChange).toHaveBeenLastCalledWith('abc');
+  });
+
+  it('发送成功后清空输入并上报空草稿', async () => {
+    const onSend = vi.fn().mockReturnValue(true);
+    const onDraftChange = vi.fn();
+    renderDraftInput({ draft: '要发送的内容', onSend, onDraftChange });
+
+    await userEvent.click(screen.getByTestId('send-button'));
+
+    expect(onSend).toHaveBeenCalledWith('要发送的内容');
+    expect(onDraftChange).toHaveBeenLastCalledWith('');
+    expect(inputValue()).toBe('');
+  });
+
+  it('发送未被接受时保留草稿，不清空也不上报空串', async () => {
+    const onSend = vi.fn().mockReturnValue(false);
+    const onDraftChange = vi.fn();
+    renderDraftInput({ draft: '未被接受', onSend, onDraftChange });
+
+    await userEvent.click(screen.getByTestId('send-button'));
+
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(inputValue()).toBe('未被接受');
+    expect(onDraftChange).not.toHaveBeenCalled();
+  });
+
+  it('语音转写追加到受控草稿并上报', async () => {
+    const onDraftChange = vi.fn();
+    renderDraftInput({ draft: 'hello', onDraftChange });
+
+    act(() => {
+      getLatestMockReturn().__onTranscribed('world');
+    });
+
+    expect(inputValue()).toBe('hello world');
+    expect(onDraftChange).toHaveBeenLastCalledWith('hello world');
+  });
+
+  it('同一 tick 的连续转写结果依次追加，不互相覆盖', () => {
+    const onDraftChange = vi.fn();
+    renderDraftInput({ draft: '', onDraftChange });
+
+    act(() => {
+      const voice = getLatestMockReturn();
+      voice.__onTranscribed('第一段');
+      voice.__onTranscribed('第二段');
+    });
+
+    expect(inputValue()).toBe('第一段 第二段');
+    expect(onDraftChange).toHaveBeenLastCalledWith('第一段 第二段');
+  });
+
+  it('draftScope 变化时清空 @ 标签选择', async () => {
+    const availableTabs = [{ id: 1, title: '标签一', url: 'https://one.test/' }];
+    const { rerender } = renderDraftInput({ draftScope: 'c1', availableTabs });
+
+    await userEvent.type(screen.getByTestId('message-input'), '@');
+    await userEvent.click(screen.getByTestId('mention-tab-option'));
+    expect(screen.getAllByTestId('mention-tab-chip')).toHaveLength(1);
+
+    rerender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+        draftScope="c2"
+        availableTabs={availableTabs}
+      />,
+    );
+
+    expect(screen.queryAllByTestId('mention-tab-chip')).toHaveLength(0);
+  });
+
+  it('发送未被接受时保留已选 @ 标签', async () => {
+    const availableTabs = [{ id: 1, title: '标签一', url: 'https://one.test/' }];
+    const onSend = vi.fn().mockReturnValue(false);
+    renderDraftInput({ draftScope: 'c1', availableTabs, onSend });
+
+    await userEvent.type(screen.getByTestId('message-input'), '@');
+    await userEvent.click(screen.getByTestId('mention-tab-option'));
+    await userEvent.type(screen.getByTestId('message-input'), '问题');
+    await userEvent.click(screen.getByTestId('send-button'));
+
+    expect(onSend).toHaveBeenCalledWith('问题', [availableTabs[0]]);
+    expect(screen.getAllByTestId('mention-tab-chip')).toHaveLength(1);
+  });
+
+  it('异步受理期间保留草稿与 @，受理成功后才清空', async () => {
+    const pending = deferred<boolean>();
+    const availableTabs = [{ id: 1, title: '标签一', url: 'https://one.test/' }];
+    const onSend = vi.fn().mockReturnValue(pending.promise);
+    renderDraftInput({ draft: '', availableTabs, onSend });
+
+    await userEvent.type(screen.getByTestId('message-input'), '@');
+    await userEvent.click(screen.getByTestId('mention-tab-option'));
+    await userEvent.type(screen.getByTestId('message-input'), '首条问题');
+    await userEvent.click(screen.getByTestId('send-button'));
+
+    // 尚未受理：草稿与 @ 都保留
+    expect(inputValue()).toBe('首条问题');
+    expect(screen.getAllByTestId('mention-tab-chip')).toHaveLength(1);
+
+    await act(async () => {
+      pending.resolve(true);
+    });
+
+    expect(inputValue()).toBe('');
+    expect(screen.queryAllByTestId('mention-tab-chip')).toHaveLength(0);
+  });
+
+  it('异步发送失败时保留草稿与 @', async () => {
+    const pending = deferred<boolean>();
+    const availableTabs = [{ id: 1, title: '标签一', url: 'https://one.test/' }];
+    renderDraftInput({
+      draft: '',
+      availableTabs,
+      onSend: vi.fn().mockReturnValue(pending.promise),
+    });
+
+    await userEvent.type(screen.getByTestId('message-input'), '@');
+    await userEvent.click(screen.getByTestId('mention-tab-option'));
+    await userEvent.type(screen.getByTestId('message-input'), '首条问题');
+    await userEvent.click(screen.getByTestId('send-button'));
+
+    await act(async () => {
+      pending.resolve(false);
+    });
+
+    expect(inputValue()).toBe('首条问题');
+    expect(screen.getAllByTestId('mention-tab-chip')).toHaveLength(1);
+  });
+
+  it('异步发送失败不覆盖等待期间的新输入', async () => {
+    const pending = deferred<boolean>();
+    renderDraftInput({ draft: '', onSend: vi.fn().mockReturnValue(pending.promise) });
+
+    await userEvent.type(screen.getByTestId('message-input'), '第一段');
+    await userEvent.click(screen.getByTestId('send-button'));
+    await userEvent.type(screen.getByTestId('message-input'), '补充');
+
+    await act(async () => {
+      pending.resolve(false);
+    });
+
+    expect(inputValue()).toBe('第一段补充');
+  });
+
+  it('异步受理成功但用户已继续输入时，不覆盖新输入', async () => {
+    const pending = deferred<boolean>();
+    renderDraftInput({ draft: '', onSend: vi.fn().mockReturnValue(pending.promise) });
+
+    await userEvent.type(screen.getByTestId('message-input'), '第一段');
+    await userEvent.click(screen.getByTestId('send-button'));
+    await userEvent.type(screen.getByTestId('message-input'), '补充');
+
+    await act(async () => {
+      pending.resolve(true);
+    });
+
+    expect(inputValue()).toBe('第一段补充');
   });
 });

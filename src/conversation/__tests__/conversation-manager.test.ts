@@ -36,11 +36,14 @@ function mockMsg(conversationId: string, overrides: Partial<DbMessage> = {}): Db
 }
 
 function createMockDb(): Database {
-  return {
+  const mockDb = {
     getConversation: vi.fn(),
     getAllConversations: vi.fn(),
     putConversation: vi.fn(),
+    updateConversation: vi.fn(),
+    touchConversation: vi.fn(),
     updateConversationTitleIfPending: vi.fn().mockResolvedValue(true),
+    updateConversationChatState: vi.fn().mockResolvedValue(true),
     deleteConversation: vi.fn(),
     listConversationsByUpdatedAt: vi.fn(),
     appendMessages: vi.fn().mockImplementation(async (rows: DbMessage[]) => rows),
@@ -55,7 +58,21 @@ function createMockDb(): Database {
     getDB: vi.fn(),
     close: vi.fn(),
     deleteDatabase: vi.fn(),
-  } as unknown as Database;
+  };
+
+  // 模拟单事务读改写：updater 收到 getConversation 的现有记录，结果落回 putConversation，
+  // 这样既有断言（检查最终写入的记录）仍然有效。
+  mockDb.updateConversation.mockImplementation(
+    async (id: string, update: (existing: DbConversation) => DbConversation | null) => {
+      const existing = (await mockDb.getConversation(id)) as DbConversation | undefined;
+      if (!existing) return false;
+      const next = update(existing);
+      if (next) mockDb.putConversation(next);
+      return true;
+    },
+  );
+
+  return mockDb as unknown as Database;
 }
 
 function createMockLlm(): ILlmClient {
@@ -271,6 +288,33 @@ describe('ConversationManager', () => {
     await expect(mgr.update('nope', { title: 'x' })).rejects.toThrow('不存在');
   });
 
+  it('update() 与 saveDraft() 并发时不丢草稿（单事务字段更新）', async () => {
+    Database.resetInstance();
+    const realDb = Database.getInstance();
+    await realDb.deleteDatabase();
+
+    try {
+      const realManager = new ConversationManager(realDb);
+      const conversation = await realManager.create();
+
+      await Promise.all([
+        realManager.saveDraft(conversation.id, '输入中的草稿'),
+        realManager.update(conversation.id, { title: '并发标题' }),
+      ]);
+
+      await expect(realManager.get(conversation.id)).resolves.toEqual(
+        expect.objectContaining({
+          title: '并发标题',
+          titleGenerated: true,
+          draft: '输入中的草稿',
+        }),
+      );
+    } finally {
+      await realDb.deleteDatabase();
+      Database.resetInstance();
+    }
+  });
+
   // #8
   it('delete() 级联删除', async () => {
     await mgr.delete('c1');
@@ -294,9 +338,8 @@ describe('ConversationManager', () => {
       expect.objectContaining({ id: 'm1', conversationId: 'c1' }),
     ]);
     expect(db.putMessage).not.toHaveBeenCalled();
-    expect(db.putConversation).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'c1', updatedAt: expect.any(Number) }),
-    );
+    expect(db.touchConversation).toHaveBeenCalledWith('c1');
+    expect(db.putConversation).not.toHaveBeenCalled();
   });
 
   it('addMessage() 保留工具结果敏感级', async () => {
@@ -469,7 +512,9 @@ describe('ConversationManager', () => {
       }),
     );
     expect(db.putMessage).not.toHaveBeenCalled();
-    expect(db.putConversation).toHaveBeenCalledOnce();
+    // 只刷新 updatedAt：不再整条 put，避免覆盖并发草稿写入
+    expect(db.touchConversation).toHaveBeenCalledWith('c1');
+    expect(db.putConversation).not.toHaveBeenCalled();
   });
 
   // #232
@@ -477,7 +522,7 @@ describe('ConversationManager', () => {
     await mgr.addMessages('c1', []);
 
     expect(db.appendMessages).not.toHaveBeenCalled();
-    expect(db.putConversation).not.toHaveBeenCalled();
+    expect(db.touchConversation).not.toHaveBeenCalled();
   });
 
   // #232
@@ -494,7 +539,7 @@ describe('ConversationManager', () => {
         },
       ]),
     ).rejects.toThrow('write failed');
-    expect(db.putConversation).not.toHaveBeenCalled();
+    expect(db.touchConversation).not.toHaveBeenCalled();
   });
 
   // #10c (Slice F)
@@ -886,5 +931,138 @@ describe('ConversationManager', () => {
         createdAt: 0,
       }),
     ).rejects.toThrow('不存在');
+  });
+
+  // #439 会话级草稿与阅读位置
+  describe('getChatState()', () => {
+    it('返回草稿与阅读位置', async () => {
+      vi.mocked(db.getConversation).mockResolvedValue(
+        mockConv({
+          id: 'c1',
+          draft: '写了一半',
+          readPosition: { scrollTop: 320, atBottom: false },
+        }),
+      );
+
+      await expect(mgr.getChatState('c1')).resolves.toEqual({
+        draft: '写了一半',
+        readPosition: { scrollTop: 320, atBottom: false },
+      });
+    });
+
+    it('旧会话缺少草稿与阅读位置时给出空值，不抛错', async () => {
+      vi.mocked(db.getConversation).mockResolvedValue(mockConv({ id: 'legacy' }));
+
+      await expect(mgr.getChatState('legacy')).resolves.toEqual({
+        draft: '',
+        readPosition: null,
+      });
+    });
+
+    it('会话不存在时返回 undefined', async () => {
+      vi.mocked(db.getConversation).mockResolvedValue(undefined);
+      await expect(mgr.getChatState('missing')).resolves.toBeUndefined();
+    });
+
+    it('丢弃结构非法的阅读位置（旧数据/损坏数据保守回退）', async () => {
+      vi.mocked(db.getConversation).mockResolvedValue(
+        mockConv({
+          id: 'broken',
+          // 模拟早期/损坏的存储值
+          readPosition: { scrollTop: Number.NaN, atBottom: 'yes' } as never,
+        }),
+      );
+
+      await expect(mgr.getChatState('broken')).resolves.toEqual({
+        draft: '',
+        readPosition: null,
+      });
+    });
+
+    it('负滚动位置按 0 归一化', async () => {
+      vi.mocked(db.getConversation).mockResolvedValue(
+        mockConv({
+          id: 'neg',
+          readPosition: { scrollTop: -12, atBottom: true } as never,
+        }),
+      );
+
+      await expect(mgr.getChatState('neg')).resolves.toEqual({
+        draft: '',
+        readPosition: { scrollTop: 0, atBottom: true },
+      });
+    });
+
+    it('get()/list() 的 readPosition 与 getChatState() 同样归一化', async () => {
+      vi.mocked(db.getConversation).mockResolvedValue(
+        mockConv({
+          id: 'broken',
+          readPosition: { scrollTop: Number.NaN, atBottom: false } as never,
+        }),
+      );
+      vi.mocked(db.listConversationsByUpdatedAt).mockResolvedValue([
+        mockConv({
+          id: 'broken',
+          readPosition: { scrollTop: Number.NaN, atBottom: false } as never,
+        }),
+      ]);
+      vi.mocked(db.getMessagesByConversation).mockResolvedValue([]);
+
+      await expect(mgr.get('broken')).resolves.toEqual(
+        expect.objectContaining({ readPosition: undefined }),
+      );
+      const list = await mgr.list();
+      expect(list[0]?.readPosition).toBeUndefined();
+    });
+  });
+
+  describe('saveDraft() / saveReadPosition()', () => {
+    it('saveDraft() 只写入草稿字段并返回写入结果', async () => {
+      await expect(mgr.saveDraft('c1', '草稿')).resolves.toBe(true);
+      expect(db.updateConversationChatState).toHaveBeenCalledWith('c1', { draft: '草稿' });
+    });
+
+    it('saveDraft() 空串表示清除草稿', async () => {
+      await expect(mgr.saveDraft('c1', '')).resolves.toBe(true);
+      expect(db.updateConversationChatState).toHaveBeenCalledWith('c1', { draft: '' });
+    });
+
+    it('saveDraft() 会话已被删除时返回 false', async () => {
+      vi.mocked(db.updateConversationChatState).mockResolvedValueOnce(false);
+      await expect(mgr.saveDraft('gone', '草稿')).resolves.toBe(false);
+    });
+
+    it('saveReadPosition() 只写入阅读位置字段', async () => {
+      const position = { scrollTop: 64, atBottom: true };
+      await expect(mgr.saveReadPosition('c1', position)).resolves.toBe(true);
+      expect(db.updateConversationChatState).toHaveBeenCalledWith('c1', {
+        readPosition: position,
+      });
+    });
+
+    it('saveReadPosition() 非法位置不落库（读取侧同样会丢弃）', async () => {
+      await expect(
+        mgr.saveReadPosition('c1', { scrollTop: Number.NaN, atBottom: false }),
+      ).resolves.toBe(true);
+      expect(db.updateConversationChatState).not.toHaveBeenCalled();
+    });
+  });
+
+  it('update() 保留已有草稿与阅读位置', async () => {
+    const position = { scrollTop: 12, atBottom: false };
+    vi.mocked(db.getConversation).mockResolvedValue(
+      mockConv({ id: 'c1', draft: '保留我', readPosition: position }),
+    );
+
+    await mgr.update('c1', { title: '新标题' });
+
+    expect(db.putConversation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'c1',
+        title: '新标题',
+        draft: '保留我',
+        readPosition: position,
+      }),
+    );
   });
 });

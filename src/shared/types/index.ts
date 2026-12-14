@@ -96,6 +96,7 @@ export type {
 export type { CitationSource } from './citation';
 
 export type { StoredMessage, Conversation, IConversationManager } from './conversation';
+export type { ChatReadPosition, ConversationChatState } from './conversation';
 
 export type {
   RunSummary,

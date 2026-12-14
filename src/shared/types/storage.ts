@@ -1,5 +1,6 @@
 import type { SensitiveDataGrants } from '../policy';
 import type { AgentWorkspaceRecord } from './workspace';
+import type { ChatReadPosition } from './conversation';
 import type { AsrSettings } from './asr';
 import type { CitationSource } from './citation';
 import type { AgentPlan } from './plan';
@@ -149,6 +150,13 @@ export interface DbConversation {
   sensitiveDataGrants?: SensitiveDataGrants;
   /** 最近一次运行的 Agent 工作区（agent 新建标签与分组）；可选字段，无需 DB 版本迁移 */
   agentWorkspace?: AgentWorkspaceRecord | null;
+  /**
+   * 未发送的输入草稿（仅本地）。可选字段，无需 DB 版本迁移；
+   * 不进入消息历史、模型上下文或运行摘要，也不向宿主页面暴露。
+   */
+  draft?: string;
+  /** 聊天区阅读位置（仅本地）；可选字段，缺失表示没有记录 */
+  readPosition?: ChatReadPosition;
 }
 
 /** messages 表 */
