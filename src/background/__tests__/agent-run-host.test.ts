@@ -459,6 +459,8 @@ describe('AgentRunHost', () => {
     const bSnapshot = b.last('snapshot') as Extract<AgentRunHostMessage, { type: 'snapshot' }>;
     expect(bSnapshot.run?.control).toBe(false);
     expect(bSnapshot.run?.confirmRequest?.toolName).toBe('tabs_close');
+    const pendingConfirmId = bSnapshot.run?.confirmRequest?.pendingRequestId!;
+    expect(pendingConfirmId).toBeTruthy();
 
     b.send({
       protocol: AGENT_RUN_PROTOCOL,
@@ -466,6 +468,7 @@ describe('AgentRunHost', () => {
       requestId: 'b-confirm',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: pendingConfirmId,
       decision: 'approve',
     });
     await flush();
@@ -481,6 +484,7 @@ describe('AgentRunHost', () => {
       requestId: 'b-confirm-2',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: pendingConfirmId,
       decision: 'approve',
     });
     await flush();
@@ -493,6 +497,7 @@ describe('AgentRunHost', () => {
       requestId: 'b-confirm-3',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: pendingConfirmId,
       decision: 'deny',
     });
     await flush();
@@ -731,14 +736,21 @@ describe('AgentRunHost', () => {
     });
     await flush();
     expect(engine.abort).not.toHaveBeenCalled();
+    const pendingConfirmId = a.ofType('confirm').at(-1)?.request?.pendingRequestId!;
+    const pendingDataGrantId = a.ofType('dataGrant').at(-1)?.request?.pendingRequestId!;
+    const pendingHandoverId = a.ofType('handover').at(-1)?.request?.pendingRequestId!;
+    expect(pendingConfirmId).toBeTruthy();
+    expect(pendingDataGrantId).toBeTruthy();
+    expect(pendingHandoverId).toBeTruthy();
 
-    // 无效决定 / 无待处理请求 / 运行不存在 / runId 不匹配
+    // 无效决定 / 无待处理请求 / 运行不存在 / runId 不匹配 / 请求身份不匹配
     a.send({
       protocol: AGENT_RUN_PROTOCOL,
       type: 'resolveConfirm',
       requestId: 'c-0',
       conversationId: 'conv-1',
       runId: 'wrong',
+      pendingRequestId: pendingConfirmId,
       decision: 'approve',
     });
     a.send({
@@ -747,6 +759,7 @@ describe('AgentRunHost', () => {
       requestId: 'c-1',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: pendingConfirmId,
       decision: 'bogus' as never,
     });
     a.send({
@@ -755,6 +768,7 @@ describe('AgentRunHost', () => {
       requestId: 'd-0',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: pendingDataGrantId,
       scope: 'bogus' as never,
     });
     a.send({
@@ -763,7 +777,17 @@ describe('AgentRunHost', () => {
       requestId: 'h-0',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: pendingHandoverId,
       outcome: 'bogus' as never,
+    });
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'resolveConfirm',
+      requestId: 'c-wrong-id',
+      conversationId: 'conv-1',
+      runId,
+      pendingRequestId: 'pending-not-this-one',
+      decision: 'approve',
     });
     await flush();
     expect(engine.resolveConfirm).not.toHaveBeenCalled();
@@ -777,6 +801,7 @@ describe('AgentRunHost', () => {
       requestId: 'c-2',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: pendingConfirmId,
       decision: 'approve',
     });
     a.send({
@@ -785,6 +810,7 @@ describe('AgentRunHost', () => {
       requestId: 'd-2',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: pendingDataGrantId,
       scope: 'once',
     });
     a.send({
@@ -793,6 +819,7 @@ describe('AgentRunHost', () => {
       requestId: 'h-2',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: pendingHandoverId,
       outcome: 'completed',
     });
     a.send({
@@ -801,6 +828,7 @@ describe('AgentRunHost', () => {
       requestId: 'c-3',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: pendingConfirmId,
       decision: 'deny',
     });
     a.send({
@@ -1345,6 +1373,7 @@ describe('AgentRunHost', () => {
       requestId: 'b-data',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: 'pending-not-yet',
       scope: 'deny',
     });
     b.send({
@@ -1353,6 +1382,7 @@ describe('AgentRunHost', () => {
       requestId: 'b-handover',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: 'pending-not-yet',
       outcome: 'cancelled',
     });
     await flush();
@@ -1378,12 +1408,15 @@ describe('AgentRunHost', () => {
     hooks.onRunProgress({ pendingSideEffect: 'write' });
     emitState(hooks);
     await flush();
+    const pendingDataGrantId = a.ofType('dataGrant').at(-1)?.request?.pendingRequestId!;
+    const pendingHandoverId = a.ofType('handover').at(-1)?.request?.pendingRequestId!;
     a.send({
       protocol: AGENT_RUN_PROTOCOL,
       type: 'resolveDataGrant',
       requestId: 'd-1',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: pendingDataGrantId,
       scope: 'deny',
     });
     a.send({
@@ -1392,6 +1425,7 @@ describe('AgentRunHost', () => {
       requestId: 'h-1',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: pendingHandoverId,
       outcome: 'cancelled',
     });
     // 过期重复请求被拒绝
@@ -1401,6 +1435,7 @@ describe('AgentRunHost', () => {
       requestId: 'd-2',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: pendingDataGrantId,
       scope: 'deny',
     });
     a.send({
@@ -1409,6 +1444,7 @@ describe('AgentRunHost', () => {
       requestId: 'h-2',
       conversationId: 'conv-1',
       runId,
+      pendingRequestId: pendingHandoverId,
       outcome: 'cancelled',
     });
     await flush();
@@ -1457,6 +1493,7 @@ describe('AgentRunHost', () => {
       requestId: 'd-n',
       conversationId: 'conv-1',
       runId: 'r',
+      pendingRequestId: 'pending-n',
       scope: 'deny',
     });
     d.send({
@@ -1465,6 +1502,7 @@ describe('AgentRunHost', () => {
       requestId: 'h-n',
       conversationId: 'conv-1',
       runId: 'r',
+      pendingRequestId: 'pending-n',
       outcome: 'cancelled',
     });
     await flush();

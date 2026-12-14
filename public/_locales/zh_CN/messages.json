@@ -1909,5 +1909,14 @@
   },
   "agent_pause_reason_providerUnavailable": {
     "message": "原模型服务配置不可用，无法续跑"
+  },
+  "control_takeControl": {
+    "message": "在此接管操作"
+  },
+  "control_takingControl": {
+    "message": "正在接管..."
+  },
+  "chat_input_controlPlaceholder": {
+    "message": "另一个界面正在操作本次运行，接管后可继续操作"
   }
 }

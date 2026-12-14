@@ -125,6 +125,29 @@ describe('AppHeader', () => {
     expect(props.onOpenDrawer).toHaveBeenCalledOnce();
   });
 
+  it('非操作端展示显式接管入口，点击才触发接管；处理中禁用', async () => {
+    const user = userEvent.setup();
+    const onTakeControl = vi.fn();
+    const first = renderHeader({
+      controlProps: { canTakeControl: true, onTakeControl },
+    });
+    const button = screen.getByTestId('take-control-button');
+    expect(button).toHaveTextContent('在此接管操作');
+    await user.click(button);
+    expect(onTakeControl).toHaveBeenCalledOnce();
+    first.unmount();
+
+    renderHeader({
+      controlProps: { canTakeControl: true, pending: true, onTakeControl },
+    });
+    expect(screen.getByTestId('take-control-button')).toBeDisabled();
+    expect(screen.getByTestId('take-control-button')).toHaveTextContent('正在接管...');
+
+    // 操作端不展示接管入口
+    renderHeader({ controlProps: { canTakeControl: false, onTakeControl } });
+    renderHeader();
+  });
+
   it('内嵌形态沿用原标题栏，不重复渲染桌面标题与当前网页行', () => {
     renderHeader({
       isEmbedded: true,

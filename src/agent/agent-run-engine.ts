@@ -25,6 +25,7 @@ import type {
 import type { RunSummary } from '@/shared/types/run-summary';
 import type { AgentPlan } from '@/shared/types/plan';
 import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
+import { isApprovedPlan } from '@/shared/plan-policy';
 import {
   TASK_REQUEST_HANDOVER_TOOL_NAME,
   type HandoverOutcome,
@@ -304,6 +305,8 @@ export class AgentRunEngine {
   private pagePause: PageTaskPauseInfo | null = null;
   private loop: IAgentRuntime | null = null;
   private runActive = false;
+  /** 已请求中止：初始化阶段的异步步骤完成后发现它就不再真正启动工具循环 */
+  private abortRequested = false;
   private confirmResolve: ((value: ToolApprovalResponse) => void) | null = null;
   private dataGrantResolve: ((value: DataGrantScope) => void) | null = null;
   /** 结算当前接管请求（完成/取消/中止）；null 表示没有待处理的接管 */
@@ -424,6 +427,7 @@ export class AgentRunEngine {
     continuation?: AgentRunContinuationInput,
   ): Promise<void> {
     this.runActive = true;
+    this.abortRequested = false;
     this.runningConversationId = conversationId;
     this.runPageTarget = pageTarget ?? null;
     this.pagePause = null;
@@ -438,11 +442,13 @@ export class AgentRunEngine {
     if (continuation && pageTarget) {
       try {
         const { rpc } = await this.deps();
+        this.throwIfAborted();
         const snapshot = await rpc.request('content.execute', {
           tabId: pageTarget.tabId,
           method: 'page.snapshot',
           params: {},
         });
+        this.throwIfAborted();
         continuationFreshPageState = formatUntrustedToolResult(
           {
             success: true,
@@ -457,6 +463,16 @@ export class AgentRunEngine {
           'page_snapshot',
         );
       } catch (err) {
+        if ((err as Error).name === 'AbortError') {
+          // 启动阶段已被用户停止：不进入暂停语义，按中止收尾。
+          this.runActive = false;
+          this.status = 'idle';
+          this.lastRunOutcome = 'abort';
+          this.runState = 'aborted';
+          this.runPageTarget = null;
+          this.emit();
+          return;
+        }
         console.warn('[RunContinuation] 重新获取页面状态失败，保持暂停', err);
         this.pagePause = createPageTaskPauseInfo('restricted-page', continuation.previous, false);
         this.runActive = false;
@@ -501,6 +517,7 @@ export class AgentRunEngine {
     try {
       const { ToolLoopAdapter, registry, guardrail, convManager, LlmClient, rpc } =
         await this.deps();
+      this.throwIfAborted();
 
       // ── Agent 工作区（F9）：本次运行新建标签的可选分组 ──
       // 分组是附加行为：任何失败都只记录为「未分组」，不影响工具结果与任务推进。
@@ -563,6 +580,7 @@ export class AgentRunEngine {
         await ConfigStore.getInstance().get<ExpertModeSettings>('expertModeSettings');
       const savedPreferences = await ConfigStore.getInstance().get<UserPreferences>('preferences');
       const savedSitePolicy = await ConfigStore.getInstance().get<SitePolicy>('sitePolicy');
+      this.throwIfAborted();
       const agentConfig: AgentConfig = {
         maxToolRounds: savedAgentSettings?.maxToolRounds ?? 99,
         contextWindowTokens: modelConfig?.limit?.context ?? 128000,
@@ -721,9 +739,11 @@ export class AgentRunEngine {
           },
         },
       );
+      this.throwIfAborted();
       this.loop = adapter;
       const displayedToolCallIds = new Set<string>();
       const browserContext = await collectRunBrowserContext(rpc);
+      this.throwIfAborted();
 
       // 低敏续跑检查点：基础身份 + 当前权限指纹（不含密钥/正文/参数）。
       const currentPermissionFingerprint = buildPermissionFingerprint({
@@ -1161,7 +1181,15 @@ export class AgentRunEngine {
     }
   }
 
+  private throwIfAborted(): void {
+    if (!this.abortRequested) return;
+    const error = new Error('运行已中止');
+    error.name = 'AbortError';
+    throw error;
+  }
+
   abort(): void {
+    this.abortRequested = true;
     // 停止时把待确认请求结算为拒绝，避免工具在用户确认后继续执行
     this.confirmResolve?.('deny');
     this.confirmResolve = null;
@@ -1230,8 +1258,9 @@ export class AgentRunEngine {
 
   /** 计划批准/修订后同步给当前运行；批准后恢复 running，等待模型继续。 */
   setApprovedPlan(plan: AgentPlan | null): void {
-    this.loop?.setApprovedPlan?.(plan);
-    if (this.runActive) this.setStatus(plan ? 'running' : 'planReview');
+    const approved = isApprovedPlan(plan) ? plan : null;
+    this.loop?.setApprovedPlan?.(approved);
+    if (this.runActive) this.setStatus(approved ? 'running' : 'planReview');
   }
 
   /**

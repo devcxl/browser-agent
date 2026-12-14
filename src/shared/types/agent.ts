@@ -37,6 +37,8 @@ export interface AgentConfig {
 
 /** 敏感数据外发授权请求 */
 export interface DataGrantRequest {
+  /** 宿主为每个待确认请求生成的独立身份；客户端结算时必须回传，避免旧回调命中新请求 */
+  pendingRequestId?: string;
   providerId: string;
   providerName: string;
   sensitivity: SensitivityLevel;

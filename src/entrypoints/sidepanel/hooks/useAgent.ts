@@ -15,9 +15,11 @@ import type { ReasoningEffort } from '@/shared/types';
 import {
   AGENT_RUN_PORT,
   AGENT_RUN_PROTOCOL,
+  isActiveRunState,
   isAgentRunHostMessage,
   type AgentRunClientCommand,
   type AgentRunClientCommandInput,
+  type AgentRunControlResponse,
   type AgentRunHostMessage,
   type AgentRunResumeResponse,
   type AgentRunSnapshot,
@@ -58,12 +60,12 @@ export interface UseAgentResult extends AgentEngineState {
   ) => Promise<void>;
   abort: () => void;
   setCallbacks: (cb: AgentCallbacks) => void;
-  resolveConfirm: (decision: ConfirmDecision) => void;
-  resolveDataGrant: (scope: DataGrantScope) => void;
-  resolveHandover: (outcome: HandoverOutcome) => void;
+  resolveConfirm: (decision: ConfirmDecision, pendingRequestId?: string) => Promise<boolean>;
+  resolveDataGrant: (scope: DataGrantScope, pendingRequestId?: string) => Promise<boolean>;
+  resolveHandover: (outcome: HandoverOutcome, pendingRequestId?: string) => Promise<boolean>;
   focusHandoverTab: (request: HandoverRequest) => Promise<boolean>;
   openSource: (source: CitationSource) => Promise<boolean>;
-  setApprovedPlan: (plan: AgentPlan | null) => void;
+  setApprovedPlan: (plan: AgentPlan | null) => Promise<boolean>;
   closeWorkspaceTabs: (conversationId: string) => Promise<CloseAgentWorkspaceResult | null>;
   collapseWorkspaceGroup: (conversationId: string) => Promise<CollapseAgentWorkspaceResult | null>;
   restoreWorkspace: (
@@ -80,6 +82,8 @@ export interface UseAgentResult extends AgentEngineState {
   pause: PageTaskPauseInfo | null;
   /** 用户手动「继续」：后台重新核验后才启动只读续跑，不直接执行旧步骤 */
   resumeTask: () => Promise<boolean>;
+  /** 用户明确点击接管：请求后台把当前会话操作端切换到本视图；失败保持原控制端 */
+  takeControl: () => Promise<boolean>;
 }
 
 function runtimeAvailable(): boolean {
@@ -130,15 +134,24 @@ function useAgentLocal(): UseAgentResult {
   );
   const abort = useCallback(() => engine.abort(), [engine]);
   const resolveConfirm = useCallback(
-    (decision: ConfirmDecision) => engine.resolveConfirm(decision),
+    async (decision: ConfirmDecision, _pendingRequestId?: string) => {
+      engine.resolveConfirm(decision);
+      return true;
+    },
     [engine],
   );
   const resolveDataGrant = useCallback(
-    (scope: DataGrantScope) => engine.resolveDataGrant(scope),
+    async (scope: DataGrantScope, _pendingRequestId?: string) => {
+      engine.resolveDataGrant(scope);
+      return true;
+    },
     [engine],
   );
   const resolveHandover = useCallback(
-    (outcome: HandoverOutcome) => engine.resolveHandover(outcome),
+    async (outcome: HandoverOutcome, _pendingRequestId?: string) => {
+      engine.resolveHandover(outcome);
+      return true;
+    },
     [engine],
   );
   const focusHandoverTab = useCallback(
@@ -147,7 +160,10 @@ function useAgentLocal(): UseAgentResult {
   );
   const openSource = useCallback((source: CitationSource) => engine.openSource(source), [engine]);
   const setApprovedPlan = useCallback(
-    (plan: AgentPlan | null) => engine.setApprovedPlan(plan),
+    async (plan: AgentPlan | null) => {
+      engine.setApprovedPlan(plan);
+      return true;
+    },
     [engine],
   );
   const closeWorkspaceTabs = useCallback(
@@ -165,6 +181,7 @@ function useAgentLocal(): UseAgentResult {
   );
   const attachConversation = useCallback((_conversationId: string | null) => {}, []);
   const resumeTask = useCallback(async () => false, []);
+  const takeControl = useCallback(async () => true, []);
 
   return {
     ...state,
@@ -185,6 +202,7 @@ function useAgentLocal(): UseAgentResult {
     historyRevision: 0,
     hasControl: true,
     resumeTask,
+    takeControl,
   };
 }
 
@@ -204,12 +222,18 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
   const [state, setState] = useState<AgentEngineState>(INITIAL_STATE);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [hasControl, setHasControl] = useState(true);
+  const controlEpochRef = useRef(0);
   const callbacksRef = useRef<AgentCallbacks>({});
   const portRef = useRef<ReturnType<typeof browser.runtime.connect> | null>(null);
   const pendingRef = useRef(new Map<string, PendingRequest>());
   const runWaitersRef = useRef<Set<RunWaiter>>(new Set());
   const subscribedRef = useRef<string | null>(null);
   const runContextRef = useRef<{
+    conversationId: string;
+    runId: string;
+  } | null>(null);
+  /** 暂停/结果未知的记录仍保留原运行身份，供手动「继续」重新核验 */
+  const pausedRunRef = useRef<{
     conversationId: string;
     runId: string;
   } | null>(null);
@@ -260,9 +284,17 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
   );
 
   const applyRunState = useCallback((run: AgentRunSnapshot) => {
-    runContextRef.current = run.runId
-      ? { conversationId: run.conversationId, runId: run.runId }
-      : null;
+    runContextRef.current =
+      run.runId && isActiveRunState(run.runState)
+        ? { conversationId: run.conversationId, runId: run.runId }
+        : null;
+    pausedRunRef.current =
+      run.runId &&
+      !isActiveRunState(run.runState) &&
+      (run.runState === 'interrupted' || run.runState === 'resultUnknown')
+        ? { conversationId: run.conversationId, runId: run.runId }
+        : null;
+    controlEpochRef.current = run.controlEpoch ?? 0;
     setHasControl(run.control);
     setState({
       status: run.status,
@@ -296,7 +328,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
           resolveWaiters(run.conversationId, run.runId ?? undefined);
         }
       } else if (activeRun) {
-        // 其他会话仍在运行：同步全局运行状态，但不把它的消息塞进当前视图
+        // 其他会话仍在运行：只同步全局忙碌状态，不把它的交互上下文/待确认请求塞进当前视图。
         setState((prev) => ({
           ...prev,
           status: activeRun.status,
@@ -305,10 +337,15 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
           lastRunOutcome: activeRun.lastRunOutcome,
           runningConversationId: activeRun.runningConversationId,
           runPageTarget: activeRun.runPageTarget,
-          pause: activeRun.pause ?? null,
         }));
-        setHasControl(activeRun.control);
+        // 当前订阅会话本身没有活动运行：保持可发起新会话的资格，但不保留他会话运行上下文。
+        controlEpochRef.current = 0;
+        setHasControl(true);
+        runContextRef.current = null;
       } else {
+        runContextRef.current = null;
+        pausedRunRef.current = null;
+        controlEpochRef.current = 0;
         setState(INITIAL_STATE);
         setHasControl(true);
         if (subscribedRef.current) resolveWaiters(subscribedRef.current);
@@ -321,6 +358,21 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
     (raw: unknown) => {
       if (!isAgentRunHostMessage(raw)) return;
       const msg: AgentRunHostMessage = raw;
+      const matchesInteractiveRun = (conversationId: string, runId: string): boolean => {
+        const ctx = runContextRef.current;
+        if (ctx) return ctx.conversationId === conversationId && ctx.runId === runId;
+        return subscribedRef.current === conversationId;
+      };
+      const withPendingRequestId = <T extends { pendingRequestId?: string }>(
+        request: T | null,
+        pendingRequestId?: string | null,
+      ): T | null => {
+        if (!request) return null;
+        if (pendingRequestId && request.pendingRequestId !== pendingRequestId) {
+          return { ...request, pendingRequestId };
+        }
+        return request;
+      };
       switch (msg.type) {
         case 'hello':
           return;
@@ -336,30 +388,54 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
           applySnapshot(msg.run, msg.activeRun, msg.recovered);
           return;
         case 'state': {
-          if (msg.runId)
+          // state 只更新全局忙碌状态；只有匹配当前订阅/当前运行的身份才改写交互上下文，
+          // 避免他会话的 state 覆盖本视图的运行上下文。
+          const matchesSubscription = subscribedRef.current === msg.conversationId;
+          const matchesContext = runContextRef.current?.runId === msg.runId;
+          if (msg.runId && (matchesContext || (matchesSubscription && !runContextRef.current))) {
             runContextRef.current = { conversationId: msg.conversationId, runId: msg.runId };
-          setState((prev) => ({
-            ...prev,
-            ...msg.state,
-          }));
+          }
+          setState((prev) => {
+            const next = { ...prev, ...msg.state };
+            // 跨会话 state 只同步全局忙碌状态，不把其它会话的暂停信息带进当前视图。
+            const belongsToView =
+              msg.conversationId === subscribedRef.current ||
+              runContextRef.current?.conversationId === msg.conversationId;
+            if (!belongsToView) next.pause = prev.pause;
+            return next;
+          });
           return;
         }
-        case 'control':
-          if (!runContextRef.current || runContextRef.current.runId === msg.runId) {
+        case 'control': {
+          const matchesContext = runContextRef.current?.runId === msg.runId;
+          const matchesSubscription =
+            subscribedRef.current !== null && subscribedRef.current === msg.conversationId;
+          if (matchesContext || matchesSubscription) {
+            if (typeof msg.controlEpoch === 'number') {
+              controlEpochRef.current = msg.controlEpoch;
+            }
             setHasControl(msg.control);
           }
           return;
+        }
         case 'message':
           callbacksRef.current.onMessage?.(msg.message, msg.conversationId);
           return;
         case 'confirm':
-          callbacksRef.current.onConfirm?.(msg.request);
+          if (!matchesInteractiveRun(msg.conversationId, msg.runId)) return;
+          callbacksRef.current.onConfirm?.(withPendingRequestId(msg.request, msg.pendingRequestId));
           return;
         case 'dataGrant':
-          callbacksRef.current.onDataGrant?.(msg.request);
+          if (!matchesInteractiveRun(msg.conversationId, msg.runId)) return;
+          callbacksRef.current.onDataGrant?.(
+            withPendingRequestId(msg.request, msg.pendingRequestId),
+          );
           return;
         case 'handover':
-          callbacksRef.current.onHandover?.(msg.request);
+          if (!matchesInteractiveRun(msg.conversationId, msg.runId)) return;
+          callbacksRef.current.onHandover?.(
+            withPendingRequestId(msg.request, msg.pendingRequestId),
+          );
           return;
         case 'tokenUsage':
           callbacksRef.current.onTokenUsage?.(msg.usage);
@@ -370,9 +446,31 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
         case 'title':
           callbacksRef.current.onConversationTitle?.(msg.conversationId, msg.title);
           return;
-        case 'finished':
+        case 'finished': {
+          const ctx = runContextRef.current;
+          const matchesCurrent = ctx
+            ? ctx.conversationId === msg.conversationId && ctx.runId === msg.runId
+            : subscribedRef.current === msg.conversationId;
           resolveWaiters(msg.conversationId, msg.runId);
+          if (matchesCurrent) {
+            // 终态清除运行级上下文/代次，恢复空闲态输入资格；过期终态不影响后续新运行。
+            runContextRef.current = null;
+            controlEpochRef.current = 0;
+            if (msg.runState !== 'interrupted' && msg.runState !== 'resultUnknown') {
+              pausedRunRef.current = null;
+            }
+            setHasControl(true);
+            setState((prev) => ({
+              ...prev,
+              status: 'idle',
+              runState: msg.runState,
+              lastRunOutcome: msg.lastRunOutcome,
+              runningConversationId: null,
+              runPageTarget: null,
+            }));
+          }
           return;
+        }
       }
     },
     [applySnapshot, resolveWaiters],
@@ -554,50 +652,93 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
       protocol: AGENT_RUN_PROTOCOL,
       type: 'abort',
       conversationId: ctx.conversationId,
+      runId: ctx.runId,
     }).catch((err) => console.warn('[Agent] 停止运行失败', err));
   }, [request]);
 
-  const resolveConfirm = useCallback(
-    (decision: ConfirmDecision) => {
-      const ctx = runContextRef.current;
-      if (!ctx) return;
-      void request({
+  const takeControl = useCallback(async (): Promise<boolean> => {
+    const ctx = runContextRef.current;
+    if (!ctx) return false;
+    try {
+      const result = (await request({
         protocol: AGENT_RUN_PROTOCOL,
-        type: 'resolveConfirm',
+        type: 'takeControl',
         conversationId: ctx.conversationId,
         runId: ctx.runId,
-        decision,
-      }).catch((err) => console.warn('[Agent] 提交审批决定失败', err));
+        expectedEpoch: controlEpochRef.current,
+      } as AgentRunClientCommandInput)) as AgentRunControlResponse | undefined;
+      if (!result?.granted) return false;
+      controlEpochRef.current = result.controlEpoch;
+      setHasControl(true);
+      return true;
+    } catch (err) {
+      console.warn('[Agent] 接管操作端失败', err);
+      return false;
+    }
+  }, [request]);
+
+  const resolveConfirm = useCallback(
+    async (decision: ConfirmDecision, pendingRequestId?: string): Promise<boolean> => {
+      const ctx = runContextRef.current;
+      if (!ctx || !pendingRequestId) return false;
+      try {
+        await request({
+          protocol: AGENT_RUN_PROTOCOL,
+          type: 'resolveConfirm',
+          conversationId: ctx.conversationId,
+          runId: ctx.runId,
+          pendingRequestId,
+          decision,
+        });
+        return true;
+      } catch (err) {
+        console.warn('[Agent] 提交审批决定失败', err);
+        return false;
+      }
     },
     [request],
   );
 
   const resolveDataGrant = useCallback(
-    (scope: DataGrantScope) => {
+    async (scope: DataGrantScope, pendingRequestId?: string): Promise<boolean> => {
       const ctx = runContextRef.current;
-      if (!ctx) return;
-      void request({
-        protocol: AGENT_RUN_PROTOCOL,
-        type: 'resolveDataGrant',
-        conversationId: ctx.conversationId,
-        runId: ctx.runId,
-        scope,
-      }).catch((err) => console.warn('[Agent] 提交数据授权决定失败', err));
+      if (!ctx || !pendingRequestId) return false;
+      try {
+        await request({
+          protocol: AGENT_RUN_PROTOCOL,
+          type: 'resolveDataGrant',
+          conversationId: ctx.conversationId,
+          runId: ctx.runId,
+          pendingRequestId,
+          scope,
+        });
+        return true;
+      } catch (err) {
+        console.warn('[Agent] 提交数据授权决定失败', err);
+        return false;
+      }
     },
     [request],
   );
 
   const resolveHandover = useCallback(
-    (outcome: HandoverOutcome) => {
+    async (outcome: HandoverOutcome, pendingRequestId?: string): Promise<boolean> => {
       const ctx = runContextRef.current;
-      if (!ctx) return;
-      void request({
-        protocol: AGENT_RUN_PROTOCOL,
-        type: 'resolveHandover',
-        conversationId: ctx.conversationId,
-        runId: ctx.runId,
-        outcome,
-      }).catch((err) => console.warn('[Agent] 提交接管决定失败', err));
+      if (!ctx || !pendingRequestId) return false;
+      try {
+        await request({
+          protocol: AGENT_RUN_PROTOCOL,
+          type: 'resolveHandover',
+          conversationId: ctx.conversationId,
+          runId: ctx.runId,
+          pendingRequestId,
+          outcome,
+        });
+        return true;
+      } catch (err) {
+        console.warn('[Agent] 提交接管决定失败', err);
+        return false;
+      }
     },
     [request],
   );
@@ -637,15 +778,22 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
   );
 
   const setApprovedPlan = useCallback(
-    (plan: AgentPlan | null) => {
+    async (plan: AgentPlan | null): Promise<boolean> => {
       const ctx = runContextRef.current;
-      if (!ctx) return;
-      void request({
-        protocol: AGENT_RUN_PROTOCOL,
-        type: 'setApprovedPlan',
-        conversationId: ctx.conversationId,
-        plan,
-      }).catch((err) => console.warn('[Plan] 同步计划状态失败', err));
+      if (!ctx) return false;
+      try {
+        await request({
+          protocol: AGENT_RUN_PROTOCOL,
+          type: 'setApprovedPlan',
+          conversationId: ctx.conversationId,
+          runId: ctx.runId,
+          plan,
+        });
+        return true;
+      } catch (err) {
+        console.warn('[Plan] 同步计划状态失败', err);
+        return false;
+      }
     },
     [request],
   );
@@ -703,9 +851,12 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
   );
 
   const resumeTask = useCallback(async (): Promise<boolean> => {
-    const ctx = runContextRef.current;
-    const conversationId = ctx?.conversationId ?? subscribedRef.current;
-    const runId = ctx?.runId;
+    const active = runContextRef.current;
+    const paused = pausedRunRef.current;
+    const target =
+      active ?? (paused && paused.conversationId === subscribedRef.current ? paused : null);
+    const conversationId = target?.conversationId ?? subscribedRef.current;
+    const runId = target?.runId;
     if (!conversationId || !runId) return false;
     try {
       const response = (await request({
@@ -717,6 +868,9 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
       if (!response) return false;
       if (response.resumed) {
         runContextRef.current = { conversationId, runId: response.runId };
+        pausedRunRef.current = null;
+        controlEpochRef.current = 1;
+        setHasControl(true);
         setState((prev) => ({
           ...prev,
           status: 'running',
@@ -725,6 +879,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
         }));
         return true;
       }
+      pausedRunRef.current = { conversationId, runId };
       setState((prev) => ({ ...prev, pause: response.pause }));
       return false;
     } catch (err) {
@@ -752,6 +907,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
     historyRevision,
     hasControl,
     resumeTask,
+    takeControl,
   };
 }
 

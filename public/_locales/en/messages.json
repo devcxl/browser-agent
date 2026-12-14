@@ -1909,5 +1909,14 @@
   },
   "agent_pause_reason_providerUnavailable": {
     "message": "The original model provider is unavailable"
+  },
+  "control_takeControl": {
+    "message": "Take over here"
+  },
+  "control_takingControl": {
+    "message": "Taking over..."
+  },
+  "chat_input_controlPlaceholder": {
+    "message": "Another view is controlling this run — take over to act"
   }
 }

@@ -1091,6 +1091,156 @@ describe('跨站安全续跑（#449）', () => {
     await flush();
     await flush();
   });
+
+  it('并发附着同一丢失运行只启动一次续跑，第二个视图接上活动运行而非覆盖记录', async () => {
+    let releaseVerify: () => void = () => {};
+    const verifyGate = new Promise<void>((resolve) => {
+      releaseVerify = resolve;
+    });
+    let releaseEngine: () => void = () => {};
+    const engineGate = new Promise<void>((resolve) => {
+      releaseEngine = resolve;
+    });
+    const verify = vi.fn<AgentRunContinuationHooks['verify']>(async () => {
+      await verifyGate;
+      return RESUME_DECISION;
+    });
+    const { host, engine, storage } = setup({
+      record: lostRecord(),
+      continuation: {
+        verify,
+        resolveProvider: async () => ({
+          providerConfig: PROVIDER,
+          model: 'm',
+          pageTarget: {
+            windowId: 1,
+            tabId: 7,
+            url: RESUME_TARGET.url,
+            boundAt: 10,
+          },
+        }),
+      },
+      engineRun: async () => {
+        await engineGate;
+      },
+    });
+    const a = connect(host);
+    const b = connect(host);
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'a1',
+      conversationId: 'conv-1',
+    });
+    b.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'b1',
+      conversationId: 'conv-1',
+    });
+    await flush();
+    await flush();
+    releaseVerify();
+    await flush();
+    await flush();
+    await flush();
+    expect(engine.run).toHaveBeenCalledTimes(1);
+    const activeRunId = host.getActiveRunId();
+    expect(activeRunId).toBeTruthy();
+    expect(activeRunId).not.toBe('run-old');
+    expect((storage.data['ba:agent-run:conv-1'] as AgentRunRecord).status).toBe('running');
+    const bSnap = b.last('snapshot') as Extract<AgentRunHostMessage, { type: 'snapshot' }>;
+    expect(bSnap.run?.runId).toBe(activeRunId);
+    releaseEngine();
+    await flush();
+    await flush();
+  });
+
+  it('手动续跑创建的活动运行仍遵循操作端代次与显式接管校验', async () => {
+    let releaseEngine: () => void = () => {};
+    const engineGate = new Promise<void>((resolve) => {
+      releaseEngine = resolve;
+    });
+    const { host, engine } = setup({
+      record: lostRecord({ status: 'interrupted', pause: PAUSE_INFO }),
+      continuation: {
+        verify: async () => RESUME_DECISION,
+        resolveProvider: async () => ({
+          providerConfig: PROVIDER,
+          model: 'm',
+          pageTarget: {
+            windowId: 1,
+            tabId: 7,
+            url: RESUME_TARGET.url,
+            boundAt: 10,
+          },
+        }),
+      },
+      engineRun: async () => {
+        await engineGate;
+      },
+    });
+    const a = connect(host);
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'a1',
+      conversationId: 'conv-1',
+    });
+    await flush();
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'resumeTask',
+      requestId: 'r1',
+      conversationId: 'conv-1',
+      runId: 'run-old',
+    });
+    await flush();
+    const resumed = a.ofType('response').find((r) => r.requestId === 'r1');
+    expect((resumed?.result as { resumed: boolean }).resumed).toBe(true);
+    const runId = host.getActiveRunId()!;
+    expect(runId).not.toBe('run-old');
+
+    const b = connect(host);
+    b.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'b1',
+      conversationId: 'conv-1',
+    });
+    await flush();
+    const snapshot = b.last('snapshot') as Extract<AgentRunHostMessage, { type: 'snapshot' }>;
+    expect(snapshot.run).toMatchObject({ runId, control: false, controlEpoch: 1 });
+    // 旧代次/错误 runId 的接管被拒绝，正确代次可显式接管
+    b.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'takeControl',
+      requestId: 'tc-bad',
+      conversationId: 'conv-1',
+      runId,
+      expectedEpoch: 0,
+    });
+    await flush();
+    expect(
+      b.ofType('response').find((r) => r.requestId === 'tc-bad')?.result,
+    ).toEqual({ granted: false, reason: 'control-changed' });
+    b.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'takeControl',
+      requestId: 'tc-ok',
+      conversationId: 'conv-1',
+      runId,
+      expectedEpoch: 1,
+    });
+    await flush();
+    expect(
+      b.ofType('response').find((r) => r.requestId === 'tc-ok')?.result,
+    ).toMatchObject({ granted: true, controlEpoch: 2 });
+    expect(engine.run).toHaveBeenCalledTimes(1);
+    releaseEngine();
+    await flush();
+    await flush();
+  });
 });
 
 function testRunId(host: AgentRunHost): string {
