@@ -49,6 +49,8 @@ function dbMsgToStored(msg: {
   plan?: AgentPlan;
   sources?: CitationSource[];
   runSummary?: RunSummary;
+  runId?: string;
+  runStatus?: 'streaming' | 'interrupted' | 'resultUnknown';
   timestamp: number;
 }): StoredMessage {
   return {
@@ -64,6 +66,8 @@ function dbMsgToStored(msg: {
     plan: msg.plan,
     sources: msg.sources,
     runSummary: msg.runSummary,
+    runId: msg.runId,
+    runStatus: msg.runStatus,
     timestamp: msg.timestamp,
   };
 }
@@ -218,12 +222,78 @@ export class ConversationManager implements IConversationManager {
         plan: message.plan,
         sources: message.sources,
         runSummary: message.runSummary,
+        runId: message.runId,
+        runStatus: message.runStatus,
         timestamp: message.timestamp ?? Date.now(),
       })),
     );
 
     // 单事务只刷新 updatedAt：不做整条记录的读改写，避免覆盖并发写入的草稿/阅读位置
     await this.db.touchConversation(conversationId);
+  }
+
+  /**
+   * 写入/更新一条运行中的草稿消息（按消息 ID 幂等覆盖）。
+   * runId/runStatus 只随该行保存，不进入运行摘要；旧消息行缺省这两个字段。
+   */
+  async saveRunMessage(conversationId: string, message: StoredMessage): Promise<void> {
+    const existing = await this.db.getConversation(conversationId);
+    if (!existing) return;
+    const existingMessage = await this.db.getMessage(message.id);
+    if (existingMessage) {
+      if (existingMessage.conversationId !== conversationId) return;
+      // 最终消息（无 runStatus）或其他运行的草稿一旦落库，当前运行的草稿不得覆盖。
+      // 宿主异步 flush 草稿可能晚于适配器写入的同 ID 最终消息，覆盖后会在收尾清理时被误删。
+      if (!existingMessage.runStatus || existingMessage.runId !== message.runId) return;
+    }
+    let timestamp = existingMessage?.timestamp ?? message.timestamp ?? Date.now();
+    if (!existingMessage) {
+      // 草稿首次落库时放在既有消息之后，避免流式气泡时间戳早于已落库的用户消息而乱序。
+      const recent = (await this.db.getRecentMessages(conversationId, 1)) ?? [];
+      const last = recent[recent.length - 1];
+      if (last) timestamp = Math.max(timestamp, last.timestamp + 1);
+    }
+    await this.db.putMessage({
+      id: message.id,
+      conversationId,
+      role: message.role,
+      content: message.content,
+      toolCalls: message.toolCalls?.length ? JSON.stringify(message.toolCalls) : undefined,
+      toolCallId: message.toolCallId,
+      parentMessageId: message.parentMessageId,
+      sensitivity: message.sensitivity,
+      plan: message.plan,
+      sources: message.sources,
+      runSummary: message.runSummary,
+      runId: message.runId,
+      runStatus: message.runStatus,
+      timestamp,
+    });
+  }
+
+  /** 执行者丢失时把该运行留下的草稿片段标记为中断/结果未知，保留已知内容。 */
+  async markRunMessages(
+    conversationId: string,
+    runId: string,
+    runStatus: 'interrupted' | 'resultUnknown',
+  ): Promise<void> {
+    const conv = await this.get(conversationId);
+    if (!conv) return;
+    for (const message of conv.messages) {
+      if (message.runId !== runId || !message.runStatus) continue;
+      await this.saveRunMessage(conversationId, { ...message, runStatus });
+    }
+  }
+
+  /** 清理某次运行留下的草稿行（正常完成后由最终消息同 ID 覆盖，其余草稿删除）。 */
+  async deleteRunMessages(conversationId: string, runId: string): Promise<void> {
+    const conv = await this.get(conversationId);
+    if (!conv) return;
+    for (const message of conv.messages) {
+      if (message.runId === runId && message.runStatus) {
+        await this.db.deleteMessage(message.id);
+      }
+    }
   }
 
   async updateMessagePlan(

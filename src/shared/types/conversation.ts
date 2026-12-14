@@ -8,6 +8,9 @@ import type { AgentWorkspaceRecord } from './workspace';
 
 // ==================== 消息 ====================
 
+/** 运行中草稿/中断片段的状态标记；旧记录缺省表示正常完成消息 */
+export type AgentRunMessageStatus = 'streaming' | 'interrupted' | 'resultUnknown';
+
 export interface StoredMessage {
   id: string;
   role: 'user' | 'assistant' | 'tool';
@@ -43,6 +46,10 @@ export interface StoredMessage {
    * 只含统计与工具时间线，不含页面正文、参数原文或截图；缺失表示无摘要（旧数据）。
    */
   runSummary?: RunSummary;
+  /** 该消息属于哪一次运行；仅运行草稿/中断片段携带，旧记录缺省 */
+  runId?: string;
+  /** 运行消息状态；缺省表示正常完成消息（兼容旧记录） */
+  runStatus?: AgentRunMessageStatus;
   /** 消息时间戳，缺省时由 ConversationManager 写入 Date.now() */
   timestamp?: number;
 }

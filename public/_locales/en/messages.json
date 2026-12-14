@@ -266,9 +266,6 @@
   "settings_title": {
     "message": "Settings"
   },
-  "settings_returnToChat": {
-    "message": "Back to chat"
-  },
   "settings_save_saving": {
     "message": "Saving…"
   },
@@ -1673,6 +1670,9 @@
   "settings_groups_dataPrivacy": {
     "message": "Data & Privacy"
   },
+  "settings_back": {
+    "message": "Back to settings"
+  },
   "settings_provider_manage": {
     "message": "Manage"
   },
@@ -1771,6 +1771,15 @@
   },
   "pageTarget_error_verifyTimeout": {
     "message": "Page target verification timed out; continuing without a target"
+  },
+  "chat_message_interrupted": {
+    "message": "Response interrupted; showing known content"
+  },
+  "chat_message_resultUnknown": {
+    "message": "Result unknown; verify the page before continuing"
+  },
+  "settings_returnToChat": {
+    "message": "Back to chat"
   },
   "splitView_open": {
     "message": "Chat beside page"

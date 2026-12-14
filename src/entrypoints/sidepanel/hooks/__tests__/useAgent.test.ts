@@ -2110,4 +2110,438 @@ describe('useAgent', () => {
       expect(assistant?.runSummary).toBeUndefined();
     });
   });
+
+  describe('运行引擎边界分支', () => {
+    const provider = {
+      id: 'test',
+      name: 'Test',
+      endpoint: 'https://api.test.com',
+      apiKey: 'key',
+      models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+      isLocal: false,
+    };
+    const basePlan = {
+      id: 'plan-9',
+      goal: '整理',
+      sites: [],
+      allowedTools: [],
+      steps: [{ description: '步骤', sideEffect: 'none' as const }],
+      expectedChanges: [],
+      status: 'proposed' as const,
+      createdAt: 1,
+    };
+
+    it('流式文本/思考/工具生命周期与 selectedTabs/modelConfig/已批准计划透传', async () => {
+      mockRun.mockImplementation(async (input: any) => {
+        input.callbacks.onReasoningChunk?.('思考');
+        input.callbacks.onStreamChunk?.('先说明');
+        input.callbacks.onToolStart?.({
+          toolName: 'tabs_close',
+          sideEffect: 'write',
+          riskLevel: 'high',
+        });
+        input.callbacks.onToolEnd?.({
+          toolName: 'tabs_close',
+          sideEffect: 'write',
+          riskLevel: 'high',
+        });
+        input.callbacks.onToolCall?.({
+          toolName: 'tabs_close',
+          params: { tabId: 1 },
+          result: { success: false, error: '关闭失败' },
+          riskLevel: 'high',
+          confirmed: true,
+          timestamp: 1,
+        });
+        input.callbacks.onToolCall?.({
+          toolName: 'task_propose_plan',
+          params: {},
+          result: { success: true, data: { plan: basePlan } },
+          riskLevel: 'low',
+          confirmed: true,
+          timestamp: 2,
+        });
+        input.callbacks.onToolCall?.({
+          toolName: 'task_propose_plan',
+          params: {},
+          result: { success: true, data: {} },
+          riskLevel: 'low',
+          confirmed: true,
+          timestamp: 2,
+        });
+        input.callbacks.onStreamChunk?.('后续');
+        return {
+          finalMessage: '最终回复',
+          toolCalls: [
+            {
+              toolName: 'tabs_close',
+              params: {},
+              result: { success: false, error: '失败' },
+              riskLevel: 'high',
+              confirmed: true,
+              timestamp: 3,
+            },
+            {
+              toolName: 'tab_open',
+              params: { url: 'https://a.test' },
+              result: { success: true, data: { id: 5, windowId: 1, url: 'https://a.test' } },
+              riskLevel: 'low',
+              confirmed: true,
+              timestamp: 4,
+            },
+          ],
+          tokenUsage: { prompt: 3, completion: 4 },
+        };
+      });
+      const { result } = renderHook(() => useAgent());
+      const onMessage = vi.fn();
+      const onTokenUsage = vi.fn();
+      result.current.setCallbacks({ onMessage, onTokenUsage });
+      const pageTarget = {
+        windowId: 2,
+        tabId: 1,
+        url: 'https://a.test',
+        boundAt: 1,
+      };
+
+      await act(async () => {
+        await result.current.run(
+          'conv-1',
+          '你好',
+          provider,
+          'gpt-4o',
+          undefined,
+          { id: 'gpt-4o', name: 'gpt-4o', limit: { context: 16000 } },
+          { ...basePlan, status: 'approved' },
+          undefined,
+          [{ id: 1, windowId: 2, title: 'T', url: 'https://t.test' }, { id: 2 }],
+          pageTarget,
+        );
+      });
+
+      const input = mockRun.mock.calls[0]![0] as any;
+      expect(input.selectedTabs).toEqual([
+        { tabId: 1, windowId: 2, title: 'T', url: 'https://t.test' },
+        { tabId: 2 },
+      ]);
+      expect(input.pageTarget).toEqual(pageTarget);
+      expect(state.capturedAdapterArgs.at(-1)?.[5]).toMatchObject({
+        contextWindowTokens: 16000,
+      });
+      const messages = onMessage.mock.calls.map((c: unknown[]) => c[0] as UIMessage);
+      expect(messages.some((m) => m.plan?.id === 'plan-9')).toBe(true);
+      expect(messages.some((m) => m.toolCallDisplay?.name === 'tabs_close')).toBe(true);
+      expect(onTokenUsage).toHaveBeenCalledWith({ prompt: 3, completion: 4 });
+      expect(result.current.status).toBe('idle');
+    });
+
+    it('审批请求缺省受影响对象/站点键时的票据签发失败与站点保存失败不阻塞拒绝', async () => {
+      mockRun.mockImplementation(async () => {
+        if (!state.capturedApprovalFn) return { finalMessage: 'skip', toolCalls: [] };
+        await state.capturedApprovalFn({
+          toolName: 'tabs_close',
+          params: { tabId: 1, tabIds: [2], windowId: 3 },
+          reason: '危险',
+          riskLevel: 'critical',
+          suspiciousContent: true,
+          site: { key: null, host: 'x.test', axis: 'read', sensitive: true },
+          siteKey: undefined,
+        } as never);
+        return { finalMessage: '完成', toolCalls: [] };
+      });
+      mockRpcRequest.mockRejectedValueOnce(new Error('policy fail'));
+      const { result } = renderHook(() => useAgent());
+      const onConfirm = vi.fn();
+      result.current.setCallbacks({ onConfirm, onMessage: vi.fn() });
+      let runPromise: Promise<void> = Promise.resolve();
+      act(() => {
+        runPromise = result.current.run('conv-1', '关闭', provider, 'gpt-4o');
+      });
+      await waitFor(() => expect(onConfirm).toHaveBeenCalled());
+      const req = onConfirm.mock.calls[0]![0] as ConfirmRequest;
+      expect(req.affectedObjects).toEqual([]);
+      expect(req.warnings[0]).toContain('危险');
+      await act(async () => {
+        result.current.resolveConfirm('allow-always');
+      });
+      await act(async () => {
+        await runPromise;
+      });
+      expect(mockRpcRequest).toHaveBeenCalledWith(
+        'policy.approve',
+        expect.objectContaining({ riskLevel: 'critical', targetIds: [1, 3, 2] }),
+      );
+      expect(result.current.status).toBe('idle');
+
+      // 阻止站点时站点策略保存失败：仍拒绝并继续
+      mockRun.mockImplementation(async () => {
+        if (!state.capturedApprovalFn) return { finalMessage: 'skip', toolCalls: [] };
+        await state.capturedApprovalFn({
+          toolName: 'page_read_content',
+          params: { url: 'https://example.com/a' },
+          reason: '',
+          riskLevel: 'low',
+          site: { key: 'example.com', host: 'example.com', axis: 'read' },
+          siteKey: 'example.com',
+        } as never);
+        return { finalMessage: '完成', toolCalls: [] };
+      });
+      mockConfigStoreSet.mockRejectedValueOnce(new Error('save fail'));
+      const second = renderHook(() => useAgent());
+      const onConfirm2 = vi.fn();
+      second.result.current.setCallbacks({ onConfirm: onConfirm2, onMessage: vi.fn() });
+      let runPromise2: Promise<void> = Promise.resolve();
+      act(() => {
+        runPromise2 = second.result.current.run('conv-1', '读取', provider, 'gpt-4o');
+      });
+      await waitFor(() => expect(onConfirm2).toHaveBeenCalled());
+      await act(async () => {
+        second.result.current.resolveConfirm('block');
+      });
+      await act(async () => {
+        await runPromise2;
+      });
+      expect(mockConfigStoreSet).toHaveBeenCalled();
+      expect(second.result.current.status).toBe('idle');
+    });
+
+    it('数据授权回调、无订阅回调与中止结算，以及空闲时同步计划状态', async () => {
+      mockRun.mockImplementation(async (input: any) => {
+        const outcome = await input.callbacks.onRequestDataGrant({
+          providerId: 'p',
+          providerName: 'P',
+          sensitivity: 'sensitive',
+          reason: 'r',
+          purpose: 'chat',
+        });
+        return { finalMessage: outcome, toolCalls: [] };
+      });
+      const { result } = renderHook(() => useAgent());
+      const onDataGrant = vi.fn();
+      result.current.setCallbacks({ onDataGrant, onMessage: vi.fn() });
+      let runPromise: Promise<void> = Promise.resolve();
+      act(() => {
+        runPromise = result.current.run('conv-1', '敏感', provider, 'gpt-4o');
+      });
+      await waitFor(() => {
+        expect(onDataGrant).toHaveBeenCalled();
+        expect(result.current.status).toBe('waitingConfirmation');
+      });
+      await act(async () => {
+        result.current.resolveDataGrant('once');
+      });
+      await act(async () => {
+        await runPromise;
+      });
+      expect(result.current.status).toBe('idle');
+
+      // 没有数据授权订阅时按拒绝结算
+      mockRun.mockImplementation(async (input: any) => {
+        const outcome = await input.callbacks.onRequestDataGrant({
+          providerId: 'p',
+          providerName: 'P',
+          sensitivity: 'sensitive',
+          reason: 'r',
+          purpose: 'chat',
+        });
+        return { finalMessage: outcome, toolCalls: [] };
+      });
+      const second = renderHook(() => useAgent());
+      second.result.current.setCallbacks({});
+      await act(async () => {
+        await second.result.current.run('conv-1', '敏感', provider, 'gpt-4o');
+      });
+      expect(second.result.current.status).toBe('idle');
+
+      // 中止时结算待处理数据授权为拒绝
+      let outcomeValue: string | undefined;
+      mockRun.mockImplementation(async (input: any) => {
+        outcomeValue = await input.callbacks.onRequestDataGrant({
+          providerId: 'p',
+          providerName: 'P',
+          sensitivity: 'sensitive',
+          reason: 'r',
+          purpose: 'chat',
+        });
+        return { finalMessage: '结束', toolCalls: [] };
+      });
+      const third = renderHook(() => useAgent());
+      third.result.current.setCallbacks({ onDataGrant: vi.fn(), onMessage: vi.fn() });
+      let runPromise3: Promise<void> = Promise.resolve();
+      act(() => {
+        runPromise3 = third.result.current.run('conv-1', '敏感', provider, 'gpt-4o');
+      });
+      await waitFor(() => expect(third.result.current.status).toBe('waitingConfirmation'));
+      act(() => third.result.current.abort());
+      await act(async () => {
+        await runPromise3;
+      });
+      expect(outcomeValue).toBe('deny');
+
+      // 空闲时同步已批准计划不崩溃；运行中清空计划回到 planReview
+      act(() => {
+        second.result.current.setApprovedPlan(null);
+        second.result.current.setApprovedPlan({ ...basePlan, status: 'approved' });
+      });
+    });
+
+    it('工作区标题读取失败与保存失败不阻断运行', async () => {
+      mockConvGet.mockRejectedValueOnce(new Error('read fail'));
+      mockConvUpdate.mockRejectedValue(new Error('update fail'));
+      mockRun.mockResolvedValue({ finalMessage: '完成', toolCalls: [] });
+      const { result } = renderHook(() => useAgent());
+      await act(async () => {
+        await result.current.run('conv-1', '你好', provider, 'gpt-4o');
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(result.current.status).toBe('idle');
+      expect(mockConvUpdate).toHaveBeenCalled();
+    });
+
+    it('审批边区：无站点阻止、票据失败、低风险可疑提示与 always 保存失败', async () => {
+      const runWithApproval = async (
+        request: Record<string, unknown>,
+        decision: 'block' | 'allow-always',
+        configure?: () => void,
+      ) => {
+        mockRun.mockImplementation(async () => {
+          if (state.capturedApprovalFn) {
+            await state.capturedApprovalFn(request as never);
+          }
+          return { finalMessage: '完成', toolCalls: [] };
+        });
+        configure?.();
+        const { result } = renderHook(() => useAgent());
+        const onConfirm = vi.fn();
+        result.current.setCallbacks({ onConfirm, onMessage: vi.fn() });
+        let runPromise: Promise<void> = Promise.resolve();
+        act(() => {
+          runPromise = result.current.run('conv-1', '操作', provider, 'gpt-4o');
+        });
+        await waitFor(() => expect(onConfirm).toHaveBeenCalled());
+        await act(async () => {
+          result.current.resolveConfirm(decision);
+        });
+        await act(async () => {
+          await runPromise;
+        });
+        return { onConfirm, result };
+      };
+
+      // 无 site/sites 的 block：targets 回退空数组，不写站点策略
+      const first = await runWithApproval(
+        {
+          toolName: 'tabs_close',
+          params: { tabId: 1 },
+          reason: '',
+          riskLevel: 'low',
+          affectedObjects: [],
+        },
+        'block',
+      );
+      expect(mockConfigStoreSet).not.toHaveBeenCalled();
+      expect(first.result.current.status).toBe('idle');
+
+      // 低风险 + suspiciousContent：警告文案仍展示
+      const second = await runWithApproval(
+        {
+          toolName: 'page_read_content',
+          params: { url: 'https://example.com/a' },
+          reason: '可疑内容',
+          riskLevel: 'low',
+          suspiciousContent: true,
+          affectedObjects: [],
+        },
+        'block',
+      );
+      expect((second.onConfirm.mock.calls[0]![0] as ConfirmRequest).warnings[0]).toContain(
+        '可疑内容',
+      );
+
+      // 高风险审批票据签发失败：仍继续，由后台 fail closed 拒绝动作
+      const third = await runWithApproval(
+        {
+          toolName: 'tabs_close',
+          params: { tabId: 1 },
+          reason: '',
+          riskLevel: 'high',
+          affectedObjects: [],
+        },
+        'allow-always',
+        () => {
+          mockRpcRequest.mockImplementation(async (method: string) => {
+            if (method === 'policy.approve') throw new Error('ticket fail');
+            return { windows: [], tabs: [], tabGroups: [], capturedAt: 1 };
+          });
+        },
+      );
+      expect(third.result.current.status).toBe('idle');
+
+      // 站点 allow-always 保存失败不影响本次批准
+      const fourth = await runWithApproval(
+        {
+          toolName: 'page_read_content',
+          params: { url: 'https://example.com/a' },
+          reason: '',
+          riskLevel: 'low',
+          affectedObjects: [],
+          site: { key: 'example.com', host: 'example.com', axis: 'read' },
+          siteKey: 'example.com',
+        },
+        'allow-always',
+        () => {
+          mockConfigStoreSet.mockRejectedValueOnce(new Error('save fail'));
+        },
+      );
+      expect(fourth.result.current.status).toBe('idle');
+    });
+
+    it('已批准计划消费回调、计划空状态同步与恢复工作区候选来源分支', async () => {
+      const onPlanConsumed = vi.fn();
+      mockRun.mockImplementation(async (input: any) => {
+        input.callbacks.onToolCall?.({
+          toolName: 'task_propose_plan',
+          params: {},
+          result: { success: true, data: { plan: basePlan } },
+          riskLevel: 'low',
+          confirmed: true,
+          timestamp: 1,
+        });
+        return new Promise((resolve) => {
+          (globalThis as { __releasePlanRun?: () => void }).__releasePlanRun = () =>
+            resolve({ finalMessage: '完成', toolCalls: [] });
+        });
+      });
+      const { result } = renderHook(() => useAgent());
+      let runPromise: Promise<void> = Promise.resolve();
+      act(() => {
+        runPromise = result.current.run(
+          'conv-1',
+          '计划',
+          provider,
+          'gpt-4o',
+          undefined,
+          undefined,
+          { ...basePlan, status: 'approved' },
+          onPlanConsumed,
+        );
+      });
+      await waitFor(() => expect(result.current.status).toBe('planReview'));
+      act(() => result.current.setApprovedPlan(null));
+      expect(result.current.status).toBe('planReview');
+      act(() => result.current.setApprovedPlan({ ...basePlan, status: 'approved' }));
+      expect(result.current.status).toBe('running');
+      act(() => (globalThis as { __releasePlanRun?: () => void }).__releasePlanRun?.());
+      await act(async () => {
+        await runPromise;
+      });
+      expect(onPlanConsumed).toHaveBeenCalled();
+
+      // restoreWorkspace: 无缓存且会话无记录 -> null；再次调用命中缓存 null 分支
+      mockConvGet.mockResolvedValue(undefined);
+      const workspaceHook = renderHook(() => useAgent());
+      await expect(workspaceHook.result.current.restoreWorkspace('conv-empty')).resolves.toBeNull();
+      await expect(workspaceHook.result.current.restoreWorkspace('conv-empty')).resolves.toBeNull();
+    });
+  });
 });

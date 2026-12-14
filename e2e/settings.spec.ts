@@ -78,8 +78,10 @@ async function openSidepanel(context: BrowserContext, extensionId: string): Prom
   return page;
 }
 
-async function mockChat(page: Page): Promise<void> {
-  await page.route('**/v1/chat/completions', async (route) => {
+async function mockChat(context: BrowserContext): Promise<void> {
+  // Agent 运行在后台 Service Worker，模型请求由其发起；page.route 拦截不到
+  // Service Worker 的请求，必须在 context 级别注册。
+  await context.route('**/v1/chat/completions', async (route) => {
     const request = route.request().postDataJSON() as { stream?: boolean };
     if (request.stream) {
       await createMockResponder([noSkillResponse])(route);
@@ -114,7 +116,7 @@ test.describe('Settings workspace', () => {
     });
 
     const page = await openSidepanel(extensionContext, extensionId);
-    await mockChat(page);
+    await mockChat(extensionContext);
 
     const input = page.getByTestId('message-input');
     await input.fill('帮我比较两台相机');

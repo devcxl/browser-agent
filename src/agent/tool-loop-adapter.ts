@@ -1,6 +1,7 @@
 import type {
   IAgentRuntime,
   AgentRunInput,
+  AgentRunCallbacks,
   AgentRunOutput,
   AgentConfig,
   ToolCallRecord,
@@ -118,6 +119,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
   /** 本次运行的每工具耗时（toolCallId → ms）；每次 run 前重置 */
   private toolDurations = new Map<string, number>();
   private onRequestApproval?: OnRequestApproval;
+  /** 本次运行回调；工具生命周期钩子与最终消息 ID 复用都从这里取 */
+  private runCallbacks?: AgentRunCallbacks;
   /** 本次运行的会话、数据授权回调与绑定的标签页 */
   private currentConversationId = '';
   private dataGrantCallback?: OnRequestDataGrant;
@@ -194,6 +197,20 @@ export class ToolLoopAdapter implements IAgentRuntime {
       },
       onToolTiming: (toolCallId, durationMs) => {
         this.toolDurations.set(toolCallId, durationMs);
+      },
+      onToolStart: (tool) => {
+        this.runCallbacks?.onToolStart?.({
+          toolName: tool.name,
+          sideEffect: tool.sideEffect,
+          riskLevel: tool.riskLevel,
+        });
+      },
+      onToolEnd: (tool) => {
+        this.runCallbacks?.onToolEnd?.({
+          toolName: tool.name,
+          sideEffect: tool.sideEffect,
+          riskLevel: tool.riskLevel,
+        });
       },
       onSensitiveResult: async (sensitivity, details) => {
         try {
@@ -638,6 +655,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     console.debug('[ToolLoopAdapter] run() 开始', { conversationId: input.conversationId });
     this.abortController = new AbortController();
     this.currentConversationId = input.conversationId;
+    this.runCallbacks = input.callbacks;
     this.dataGrantCallback = input.callbacks?.onRequestDataGrant;
     this.handoverCallback = input.callbacks?.onRequestHandover;
     // 只绑定用户显式选定并已核验的目标；活动标签页仅用于展示“当前页”，不是默认操作对象。
@@ -785,7 +803,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       });
 
       await this.conversationManager.addMessage(input.conversationId, {
-        id: crypto.randomUUID(),
+        id: input.callbacks?.getFinalAssistantMessageId?.() ?? crypto.randomUUID(),
         role: 'assistant',
         content: assistantContent,
         reasoningContent: finalStep.reasoningText || accumulatedReasoning || undefined,
@@ -821,7 +839,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
         durationMs: Date.now() - runStartedAt,
       });
       await this.conversationManager.addMessage(input.conversationId, {
-        id: crypto.randomUUID(),
+        id: input.callbacks?.getFinalAssistantMessageId?.() ?? crypto.randomUUID(),
         role: 'assistant',
         content: message.startsWith('Error:') ? message : `Error: ${message}`,
         ...(runSummary ? { runSummary } : {}),
@@ -831,6 +849,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       throw err;
     } finally {
       this.abortController = null;
+      this.runCallbacks = undefined;
     }
   }
 

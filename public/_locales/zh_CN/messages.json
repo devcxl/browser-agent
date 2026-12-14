@@ -266,9 +266,6 @@
   "settings_title": {
     "message": "设置"
   },
-  "settings_returnToChat": {
-    "message": "返回会话"
-  },
   "settings_save_saving": {
     "message": "保存中…"
   },
@@ -1673,6 +1670,9 @@
   "settings_groups_dataPrivacy": {
     "message": "数据与隐私"
   },
+  "settings_back": {
+    "message": "返回设置"
+  },
   "settings_provider_manage": {
     "message": "管理"
   },
@@ -1771,6 +1771,15 @@
   },
   "pageTarget_error_verifyTimeout": {
     "message": "核验网页目标超时，本轮按无目标继续"
+  },
+  "chat_message_interrupted": {
+    "message": "回复已中断，以上为已保留的内容"
+  },
+  "chat_message_resultUnknown": {
+    "message": "执行结果未知，请先核对页面再继续"
+  },
+  "settings_returnToChat": {
+    "message": "返回会话"
   },
   "splitView_open": {
     "message": "并排聊天"

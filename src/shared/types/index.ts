@@ -96,7 +96,12 @@ export type {
 export type { CitationSource } from './citation';
 
 export type { StoredMessage, Conversation, IConversationManager } from './conversation';
-export type { ChatReadPosition, ConversationChatState, ConversationSiteHint } from './conversation';
+export type {
+  ChatReadPosition,
+  ConversationChatState,
+  ConversationSiteHint,
+  AgentRunMessageStatus,
+} from './conversation';
 
 export type {
   RunSummary,
@@ -161,6 +166,9 @@ export type {
   AgentConfig,
   AgentRunInput,
   AgentRunOutput,
+  AgentRunState,
+  AgentRunCallbacks,
+  AgentToolLifecycleInfo,
   ToolCallRecord,
   IAgentRuntime,
 } from './agent';

@@ -58,6 +58,18 @@ _Avoid_: treating it as a general tab organizer, as permission to move existing 
 The low-sensitivity end-of-run record attached to the final assistant message's optional `runSummary` metadata: steps, duration, tokens, failures, changes, handovers and a tool timeline. It is derived from existing `ToolCallRecord`s and never stores page body text, raw tool arguments, or screenshots; reloading the conversation restores it.
 _Avoid_: audit log, full trace.
 
+**运行宿主**:
+The background owner of a conversation's agent run: it holds the single active run identity, execution loop, pending decisions and controller lease, persists only a minimal low-sensitivity run record, and exposes snapshots/events to attachable UI views. A UI view is a temporary subscriber; unmounting or reloading it never stops the run.
+_Avoid_: treating the sidepanel or floating iframe as the run owner, or assuming the background service worker never restarts.
+
+**运行控制器**:
+The single connected UI view allowed to send, stop, approve, resolve data grants or settle handovers for the active run. When it disconnects, a remaining view attached to the same conversation may take over; stale or duplicate commands from former controllers are rejected. Cross-view proactive handoff belongs to #448.
+_Avoid_: letting every connected view act independently, or treating view attachment as an approval.
+
+**运行草稿**:
+The low-sensitivity progress checkpoint of an in-flight assistant bubble stored on its own message row with optional `runId` / `runStatus`. It lets a reconnecting view show the same streaming message and lets a lost executor leave known fragments marked `interrupted` or `resultUnknown`; it is not a run summary and never carries credentials or tool arguments. Old messages without these fields remain normal completed messages.
+_Avoid_: persisting page bodies or tool inputs as a recovery summary, or replaying a step to reconstruct progress.
+
 **运行时间线**:
 The per-tool rows inside a run summary: tool name, risk level, low-sensitivity target (title/url/tab id), success/failure, duration and sensitivity. It is a user-facing review aid, not a compliance record; `minimal` chat detail level hides it and keeps only the summary statistics.
 _Avoid_: treating the timeline as complete or tamper-proof evidence.

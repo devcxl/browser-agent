@@ -136,8 +136,9 @@ export function storedMessagesToUIMessages(messages: StoredMessage[]): UIMessage
           reasoningContent: msg.reasoningContent,
           ...(msg.sources?.length ? { sources: msg.sources } : {}),
           runSummary: msg.runSummary,
+          ...(msg.runStatus ? { runStatus: msg.runStatus } : {}),
           timestamp: msg.timestamp,
-          status: 'complete',
+          status: msg.runStatus === 'streaming' ? 'streaming' : 'complete',
         });
       }
       continue;

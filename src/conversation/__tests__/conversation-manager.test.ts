@@ -1111,4 +1111,204 @@ describe('ConversationManager', () => {
       }),
     );
   });
+
+  it('saveRunMessage/markRunMessages/deleteRunMessages 保留已知片段并兼容旧消息', async () => {
+    const conv = mockConv({ id: 'c-run' });
+    vi.mocked(db.getConversation).mockResolvedValue(conv);
+    vi.mocked(db.getMessagesByConversation).mockResolvedValue([]);
+
+    await mgr.saveRunMessage('c-run', {
+      id: 'draft-1',
+      role: 'assistant',
+      content: '已知片段',
+      timestamp: 10,
+      runId: 'run-1',
+      runStatus: 'streaming',
+    });
+    expect(db.putMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'draft-1',
+        conversationId: 'c-run',
+        content: '已知片段',
+        runId: 'run-1',
+        runStatus: 'streaming',
+      }),
+    );
+
+    // 会话不存在时不写孤儿消息
+    vi.mocked(db.getConversation).mockResolvedValue(undefined);
+    vi.mocked(db.putMessage).mockClear();
+    await mgr.saveRunMessage('missing', {
+      id: 'draft-x',
+      role: 'assistant',
+      content: 'x',
+      timestamp: 1,
+      runId: 'run-1',
+      runStatus: 'streaming',
+    });
+    expect(db.putMessage).not.toHaveBeenCalled();
+
+    // 执行者丢失：同 runId 的草稿片段标记为中断，旧消息（无 runStatus）不动
+    vi.mocked(db.getConversation).mockResolvedValue(conv);
+    vi.mocked(db.getMessagesByConversation).mockResolvedValue([
+      mockMsg('c-run', {
+        id: 'draft-1',
+        role: 'assistant',
+        content: '已知片段',
+        timestamp: 10,
+        runId: 'run-1',
+        runStatus: 'streaming',
+      }),
+      mockMsg('c-run', { id: 'old-1', role: 'assistant', content: '旧回复', timestamp: 5 }),
+      mockMsg('c-run', {
+        id: 'other-run',
+        role: 'assistant',
+        content: '别轮',
+        timestamp: 11,
+        runId: 'run-2',
+        runStatus: 'streaming',
+      }),
+    ]);
+    await mgr.markRunMessages('c-run', 'run-1', 'interrupted');
+    expect(db.putMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'draft-1', runStatus: 'interrupted', runId: 'run-1' }),
+    );
+    expect(db.putMessage).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'old-1' }));
+    expect(db.putMessage).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'other-run' }));
+
+    vi.mocked(db.deleteMessage).mockClear();
+    await mgr.deleteRunMessages('c-run', 'run-1');
+    expect(db.deleteMessage).toHaveBeenCalledWith('draft-1');
+    expect(db.deleteMessage).not.toHaveBeenCalledWith('old-1');
+    expect(db.deleteMessage).not.toHaveBeenCalledWith('other-run');
+  });
+
+  it('saveRunMessage 不覆盖已定稿消息且草稿时间戳排在既有消息之后', async () => {
+    const conv = mockConv({ id: 'c-draft' });
+    vi.mocked(db.getConversation).mockResolvedValue(conv);
+    vi.mocked(db.getMessage).mockResolvedValue(undefined);
+    vi.mocked(db.getRecentMessages).mockResolvedValue([
+      mockMsg('c-draft', { id: 'user-1', role: 'user', content: '问题', timestamp: 100 }),
+    ]);
+
+    await mgr.saveRunMessage('c-draft', {
+      id: 'draft-1',
+      role: 'assistant',
+      content: '片段',
+      timestamp: 50,
+      runId: 'run-1',
+      runStatus: 'streaming',
+    });
+    expect(db.putMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'draft-1',
+        timestamp: 101,
+        runId: 'run-1',
+        runStatus: 'streaming',
+      }),
+    );
+
+    // 已定稿的同 ID 最终消息（无 runStatus）不得被迟到的草稿覆盖
+    vi.mocked(db.putMessage).mockClear();
+    vi.mocked(db.getMessage).mockResolvedValue(
+      mockMsg('c-draft', { id: 'draft-1', role: 'assistant', content: '最终', timestamp: 101 }),
+    );
+    await mgr.saveRunMessage('c-draft', {
+      id: 'draft-1',
+      role: 'assistant',
+      content: '旧片段',
+      timestamp: 50,
+      runId: 'run-1',
+      runStatus: 'streaming',
+    });
+    expect(db.putMessage).not.toHaveBeenCalled();
+
+    // 已存在同一运行草稿：更新内容但保持原时间戳，避免在历史中跳动
+    vi.mocked(db.getMessage).mockResolvedValue(
+      mockMsg('c-draft', {
+        id: 'draft-1',
+        role: 'assistant',
+        content: '旧片段',
+        timestamp: 101,
+        runId: 'run-1',
+        runStatus: 'streaming',
+      }),
+    );
+    await mgr.saveRunMessage('c-draft', {
+      id: 'draft-1',
+      role: 'assistant',
+      content: '新片段',
+      timestamp: 999,
+      runId: 'run-1',
+      runStatus: 'streaming',
+    });
+    expect(db.putMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'draft-1', content: '新片段', timestamp: 101 }),
+    );
+
+    // 其他运行的草稿也不得覆盖
+    vi.mocked(db.putMessage).mockClear();
+    vi.mocked(db.getMessage).mockResolvedValue(
+      mockMsg('c-draft', {
+        id: 'draft-1',
+        role: 'assistant',
+        content: '别轮',
+        timestamp: 101,
+        runId: 'run-2',
+        runStatus: 'streaming',
+      }),
+    );
+    await mgr.saveRunMessage('c-draft', {
+      id: 'draft-1',
+      role: 'assistant',
+      content: '本轮',
+      timestamp: 50,
+      runId: 'run-1',
+      runStatus: 'streaming',
+    });
+    expect(db.putMessage).not.toHaveBeenCalled();
+
+    // 其他会话的消息 ID 冲突也不得覆盖
+    vi.mocked(db.getMessage).mockResolvedValue(
+      mockMsg('other-conv', {
+        id: 'draft-1',
+        role: 'assistant',
+        content: '别会话',
+        timestamp: 101,
+        runId: 'run-1',
+        runStatus: 'streaming',
+      }),
+    );
+    await mgr.saveRunMessage('c-draft', {
+      id: 'draft-1',
+      role: 'assistant',
+      content: '本轮',
+      timestamp: 50,
+      runId: 'run-1',
+      runStatus: 'streaming',
+    });
+    expect(db.putMessage).not.toHaveBeenCalled();
+  });
+
+  it('get() 映射 runId/runStatus，旧消息缺省保持 undefined', async () => {
+    vi.mocked(db.getConversation).mockResolvedValue(mockConv({ id: 'c2' }));
+    vi.mocked(db.getMessagesByConversation).mockResolvedValue([
+      mockMsg('c2', {
+        id: 'm1',
+        role: 'assistant',
+        content: '片段',
+        timestamp: 1,
+        runId: 'run-1',
+        runStatus: 'resultUnknown',
+      }),
+      mockMsg('c2', { id: 'm2', role: 'assistant', content: '旧', timestamp: 2 }),
+    ]);
+    const conversation = await mgr.get('c2');
+    expect(conversation?.messages[0]).toMatchObject({
+      runId: 'run-1',
+      runStatus: 'resultUnknown',
+    });
+    expect(conversation?.messages[1]?.runId).toBeUndefined();
+    expect(conversation?.messages[1]?.runStatus).toBeUndefined();
+  });
 });

@@ -637,3 +637,56 @@ describe('storedMessagesToUIMessages 运行摘要', () => {
     expect(result[0]!.runSummary).toBeUndefined();
   });
 });
+
+describe('storedMessagesToUIMessages 运行中断片段', () => {
+  it('保留已知片段并按运行状态映射流式/中断标记', () => {
+    const interrupted = storedMessagesToUIMessages([
+      {
+        id: 'draft-1',
+        role: 'assistant',
+        content: '已知片段',
+        timestamp: 1,
+        runId: 'run-1',
+        runStatus: 'interrupted',
+      },
+    ]);
+    expect(interrupted[0]).toMatchObject({
+      id: 'draft-1',
+      content: '已知片段',
+      runStatus: 'interrupted',
+      status: 'complete',
+    });
+
+    const unknown = storedMessagesToUIMessages([
+      {
+        id: 'draft-2',
+        role: 'assistant',
+        content: '片段',
+        timestamp: 2,
+        runId: 'run-2',
+        runStatus: 'resultUnknown',
+      },
+    ]);
+    expect(unknown[0]?.runStatus).toBe('resultUnknown');
+
+    const streaming = storedMessagesToUIMessages([
+      {
+        id: 'draft-3',
+        role: 'assistant',
+        content: '生成中',
+        timestamp: 3,
+        runId: 'run-3',
+        runStatus: 'streaming',
+      },
+    ]);
+    expect(streaming[0]).toMatchObject({ status: 'streaming', runStatus: 'streaming' });
+  });
+
+  it('旧记录没有 runStatus 时按正常完成消息处理', () => {
+    const result = storedMessagesToUIMessages([
+      { id: 'old', role: 'assistant', content: '旧回复', timestamp: 1 },
+    ]);
+    expect(result[0]).toMatchObject({ status: 'complete' });
+    expect(result[0]?.runStatus).toBeUndefined();
+  });
+});
