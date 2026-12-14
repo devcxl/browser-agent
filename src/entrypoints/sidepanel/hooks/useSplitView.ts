@@ -7,7 +7,9 @@ import type {
   SplitViewOpenResult,
   SplitViewOpenStatus,
   SplitViewPair,
+  SplitReturnResult,
 } from '@/shared/types/split-view';
+import { flushConversationFields } from './conversation-field-writer';
 import { SplitViewController } from '../split-view-controller';
 import { getSharedRpc } from '../shared-rpc';
 
@@ -15,6 +17,10 @@ export interface SplitViewControllerLike {
   capability(): Promise<SplitViewCapability>;
   open(binding: PageTargetBinding): Promise<SplitViewOpenResult>;
   exit(pair: SplitViewPair): Promise<SplitViewExitResult>;
+  returnToWidget?(params: {
+    pair: SplitViewPair;
+    conversationId: string | null;
+  }): Promise<SplitReturnResult>;
 }
 
 /** 打开结果 → 界面提示文案 key；失败原因必须可理解且不泄露页面内容。 */
@@ -38,6 +44,12 @@ const EXIT_NOTICE: Record<SplitViewExitStatus, string> = {
   failed: 'splitView.status.exitFailed',
 };
 
+const RETURN_NOTICE: Record<Exclude<SplitReturnResult['status'], 'returned'>, string> = {
+  unproven: 'splitView.status.unproven',
+  unsupported: 'splitView.status.unsupported',
+  failed: 'splitView.status.exitFailed',
+};
+
 export interface UseSplitViewResult {
   capability: SplitViewCapability | null;
   /** 最近一次操作的提示 key；null 表示没有提示。 */
@@ -49,6 +61,11 @@ export interface UseSplitViewResult {
   canExit: boolean;
   open: () => Promise<void>;
   exit: () => Promise<void>;
+  /** 显式返回悬浮聊天：只对可证明由本次创建且仍匹配的配对开放 */
+  canReturnToWidget: boolean;
+  returnBusy: boolean;
+  returnNoticeKey: string | null;
+  returnToWidget: () => Promise<boolean>;
   dismiss: () => void;
 }
 
@@ -62,12 +79,15 @@ export function useSplitView(
   target: PageTargetBinding | null,
   verification: PageTargetVerification | null,
   controllerOverride?: SplitViewControllerLike,
+  activeConversationId?: string | null,
 ): UseSplitViewResult {
   const [capability, setCapability] = useState<SplitViewCapability | null>(null);
   const [noticeKey, setNoticeKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pair, setPair] = useState<SplitViewPair | null>(null);
   const [canExit, setCanExit] = useState(false);
+  const [returnNoticeKey, setReturnNoticeKey] = useState<string | null>(null);
+  const [returnBusy, setReturnBusy] = useState(false);
   const controllerRef = useRef<SplitViewControllerLike | null>(controllerOverride ?? null);
 
   const getController = useCallback(async (): Promise<SplitViewControllerLike> => {
@@ -157,7 +177,49 @@ export function useSplitView(
     }
   }, [busy, getController, pair]);
 
-  const dismiss = useCallback(() => setNoticeKey(null), []);
+  const canReturnToWidget = canExit && pair !== null;
+
+  const returnToWidget = useCallback(async (): Promise<boolean> => {
+    if (busy || returnBusy || !pair || !canExit) return false;
+    let controller: SplitViewControllerLike;
+    try {
+      controller = await getController();
+    } catch {
+      setReturnNoticeKey('splitView.error.exit');
+      return false;
+    }
+    if (typeof controller.returnToWidget !== 'function') {
+      setReturnNoticeKey('splitView.error.exit');
+      return false;
+    }
+    setReturnBusy(true);
+    try {
+      await flushConversationFields();
+      const result = await controller.returnToWidget({
+        pair,
+        conversationId: activeConversationId ?? null,
+      });
+      if (result.status === 'returned') {
+        setReturnNoticeKey(null);
+        setNoticeKey(null);
+        setPair(null);
+        setCanExit(false);
+        return true;
+      }
+      setReturnNoticeKey(RETURN_NOTICE[result.status] ?? 'splitView.error.exit');
+      return false;
+    } catch {
+      setReturnNoticeKey('splitView.error.exit');
+      return false;
+    } finally {
+      setReturnBusy(false);
+    }
+  }, [activeConversationId, busy, canExit, getController, pair, returnBusy]);
+
+  const dismiss = useCallback(() => {
+    setNoticeKey(null);
+    setReturnNoticeKey(null);
+  }, []);
 
   return {
     capability,
@@ -166,6 +228,10 @@ export function useSplitView(
     pair,
     canOpen: target !== null && verification?.status === 'valid' && !busy,
     canExit: canExit && pair !== null,
+    canReturnToWidget,
+    returnBusy,
+    returnNoticeKey,
+    returnToWidget,
     open,
     exit,
     dismiss,

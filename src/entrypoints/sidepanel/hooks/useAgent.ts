@@ -84,6 +84,11 @@ export interface UseAgentResult extends AgentEngineState {
   resumeTask: () => Promise<boolean>;
   /** 用户明确点击接管：请求后台把当前会话操作端切换到本视图；失败保持原控制端 */
   takeControl: () => Promise<boolean>;
+  /**
+   * 最近一次已收到后台快照的会话（undefined 表示尚未附着完成）。
+   * 供分屏交接等待“会话已附着并取得最新控制权/运行状态”后再确认。
+   */
+  attachedConversationId?: string | null;
 }
 
 function runtimeAvailable(): boolean {
@@ -222,6 +227,9 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
   const [state, setState] = useState<AgentEngineState>(INITIAL_STATE);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [hasControl, setHasControl] = useState(true);
+  const [attachedConversationId, setAttachedConversationId] = useState<string | null | undefined>(
+    undefined,
+  );
   const controlEpochRef = useRef(0);
   const callbacksRef = useRef<AgentCallbacks>({});
   const portRef = useRef<ReturnType<typeof browser.runtime.connect> | null>(null);
@@ -385,9 +393,13 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
           else pending.reject(new Error(msg.error ?? '后台运行请求失败'));
           return;
         }
-        case 'snapshot':
+        case 'snapshot': {
           applySnapshot(msg.run, msg.activeRun, msg.recovered);
+          if (subscribedRef.current === msg.conversationId) {
+            setAttachedConversationId(msg.conversationId);
+          }
           return;
+        }
         case 'state': {
           // state 只更新全局忙碌状态；只有匹配当前订阅/当前运行的身份才改写交互上下文，
           // 避免他会话的 state 覆盖本视图的运行上下文。
@@ -578,6 +590,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
   const attachConversation = useCallback(
     (conversationId: string | null) => {
       subscribedRef.current = conversationId;
+      setAttachedConversationId(undefined);
       if (!enabled) return;
       send({
         protocol: AGENT_RUN_PROTOCOL,
@@ -913,6 +926,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
     attachConversation,
     historyRevision,
     hasControl,
+    attachedConversationId,
     resumeTask,
     takeControl,
   };

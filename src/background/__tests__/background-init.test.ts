@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { initBackground } from '../index';
 import { getAdapter } from '@/adapters';
+import { WIDGET_TAB_SESSION_OPEN_INTENT } from '@/shared/widget-session';
 
 const contentBridgeMocks = vi.hoisted(() => ({
   sendToContent: vi.fn(),
@@ -500,6 +501,120 @@ describe('Background initialization', () => {
       { pageTargetSession: sessionB },
     );
     expect(responseB.result).toMatchObject({ status: 'valid' });
+    destroy();
+  });
+
+  it('浮窗分屏 RPC 路由：缺省/无配对时返回结构化结果，不抛错', async () => {
+    const adapter = getAdapter() as any;
+    adapter.splitView.isSupported.mockReturnValue(false);
+    const { router, createTargetSession, destroy } = initBackground();
+
+    const unsupported = await router.handle(
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'split.expandWidget',
+        params: { conversationId: 'conv-1' },
+      },
+      { sender: { url: 'chrome-extension://ext-test/sidepanel.html?embedded=1', tab: { id: 2, windowId: 10 } } },
+    );
+    expect(unsupported.result).toMatchObject({ status: 'unsupported' });
+    adapter.splitView.isSupported.mockReturnValue(true);
+
+    const claim = await router.handle(
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'split.claimHandoff',
+        params: { handoffId: 'missing' },
+      },
+      { sender: { tab: { id: 5 } } },
+    );
+    expect(claim.result).toMatchObject({ status: 'missing' });
+
+    const confirm = await router.handle(
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'split.confirmHandoff',
+        params: { handoffId: 'missing', ok: true },
+      },
+      { sender: { tab: { id: 5 } } },
+    );
+    expect(confirm.result).toMatchObject({ ok: false });
+
+    const sync = await router.handle(
+      {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'split.syncSelection',
+        params: { conversationId: 'conv-2' },
+      },
+      { sender: { tab: { id: 5 } } },
+    );
+    expect(sync.result).toBe(false);
+
+    const returned = await router.handle(
+      {
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'split.returnToWidget',
+        params: {
+          conversationId: 'conv-1',
+          pair: { splitViewId: 1, windowId: 10, pageTabId: 2, chatTabId: 5 },
+        },
+      },
+      {
+        pageTargetSession: createTargetSession(10),
+        sender: { tab: { id: 5 } },
+      },
+    );
+    expect(returned.result).toMatchObject({ status: 'unproven' });
+
+    destroy();
+  });
+
+  it('content script 浮窗打开意图消息经后台判定（主界面不存在时允许打开浮窗）', async () => {
+    const adapter = getAdapter() as any;
+    adapter.tabs.get.mockResolvedValue({
+      id: 2,
+      index: 0,
+      windowId: 10,
+      groupId: -1,
+      title: '商品页',
+      url: 'https://shop.example/order',
+      active: true,
+      pinned: false,
+      discarded: false,
+      incognito: false,
+      splitViewId: -1,
+    });
+    adapter.tabs.query.mockResolvedValue([]);
+    const { destroy } = initBackground();
+    const listener = vi.mocked(browser.runtime.onMessage.addListener).mock.calls[0]![0] as (
+      message: unknown,
+      sender: unknown,
+      sendResponse: (response: unknown) => void,
+    ) => boolean | undefined;
+
+    const responses: unknown[] = [];
+    const handled = listener(
+      { type: WIDGET_TAB_SESSION_OPEN_INTENT },
+      { id: 'ext-test', tab: { id: 2, windowId: 10 } },
+      (response) => responses.push(response),
+    );
+    expect(handled).toBe(true);
+    await vi.waitFor(() => expect(responses.length).toBe(1));
+    expect(responses[0]).toEqual({ action: 'open' });
+
+    const rejected: unknown[] = [];
+    listener(
+      { type: WIDGET_TAB_SESSION_OPEN_INTENT },
+      { id: 'other-ext', tab: { id: 2 } },
+      (response) => rejected.push(response),
+    );
+    expect(rejected[0]).toEqual({ error: '来源不是本扩展' });
+
     destroy();
   });
 });

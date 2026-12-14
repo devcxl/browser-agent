@@ -466,3 +466,182 @@ describe('SplitView 退出', () => {
     expect(adapter.splitView.unsplit).not.toHaveBeenCalled();
   });
 });
+
+describe('SplitView 浮窗展开与定位扩展（#450）', () => {
+  function withWindows(adapter: ReturnType<typeof createAdapter>) {
+    (adapter as Record<string, unknown>).windows = {
+      update: vi.fn().mockResolvedValue({ id: 10 }),
+    };
+    return adapter;
+  }
+
+  it('openForWidgetPage 能力不支持/标签缺失/跨窗口/受限时直接拒绝', async () => {
+    const unsupported = createAdapter({ supported: false });
+    const unsupportedView = new SplitView(unsupported as never);
+    expect(
+      await unsupportedView.openForWidgetPage(2, { handoffId: 'h1' }),
+    ).toMatchObject({ status: 'unsupported' });
+
+    const adapter = withWindows(createAdapter());
+    const view = new SplitView(adapter as never);
+    adapter.tabs.get.mockRejectedValueOnce(new Error('No tab'));
+    expect(await view.openForWidgetPage(2, { handoffId: 'h1' })).toMatchObject({
+      status: 'missing',
+    });
+
+    adapter.tabs.get.mockResolvedValueOnce(tab({ windowId: 11 }));
+    expect(
+      await view.openForWidgetPage(2, { handoffId: 'h1', trustedWindowId: 10 }),
+    ).toMatchObject({ status: 'untrustedWindow' });
+
+    adapter.tabs.get.mockResolvedValueOnce(tab({ url: 'chrome://settings' }));
+    expect(await view.openForWidgetPage(2, { handoffId: 'h1' })).toMatchObject({
+      status: 'restricted',
+    });
+
+    adapter.tabs.get.mockResolvedValueOnce(tab({ id: undefined }));
+    expect(await view.openForWidgetPage(2, { handoffId: 'h1' })).toMatchObject({
+      status: 'missing',
+    });
+  });
+
+  it('open 后真实标签在核验与读取之间消失或被移窗时明确失败', async () => {
+    const adapter = createAdapter();
+    const targets = createTargets(adapter);
+    // 第一次 get 供 PageTargets.verify 成功，第二次供 open 读取时失效。
+    adapter.tabs.get
+      .mockResolvedValueOnce(tab())
+      .mockRejectedValueOnce(new Error('No tab'));
+    const view = new SplitView(adapter as never);
+    expect(await view.open(targets, { binding })).toMatchObject({ status: 'missing' });
+
+    adapter.tabs.get.mockResolvedValueOnce(tab()).mockResolvedValueOnce(tab({ windowId: 12 }));
+    expect(await view.open(targets, { binding })).toMatchObject({ status: 'moved' });
+  });
+
+  it('createPaired 未返回聊天标签 id 时报告 missing-chat-tab', async () => {
+    const adapter = createAdapter();
+    const state = liveTabs([tab()]);
+    adapter.tabs.get.mockImplementation(state.get);
+    adapter.splitView.createPaired.mockResolvedValue(
+      tab({ id: undefined, url: `${CHAT_BASE}?split=1` }),
+    );
+    const view = new SplitView(adapter as never);
+    const result = await view.open(createTargets(adapter), { binding });
+    expect(result).toMatchObject({ status: 'failed', detail: 'missing-chat-tab' });
+  });
+
+  it('locateChatTab 只定位仍配对的聊天标签，失效/移窗/聚焦失败返回 null', async () => {
+    const adapter = withWindows(createAdapter());
+    const state = liveTabs([
+      tab({ splitViewId: 77 }),
+      tab({ id: 5, url: `${CHAT_BASE}?split=1`, splitViewId: 77 }),
+    ]);
+    adapter.tabs.get.mockImplementation(state.get);
+    adapter.tabs.query.mockImplementation(async () => [...state.tabs.values()]);
+    const view = new SplitView(adapter as never);
+
+    const located = await view.locateChatTab(2, 10);
+    expect(located).toEqual({ splitViewId: 77, windowId: 10, pageTabId: 2, chatTabId: 5 });
+    expect(adapter.tabs.update).toHaveBeenCalledWith(5, { active: true });
+
+    expect(await view.locateChatTab(2, 99)).toBeNull();
+
+    adapter.tabs.get.mockRejectedValueOnce(new Error('No tab'));
+    expect(await view.locateChatTab(2, 10)).toBeNull();
+
+    // 原网页不再在分屏中：清理记录并返回 null
+    state.update(2, { splitViewId: -1 });
+    expect(await view.locateChatTab(2, 10)).toBeNull();
+
+    // 分屏存在但另一侧不是扩展聊天页
+    state.update(2, { splitViewId: 88 });
+    state.update(5, { url: 'https://other.example/' , splitViewId: 88 });
+    expect(await view.locateChatTab(2, 10)).toBeNull();
+
+    // 聚焦失败也保守返回 null
+    state.update(5, { url: `${CHAT_BASE}?split=1`, splitViewId: 77 });
+    state.update(2, { splitViewId: 77 });
+    adapter.tabs.update.mockRejectedValueOnce(new Error('focus failed'));
+    expect(await view.locateChatTab(2, 10)).toEqual({
+      splitViewId: 77,
+      windowId: 10,
+      pageTabId: 2,
+      chatTabId: 5,
+    });
+
+    // 配对另一侧缺少 URL 时不被误认为扩展聊天页
+    state.update(5, { url: undefined, splitViewId: 77 });
+    expect(await view.locateChatTab(2, 10)).toBeNull();
+  });
+
+  it('locateChatTab 在记录与实时配对不一致时清掉旧记录；配对消失时同样清理', async () => {
+    const adapter = withWindows(createAdapter());
+    const state = liveTabs([tab()]);
+    adapter.tabs.get.mockImplementation(state.get);
+    adapter.splitView.createPaired.mockImplementation(async () => {
+      state.tabs.set(5, tab({ id: 5, url: `${CHAT_BASE}?split=1`, splitViewId: 77 }));
+      state.update(2, { splitViewId: 77 });
+      return state.tabs.get(5);
+    });
+    const view = new SplitView(adapter as never);
+    await view.open(createTargets(adapter), { binding });
+    expect(view.getRecord({ splitViewId: 77, windowId: 10, pageTabId: 2, chatTabId: 5 })).not.toBeNull();
+    expect(view.getRecord({ splitViewId: 77, windowId: 10, pageTabId: 2, chatTabId: 9 })).toBeNull();
+    expect(view.getRecord({ splitViewId: 78, windowId: 10, pageTabId: 2, chatTabId: 5 })).toBeNull();
+
+    // 用户改了配对的另一侧：记录被清理
+    state.tabs.delete(5);
+    adapter.tabs.query.mockResolvedValue([
+      ...state.tabs.values(),
+      tab({ id: 6, url: `${CHAT_BASE}?split=1`, splitViewId: 77 }),
+    ]);
+    adapter.tabs.get.mockImplementation(async (id: number) =>
+      id === 6 ? tab({ id: 6, url: `${CHAT_BASE}?split=1`, splitViewId: 77 }) : state.tabs.get(id)!,
+    );
+    await view.locateChatTab(2, 10);
+    expect(view.getRecord({ splitViewId: 77, windowId: 10, pageTabId: 2, chatTabId: 5 })).toBeNull();
+
+    // 另一侧标签不存在时清理记录
+    adapter.tabs.query.mockResolvedValue([tab({ splitViewId: 77 })]);
+    expect(await view.locateChatTab(2, 10)).toBeNull();
+  });
+
+  it('exitPair 直接调用时也核对能力与可信窗口', async () => {
+    const adapter = createAdapter({ supported: false });
+    const view = new SplitView(adapter as never);
+    expect(
+      await view.exitPair(
+        { splitViewId: 77, windowId: 10, pageTabId: 2, chatTabId: 5 },
+        10,
+      ),
+    ).toMatchObject({ status: 'unsupported' });
+    expect(
+      await view.exitPair(
+        { splitViewId: 77, windowId: 10, pageTabId: 2, chatTabId: 5 },
+        undefined,
+      ),
+    ).toMatchObject({ status: 'unsupported' });
+  });
+
+  it('getRecord 只在记录匹配时返回副本，handleTabRemoved 清理对应记录', async () => {
+    const adapter = createAdapter();
+    const state = liveTabs([tab()]);
+    adapter.tabs.get.mockImplementation(state.get);
+    adapter.splitView.createPaired.mockImplementation(async () => {
+      state.tabs.set(5, tab({ id: 5, url: `${CHAT_BASE}?split=1`, splitViewId: 77 }));
+      state.update(2, { splitViewId: 77 });
+      return state.tabs.get(5);
+    });
+    const view = new SplitView(adapter as never);
+    const opened = await view.open(createTargets(adapter), { binding });
+    const pair = opened.pair!;
+    expect(view.getRecord(pair)).toMatchObject({ createdChatTab: true });
+    view.handleTabRemoved(5);
+    expect(view.getRecord(pair)).toBeNull();
+    expect(await view.exit(createTargets(adapter), { pair })).toMatchObject({
+      status: 'unproven',
+      detail: 'not-recorded',
+    });
+  });
+});

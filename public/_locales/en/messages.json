@@ -1802,6 +1802,12 @@
   "splitView_dismiss": {
     "message": "Dismiss notice"
   },
+  "splitView_returnWidget": {
+    "message": "Return to floating chat"
+  },
+  "splitView_returnWidgetHint": {
+    "message": "Release this split and reopen the floating chat on the original page"
+  },
   "splitView_status_created": {
     "message": "Opened in a native split. The original page and its form stay unchanged; use Locate to verify the page."
   },
@@ -1846,6 +1852,12 @@
   },
   "splitView_error_exit": {
     "message": "The release request failed; the original page stays open."
+  },
+  "splitView_status_handoffFailed": {
+    "message": "Could not hand off to the main view. Your floating chat is still available; try again later."
+  },
+  "splitView_error_expandFailed": {
+    "message": "Expand request failed; you can keep chatting in the floating window."
   },
   "agent_pause_title": {
     "message": "Page task paused"

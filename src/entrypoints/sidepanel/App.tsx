@@ -17,6 +17,8 @@ import { useEmbeddedHostBridge, type EmbeddedHostInfo } from './hooks/useEmbedde
 import { useReadOnlyMode } from './hooks/useReadOnlyMode';
 import { usePageTarget } from './hooks/usePageTarget';
 import { useSplitView } from './hooks/useSplitView';
+import { useWidgetSplitExpand } from './hooks/useWidgetSplitExpand';
+import { useSplitHandoff } from './hooks/useSplitHandoff';
 import { useRunDispatch } from './hooks/useRunDispatch';
 import { useConversationReadPosition } from './hooks/useConversationReadPosition';
 import { useNavMode } from './hooks/useNavMode';
@@ -98,9 +100,13 @@ function lastAssistantTextOf(messages: UIMessage[]): string | undefined {
 function ChatLayout({
   isEmbedded,
   widgetSession,
+  handoffId,
+  onHandoffToMain,
 }: {
   isEmbedded: boolean;
   widgetSession: UseEmbeddedWidgetSessionResult;
+  handoffId: string | null;
+  onHandoffToMain: () => void;
 }) {
   const { t } = useI18n();
   const handleEmbeddedClose = useCallback(() => {
@@ -224,7 +230,64 @@ function ChatLayout({
   const [readOnlyMode, setReadOnlyMode] = useReadOnlyMode();
   const pageTarget = usePageTarget(conversations.activeId);
   // 原生分屏入口：只在主界面（非内嵌）展示，创建/复用与退出都由后台核验。
-  const splitView = useSplitView(pageTarget.target, pageTarget.verification);
+  const splitView = useSplitView(
+    pageTarget.target,
+    pageTarget.verification,
+    undefined,
+    conversations.activeId,
+  );
+  // 内嵌浮窗展开：能力来自后台，用户显式点击后等待主界面完成会话/目标/控制权交接。
+  const widgetExpand = useWidgetSplitExpand(isEmbedded);
+  const adoptPageTarget = useCallback(
+    async (conversationId: string, binding: Parameters<typeof pageTarget.adoptTarget>[1]) => {
+      const adopt = pageTarget.adoptTarget;
+      if (typeof adopt !== 'function') return true;
+      return adopt(conversationId, binding);
+    },
+    [pageTarget.adoptTarget],
+  );
+  // 分屏主界面认领交接并显式返回悬浮聊天；失败时保留原入口与提示。
+  const splitHandoff = useSplitHandoff({
+    isEmbedded,
+    handoffId,
+    activeConversationId: conversations.activeId,
+    existsConversation: conversationExists,
+    selectConversation,
+    adoptPageTarget,
+    agent: {
+      status: agent.status,
+      runningConversationId: agent.runningConversationId,
+      hasControl,
+      takeControl: agent.takeControl,
+      attachedConversationId: agent.attachedConversationId,
+    },
+  });
+  const handleEmbeddedExpand = useCallback(() => {
+    void (async () => {
+      const ok = await widgetExpand.expand(conversations.activeId);
+      // 只有分屏创建与会话/控制权交接都成功后才收起原浮窗视图。
+      if (ok) onHandoffToMain();
+    })();
+  }, [conversations.activeId, onHandoffToMain, widgetExpand.expand]);
+  const handleReturnToWidget = useCallback(() => {
+    if (isEmbedded) return;
+    if (splitHandoff.canReturn) {
+      void splitHandoff.returnToWidget();
+      return;
+    }
+    void splitView.returnToWidget();
+  }, [isEmbedded, splitHandoff, splitView]);
+  const splitNoticeKey = isEmbedded
+    ? widgetExpand.noticeKey
+    : (splitHandoff.noticeKey ?? splitView.returnNoticeKey ?? splitView.noticeKey);
+  const dismissSplitNotice = useCallback(() => {
+    if (isEmbedded) {
+      widgetExpand.dismiss();
+      return;
+    }
+    splitHandoff.dismiss();
+    splitView.dismiss();
+  }, [isEmbedded, splitHandoff, splitView, widgetExpand]);
   /** 常驻导航变宽后关闭残留抽屉；只改布局，不移动焦点 */
   useEffect(() => {
     if (navMode === 'persistent') setDrawerOpen(false);
@@ -510,6 +573,8 @@ function ChatLayout({
     (conversationId: string, text: string, tabs?: MentionableTab[]): boolean => {
       if (!activeProvider || !activeModel) return false;
       if (!hasControlRef.current) return false;
+      // 分屏交接尚未完成（会话/页面目标/操作端未就绪）时不启动新运行。
+      if (splitHandoff.pending) return false;
       // 只允许当前查看/运行的会话沿用计划；新建会话首轮不得继承旧会话授权
       const latestPlan =
         conversationId === conversations.activeId
@@ -545,6 +610,7 @@ function ChatLayout({
       messages,
       markPlanConsumed,
       dispatch,
+      splitHandoff.pending,
     ],
   );
 
@@ -569,6 +635,7 @@ function ChatLayout({
     (text: string, tabs?: MentionableTab[]): boolean | Promise<boolean> => {
       if (!activeProvider || !activeModel) return false;
       if (!hasControlRef.current) return false;
+      if (splitHandoff.pending) return false;
 
       // 首次发送：先创建会话再派发。返回 Promise 让输入框等到受理成功才清空草稿，
       // 创建失败时保留草稿与 @ 选择；派发只使用创建出的会话 id，不读“当前目标”。
@@ -624,6 +691,7 @@ function ChatLayout({
       dispatching,
       isDispatching,
       ensureConversation,
+      splitHandoff.pending,
     ],
   );
 
@@ -820,7 +888,7 @@ function ChatLayout({
   const inputProps = {
     onSend: handleSend,
     onAbort: agent.abort,
-    disabled: !activeProvider || isOtherConversationRunning,
+    disabled: !activeProvider || isOtherConversationRunning || splitHandoff.pending,
     otherRunning: isOtherConversationRunning,
     canControl: hasControl,
     queuedCount: pendingQueue.filter((item) => item.conversationId === conversations.activeId)
@@ -924,7 +992,8 @@ function ChatLayout({
               }
               embeddedTitle={activeTitle ?? null}
               embeddedHostname={embeddedHost.hostname || null}
-              embeddedCanExpand={false}
+              embeddedCanExpand={widgetExpand.canExpand}
+              onEmbeddedExpand={handleEmbeddedExpand}
               isHome={isHome}
               activeTitle={activeTitle ?? null}
               hasActiveConversation={!!conversations.activeId}
@@ -955,6 +1024,10 @@ function ChatLayout({
                 onExit: () => {
                   void splitView.exit();
                 },
+                canReturnToWidget:
+                  !isEmbedded && (splitHandoff.canReturn || splitView.canReturnToWidget),
+                returnBusy: splitHandoff.busy || splitView.returnBusy,
+                onReturnToWidget: handleReturnToWidget,
               }}
               usage={{ used: tokenUsage.prompt, limit: contextLimit }}
             />
@@ -964,8 +1037,8 @@ function ChatLayout({
               因此草稿、阅读位置和正在运行的任务都不受切换影响。
             */}
             <div className="flex-1 min-h-0 relative flex flex-col">
-              {splitView.noticeKey && (
-                <SplitViewNotice messageKey={splitView.noticeKey} onDismiss={splitView.dismiss} />
+              {splitNoticeKey && (
+                <SplitViewNotice messageKey={splitNoticeKey} onDismiss={dismissSplitNotice} />
               )}
 
               <PageTaskPauseNotice pause={agent.pause} onContinue={() => agent.resumeTask()} />
@@ -1063,16 +1136,30 @@ function ChatLayout({
 
 export default function App() {
   // 内嵌浮窗按标签记录恢复会话；嵌入模式由查询参数切换，不重建页面
-  const isEmbedded = new URLSearchParams(location.search).get('embedded') === '1';
+  const params = new URLSearchParams(location.search);
+  const isEmbedded = params.get('embedded') === '1';
+  // 分屏主界面由交接参数认领会话；没有交接时仍沿用原生分屏入口的全局恢复。
+  const handoffId = !isEmbedded && params.get('split') === '1' ? params.get('handoff') : null;
   const widgetSession = useEmbeddedWidgetSession(isEmbedded);
+  // 展开交接成功后暂停旧浮窗视图：卸载聊天状态与运行连接，避免同时存在两个操作端。
+  const [handedOffToMain, setHandedOffToMain] = useState(false);
+  const handleHandedOffToMain = useCallback(() => setHandedOffToMain(true), []);
+  if (handedOffToMain) {
+    return <div data-testid="widget-handed-off-to-main" className="h-full" />;
+  }
   return (
     <ErrorBoundary>
       <ChatProvider
         // bfcache 恢复后重建聊天状态，避免冻结前的消息/草稿覆盖较新记录
         key={widgetSession.restoreEpoch}
-        restoreActiveConversation={!isEmbedded}
+        restoreActiveConversation={!isEmbedded && handoffId === null}
       >
-        <ChatLayout isEmbedded={isEmbedded} widgetSession={widgetSession} />
+        <ChatLayout
+          isEmbedded={isEmbedded}
+          widgetSession={widgetSession}
+          handoffId={handoffId}
+          onHandoffToMain={handleHandedOffToMain}
+        />
       </ChatProvider>
     </ErrorBoundary>
   );

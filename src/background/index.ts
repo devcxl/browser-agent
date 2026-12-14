@@ -26,6 +26,7 @@ import { DnrProxy } from './proxies/dnr-proxy';
 import { AsrProxy } from './asr-proxy';
 import { PageTargets } from './page-targets';
 import { SplitView } from './split-view';
+import { WidgetSplitController } from './widget-split';
 import {
   WidgetTabSessionStore,
   getWidgetSessionStorage,
@@ -34,6 +35,7 @@ import {
 import {
   WIDGET_TAB_SESSION_PING,
   WIDGET_TAB_SESSION_SYNC,
+  isWidgetOpenIntentRequest,
   isWidgetTabSessionMessage,
   isWidgetTabSessionPingResponse,
   type WidgetTabSessionPingMessage,
@@ -83,6 +85,11 @@ export function initBackground(): {
   const dnrProxy = new DnrProxy(adapter);
   const asrProxy = new AsrProxy();
   const splitView = new SplitView(adapter);
+  let widgetSplit: WidgetSplitController | null = null;
+  const requireWidgetSplit = (): WidgetSplitController => {
+    if (!widgetSplit) throw new Error('浮窗分屏协调器尚未初始化');
+    return widgetSplit;
+  };
   /** 每个连接创建独立目标会话；窗口固定后不与其他连接共享授权。 */
   const createTargetSession = (trustedWindowId?: number, callerTabId?: number) =>
     new PageTargets(adapter, trustedWindowId, callerTabId);
@@ -197,6 +204,63 @@ export function initBackground(): {
   router.register('split.exit', (p, context) =>
     splitView.exit(requireTargetSession(context), p as any),
   );
+  router.register('split.expandWidget', (p, context) => {
+    const params = (p ?? {}) as Record<string, unknown>;
+    return requireWidgetSplit().expand({
+      token: typeof params.token === 'string' ? params.token : undefined,
+      conversationId:
+        typeof params.conversationId === 'string' || params.conversationId === null
+          ? (params.conversationId as string | null)
+          : null,
+      senderTabId: context?.sender?.tab?.id,
+      senderWindowId:
+        context?.sender?.tab?.windowId ?? context?.pageTargetSession?.getTrustedWindowId(),
+    });
+  });
+  router.register('split.claimHandoff', (p, context) => {
+    const params = (p ?? {}) as Record<string, unknown>;
+    return requireWidgetSplit().claimHandoff({
+      handoffId: typeof params.handoffId === 'string' ? params.handoffId : undefined,
+      senderTabId: context?.sender?.tab?.id,
+    });
+  });
+  router.register('split.confirmHandoff', (p, context) => {
+    const params = (p ?? {}) as Record<string, unknown>;
+    return Promise.resolve(requireWidgetSplit().confirmHandoff({
+      handoffId: typeof params.handoffId === 'string' ? params.handoffId : undefined,
+      senderTabId: context?.sender?.tab?.id,
+      ok: params.ok === true,
+      conversationId:
+        typeof params.conversationId === 'string' || params.conversationId === null
+          ? (params.conversationId as string | null)
+          : undefined,
+    }));
+  });
+  router.register('split.syncSelection', (p, context) => {
+    const params = (p ?? {}) as Record<string, unknown>;
+    return requireWidgetSplit().syncSelection({
+      handoffId: typeof params.handoffId === 'string' ? params.handoffId : undefined,
+      conversationId:
+        typeof params.conversationId === 'string' || params.conversationId === null
+          ? (params.conversationId as string | null)
+          : null,
+      senderTabId: context?.sender?.tab?.id,
+    });
+  });
+  router.register('split.returnToWidget', (p, context) => {
+    const params = (p ?? {}) as Record<string, unknown>;
+    return requireWidgetSplit().returnToWidget(
+      {
+        conversationId:
+          typeof params.conversationId === 'string' || params.conversationId === null
+            ? (params.conversationId as string | null)
+            : null,
+        pair: params.pair,
+        senderTabId: context?.sender?.tab?.id,
+      },
+      requireTargetSession(context).getTrustedWindowId(),
+    );
+  });
 
   // ── Capability & Content ────────────────────────────
   router.register('capability.detect', async () => capabilityDetector.detect());
@@ -316,7 +380,22 @@ export function initBackground(): {
           port.postMessage(response);
           return;
         }
-        const response: JsonRpcResponse = await router.handle(msg, { pageTargetSession });
+        const senderTab =
+          sender.tab && typeof sender.tab === 'object'
+            ? (sender.tab as { id?: unknown; windowId?: unknown })
+            : undefined;
+        const response: JsonRpcResponse = await router.handle(msg, {
+          pageTargetSession,
+          sender: {
+            url: sender.url,
+            tab: {
+              ...(typeof senderTab?.id === 'number' ? { id: senderTab.id } : {}),
+              ...(typeof senderTab?.windowId === 'number'
+                ? { windowId: senderTab.windowId }
+                : {}),
+            },
+          },
+        });
         port.postMessage(response);
       }
     });
@@ -411,11 +490,35 @@ export function initBackground(): {
     },
     notifyTab: notifyWidgetTabSession,
   });
+  widgetSplit = new WidgetSplitController({
+    splitView,
+    store: widgetSessionStore,
+    adapter,
+    notifyTab: notifyWidgetTabSession,
+  });
   const onWidgetSessionMessage = (
     message: unknown,
     sender: unknown,
     sendResponse: (response: unknown) => void,
   ): boolean | undefined => {
+    if (isWidgetOpenIntentRequest(message)) {
+      const senderInfo = sender as { id?: string; tab?: { id?: number; windowId?: number } };
+      if (!senderInfo?.id || senderInfo.id !== browser.runtime.id) {
+        sendResponse({ error: '来源不是本扩展' });
+        return true;
+      }
+      void widgetSplit!
+        .handleOpenIntent(
+          {
+            token: message.token,
+            senderTabId: senderInfo.tab?.id,
+          },
+          senderInfo.tab?.windowId,
+        )
+        .then((result) => sendResponse(result))
+        .catch(() => sendResponse({ error: '打开意图处理失败' }));
+      return true;
+    }
     if (!isWidgetTabSessionMessage(message)) return undefined;
     void handleWidgetTabSessionMessage(
       widgetSessionStore,
@@ -443,6 +546,7 @@ export function initBackground(): {
 
   const onWidgetTabRemoved = (tabId: number): void => {
     widgetFollow.handleTabRemoved(tabId);
+    widgetSplit?.handleTabRemoved(tabId);
     void widgetSessionStore.remove(tabId);
   };
   browser.tabs.onRemoved.addListener(onWidgetTabRemoved);

@@ -4,6 +4,11 @@ import type { PageTargets } from './page-targets';
 /** 端口级请求上下文：目标 RPC 必须使用本连接自己的可信窗口。 */
 export interface RpcHandlerContext {
   pageTargetSession?: PageTargets;
+  /** 端口发送方最小信息（扩展页/内嵌 iframe 的标签与 URL），由连接创建时记录 */
+  sender?: {
+    url?: string;
+    tab?: { id?: number; windowId?: number };
+  };
 }
 
 type RouterHandler = (

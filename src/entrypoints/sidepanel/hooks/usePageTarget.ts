@@ -43,6 +43,11 @@ export interface UsePageTargetResult {
   locate: () => Promise<boolean>;
   /** 运行启动前重新核验；失效返回 null，由调用方按“纯聊天”继续。 */
   resolveForRun: (conversationId: string) => Promise<PageTargetBinding | null>;
+  /**
+   * 显式采用一个已核验的页面目标（分屏交接时沿用原配对网页标签）。
+   * 只设置该会话的目标，不自动填充其他会话，也不改变任何授权。
+   */
+  adoptTarget: (conversationId: string, binding: PageTargetBinding) => Promise<boolean>;
   /** 把错误显示在目标条（例如运行前核验超时）。 */
   reportError: (key: string) => void;
 }
@@ -300,6 +305,33 @@ export function usePageTarget(
     [getController, setTargetFor, setVerificationFor],
   );
 
+  const adoptTarget = useCallback(
+    async (conversation: string, binding: PageTargetBinding): Promise<boolean> => {
+      let controller: PageTargetControllerLike;
+      try {
+        controller = await getController();
+      } catch {
+        return false;
+      }
+      try {
+        const verification = await controller.verify(binding);
+        if (verification.status !== 'valid') {
+          if (conversationRef.current === conversation) {
+            setVerificationFor(conversation, verification);
+          }
+          return false;
+        }
+        setTargetFor(conversation, verification.binding);
+        setVerificationFor(conversation, verification);
+        setErrorKey(null);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [getController, setTargetFor, setVerificationFor],
+  );
+
   const reportError = useCallback((key: string) => {
     setErrorKey(key);
   }, []);
@@ -317,6 +349,7 @@ export function usePageTarget(
     clearTarget,
     locate,
     resolveForRun,
+    adoptTarget,
     reportError,
   };
 }

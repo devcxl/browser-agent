@@ -1,3 +1,5 @@
+import type { PageTargetBinding } from './page-target';
+
 /**
  * 浏览器原生分屏（Chrome `tabs.createSplit` / `tabs.unsplit` / `tabs.create`
  * 的 `splitWithTabId`）的能力与结果类型。
@@ -67,6 +69,48 @@ export type SplitViewExitStatus = 'released' | 'unproven' | 'unsupported' | 'fai
 
 export interface SplitViewExitResult {
   status: SplitViewExitStatus;
+  capability: SplitViewCapability;
+  detail?: string;
+}
+
+/** 浮窗主动展开到分屏主界面的结果：成功后原浮窗收起，主界面接续同一会话。 */
+export type SplitWidgetExpandStatus =
+  | 'handedOff'
+  | 'occupied'
+  | 'unsupported'
+  | 'missing'
+  | 'moved'
+  | 'navigated'
+  | 'restricted'
+  | 'untrustedWindow'
+  | 'failed';
+
+export interface SplitWidgetExpandResult {
+  status: SplitWidgetExpandStatus;
+  capability: SplitViewCapability;
+  pair?: SplitViewPair;
+  canExit?: boolean;
+  detail?: string;
+}
+
+/** 主界面认领分屏交接时获得的信息：会话、原网页目标与可证明的配对。 */
+export interface SplitHandoffInfo {
+  handoffId: string;
+  conversationId: string | null;
+  pageTarget: PageTargetBinding;
+  pair: SplitViewPair;
+  canExit: boolean;
+}
+
+export type SplitHandoffClaimResult =
+  | { status: 'ok'; handoff: SplitHandoffInfo }
+  | { status: 'untrusted' | 'missing' | 'expired' | 'mismatch'; detail?: string };
+
+/** 主动返回悬浮聊天：只解除本次创建且仍匹配的配对，再在原网页打开浮窗。 */
+export type SplitReturnStatus = 'returned' | 'unproven' | 'unsupported' | 'failed';
+
+export interface SplitReturnResult {
+  status: SplitReturnStatus;
   capability: SplitViewCapability;
   detail?: string;
 }
