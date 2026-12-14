@@ -80,14 +80,17 @@ async function seedStorage(
   await page.waitForLoadState('domcontentloaded');
   // 后台启动时会注册内置技能：其元数据落盘会剥离 storage 中技能正文。
   // 等内置技能版本标记写入完成后再 seed，避免测试数据被启动流程覆盖。
-  await page.waitForFunction(
-    async () => {
+  // 这里用 Node 侧显式轮询而不是 waitForFunction：后台写入是异步的，
+  // 需要确认版本标记确实已落盘后才继续。
+  let builtinReady = false;
+  for (let attempt = 0; attempt < 150 && !builtinReady; attempt += 1) {
+    builtinReady = await page.evaluate(async () => {
       const result = await chrome.storage.local.get('builtin_skills_version');
       return (result as Record<string, unknown>).builtin_skills_version !== undefined;
-    },
-    undefined,
-    { timeout: 15000 },
-  );
+    });
+    if (!builtinReady) await page.waitForTimeout(100);
+  }
+  if (!builtinReady) throw new Error('等待内置技能注册超时');
   await page.evaluate((d) => {
     return new Promise<void>((resolve) => {
       chrome.storage.local.set(d, () => resolve());
