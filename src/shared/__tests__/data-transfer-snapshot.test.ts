@@ -109,6 +109,30 @@ describe('全量快照：providers 与 Jev 设置不进备份、导入忽略旧�
     expect(getMock.mock.calls.some(([key]) => key === 'jevSettings')).toBe(false);
   });
 
+  it('草稿与阅读位置不随全量快照导出（未发送文本不进入备份文件）', async () => {
+    dbMock.listConversationsByUpdatedAt.mockResolvedValue([
+      {
+        id: 'c-with-draft',
+        title: '带草稿的会话',
+        titleGenerated: true,
+        createdAt: 1,
+        updatedAt: 1,
+        summary: null,
+        summaryUpToIndex: 0,
+        draft: '未发送的私密文本',
+        readPosition: { scrollTop: 120, atBottom: false },
+      },
+    ] as never);
+
+    const text = await captureExport();
+    const snapshot = JSON.parse(text);
+
+    expect(text).not.toContain('未发送的私密文本');
+    expect(snapshot.conversations[0]).not.toHaveProperty('draft');
+    expect(snapshot.conversations[0]).not.toHaveProperty('readPosition');
+    expect(snapshot.conversations[0]).toMatchObject({ id: 'c-with-draft', title: '带草稿的会话' });
+  });
+
   it('导出快照不包含 ASR 设置，导入旧备份忽略 asrSettings', async () => {
     storeMock.get.mockImplementation((async (key: string) => {
       if (key === 'asrSettings') {

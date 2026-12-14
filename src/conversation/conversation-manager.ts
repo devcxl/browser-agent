@@ -1,5 +1,7 @@
 import type {
   Conversation,
+  ConversationChatState,
+  ChatReadPosition,
   StoredMessage,
   IConversationManager,
 } from '@/shared/types/conversation';
@@ -11,6 +13,17 @@ import type { ILlmClient } from '@/shared/types/llm';
 import type { Database } from '@/shared/db/database';
 
 const MAX_TITLE_LENGTH = 40;
+
+/** 本地阅读位置归一化：结构非法或损坏时返回 null，由界面保守回退到底部 */
+function normalizeReadPosition(value: ChatReadPosition | undefined): ChatReadPosition | null {
+  if (!value || typeof value.scrollTop !== 'number' || !Number.isFinite(value.scrollTop)) {
+    return null;
+  }
+  return {
+    scrollTop: Math.max(0, value.scrollTop),
+    atBottom: value.atBottom === true,
+  };
+}
 
 function normalizeTitle(rawTitle: string): string {
   const firstLine = rawTitle.split(/\r?\n/).find((line) => line.trim()) ?? '';
@@ -101,6 +114,9 @@ export class ConversationManager implements IConversationManager {
       summarySensitivity: conv.summarySensitivity,
       sensitiveDataGrants: conv.sensitiveDataGrants,
       agentWorkspace: conv.agentWorkspace,
+      draft: conv.draft,
+      // 与 getChatState() 共用归一化：损坏/旧格式的阅读位置不进入公共类型
+      readPosition: normalizeReadPosition(conv.readPosition) ?? undefined,
     };
   }
 
@@ -119,16 +135,15 @@ export class ConversationManager implements IConversationManager {
       summarySensitivity: c.summarySensitivity,
       sensitiveDataGrants: c.sensitiveDataGrants,
       agentWorkspace: c.agentWorkspace,
+      draft: c.draft,
+      readPosition: normalizeReadPosition(c.readPosition) ?? undefined,
     }));
   }
 
   async update(id: string, patch: Partial<Conversation>): Promise<void> {
-    const existing = await this.db.getConversation(id);
-    if (!existing) {
-      throw new Error(`会话 ${id} 不存在`);
-    }
-
-    await this.db.putConversation({
+    // 单事务读-改-写：用事务内的最新记录合并，避免按过期快照整条写回，
+    // 覆盖并发写入的草稿/阅读位置。
+    const updated = await this.db.updateConversation(id, (existing) => ({
       ...existing,
       title: patch.title ?? existing.title,
       titleGenerated:
@@ -140,11 +155,32 @@ export class ConversationManager implements IConversationManager {
       sensitiveDataGrants: patch.sensitiveDataGrants ?? existing.sensitiveDataGrants,
       agentWorkspace: 'agentWorkspace' in patch ? patch.agentWorkspace : existing.agentWorkspace,
       updatedAt: Date.now(),
-    });
+    }));
+    if (!updated) throw new Error(`会话 ${id} 不存在`);
   }
 
   async delete(id: string): Promise<void> {
     await this.db.deleteConversation(id);
+  }
+
+  async getChatState(id: string): Promise<ConversationChatState | undefined> {
+    const conv = await this.db.getConversation(id);
+    if (!conv) return undefined;
+    return {
+      draft: typeof conv.draft === 'string' ? conv.draft : '',
+      readPosition: normalizeReadPosition(conv.readPosition),
+    };
+  }
+
+  async saveDraft(id: string, draft: string): Promise<boolean> {
+    return this.db.updateConversationChatState(id, { draft });
+  }
+
+  async saveReadPosition(id: string, position: ChatReadPosition): Promise<boolean> {
+    // 非法位置不落库（读取侧同样会丢弃），避免长期保留脏数据
+    const normalized = normalizeReadPosition(position);
+    if (!normalized) return true;
+    return this.db.updateConversationChatState(id, { readPosition: normalized });
   }
 
   async addMessage(conversationId: string, message: StoredMessage): Promise<void> {
@@ -173,11 +209,8 @@ export class ConversationManager implements IConversationManager {
       })),
     );
 
-    const existing = await this.db.getConversation(conversationId);
-    if (existing) {
-      existing.updatedAt = Date.now();
-      await this.db.putConversation(existing);
-    }
+    // 单事务只刷新 updatedAt：不做整条记录的读改写，避免覆盖并发写入的草稿/阅读位置
+    await this.db.touchConversation(conversationId);
   }
 
   async updateMessagePlan(

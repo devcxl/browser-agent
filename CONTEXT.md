@@ -103,6 +103,14 @@ _Avoid_: automatic tool expansion.
 The run-start snapshot of the active tab and window that supplies low-sensitivity context and the default target for page tools; mid-run tab switches do not change it.
 _Avoid_: live active-tab following.
 
+**会话草稿**:
+The unsent composer text stored on its own conversation record and restored only for that conversation; it never becomes a message, model input, run summary, or site-visible data. Sending clears only the sending conversation's draft.
+_Avoid_: treating a draft as queued context or as per-site state.
+
+**阅读位置**:
+The saved scroll position (`scrollTop` plus an `atBottom` flag) of a conversation's message list, used to restore where the user was reading when they return; a conversation without one opens at the latest message.
+_Avoid_: per-tab scroll memory, or per-site reading history.
+
 **ASR 形态**:
 The capability shape of a speech recognizer: browser-native, file-transcription, or streaming. Forms differ in interim results, authentication and cancellation, so they are not interchangeable.
 _Avoid_: a single compatibility switch.

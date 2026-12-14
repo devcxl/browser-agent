@@ -68,6 +68,9 @@ describe('Conversation types', () => {
         getRecentMessages: async () => [],
         generateTitle: async () => undefined,
         updateMessagePlan: async () => {},
+        getChatState: async () => undefined,
+        saveDraft: async () => true,
+        saveReadPosition: async () => true,
       };
       expect(typeof manager.create).toBe('function');
     });

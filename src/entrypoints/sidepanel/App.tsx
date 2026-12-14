@@ -11,6 +11,7 @@ import { uid } from './utils';
 import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
 import { useEmbeddedHostBridge, type EmbeddedHostInfo } from './hooks/useEmbeddedHostBridge';
 import { useReadOnlyMode } from './hooks/useReadOnlyMode';
+import { useConversationReadPosition } from './hooks/useConversationReadPosition';
 import { ConfigStore } from '@/shared/storage';
 import { ProviderCatalog } from '@/provider/provider-catalog';
 import { normalizeProviderConfig } from '@/provider/provider-config';
@@ -121,6 +122,8 @@ function ChatLayout() {
   // 外层同步宿主页面信息；仅用于内嵌标题栏展示，不作为能力/权限依据
   const [embeddedHost, setEmbeddedHost] = useState<EmbeddedHostInfo>({ hostname: '' });
   useEmbeddedHostBridge(isEmbedded, setEmbeddedHost);
+  // 会话级阅读位置：按会话恢复聊天区滚动位置，不随站点或焦点变化
+  const readPosition = useConversationReadPosition(conversations.activeId);
   // 消息队列：agent 运行期间发送的消息按序挂起，回合结束后依次发出
   const [pendingQueue, setPendingQueue] = useState<
     Array<{ id: string; conversationId: string; text: string; tabs?: MentionableTab[] }>
@@ -379,28 +382,37 @@ function ChatLayout() {
   );
 
   const handleSend = useCallback(
-    (text: string, tabs?: MentionableTab[]) => {
-      if (!activeProvider || !activeModel) return;
+    (text: string, tabs?: MentionableTab[]): boolean | Promise<boolean> => {
+      if (!activeProvider || !activeModel) return false;
 
       // 回复进行中：仅当查看的会话正是运行中的会话时入队；
       // 其他会话在执行期间不接收发送（避免消息跨会话）
       if (agent.status !== 'idle') {
         if (!conversations.activeId || conversations.activeId !== agent.runningConversationId)
-          return;
+          return false;
         setPendingQueue((prev) => [
           ...prev,
           { id: uid(), conversationId: conversations.activeId!, text, tabs },
         ]);
-        return;
+        return true;
       }
 
       if (!conversations.activeId) {
-        conversations.create().then((id) => {
-          runMessage(id, text, tabs);
-        });
-        return;
+        // 首次发送：先创建会话再派发。返回 Promise 让输入框等到受理成功才清空草稿，
+        // 创建失败时保留草稿与 @ 选择；派发只使用创建出的会话 id，不读“当前目标”。
+        return conversations
+          .create()
+          .then((id) => {
+            runMessage(id, text, tabs);
+            return true;
+          })
+          .catch((error) => {
+            console.warn('[Chat] 创建会话失败，保留草稿', error);
+            return false;
+          });
       }
       runMessage(conversations.activeId, text, tabs);
+      return true;
     },
     [conversations, agent, activeProvider, activeModel, reasoningEffort, runMessage],
   );
@@ -574,6 +586,10 @@ function ChatLayout() {
           messagesLoading={messagesLoading}
           messagesError={messagesError}
           messages={messages}
+          conversationId={conversations.activeId}
+          readPosition={readPosition.position}
+          readPositionReady={readPosition.ready}
+          onReadPositionChange={readPosition.save}
           onPlanChange={updatePlan}
           workspace={workspace}
           onCloseWorkspaceTabs={closeWorkspaceTabs}
