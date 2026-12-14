@@ -998,7 +998,14 @@ describe('AgentRunHost', () => {
     expect(onPlan).toBeTypeOf('function');
     onPlan?.();
     await flush();
-    expect(planConsumed).toHaveBeenCalledWith('conv-1', plan);
+    expect(planConsumed).toHaveBeenCalledWith(
+      'conv-1',
+      expect.objectContaining({
+        id: 'p1',
+        status: 'proposed',
+        consumedAt: expect.any(Number),
+      }),
+    );
 
     // 其他会话并发 start 被拒绝
     const other = connect(host);
@@ -1779,5 +1786,196 @@ describe('AgentRunHost', () => {
       conversationId: 'conv-1',
       title: '只读比价任务',
     });
+  });
+
+  it('计划消费后宿主广播权威 consumedAt，接管/重连视图收到同一已消费状态', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const planConsumed = vi.fn(async () => undefined);
+    const { host, engine } = setup(
+      async (hooks) => {
+        emitState(hooks);
+        hooks.getCallbacks().onMessage?.(
+          {
+            id: 'plan-msg',
+            role: 'tool',
+            content: 'task_propose_plan',
+            timestamp: 5,
+            status: 'complete',
+            plan: {
+              id: 'p1',
+              status: 'approved',
+              goal: 'g',
+              sites: [],
+              allowedTools: [],
+              steps: [],
+              expectedChanges: [],
+              createdAt: 1,
+            },
+          },
+          'conv-1',
+        );
+        await gate;
+      },
+      createArea(),
+      { onPlanConsumed: planConsumed },
+    );
+    const view = connect(host);
+    view.send({ protocol: AGENT_RUN_PROTOCOL, type: 'attach', requestId: 'a1', conversationId: 'conv-1' });
+    await flush();
+    view.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'start',
+      requestId: 's1',
+      payload: {
+        ...PAYLOAD,
+        approvedPlan: {
+          id: 'p1',
+          status: 'approved',
+          goal: 'g',
+          sites: [],
+          allowedTools: [],
+          steps: [],
+          expectedChanges: [],
+          createdAt: 1,
+        } as never,
+      },
+    });
+    await flush();
+    await flush();
+    const onPlan = (engine.run as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]![7] as
+      | (() => void)
+      | undefined;
+    onPlan?.();
+    await waitForCondition(() =>
+      view
+        .ofType('message')
+        .some(
+          (msg) =>
+            msg.message.id === 'plan-msg' &&
+            typeof msg.message.plan?.consumedAt === 'number',
+        ),
+    );
+    expect(planConsumed).toHaveBeenCalledWith(
+      'conv-1',
+      expect.objectContaining({ id: 'p1', consumedAt: expect.any(Number) }),
+    );
+    const reconnected = connect(host);
+    reconnected.send({ protocol: AGENT_RUN_PROTOCOL, type: 'attach', requestId: 'b1', conversationId: 'conv-1' });
+    await flush();
+    const snap = reconnected.ofType('snapshot')[0];
+    expect(snap?.run?.messages.find((msg) => msg.id === 'plan-msg')?.plan?.consumedAt).toEqual(
+      expect.any(Number),
+    );
+    release();
+    await flush();
+    await flush();
+  });
+
+  it('后台原子把控制权交给分屏聊天标签连接，保留待确认请求；失败不改原控制端', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { host } = setup(async (hooks) => {
+      emitState(hooks);
+      hooks.getCallbacks().onConfirm?.({
+        toolName: 'tabs_remove',
+        params: {},
+        affectedObjects: [],
+        warnings: [],
+      } as never);
+      await gate;
+    });
+    const source = connect(host, {
+      tab: { id: 10, windowId: 1 },
+      url: 'chrome-extension://ext/sidepanel.html?embedded=1',
+    });
+    const main = connect(host, {
+      tab: { id: 20, windowId: 1 },
+      url: 'chrome-extension://ext/sidepanel.html?split=1',
+    });
+    source.send({ protocol: AGENT_RUN_PROTOCOL, type: 'attach', requestId: 'a1', conversationId: 'conv-1' });
+    main.send({ protocol: AGENT_RUN_PROTOCOL, type: 'attach', requestId: 'b1', conversationId: 'conv-1' });
+    await flush();
+    source.send({ protocol: AGENT_RUN_PROTOCOL, type: 'start', requestId: 's1', payload: PAYLOAD });
+    await flush();
+    await flush();
+    const pendingBefore = source.ofType('confirm').find((msg) => msg.request)?.request?.pendingRequestId;
+    expect(pendingBefore).toBeTruthy();
+    const runId =
+      (source.ofType('response').find((r) => r.requestId === 's1')?.result as { runId?: string })
+        ?.runId ?? '';
+    // 失败路径：目标标签连接不匹配时不改变原控制端
+    const wrong = host.transferControlToTab({ conversationId: 'conv-1', tabId: 999, windowId: 1 });
+    expect(wrong).toMatchObject({ granted: false, reason: 'client-missing' });
+    source.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'abort',
+      requestId: 'abort-check',
+      conversationId: 'conv-1',
+      runId,
+    });
+    await flush();
+    expect(source.ofType('response').find((r) => r.requestId === 'abort-check')?.ok).toBe(true);
+
+    // 成功移交：新连接成为控制器，旧控制器提交被拒绝，待确认请求仍保留在同一新端
+    const second = setup(async (hooks) => {
+      emitState(hooks);
+      hooks.getCallbacks().onConfirm?.({
+        toolName: 'tabs_remove',
+        params: {},
+        affectedObjects: [],
+        warnings: [],
+      } as never);
+      await gate;
+    });
+    const s = connect(second.host, {
+      tab: { id: 10, windowId: 1 },
+      url: 'chrome-extension://ext/sidepanel.html?embedded=1',
+    });
+    const m = connect(second.host, {
+      tab: { id: 20, windowId: 1 },
+      url: 'chrome-extension://ext/sidepanel.html?split=1',
+    });
+    s.send({ protocol: AGENT_RUN_PROTOCOL, type: 'attach', requestId: 'a1', conversationId: 'conv-1' });
+    m.send({ protocol: AGENT_RUN_PROTOCOL, type: 'attach', requestId: 'b1', conversationId: 'conv-1' });
+    await flush();
+    s.send({ protocol: AGENT_RUN_PROTOCOL, type: 'start', requestId: 's1', payload: PAYLOAD });
+    await flush();
+    await flush();
+    const pending2 = s.ofType('confirm').find((msg) => msg.request)?.request?.pendingRequestId;
+    expect(pending2).toBeTruthy();
+    const runId2 =
+      (s.ofType('response').find((r) => r.requestId === 's1')?.result as { runId?: string })
+        ?.runId ?? '';
+    const transferred = second.host.transferControlToTab({
+      conversationId: 'conv-1',
+      tabId: 20,
+      windowId: 1,
+    });
+    expect(transferred.granted).toBe(true);
+    await flush();
+    expect(m.ofType('control').at(-1)).toMatchObject({ control: true });
+    expect(s.ofType('control').at(-1)).toMatchObject({ control: false });
+    s.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'resolveConfirm',
+      requestId: 'old-approve',
+      conversationId: 'conv-1',
+      runId: runId2,
+      pendingRequestId: pending2!,
+      decision: 'approve',
+    });
+    await flush();
+    expect(s.ofType('response').find((r) => r.requestId === 'old-approve')?.ok).toBe(false);
+    expect(m.ofType('confirm').find((msg) => msg.request)?.request).toMatchObject({
+      pendingRequestId: pending2,
+    });
+    release();
+    await flush();
+    await flush();
   });
 });

@@ -2,6 +2,7 @@ import type { IJsonRpcClient } from '@/shared/types/jsonrpc';
 import type { PageTargetBinding } from '@/shared/types/page-target';
 import type {
   SplitHandoffClaimResult,
+  SplitPendingInput,
   SplitReturnResult,
   SplitViewCapability,
   SplitViewExitResult,
@@ -37,19 +38,19 @@ export class SplitViewController {
   async expandWidget(params: {
     token?: string;
     conversationId: string | null;
+    pendingInput?: SplitPendingInput;
   }): Promise<SplitWidgetExpandResult> {
     return (await this.rpc.request('split.expandWidget', params)) as SplitWidgetExpandResult;
   }
 
-  /** 分屏主界面认领交接（会话 + 原网页目标 + 配对）。 */
-  async claimHandoff(handoffId: string): Promise<SplitHandoffClaimResult> {
-    return (await this.rpc.request(
-      'split.claimHandoff',
-      { handoffId },
-    )) as SplitHandoffClaimResult;
+  /** 分屏主界面认领交接（会话 + 原网页目标 + 配对）；已消费时返回 restored */
+  async claimHandoff(handoffId?: string): Promise<SplitHandoffClaimResult> {
+    return (await this.rpc.request('split.claimHandoff', {
+      ...(handoffId ? { handoffId } : {}),
+    })) as SplitHandoffClaimResult;
   }
 
-  /** 主界面就绪/失败后确认交接；失败由后台回退保留原浮窗。 */
+  /** 主界面就绪/失败后确认交接；由后台原子核验配对并移交控制权 */
   async confirmHandoff(params: {
     handoffId: string;
     ok: boolean;
@@ -61,7 +62,7 @@ export class SplitViewController {
     )) as SplitHandoffConfirmResult;
   }
 
-  /** 主界面会话切换时同步给原网页标签记录（只改展示会话 ID）。 */
+  /** 主界面会话切换时同步给原网页标签记录（只改展示会话 ID） */
   async syncSelection(params: {
     handoffId?: string;
     conversationId: string | null;
@@ -69,7 +70,15 @@ export class SplitViewController {
     return (await this.rpc.request('split.syncSelection', params)) as boolean;
   }
 
-  /** 主动返回悬浮聊天：释放本次创建的配对，在原网页打开当前选中会话的浮窗。 */
+  /** 一次性取走交接临时输入（首页草稿/排队消息） */
+  async takePendingInput(handoffId: string): Promise<SplitPendingInput | null> {
+    return (await this.rpc.request(
+      'split.takePendingInput',
+      { handoffId },
+    )) as SplitPendingInput | null;
+  }
+
+  /** 主动返回悬浮聊天：先核验原网页可展示，再释放配对并展开浮窗 */
   async returnToWidget(params: {
     pair: SplitViewPair;
     conversationId: string | null;

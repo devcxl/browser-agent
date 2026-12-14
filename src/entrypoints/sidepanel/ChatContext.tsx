@@ -53,6 +53,8 @@ interface ChatContextValue {
   updatePlan: (messageId: string, plan: AgentPlan) => void;
   /** 标记计划已被一次运行消费，避免跨 run 永久复用 */
   markPlanConsumed: (planId: string) => void;
+  /** 派发下一轮前复核权威/持久化计划状态，不信任界面旧副本 */
+  resolveUsableApprovedPlan: (conversationId: string) => Promise<AgentPlan | undefined>;
 }
 
 /** 一条消息及其归属会话 */
@@ -298,6 +300,33 @@ export function ChatProvider({
     [agent, messageState.entries, applyPlanLocally],
   );
 
+  const resolveUsableApprovedPlan = useCallback(
+    async (conversationId: string): Promise<AgentPlan | undefined> => {
+      // 先读持久化权威状态：宿主消费计划后会更新 DB；旧界面副本的 approved 不可信。
+      try {
+        const conversation = await manager.get(conversationId);
+        const persisted = [...(conversation?.messages ?? [])]
+          .reverse()
+          .find((message) => message.plan)?.plan;
+        if (persisted) {
+          return persisted.status === 'approved' && !persisted.consumedAt
+            ? persisted
+            : undefined;
+        }
+      } catch {
+        // 读取失败时保守不再复用旧批准
+        return undefined;
+      }
+      // 旧/测试数据可能尚未落库：仅在没有持久化计划时回退到本地消息状态。
+      const local = [...messageState.entries]
+        .filter((entry) => entry.owner === conversationId)
+        .reverse()
+        .find((entry) => entry.msg.plan)?.msg.plan;
+      return local?.status === 'approved' && !local.consumedAt ? local : undefined;
+    },
+    [messageState.entries],
+  );
+
   const markPlanConsumed = useCallback(
     (planId: string) => {
       const entry = messageState.entries.find((item) => item.msg.id === planId && item.msg.plan);
@@ -402,21 +431,40 @@ export function ChatProvider({
               .filter((msg) => msg.runStatus === 'interrupted' || msg.runStatus === 'resultUnknown')
               .map((msg) => msg.id),
           );
-          const live = prev.entries.filter(
-            (e) => e.owner === active && isNotYetPersisted(e.msg) && !terminatedIds.has(e.msg.id),
+          const liveById = new Map<string, OwnedMessage>();
+          for (const entry of prev.entries) {
+            if (
+              entry.owner === active &&
+              isNotYetPersisted(entry.msg) &&
+              !terminatedIds.has(entry.msg.id) &&
+              !liveById.has(entry.msg.id)
+            ) {
+              liveById.set(entry.msg.id, entry);
+            }
+          }
+          const liveIds = new Set(liveById.keys());
+          // 运行中会话由内存持有：仅保留其他会话的条目，避免与当前会话 live 重复。
+          const runningEntries = prev.entries.filter(
+            (entry) => entry.owner === running && entry.owner !== active,
           );
-          const liveIds = new Set(live.map((e) => e.msg.id));
-          const runningEntries = prev.entries.filter((e) => e.owner === running);
-          return {
-            entries: [
-              ...runningEntries,
-              ...history
-                .filter((msg) => !liveIds.has(msg.id))
-                .map((msg) => ({ msg, owner: active })),
-              ...live,
-            ],
-            error: null,
-          };
+          const seenIds = new Set<string>();
+          const merged: OwnedMessage[] = [];
+          for (const entry of runningEntries) {
+            if (seenIds.has(entry.msg.id)) continue;
+            seenIds.add(entry.msg.id);
+            merged.push(entry);
+          }
+          for (const msg of history) {
+            if (liveIds.has(msg.id) || seenIds.has(msg.id)) continue;
+            seenIds.add(msg.id);
+            merged.push({ msg, owner: active });
+          }
+          for (const entry of liveById.values()) {
+            if (seenIds.has(entry.msg.id)) continue;
+            seenIds.add(entry.msg.id);
+            merged.push(entry);
+          }
+          return { entries: merged, error: null };
         });
       } catch (e) {
         if (cancelled) return;
@@ -462,6 +510,7 @@ export function ChatProvider({
         conversationStatuses,
         updatePlan,
         markPlanConsumed,
+        resolveUsableApprovedPlan,
       }}
     >
       {children}

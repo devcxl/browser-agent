@@ -41,10 +41,25 @@ async function openOrFocusMainTab(clickedTab?: { windowId?: number }): Promise<v
   });
 }
 
+/** 每个窗口共享一次进行中的打开/复用任务，连续点击不会创建多个主界面标签 */
+const pendingByWindow = new Map<string, Promise<void>>();
+
+function requestMainTab(clickedTab?: { windowId?: number }): Promise<void> {
+  const key =
+    typeof clickedTab?.windowId === 'number' ? `window:${clickedTab.windowId}` : 'current';
+  const existing = pendingByWindow.get(key);
+  if (existing) return existing;
+  const task = openOrFocusMainTab(clickedTab).finally(() => {
+    if (pendingByWindow.get(key) === task) pendingByWindow.delete(key);
+  });
+  pendingByWindow.set(key, task);
+  return task;
+}
+
 export default defineBackground(() => {
   initBackground();
 
   browser.action.onClicked.addListener((tab) => {
-    void openOrFocusMainTab(tab as { windowId?: number } | undefined);
+    void requestMainTab(tab as { windowId?: number } | undefined);
   });
 });

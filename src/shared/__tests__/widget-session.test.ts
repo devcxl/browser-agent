@@ -7,6 +7,7 @@ import {
   WIDGET_TAB_SESSION_SYNC,
   isWidgetOpenIntentRequest,
   isWidgetTabSessionGetRequest,
+  isWidgetTabSessionSyncAck,
   isWidgetTabSessionMessage,
   isWidgetTabSessionPatchRequest,
   isWidgetTabSessionPingMessage,
@@ -130,6 +131,9 @@ describe('浮窗同步 reload 与目标探测协议（#449 复审）', () => {
     expect(isWidgetTabSessionPingResponse({ ok: true })).toBe(true);
     expect(isWidgetTabSessionPingResponse({ ok: false })).toBe(false);
     expect(isWidgetTabSessionPingResponse(null)).toBe(false);
+    expect(isWidgetTabSessionSyncAck({ ok: true })).toBe(true);
+    expect(isWidgetTabSessionSyncAck({ ok: false })).toBe(false);
+    expect(isWidgetTabSessionSyncAck(null)).toBe(false);
   });
 });
 

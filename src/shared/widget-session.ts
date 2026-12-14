@@ -82,6 +82,10 @@ export interface WidgetTabSessionPingResponse {
   ok: true;
 }
 
+export interface WidgetTabSessionSyncAck {
+  ok: true;
+}
+
 export interface WidgetTabSessionErrorResponse {
   error: string;
 }
@@ -158,6 +162,10 @@ export function normalizeWidgetOpenIntentResponse(
 }
 
 export function isWidgetTabSessionPingResponse(data: unknown): data is WidgetTabSessionPingResponse {
+  return isRecord(data) && data.ok === true;
+}
+
+export function isWidgetTabSessionSyncAck(data: unknown): data is WidgetTabSessionSyncAck {
   return isRecord(data) && data.ok === true;
 }
 

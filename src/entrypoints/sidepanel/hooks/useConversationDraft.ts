@@ -10,6 +10,43 @@ interface DraftState {
   text: string;
 }
 
+const HOME_DRAFT_SCOPE = '__home__';
+type DraftTransferListener = (conversationId: string | null, text: string) => void;
+/** 交接临时输入邮箱：按会话（无会话用独立首页键）隔离，一次性消费，不落库 */
+const draftInbox = new Map<string, string>();
+const draftTransferListeners = new Set<DraftTransferListener>();
+let activeDraftAccessor: { conversationId: string | null; getText: () => string } | null = null;
+
+function draftScopeKey(conversationId: string | null): string {
+  return conversationId ?? HOME_DRAFT_SCOPE;
+}
+
+/**
+ * 把旧视图尚未落库的首页/会话草稿交给新视图（仅内存交接，按会话隔离）。
+ * 目标视图消费一次后即删除；不会写入消息历史或发给模型。
+ */
+export function transferConversationDraft(
+  conversationId: string | null,
+  text: string,
+): void {
+  const key = draftScopeKey(conversationId);
+  if (text) draftInbox.set(key, text);
+  else draftInbox.delete(key);
+  for (const listener of [...draftTransferListeners]) listener(conversationId, text);
+}
+
+/** 读取当前挂载输入框的实时草稿（用于分屏交接前打包临时输入） */
+export function readActiveConversationDraft(): {
+  conversationId: string | null;
+  text: string;
+} | null {
+  const accessor = activeDraftAccessor;
+  if (!accessor) return null;
+  const text = accessor.getText();
+  if (!text) return null;
+  return { conversationId: accessor.conversationId, text };
+}
+
 export interface UseConversationDraftResult {
   /** 当前会话的未发送草稿（载入完成前为空串） */
   draft: string;
@@ -40,6 +77,7 @@ export function useConversationDraft(conversationId: string | null): UseConversa
         DRAFT_SAVE_DELAY_MS,
       ),
   );
+  const latestRef = useRef<DraftState>({ conversationId: null, text: '' });
 
   useEffect(() => {
     // 先落盘上一会话的最后输入（切换会话/卸载都不丢草稿）
@@ -85,6 +123,46 @@ export function useConversationDraft(conversationId: string | null): UseConversa
     };
   }, [conversationId, writer]);
 
+  // 接住交接临时草稿（含无会话首页草稿）：一次消费、按会话隔离；
+  // 放在载入 effect 之后，确保不会被空会话初始化/旧库结果回填覆盖。
+  useEffect(() => {
+    const key = draftScopeKey(conversationId);
+    const apply = (text: string) => {
+      if (conversationId) {
+        revRef.current.set(conversationId, (revRef.current.get(conversationId) ?? 0) + 1);
+        cacheRef.current.set(conversationId, text);
+      }
+      latestRef.current = { conversationId, text };
+      setState({ conversationId, text });
+    };
+    const incoming = draftInbox.get(key);
+    if (incoming !== undefined) {
+      draftInbox.delete(key);
+      apply(incoming);
+    }
+    const listener: DraftTransferListener = (targetConversation, text) => {
+      if (draftScopeKey(targetConversation) !== key) return;
+      draftInbox.delete(key);
+      apply(text);
+    };
+    draftTransferListeners.add(listener);
+    return () => {
+      draftTransferListeners.delete(listener);
+    };
+  }, [conversationId]);
+
+  useEffect(() => {
+    const accessor = {
+      conversationId,
+      getText: () =>
+        latestRef.current.conversationId === conversationId ? latestRef.current.text : '',
+    };
+    activeDraftAccessor = accessor;
+    return () => {
+      if (activeDraftAccessor === accessor) activeDraftAccessor = null;
+    };
+  }, [conversationId]);
+
   // 卸载时把尚未落盘的输入写入
   useEffect(() => () => writer.dispose(), [writer]);
 
@@ -95,11 +173,13 @@ export function useConversationDraft(conversationId: string | null): UseConversa
     (text: string) => {
       if (!conversationId) {
         // 尚未创建会话：只在内存保留，发送后随会话创建进入消息历史
+        latestRef.current = { conversationId: null, text };
         setState({ conversationId: null, text });
         return;
       }
       revRef.current.set(conversationId, (revRef.current.get(conversationId) ?? 0) + 1);
       cacheRef.current.set(conversationId, text);
+      latestRef.current = { conversationId, text };
       setState({ conversationId, text });
       writer.schedule(conversationId, text);
     },
@@ -113,5 +193,6 @@ export function useConversationDraft(conversationId: string | null): UseConversa
     : conversationId
       ? (cacheRef.current.get(conversationId) ?? '')
       : '';
+  latestRef.current = { conversationId, text: draft };
   return { draft, setDraft };
 }

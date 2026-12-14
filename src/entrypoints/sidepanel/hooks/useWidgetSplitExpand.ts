@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushConversationFields } from './conversation-field-writer';
 import { readWidgetSessionToken } from '@/shared/widget-session';
 import type {
+  SplitPendingInput,
   SplitViewCapability,
   SplitWidgetExpandResult,
   SplitWidgetExpandStatus,
@@ -14,6 +15,7 @@ export interface WidgetSplitControllerLike {
   expandWidget(params: {
     token?: string;
     conversationId: string | null;
+    pendingInput?: SplitPendingInput;
   }): Promise<SplitWidgetExpandResult>;
 }
 
@@ -31,7 +33,7 @@ const EXPAND_NOTICE: Record<Exclude<SplitWidgetExpandStatus, 'handedOff'>, strin
 export interface UseWidgetSplitExpandResult {
   capability: SplitViewCapability | null;
   /** 展开成功返回 true；失败保持原浮窗可用并给出提示。 */
-  expand: (conversationId: string | null) => Promise<boolean>;
+  expand: (conversationId: string | null, pendingInput?: SplitPendingInput) => Promise<boolean>;
   /** 用户显式展开；成功后由调用方暂停旧浮窗视图。 */
   noticeKey: string | null;
   busy: boolean;
@@ -81,7 +83,7 @@ export function useWidgetSplitExpand(
   }, [getController, isEmbedded]);
 
   const expand = useCallback(
-    async (conversationId: string | null): Promise<boolean> => {
+    async (conversationId: string | null, pendingInput?: SplitPendingInput): Promise<boolean> => {
       if (!isEmbedded || busyRef.current) return false;
       if (capability?.supported === false) {
         setNoticeKey('splitView.status.unsupported');
@@ -97,6 +99,7 @@ export function useWidgetSplitExpand(
         const result = await controller.expandWidget({
           ...(token ? { token } : {}),
           conversationId,
+          ...(pendingInput ? { pendingInput } : {}),
         });
         if (result.status === 'handedOff') {
           setNoticeKey(null);

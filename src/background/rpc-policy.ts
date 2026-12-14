@@ -103,6 +103,7 @@ export const RPC_METHOD_POLICIES: Record<string, RpcMethodPolicy> = {
   'split.claimHandoff': { riskLevel: 'low' },
   'split.confirmHandoff': { riskLevel: 'low' },
   'split.syncSelection': { riskLevel: 'low' },
+  'split.takePendingInput': { riskLevel: 'low' },
   'split.returnToWidget': { riskLevel: 'medium' },
 
   // Browser snapshot / Misc

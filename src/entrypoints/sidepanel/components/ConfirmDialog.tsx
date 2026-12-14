@@ -4,15 +4,31 @@ import type { ConfirmRequest } from '../types';
 import { useI18n } from '../i18n/useI18n';
 import { overlayBackdrop, overlayCard } from '../motion';
 
+export interface DialogHandoffAction {
+  label: string;
+  hint?: string;
+  busy?: boolean;
+  testId?: string;
+  onClick: () => void;
+}
+
 interface Props {
   request: ConfirmRequest | null;
   onConfirm: () => void;
   onCancel: () => void;
   /** 站点 ask 时由用户给出站点级决定；缺省回退为允许一次/拒绝 */
   onSiteDecision?: (decision: 'allow-once' | 'allow-always' | 'block') => void;
+  /** 独立的显式视图交接入口：只触发交接，不结算/关闭当前请求 */
+  handoffAction?: DialogHandoffAction;
 }
 
-export function ConfirmDialog({ request, onConfirm, onCancel, onSiteDecision }: Props) {
+export function ConfirmDialog({
+  request,
+  onConfirm,
+  onCancel,
+  onSiteDecision,
+  handoffAction,
+}: Props) {
   const { t } = useI18n();
   const site = request?.site;
   const sites = request?.sites;
@@ -194,6 +210,18 @@ export function ConfirmDialog({ request, onConfirm, onCancel, onSiteDecision }: 
             </div>
 
             <div className="px-5 py-3.5 border-t border-hairline flex flex-wrap justify-end gap-2">
+              {handoffAction && (
+                <button
+                  type="button"
+                  data-testid={handoffAction.testId ?? 'confirm-handoff-action'}
+                  onClick={handoffAction.onClick}
+                  disabled={handoffAction.busy}
+                  title={handoffAction.hint ?? handoffAction.label}
+                  className="mr-auto px-3.5 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-surface-card text-body hover:bg-surface-soft transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {handoffAction.label}
+                </button>
+              )}
               {hasSiteDecision ? (
                 <>
                   <button

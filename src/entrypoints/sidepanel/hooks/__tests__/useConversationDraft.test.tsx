@@ -14,7 +14,11 @@ vi.mock('@/conversation', () => ({
   ConversationManager: vi.fn(() => mockManager),
 }));
 
-import { useConversationDraft } from '../useConversationDraft';
+import {
+  readActiveConversationDraft,
+  transferConversationDraft,
+  useConversationDraft,
+} from '../useConversationDraft';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -249,5 +253,43 @@ describe('useConversationDraft', () => {
     expect(draftText()).toBe('还没选会话');
     expect(mockManager.getChatState).not.toHaveBeenCalled();
     expect(mockManager.saveDraft).not.toHaveBeenCalled();
+  });
+
+  it('首页未创建会话时的草稿可一次性交接给新视图，并在读取时取到最新文本', async () => {
+    const first = render(<DraftHarness conversationId={null} />);
+    await act(async () => {});
+    type('首页未发送草稿');
+    expect(readActiveConversationDraft()).toEqual({
+      conversationId: null,
+      text: '首页未发送草稿',
+    });
+
+    act(() => {
+      transferConversationDraft(null, '首页未发送草稿');
+    });
+    expect(draftText()).toBe('首页未发送草稿');
+    first.unmount();
+
+    // 一次性消费：新挂载的无会话视图不会再次领到同一份旧草稿
+    render(<DraftHarness conversationId={null} />);
+    await act(async () => {});
+    expect(draftText()).toBe('');
+  });
+
+  it('临时草稿按会话隔离：目标会话尚未挂载时保留，切过去才一次性恢复', async () => {
+    const { rerender } = render(<DraftHarness conversationId="c1" />);
+    await act(async () => {});
+    act(() => {
+      transferConversationDraft('c2', '只给 c2 的草稿');
+    });
+    expect(draftText()).toBe('');
+
+    rerender(<DraftHarness conversationId="c2" />);
+    await act(async () => {});
+    expect(draftText()).toBe('只给 c2 的草稿');
+
+    rerender(<DraftHarness conversationId="c1" />);
+    await act(async () => {});
+    expect(draftText()).toBe('');
   });
 });

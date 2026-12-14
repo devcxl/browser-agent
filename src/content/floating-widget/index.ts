@@ -92,6 +92,7 @@ export async function startFloatingWidget(): Promise<void> {
       sessionRevision += 1;
       tabSession = message.session;
       activeWidget?.applyTabSession(message.session, { reload: message.reload === true });
+      sendResponse?.({ ok: true });
     };
     sessionSyncListener = listener;
     runtimeOnMessage.addListener(listener);

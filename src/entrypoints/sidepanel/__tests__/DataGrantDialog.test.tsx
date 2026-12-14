@@ -74,4 +74,29 @@ describe('DataGrantDialog', () => {
     render(<DataGrantDialog request={null} onConfirm={vi.fn()} onCancel={vi.fn()} />);
     expect(screen.queryByTestId('data-grant-dialog')).toBeNull();
   });
+
+  it('独立的交接入口只触发交接，不授权/拒绝或关闭当前数据请求', async () => {
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
+    const onHandoff = vi.fn();
+    render(
+      <DataGrantDialog
+        request={request}
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+        handoffAction={{
+          label: '返回悬浮聊天',
+          hint: '保留当前数据授权请求',
+          testId: 'data-grant-handoff-action',
+          onClick: onHandoff,
+        }}
+      />,
+    );
+
+    await userEvent.click(screen.getByTestId('data-grant-handoff-action'));
+    expect(onHandoff).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(screen.getByTestId('data-grant-dialog')).toBeDefined();
+  });
 });

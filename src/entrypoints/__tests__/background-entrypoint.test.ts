@@ -134,4 +134,34 @@ describe('Background entrypoint', () => {
       expect.objectContaining({ url: expect.stringContaining('sidepanel.html') }),
     );
   });
+
+  it('同一窗口工具栏连续并发点击共享同一次打开/复用流程，不创建多份主界面', async () => {
+    let listener: ((tab?: { windowId?: number }) => void) | undefined;
+    (globalThis as any).browser.action.onClicked.addListener = vi.fn(
+      (fn: (tab?: { windowId?: number }) => void) => {
+        listener = fn;
+      },
+    );
+    let resolveQuery: ((tabs: unknown[]) => void) | undefined;
+    (globalThis as any).browser.tabs.query.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveQuery = resolve;
+        }),
+    );
+
+    await import('@/entrypoints/background');
+    listener?.({ windowId: 3 });
+    listener?.({ windowId: 3 });
+    listener?.({ windowId: 3 });
+    expect((globalThis as any).browser.tabs.query).toHaveBeenCalledTimes(1);
+
+    resolveQuery?.([{ id: 11, windowId: 3, url: 'chrome-extension://ext/sidepanel.html' }]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect((globalThis as any).browser.tabs.query).toHaveBeenCalledTimes(1);
+    expect((globalThis as any).browser.tabs.update).toHaveBeenCalledWith(11, { active: true });
+    expect((globalThis as any).browser.tabs.create).not.toHaveBeenCalled();
+  });
 });

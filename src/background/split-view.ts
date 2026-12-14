@@ -182,6 +182,27 @@ export class SplitView {
     return { ...record };
   }
 
+  /**
+   * 读取实时标签，核验配对仍由本扩展聊天标签与指定原网页同窗口并排。
+   * 仅用于后台提交交接/返回前复核，不改变任何记录或用户布局。
+   */
+  async verifyLivePair(
+    pair: SplitViewPair,
+    trustedWindowId?: number,
+  ): Promise<boolean> {
+    if (trustedWindowId !== undefined && trustedWindowId !== pair.windowId) return false;
+    const [pageTab, chatTab] = await Promise.all([
+      this.adapter.tabs.get(pair.pageTabId).catch(() => null),
+      this.adapter.tabs.get(pair.chatTabId).catch(() => null),
+    ]);
+    if (!pageTab || !chatTab) return false;
+    if (pageTab.id !== pair.pageTabId || chatTab.id !== pair.chatTabId) return false;
+    if (pageTab.windowId !== pair.windowId || chatTab.windowId !== pair.windowId) return false;
+    if (!isSplitId(pageTab.splitViewId) || pageTab.splitViewId !== pair.splitViewId) return false;
+    if (chatTab.splitViewId !== pair.splitViewId) return false;
+    return this.isChatTab(chatTab);
+  }
+
   /** 标签关闭时清理记录，避免后续定位或返回命中失效配对。 */
   handleTabRemoved(tabId: number): void {
     for (const [key, record] of [...this.records.entries()]) {
@@ -215,14 +236,15 @@ export class SplitView {
     try {
       if (options.callerTabId !== undefined) {
         const caller = await this.adapter.tabs.get(options.callerTabId).catch(() => null);
-        // 只复用未参与其他分屏的扩展标签；已在别的分屏里时改为新建，绝不拆用户分屏。
-        if (
-          caller?.id !== undefined &&
-          caller.windowId === pageTab.windowId &&
-          !isSplitId(caller.splitViewId) &&
-          this.isChatTab(caller)
-        ) {
-          chatTabId = caller.id;
+        if (caller?.id !== undefined && this.isChatTab(caller)) {
+          // 当前聊天标签已参与任何分屏：拒绝创建第二个配对/聊天标签，不拆用户布局。
+          if (isSplitId(caller.splitViewId)) {
+            return { status: 'occupied', capability, detail: 'chat-tab-split' };
+          }
+          // 只复用未参与分屏的同窗口扩展标签；其他情况不原地组对。
+          if (caller.windowId === pageTab.windowId) {
+            chatTabId = caller.id;
+          }
         }
       }
 

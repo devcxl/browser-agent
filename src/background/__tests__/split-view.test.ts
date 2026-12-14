@@ -237,7 +237,7 @@ describe('SplitView 创建与复用', () => {
     expect(adapter.tabs.remove).not.toHaveBeenCalled();
   });
 
-  it('当前扩展标签已在其他分屏中时改为新建配对，不拆用户分屏', async () => {
+  it('当前扩展聊天标签已在其他分屏中时拒绝创建第二个配对，不拆用户分屏', async () => {
     const adapter = createAdapter();
     const state = liveTabs([
       tab(),
@@ -245,20 +245,17 @@ describe('SplitView 创建与复用', () => {
       tab({ id: 4, index: 2, url: 'https://other.example/doc', splitViewId: 55 }),
     ]);
     adapter.tabs.get.mockImplementation(state.get);
-    adapter.splitView.createPaired.mockImplementation(async () => {
-      state.tabs.set(5, tab({ id: 5, index: 3, url: `${CHAT_BASE}?split=1`, splitViewId: 77 }));
-      state.update(2, { splitViewId: 77 });
-      return state.tabs.get(5);
-    });
 
     const splitView = new SplitView(adapter as never, Date.now, async () => {});
     const result = await splitView.open(createTargets(adapter, 3), { binding });
 
     expect(result).toMatchObject({
-      status: 'created',
-      pair: { splitViewId: 77, windowId: 10, pageTabId: 2, chatTabId: 5 },
+      status: 'occupied',
+      detail: 'chat-tab-split',
     });
+    expect(adapter.splitView.createPaired).not.toHaveBeenCalled();
     expect(adapter.splitView.createSplit).not.toHaveBeenCalled();
+    expect(adapter.tabs.remove).not.toHaveBeenCalled();
     expect(state.tabs.get(3)?.splitViewId).toBe(55);
     expect(state.tabs.get(4)?.splitViewId).toBe(55);
   });
@@ -643,5 +640,45 @@ describe('SplitView 浮窗展开与定位扩展（#450）', () => {
       status: 'unproven',
       detail: 'not-recorded',
     });
+  });
+});
+
+describe('SplitView verifyLivePair 复核（#450 审查修复）', () => {
+  it('核验同窗口、同分屏组与扩展聊天标签；任一不符返回 false', async () => {
+    const adapter = createAdapter();
+    const state = liveTabs([
+      tab({ splitViewId: 77 }),
+      tab({ id: 5, url: `${CHAT_BASE}?split=1`, splitViewId: 77 }),
+    ]);
+    adapter.tabs.get.mockImplementation(state.get);
+    const view = new SplitView(adapter as never);
+    const pair = { splitViewId: 77, windowId: 10, pageTabId: 2, chatTabId: 5 };
+
+    expect(await view.verifyLivePair(pair, 10)).toBe(true);
+    expect(await view.verifyLivePair(pair, 99)).toBe(false);
+
+    state.tabs.delete(2);
+    expect(await view.verifyLivePair(pair, 10)).toBe(false);
+
+    state.tabs.set(2, tab({ splitViewId: 77 }));
+    state.tabs.set(5, tab({ id: 5, url: `${CHAT_BASE}?split=1`, windowId: 11, splitViewId: 77 }));
+    expect(await view.verifyLivePair(pair, 10)).toBe(false);
+
+    state.tabs.set(5, tab({ id: 5, url: `${CHAT_BASE}?split=1`, splitViewId: 88 }));
+    expect(await view.verifyLivePair(pair, 10)).toBe(false);
+
+    state.tabs.set(5, tab({ id: 5, url: 'https://user.example/', splitViewId: 77 }));
+    expect(await view.verifyLivePair(pair, 10)).toBe(false);
+
+    adapter.tabs.get.mockResolvedValueOnce(tab({ id: 999, splitViewId: 77 }));
+    state.tabs.set(5, tab({ id: 5, url: `${CHAT_BASE}?split=1`, splitViewId: 77 }));
+    expect(await view.verifyLivePair(pair, 10)).toBe(false);
+  });
+
+  it('exit 对空配对参数按 invalid-pair 拒绝', async () => {
+    const adapter = createAdapter();
+    const view = new SplitView(adapter as never);
+    const result = await view.exit(createTargets(adapter), { pair: null });
+    expect(result).toMatchObject({ status: 'unproven', detail: 'invalid-pair' });
   });
 });

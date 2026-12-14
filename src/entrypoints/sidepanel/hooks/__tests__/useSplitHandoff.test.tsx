@@ -30,6 +30,7 @@ const pair = { splitViewId: 77, windowId: 10, pageTabId: 2, chatTabId: 5 };
 const handoffInfo: SplitHandoffInfo = {
   handoffId: 'h1',
   conversationId: 'conv-1',
+  currentConversationId: 'conv-1',
   pageTarget,
   pair,
   canExit: true,
@@ -40,6 +41,7 @@ function createController(overrides: Partial<SplitHandoffControllerLike> = {}) {
     claimHandoff: vi.fn().mockResolvedValue({ status: 'ok', handoff: handoffInfo }),
     confirmHandoff: vi.fn().mockResolvedValue({ ok: true }),
     syncSelection: vi.fn().mockResolvedValue(true),
+    takePendingInput: vi.fn().mockResolvedValue(null),
     returnToWidget: vi.fn().mockResolvedValue({ status: 'returned', capability: { supported: true } }),
     ...overrides,
   } satisfies SplitHandoffControllerLike;
@@ -48,6 +50,7 @@ function createController(overrides: Partial<SplitHandoffControllerLike> = {}) {
 interface HarnessOptions {
   controller: SplitHandoffControllerLike;
   isEmbedded?: boolean;
+  isSplitMain?: boolean;
   handoffId?: string | null;
   initialActive?: string | null;
   initialAttached?: string | null | undefined;
@@ -92,6 +95,7 @@ function useHarness(options: HarnessOptions) {
 
   const result = useSplitHandoff({
     isEmbedded: options.isEmbedded ?? false,
+    isSplitMain: options.isSplitMain,
     handoffId: options.handoffId === undefined ? 'h1' : options.handoffId,
     activeConversationId: active,
     existsConversation: exists,
@@ -158,9 +162,8 @@ describe('useSplitHandoff', () => {
     await waitFor(() => expect(adopt).toHaveBeenCalledWith('conv-1', pageTarget));
     expect(controller.confirmHandoff).not.toHaveBeenCalled();
 
-    // 3) 后台快照到达（仍由旧视图控制）→ 显式 takeControl 后才确认
+    // 3) 后台快照到达后确认交接；控制权由后台原子提交，不再由界面提前 takeControl
     act(() => harness.setAttached('conv-1'));
-    await waitFor(() => expect(takeControlImpl).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(controller.confirmHandoff).toHaveBeenCalledWith({
         handoffId: 'h1',
@@ -168,6 +171,7 @@ describe('useSplitHandoff', () => {
         conversationId: 'conv-1',
       }),
     );
+    expect(takeControlImpl).not.toHaveBeenCalled();
     await waitFor(() => expect(view.result.current.result.canReturn).toBe(true));
 
     // 4) 切到另一个会话：只同步会话 ID，不把旧目标带过去
@@ -313,11 +317,13 @@ describe('useSplitHandoff', () => {
     expect(result.current.result.noticeKey).toBe('splitView.status.handoffFailed');
   });
 
-  it('takeControl 失败或异常时确认失败并提示', async () => {
-    const controller = createController();
+  it('确认交接失败（后台原子控制权移交失败）时回退并提示', async () => {
+    const controller = createController({
+      confirmHandoff: vi.fn().mockResolvedValueOnce({ ok: false, detail: 'control-transfer-failed' }),
+    });
     let harness!: ReturnType<typeof useHarness>;
     const view = renderHook(() => {
-      harness = useHarness({ controller, takeControlImpl: async () => false });
+      harness = useHarness({ controller });
       return harness;
     });
     await waitFor(() => expect(view.result.current.active).toBe('conv-1'));
@@ -328,26 +334,23 @@ describe('useSplitHandoff', () => {
       ),
     );
     expect(view.result.current.result.noticeKey).toBe('splitView.status.handoffFailed');
+    expect(view.result.current.result.canReturn).toBe(false);
+  });
 
-    const throwing = createController();
-    let harness2!: ReturnType<typeof useHarness>;
-    const view2 = renderHook(() => {
-      harness2 = useHarness({
-        controller: throwing,
-        takeControlImpl: async () => {
-          throw new Error('control failed');
-        },
-      });
-      return harness2;
+  it('确认交接抛错时提示失败且不开放返回入口', async () => {
+    const controller = createController({
+      confirmHandoff: vi.fn().mockRejectedValueOnce(new Error('rpc down')),
     });
-    await waitFor(() => expect(view2.result.current.active).toBe('conv-1'));
-    act(() => harness2.setAttached('conv-1'));
+    let harness!: ReturnType<typeof useHarness>;
+    const view = renderHook(() => {
+      harness = useHarness({ controller });
+      return harness;
+    });
+    await waitFor(() => expect(view.result.current.active).toBe('conv-1'));
+    act(() => harness.setAttached('conv-1'));
     await waitFor(() =>
-      expect(throwing.confirmHandoff).toHaveBeenCalledWith(
-        expect.objectContaining({ ok: false }),
-      ),
+      expect(view.result.current.result.noticeKey).toBe('splitView.status.handoffFailed'),
     );
-    expect(view2.result.current.result.noticeKey).toBe('splitView.status.handoffFailed');
   });
 
   it('确认交接被后台拒绝或异常时提示失败', async () => {
@@ -445,5 +448,121 @@ describe('useSplitHandoff', () => {
     expect(view.result.current.result.noticeKey).toBe('splitView.error.exit');
     act(() => view.result.current.result.dismiss());
     expect(view.result.current.result.noticeKey).toBeNull();
+  });
+
+  it('已消费交接刷新：只恢复当前展示会话与返回入口，不重放目标采用/接管/确认/临时输入', async () => {
+    const restored = {
+      ...handoffInfo,
+      currentConversationId: 'conv-flights',
+    };
+    const controller = createController({
+      claimHandoff: vi.fn().mockResolvedValue({ status: 'restored', handoff: restored }),
+    });
+    const adopt = vi.fn(async () => true);
+    const takeControl = vi.fn(async () => true);
+    const { result } = renderHook(() =>
+      useHarness({
+        controller,
+        initialActive: 'conv-flights',
+        initialAttached: 'conv-flights',
+        initialHasControl: false,
+        adopt,
+        takeControlImpl: takeControl,
+      }),
+    );
+    await waitFor(() => expect(result.current.result.canReturn).toBe(true));
+    expect(adopt).not.toHaveBeenCalled();
+    expect(takeControl).not.toHaveBeenCalled();
+    expect(controller.confirmHandoff).not.toHaveBeenCalled();
+    expect(controller.takePendingInput).not.toHaveBeenCalled();
+    expect(controller.syncSelection).not.toHaveBeenCalled();
+    expect(result.current.result.handoff?.currentConversationId).toBe('conv-flights');
+  });
+
+  it('恢复态会切回当前展示会话；canExit 为 false 时不展示返回入口', async () => {
+    const controller = createController({
+      claimHandoff: vi.fn().mockResolvedValue({
+        status: 'restored',
+        handoff: { ...handoffInfo, conversationId: 'conv-1', currentConversationId: 'conv-2', canExit: false },
+      }),
+    });
+    const { result } = renderHook(() =>
+      useHarness({
+        controller,
+        initialActive: 'conv-1',
+        initialAttached: 'conv-2',
+        initialHasControl: true,
+      }),
+    );
+    await waitFor(() => expect(result.current.active).toBe('conv-2'));
+    await waitFor(() => expect(result.current.result.handoff?.currentConversationId).toBe('conv-2'));
+    expect(result.current.result.pending).toBe(false);
+    expect(result.current.result.canReturn).toBe(false);
+    expect(await result.current.result.returnToWidget()).toBe(false);
+    expect(controller.confirmHandoff).not.toHaveBeenCalled();
+    expect(controller.returnToWidget).not.toHaveBeenCalled();
+  });
+
+  it('交接成功后一次性取回首页草稿与排队消息；刷新恢复态不重复取回', async () => {
+    const input = {
+      homeDraft: { conversationId: null, text: '首页草稿' },
+      queue: [{ id: 'q1', conversationId: 'conv-1', text: '排队消息' }],
+    };
+    const controller = createController({
+      takePendingInput: vi.fn().mockResolvedValue(input),
+    });
+    let harness!: ReturnType<typeof useHarness>;
+    const view = renderHook(() => {
+      harness = useHarness({
+        controller,
+        initialStatus: 'idle',
+        initialRunning: null,
+        initialHasControl: true,
+      });
+      return harness;
+    });
+    await waitFor(() => expect(view.result.current.active).toBe('conv-1'));
+    act(() => harness.setAttached('conv-1'));
+    await waitFor(() => expect(view.result.current.result.canReturn).toBe(true));
+    await waitFor(() => expect(view.result.current.result.pendingInput).toEqual(input));
+    expect(controller.takePendingInput).toHaveBeenCalledWith('h1');
+    expect(controller.takePendingInput).toHaveBeenCalledTimes(1);
+  });
+
+  it('普通 split=1 主界面没有交接记录时安静进入空闲，不显示失败提示', async () => {
+    const controller = createController({
+      claimHandoff: vi.fn().mockResolvedValue({ status: 'missing', detail: 'not-found' }),
+    });
+    const { result } = renderHook(() =>
+      useHarness({
+        controller,
+        handoffId: null,
+        isSplitMain: true,
+      } as unknown as HarnessOptions),
+    );
+    await waitFor(() => expect(controller.claimHandoff).toHaveBeenCalled());
+    await act(async () => {});
+    expect(result.current.result.noticeKey).toBeNull();
+    expect(result.current.result.canReturn).toBe(false);
+  });
+
+  it('确认交接成功时清理地址栏 handoff 参数', async () => {
+    window.history.replaceState(null, '', '/?split=1&handoff=h1');
+    const controller = createController();
+    let harness!: ReturnType<typeof useHarness>;
+    const view = renderHook(() => {
+      harness = useHarness({
+        controller,
+        initialStatus: 'idle',
+        initialRunning: null,
+        initialHasControl: true,
+      });
+      return harness;
+    });
+    await waitFor(() => expect(view.result.current.active).toBe('conv-1'));
+    act(() => harness.setAttached('conv-1'));
+    await waitFor(() => expect(view.result.current.result.canReturn).toBe(true));
+    expect(window.location.search).not.toContain('handoff=');
+    window.history.replaceState(null, '', '/');
   });
 });
