@@ -280,7 +280,9 @@ async function routeRestoreSites(target: Pick<BrowserContext, 'route'>): Promise
  */
 async function mockWidgetChat(page: Page): Promise<{ count: number }> {
   const tracker = { count: 0 };
-  await page.route('https://mock-api.example.com/**', async (route) => {
+  // Agent 运行在后台 Service Worker，模型请求由其发起；page.route 拦截不到
+  // Service Worker 的请求，必须在 context 级别注册。
+  await page.context().route('https://mock-api.example.com/**', async (route) => {
     tracker.count += 1;
     const body = route.request().postData() ?? '';
     if (body.includes('生成一个准确、简洁的会话标题')) {
@@ -373,6 +375,7 @@ test.describe('浮动按钮 E2E', () => {
 
   test.afterEach(async () => {
     await page.close();
+    await context.unroute('https://mock-api.example.com/**');
   });
 
   test('加载扩展后，测试页出现浮动按钮 host 与按钮', async () => {

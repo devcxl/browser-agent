@@ -66,9 +66,13 @@ async function seedStorage(
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/${SIDEPANEL_PATH}`);
   await page.waitForLoadState('domcontentloaded');
-  await page.evaluate((seed) => new Promise<void>((resolve) => {
-    chrome.storage.local.set(seed, resolve);
-  }), data);
+  await page.evaluate(
+    (seed) =>
+      new Promise<void>((resolve) => {
+        chrome.storage.local.set(seed, resolve);
+      }),
+    data,
+  );
   await page.close();
 }
 
@@ -82,10 +86,15 @@ async function openSidepanel(context: BrowserContext, extensionId: string): Prom
 function createJevResponse(overrides: Partial<Record<ToolCategory, number>> = {}) {
   return {
     model: JEV_MODEL,
-    answers: Object.fromEntries(TOOL_CATEGORIES.map((category) => [category, {
-      type: 'noul',
-      noul: overrides[category] ?? 0.01,
-    }])),
+    answers: Object.fromEntries(
+      TOOL_CATEGORIES.map((category) => [
+        category,
+        {
+          type: 'noul',
+          noul: overrides[category] ?? 0.01,
+        },
+      ]),
+    ),
     usage: { input_tokens: 50, output_tokens: 20 },
   };
 }
@@ -93,11 +102,13 @@ function createJevResponse(overrides: Partial<Record<ToolCategory, number>> = {}
 function createCategoryResponse(...categories: ToolCategory[]) {
   return {
     id: 'mock-classifier',
-    choices: [{
-      index: 0,
-      message: { role: 'assistant', content: JSON.stringify(categories) },
-      finish_reason: 'stop',
-    }],
+    choices: [
+      {
+        index: 0,
+        message: { role: 'assistant', content: JSON.stringify(categories) },
+        finish_reason: 'stop',
+      },
+    ],
   };
 }
 
@@ -106,10 +117,12 @@ type ChatRequest = {
   messages?: Array<{ content?: string }>;
 };
 
-async function mockChat(page: Page, responses: object[]): Promise<ChatRequest[]> {
+async function mockChat(context: BrowserContext, responses: object[]): Promise<ChatRequest[]> {
   const requests: ChatRequest[] = [];
   let responseIndex = 0;
-  await page.route('**/v1/chat/completions', async (route) => {
+  // Agent 运行在后台 Service Worker，模型请求由其发起；page.route 拦截不到
+  // Service Worker 的请求，必须在 context 级别注册。
+  await context.route('**/v1/chat/completions', async (route) => {
     const request = route.request().postDataJSON() as ChatRequest & { stream?: boolean };
     requests.push(request);
     const response = responses[responseIndex] ?? responses.at(-1)!;
@@ -191,9 +204,9 @@ function getAgentRequests(requests: ChatRequest[]): ChatRequest[] {
 }
 
 function getClassifierRequests(requests: ChatRequest[]): ChatRequest[] {
-  return requests.filter((request) => request.messages?.some((message) => (
-    message.content?.includes('浏览器工具分类器')
-  )));
+  return requests.filter((request) =>
+    request.messages?.some((message) => message.content?.includes('浏览器工具分类器')),
+  );
 }
 
 test.describe('Jev settings', () => {
@@ -228,14 +241,22 @@ test.describe('Jev settings', () => {
     await page.reload();
     await page.getByTestId('settings-button').click();
     await page.getByRole('button', { name: 'Jev' }).click();
-    await expect(page.getByRole('switch', { name: '启用 Jev' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('switch', { name: '启用 Jev' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     await expect(page.getByLabel('TypeSafe API key')).toHaveValue('ts-test-secret');
 
     await page.getByRole('button', { name: '清除 Jev API key' }).click();
-    await expect(page.getByRole('switch', { name: '启用 Jev' })).toHaveAttribute('aria-checked', 'false');
+    await expect(page.getByRole('switch', { name: '启用 Jev' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
     await expect(page.getByRole('switch', { name: '启用 Jev' })).toBeDisabled();
 
-    const saved = await page.evaluate(async () => chrome.storage.local.get(['jevSettings', 'providers']));
+    const saved = await page.evaluate(async () =>
+      chrome.storage.local.get(['jevSettings', 'providers']),
+    );
     expect(saved.jevSettings).toEqual({ enabled: false, apiKey: '' });
     expect(saved.providers[0].isLocalTrusted).toBe(false);
   });
@@ -248,7 +269,10 @@ test.describe('Jev tool routing', () => {
   }) => {
     await seedChatStorage(extensionContext, extensionId, { enabled: false, apiKey: 'ts-test-key' });
     const page = await openSidepanel(extensionContext, extensionId);
-    const chatRequests = await mockChat(page, [createCategoryResponse('history'), noSkillResponse]);
+    const chatRequests = await mockChat(extensionContext, [
+      createCategoryResponse('history'),
+      noSkillResponse,
+    ]);
     const jevRequests = await mockJev(extensionContext, createJevResponse({ history: 0.99 }));
 
     await sendChatMessage(page, 'Review my recent activity.');
@@ -262,10 +286,13 @@ test.describe('Jev tool routing', () => {
     expect(routedTools).not.toContain('bookmark_search');
   });
 
-  test('local keyword hits bypass Jev when Jev is enabled', async ({ extensionContext, extensionId }) => {
+  test('local keyword hits bypass Jev when Jev is enabled', async ({
+    extensionContext,
+    extensionId,
+  }) => {
     await seedChatStorage(extensionContext, extensionId, { enabled: true, apiKey: 'ts-test-key' });
     const page = await openSidepanel(extensionContext, extensionId);
-    const chatRequests = await mockChat(page, [noSkillResponse]);
+    const chatRequests = await mockChat(extensionContext, [noSkillResponse]);
     const jevRequests = await mockJev(extensionContext, createJevResponse({ history: 0.99 }));
 
     await sendChatMessage(page, '查询标签页');
@@ -280,14 +307,17 @@ test.describe('Jev tool routing', () => {
   }) => {
     await seedChatStorage(extensionContext, extensionId, { enabled: true, apiKey: 'ts-test-key' });
     const page = await openSidepanel(extensionContext, extensionId);
-    const chatRequests = await mockChat(page, [noSkillResponse]);
+    const chatRequests = await mockChat(extensionContext, [noSkillResponse]);
     const jevRequests = await mockJev(extensionContext, createJevResponse({ history: 0.99 }));
 
     await sendChatMessage(page, 'Review my recent activity.');
 
     expect(jevRequests).toHaveLength(1);
     expect(jevRequests[0]?.authorization).toBe('Bearer ts-test-key');
-    expect(jevRequests[0]?.body).toMatchObject({ model: JEV_MODEL, state: 'Review my recent activity.' });
+    expect(jevRequests[0]?.body).toMatchObject({
+      model: JEV_MODEL,
+      state: 'Review my recent activity.',
+    });
     expect(getClassifierRequests(chatRequests)).toHaveLength(0);
     const [agentRequest] = getAgentRequests(chatRequests);
     expect(getAgentRequests(chatRequests)).toHaveLength(1);
@@ -296,11 +326,17 @@ test.describe('Jev tool routing', () => {
     expect(routedTools).not.toContain('bookmark_search');
   });
 
-  test('Jev enables every confidently selected category', async ({ extensionContext, extensionId }) => {
+  test('Jev enables every confidently selected category', async ({
+    extensionContext,
+    extensionId,
+  }) => {
     await seedChatStorage(extensionContext, extensionId, { enabled: true, apiKey: 'ts-test-key' });
     const page = await openSidepanel(extensionContext, extensionId);
-    const chatRequests = await mockChat(page, [noSkillResponse]);
-    const jevRequests = await mockJev(extensionContext, createJevResponse({ history: 0.99, bookmarks: 0.94 }));
+    const chatRequests = await mockChat(extensionContext, [noSkillResponse]);
+    const jevRequests = await mockJev(
+      extensionContext,
+      createJevResponse({ history: 0.99, bookmarks: 0.94 }),
+    );
 
     await sendChatMessage(page, 'Review my recent activity.');
 
@@ -319,7 +355,7 @@ test.describe('Jev tool routing', () => {
   }) => {
     await seedChatStorage(extensionContext, extensionId, { enabled: true, apiKey: 'ts-test-key' });
     const page = await openSidepanel(extensionContext, extensionId);
-    const chatRequests = await mockChat(page, [noSkillResponse]);
+    const chatRequests = await mockChat(extensionContext, [noSkillResponse]);
     const jevRequests = await mockJev(extensionContext, createJevResponse({ history: 0.5 }));
 
     await sendChatMessage(page, 'Review my recent activity.');
@@ -332,10 +368,13 @@ test.describe('Jev tool routing', () => {
     expect(routedTools).toContain('bookmark_search');
   });
 
-  test('Jev service errors safely leave all tools available', async ({ extensionContext, extensionId }) => {
+  test('Jev service errors safely leave all tools available', async ({
+    extensionContext,
+    extensionId,
+  }) => {
     await seedChatStorage(extensionContext, extensionId, { enabled: true, apiKey: 'ts-test-key' });
     const page = await openSidepanel(extensionContext, extensionId);
-    const chatRequests = await mockChat(page, [noSkillResponse]);
+    const chatRequests = await mockChat(extensionContext, [noSkillResponse]);
     const jevRequests = await mockJev(extensionContext, { error: 'rate limited' }, 429);
 
     await sendChatMessage(page, 'Review my recent activity.');

@@ -27,8 +27,10 @@
 - 持久化运行记录放入 `browser.storage.session`（键 `ba:agent-run:<conversationId>`），只含 `version/runId/conversationId/status/startedAt/updatedAt/pendingSideEffect`，不含消息正文、工具参数、提示词或凭据；无法解析或旧格式记录按不存在处理。
 - 后台重启或执行者丢失时，通过残留的活动记录识别：若丢失时正在执行 `write` / `destructive` 工具，标记 `resultUnknown`（可能已提交，先核对）；其余标记 `interrupted`。不伪报仍在运行，也不自动重放步骤（由 #449 另行处理只读续跑）。
 - 流式字幕片段持久化到既有会话消息表：在现有 `StoredMessage`/`DbMessage` 上增加可选 `runId` 与 `runStatus: 'streaming' | 'interrupted' | 'resultUnknown'`。不新增对象存储、不升 DB 版本；旧记录缺省字段按正常完成消息处理，旧代码读取新记录时也忽略未知字段。
-- 最终 assistant 消息与流式气泡复用同一消息 ID（`getFinalAssistantMessageId`），交接期间完成时快照与最终事件落为同一条，不会出现两份结果。正常结束清理运行草稿行；执行者丢失则保留片段并显示中断/结果未知标记。
+- 最终 assistant 消息与流式气泡复用同一消息 ID（`getFinalAssistantMessageId`），交接期间完成时快照与最终事件落为同一条，不会出现两份结果。草稿落库不得覆盖同 ID 的最终消息或其它运行的草稿，首次落库时间戳排在既有消息之后；正常结束清理运行草稿行；执行者丢失则保留片段并显示中断/结果未知标记。
 - 聊天界面在 `historyRevision` 递增（后台恢复出丢失运行）时重载该会话历史；同 ID 的中断片段覆盖内存中残留的旧流式气泡。旧记录没有 `runId/runStatus` 时行为不变。
+
+- 标题生成是运行完成后的异步补全，引擎在运行开始时持有本次运行的通知回调，避免宿主清空活动运行后丢弃延迟到达的标题事件。
 
 ### 4. 不改变授权边界
 

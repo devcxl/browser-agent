@@ -395,6 +395,9 @@ export class AgentRunEngine {
     this.runActive = true;
     this.runningConversationId = conversationId;
     this.runPageTarget = pageTarget ?? null;
+    // 标题生成是运行结束后的异步补全：宿主在 run 返回后会清空活动运行回调，
+    // 必须先持有本次运行的通知函数，避免延迟到达的标题事件被丢弃。
+    const notifyConversationTitle = this.callbacks().onConversationTitle;
     this.error = null;
     this.status = 'streaming';
     this.runState = 'running';
@@ -503,7 +506,7 @@ export class AgentRunEngine {
           .then((title) => {
             if (title) {
               console.debug('[Title] 生成成功, 通知 UI', { conversationId, title });
-              this.callbacks().onConversationTitle?.(conversationId, title);
+              notifyConversationTitle?.(conversationId, title);
             } else {
               console.debug('[Title] 生成返回空, 可能是非默认标题或条件不满足', {
                 conversationId,

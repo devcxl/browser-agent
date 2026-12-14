@@ -1715,4 +1715,31 @@ describe('AgentRunHost', () => {
     await flush();
     expect(cancelled.engine.run).not.toHaveBeenCalled();
   });
+
+  it('运行结束后延迟到达的标题事件仍广播给已连接界面', async () => {
+    let notifyTitle: ((conversationId: string, title: string) => void) | undefined;
+    const { host } = setup(async (hooks) => {
+      emitState(hooks);
+      notifyTitle = hooks.getCallbacks().onConversationTitle;
+    });
+    const a = connect(host);
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'a1',
+      conversationId: 'conv-1',
+    });
+    await flush();
+    a.send({ protocol: AGENT_RUN_PROTOCOL, type: 'start', requestId: 's1', payload: PAYLOAD });
+    await waitForCondition(() => a.last('finished') !== undefined);
+
+    expect(notifyTitle).toBeTypeOf('function');
+    notifyTitle?.('conv-1', '只读比价任务');
+    await flush();
+    expect(a.last('title')).toMatchObject({
+      type: 'title',
+      conversationId: 'conv-1',
+      title: '只读比价任务',
+    });
+  });
 });

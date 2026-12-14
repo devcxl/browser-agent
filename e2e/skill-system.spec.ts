@@ -78,6 +78,16 @@ async function seedStorage(
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/${SIDEPANEL_PATH}`);
   await page.waitForLoadState('domcontentloaded');
+  // 后台启动时会注册内置技能：其元数据落盘会剥离 storage 中技能正文。
+  // 等内置技能版本标记写入完成后再 seed，避免测试数据被启动流程覆盖。
+  await page.waitForFunction(
+    async () => {
+      const result = await chrome.storage.local.get('builtin_skills_version');
+      return (result as Record<string, unknown>).builtin_skills_version !== undefined;
+    },
+    undefined,
+    { timeout: 15000 },
+  );
   await page.evaluate((d) => {
     return new Promise<void>((resolve) => {
       chrome.storage.local.set(d, () => resolve());
@@ -93,9 +103,11 @@ async function openFreshSidepanel(context: BrowserContext, extensionId: string):
   return page;
 }
 
-async function mockLlm(page: Page, responses: object[], capturedRequests: string[]) {
+async function mockLlm(context: BrowserContext, responses: object[], capturedRequests: string[]) {
   const responder = createMockResponder(responses);
-  await page.route('**/v1/chat/completions', async (route) => {
+  // Agent 运行在后台 Service Worker，模型请求由其发起；page.route 拦截不到
+  // Service Worker 的请求，必须在 context 级别注册。
+  await context.route('**/v1/chat/completions', async (route) => {
     capturedRequests.push(route.request().postData() ?? '');
     await responder(route);
   });
@@ -124,7 +136,7 @@ test.describe('Skill System E2E', () => {
 
     const page = await openFreshSidepanel(extensionContext, extensionId);
     const capturedRequests: string[] = [];
-    await mockLlm(page, skillCavemanResponses, capturedRequests);
+    await mockLlm(extensionContext, skillCavemanResponses, capturedRequests);
 
     const input = page.locator('[data-testid="message-input"]');
     await input.fill('帮我整理标签页');
@@ -155,7 +167,7 @@ test.describe('Skill System E2E', () => {
 
     const page = await openFreshSidepanel(extensionContext, extensionId);
     const capturedRequests: string[] = [];
-    await mockLlm(page, [noSkillResponse], capturedRequests);
+    await mockLlm(extensionContext, [noSkillResponse], capturedRequests);
 
     const input = page.locator('[data-testid="message-input"]');
     await input.fill('你好');

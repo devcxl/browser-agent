@@ -239,6 +239,20 @@ export class ConversationManager implements IConversationManager {
   async saveRunMessage(conversationId: string, message: StoredMessage): Promise<void> {
     const existing = await this.db.getConversation(conversationId);
     if (!existing) return;
+    const existingMessage = await this.db.getMessage(message.id);
+    if (existingMessage) {
+      if (existingMessage.conversationId !== conversationId) return;
+      // 最终消息（无 runStatus）或其他运行的草稿一旦落库，当前运行的草稿不得覆盖。
+      // 宿主异步 flush 草稿可能晚于适配器写入的同 ID 最终消息，覆盖后会在收尾清理时被误删。
+      if (!existingMessage.runStatus || existingMessage.runId !== message.runId) return;
+    }
+    let timestamp = existingMessage?.timestamp ?? message.timestamp ?? Date.now();
+    if (!existingMessage) {
+      // 草稿首次落库时放在既有消息之后，避免流式气泡时间戳早于已落库的用户消息而乱序。
+      const recent = (await this.db.getRecentMessages(conversationId, 1)) ?? [];
+      const last = recent[recent.length - 1];
+      if (last) timestamp = Math.max(timestamp, last.timestamp + 1);
+    }
     await this.db.putMessage({
       id: message.id,
       conversationId,
@@ -253,7 +267,7 @@ export class ConversationManager implements IConversationManager {
       runSummary: message.runSummary,
       runId: message.runId,
       runStatus: message.runStatus,
-      timestamp: message.timestamp ?? Date.now(),
+      timestamp,
     });
   }
 
