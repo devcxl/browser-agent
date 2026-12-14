@@ -68,7 +68,14 @@ import {
 import { SourceRegistry, validateCitations } from './source-citations';
 import { resolveCookieSiteFromParams, resolveSiteFromUrl, type SiteContext } from '@/shared/site';
 import type { LowSensitivityContext } from '@/shared/types/browser';
-import type { PageTargetBinding, PageTargetVerification } from '@/shared/types/page-target';
+import type { PageTargetBinding, PageTargetTabsResult } from '@/shared/types/page-target';
+import {
+  collectPageToolTabIds,
+  describePageTargetIssue,
+  type PageTargetRuntime,
+  type PageTargetToolCheck,
+} from './page-target-guard';
+import { extractOpenedAgentTab } from './agent-workspace';
 import { convertToModelMessage as toModelMessage } from './message-conversion';
 import { recordStepToolCalls, persistStepMessages } from './step-persistence';
 import { buildRunSummary } from './run-summary';
@@ -121,10 +128,17 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private boundTabId?: number;
   /** 运行起点显式选定并核验的网页目标；未选择时保持 undefined。 */
   private pageTarget?: PageTargetBinding;
-  /** 网页目标核验器；由应用层通过 RPC 提供，后台负责窗口/标签身份校验。 */
-  private readonly pageTargetVerifier?: (
-    binding: PageTargetBinding,
-  ) => Promise<PageTargetVerification>;
+  /** 网页目标核验能力；由应用层通过 RPC 提供，后台负责窗口/标签身份校验。 */
+  private readonly pageTargetRuntime?: PageTargetRuntime;
+  /** 本轮 @ 显式选择的标签页；页面工具只能操作这些、目标或本运行新开的标签。 */
+  private selectedTabs: Array<{
+    tabId: number;
+    windowId?: number;
+    title?: string;
+    url?: string;
+  }> = [];
+  /** 本运行由 Agent 新建的标签页；作为可证明的页面目标。 */
+  private openedTabs = new Map<number, { windowId?: number; url: string; title?: string }>();
   /** 运行起点的低敏浏览器上下文；用于 tabId → URL 的站点解析 */
   private currentBrowserContext?: LowSensitivityContext;
   /** 缓存的 LanguageModel；provider 或模型变化时由调用方重建 adapter */
@@ -155,11 +169,11 @@ export class ToolLoopAdapter implements IAgentRuntime {
     private jevSettings: JevSettings = { enabled: false, apiKey: '' },
     /** 每轮工具审批前重新读取站点策略，保证设置页撤销立即生效 */
     private loadSitePolicy?: () => Promise<SitePolicy>,
-    pageTargetVerifier?: (binding: PageTargetBinding) => Promise<PageTargetVerification>,
+    pageTargetRuntime?: PageTargetRuntime,
   ) {
     this.modelConfig = this.providerConfig.models?.[this.modelId];
     this.onRequestApproval = onRequestApproval;
-    this.pageTargetVerifier = pageTargetVerifier;
+    this.pageTargetRuntime = pageTargetRuntime;
     this.toolClassifier = new ToolClassifier();
     this.toolExecutor = new ToolExecutor({
       registry: toolRegistry,
@@ -167,8 +181,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       getGuardrailContext: () => this.guardrailContext,
       duplicateGuard: this.duplicateGuard,
       getBoundTabId: () => this.boundTabId,
-      getPageTarget: () => this.pageTarget,
-      verifyPageTarget: this.pageTargetVerifier,
+      verifyPageToolTargets: (tool, params) => this.verifyPageToolTargets(tool, params),
       resolveSite: (tool, params) => this.resolveSiteForTool(tool, params),
       resolveSites: (tool, params) => this.resolveSitesForTool(tool, params),
       resolveSource: (tool, params) => this.resolveSourceForTool(tool, params),
@@ -228,8 +241,23 @@ export class ToolLoopAdapter implements IAgentRuntime {
    */
   private resolveTabForTool(
     params: Record<string, unknown>,
+    tool?: ToolDefinition,
   ): { id?: number; url?: string; title?: string } | undefined {
     if (typeof params.url === 'string') return undefined;
+
+    if (tool?.category === 'page') {
+      const explicitId = typeof params.tabId === 'number' ? params.tabId : undefined;
+      const expectedId = explicitId ?? this.pageTarget?.tabId;
+      if (expectedId === undefined) return undefined;
+      const expected = this.expectedPageTab(expectedId);
+      return expected?.url
+        ? {
+            id: expectedId,
+            url: expected.url,
+            ...(expected.title ? { title: expected.title } : {}),
+          }
+        : undefined;
+    }
 
     const context = this.currentBrowserContext;
     if (!context) return undefined;
@@ -275,16 +303,138 @@ export class ToolLoopAdapter implements IAgentRuntime {
       ),
     ];
     return uniqueIds.map((id) => {
+      if (tool.category === 'page') {
+        const expected = this.expectedPageTab(id);
+        return expected?.url ? resolveSiteFromUrl(expected.url) : undefined;
+      }
       const tab = context ? this.findContextTab(context, id) : undefined;
       return tab?.url ? resolveSiteFromUrl(tab.url) : undefined;
     });
   }
 
+  /** 本轮可证明的页面标签来源：显式目标、用户 @ 选择、本运行新开的标签。 */
+  private expectedPageTab(
+    tabId: number,
+  ): { windowId?: number; url?: string; title?: string } | undefined {
+    if (this.pageTarget?.tabId === tabId) {
+      return {
+        windowId: this.pageTarget.windowId,
+        url: this.pageTarget.url,
+        ...(this.pageTarget.title ? { title: this.pageTarget.title } : {}),
+      };
+    }
+
+    const selected = this.selectedTabs.find((tab) => tab.tabId === tabId);
+    if (selected) {
+      return {
+        ...(selected.windowId !== undefined ? { windowId: selected.windowId } : {}),
+        url: selected.url,
+        ...(selected.title ? { title: selected.title } : {}),
+      };
+    }
+
+    return this.openedTabs.get(tabId);
+  }
+
+  /**
+   * 审批与执行前核验页面工具的真实目标：
+   * tabId/tabIds 必须来自显式目标、用户选择或本运行新开的标签，且窗口/站点未漂移。
+   */
+  private async verifyPageToolTargets(
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ): Promise<PageTargetToolCheck> {
+    if (tool.category !== 'page') return { valid: true };
+
+    const runtime = this.pageTargetRuntime;
+    if (!runtime) return { valid: true };
+
+    const tabIds = collectPageToolTabIds(tool, params, this.pageTarget);
+    if (tabIds.length === 0) {
+      const properties = tool.schema?.properties ?? {};
+      const requiresTab =
+        Object.prototype.hasOwnProperty.call(properties, 'tabId') ||
+        Object.prototype.hasOwnProperty.call(properties, 'tabIds');
+      return requiresTab ? { valid: false, reason: '未选定网页操作目标' } : { valid: true };
+    }
+
+    let live: PageTargetTabsResult;
+    try {
+      live = await runtime.verifyTabs(tabIds);
+    } catch (err) {
+      return {
+        valid: false,
+        reason: `无法核验页面标签：${err instanceof Error ? err.message : '通信失败'}`,
+      };
+    }
+    const byId = new Map(live.tabs.map((item) => [item.tabId, item]));
+
+    for (const tabId of tabIds) {
+      const expected = this.expectedPageTab(tabId);
+      if (!expected) {
+        return {
+          valid: false,
+          reason: `标签页 ${tabId} 不在本轮显式目标、用户选择或本次运行新开的标签中`,
+        };
+      }
+
+      if (this.pageTarget?.tabId === tabId) {
+        try {
+          const targetCheck = await runtime.verifyTarget(this.pageTarget);
+          if (targetCheck.status !== 'valid') {
+            return {
+              valid: false,
+              reason: `网页操作目标已失效（${describePageTargetIssue(targetCheck.status)}）`,
+            };
+          }
+        } catch (err) {
+          return {
+            valid: false,
+            reason: `无法核验网页操作目标：${err instanceof Error ? err.message : '通信失败'}`,
+          };
+        }
+      }
+
+      const item = byId.get(tabId);
+      if (!item) {
+        return { valid: false, reason: `标签页 ${tabId} 不在本轮核验结果中` };
+      }
+      if (item.status === 'missing' || !item.page) {
+        return { valid: false, reason: `目标标签页 ${tabId} 已关闭` };
+      }
+      if (item.status === 'restricted') {
+        return { valid: false, reason: `目标标签页 ${tabId} 页面不可操作` };
+      }
+      if (expected.windowId !== undefined && item.page.windowId !== expected.windowId) {
+        return { valid: false, reason: `标签页 ${tabId} 已移到其他窗口` };
+      }
+
+      const expectedSite = expected.url ? resolveSiteFromUrl(expected.url) : undefined;
+      const currentSite = resolveSiteFromUrl(item.page.url);
+      if (!expectedSite || !currentSite || expectedSite.key !== currentSite.key) {
+        return { valid: false, reason: `标签页 ${tabId} 已跳转到其他站点` };
+      }
+    }
+
+    return { valid: true };
+  }
+
+  /** 记录 Agent 新开标签，供后续页面操作核验为可证明目标。 */
+  private rememberOpenedTab(record: ToolCallRecord): void {
+    const opened = extractOpenedAgentTab(record);
+    if (!opened) return;
+    this.openedTabs.set(opened.tabId, {
+      ...(opened.windowId !== undefined ? { windowId: opened.windowId } : {}),
+      url: opened.url ?? '',
+      ...(opened.title ? { title: opened.title } : {}),
+    });
+  }
+
   /**
    * 解析 siteScoped 工具的目标站点：
-   * url 参数优先；否则显式 tabId → bound tab → active tab。
-   * 显式 tabId 不在运行起点快照中时返回 undefined（交给策略层 fail closed），
-   * 不回退到 active tab，避免把 A 标签页的操作记到 B 站点。
+   * url 参数优先；页面工具只使用显式目标/用户选择/本运行新开的标签；
+   * 其他工具保留运行起点快照的显式 tabId → bound tab → active tab 解析。
+   * 无法解析时返回 undefined（交给策略层 fail closed）。
    */
   private resolveSiteForTool(
     tool: ToolDefinition,
@@ -301,7 +451,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       return resolveSiteFromUrl(params.url);
     }
 
-    const tab = this.resolveTabForTool(params);
+    const tab = this.resolveTabForTool(params, tool);
     return tab?.url ? resolveSiteFromUrl(tab.url) : undefined;
   }
 
@@ -487,6 +637,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
     // 只绑定用户显式选定并已核验的目标；活动标签页仅用于展示“当前页”，不是默认操作对象。
     this.pageTarget = input.pageTarget;
     this.boundTabId = input.pageTarget?.tabId;
+    this.selectedTabs = input.selectedTabs ?? [];
+    this.openedTabs.clear();
     this.currentBrowserContext = input.browserContext;
     // 运行摘要的计时/步数/工具耗时基线：每次 run 重置
     const runStartedAt = Date.now();
@@ -557,9 +709,10 @@ export class ToolLoopAdapter implements IAgentRuntime {
           stepCount += 1;
           const firstNewRecord = toolCalls.length;
           recordStepToolCalls(stepResult, toolCalls, input.callbacks?.onToolCall);
-          // 来源编号在结果产生后立即注册，下一步的 prepareStep 才能注入最新列表。
+          // 来源编号与 Agent 新开标签在结果产生后立即登记，后续步骤可核验为明确目标。
           for (const record of toolCalls.slice(firstNewRecord)) {
             this.sourceRegistry.registerResult(record.result);
+            this.rememberOpenedTab(record);
           }
           persistStep(stepResult);
         },
@@ -727,8 +880,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
         onPlanRequired: () => {
           this.planGateFailures += 1;
         },
-        getPageTarget: () => this.pageTarget,
-        verifyPageTarget: this.pageTargetVerifier,
+        verifyPageToolTargets: (tool, params) => this.verifyPageToolTargets(tool, params),
       }),
       prepareStep: async ({ messages, stepNumber, model }) => {
         console.debug(

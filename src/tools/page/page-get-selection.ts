@@ -5,7 +5,7 @@ export function createPageGetSelectionTool(
 ): ToolDefinition {
   return {
     name: 'page_read_selection',
-    description: '获取当前页面中被选中的文本内容。',
+    description: '获取聊天中显式选定网页里被选中的文本内容；未选择目标时不可操作。',
     schema: {
       type: 'object',
       properties: {
@@ -19,10 +19,11 @@ export function createPageGetSelectionTool(
     confirmationRequired: false,
     resultSensitivity: 'sensitive',
     requireContentScript: true,
-    execute: (params) => executeFn({
-      tabId: params.tabId,
-      method: 'page.getSelection',
-      params: {},
-    }),
+    execute: (params) =>
+      executeFn({
+        tabId: params.tabId,
+        method: 'page.getSelection',
+        params: {},
+      }),
   };
 }

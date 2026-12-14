@@ -11,6 +11,7 @@ import { uid } from './utils';
 import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
 import { useReadOnlyMode } from './hooks/useReadOnlyMode';
 import { usePageTarget } from './hooks/usePageTarget';
+import { useRunDispatch } from './hooks/useRunDispatch';
 import { ConfigStore } from '@/shared/storage';
 import { ProviderCatalog } from '@/provider/provider-catalog';
 import { normalizeProviderConfig } from '@/provider/provider-config';
@@ -34,7 +35,6 @@ import { MotionConfig } from 'motion/react';
 import { exportConversationMarkdown, exportConversationJson } from '@/shared/data-transfer';
 
 import { AppHeader } from './components/AppHeader';
-import type { PageTargetBinding } from '@/shared/types/page-target';
 import { HomeContent } from './components/HomeContent';
 import type { OnboardingRequest } from './components/HomeContent';
 import { getProviderReadiness } from './provider-readiness';
@@ -125,6 +125,7 @@ function ChatLayout() {
   >([]);
   const mentionTabs = useMentionableTabs();
   const dequeueLockRef = useRef(false);
+  const creatingConversationRef = useRef<Promise<string> | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showVoiceMode, setShowVoiceMode] = useState(false);
@@ -344,23 +345,15 @@ function ChatLayout() {
     [activeProvider, activeModel, persistProviderSelection],
   );
 
-  // 目标关闭/移窗/受限后，撤下仍指向该目标的旧页面审批入口；
-  // 用户会在目标条看到暂停原因，并可重新选页。站点策略与审批规则本身不变。
-  useEffect(() => {
-    const status = pageTarget.verification?.status;
-    const target = pageTarget.target;
-    if (!confirmRequest || !target || !status || status === 'valid') return;
-    if (!confirmRequest.toolName.startsWith('page_')) return;
-    const explicitTabId = confirmRequest.params.tabId;
-    if (typeof explicitTabId === 'number' && explicitTabId !== target.tabId) return;
-    resolveConfirm('deny');
-  }, [confirmRequest, pageTarget.verification, pageTarget.target, resolveConfirm]);
-
-  const runDispatchRef = useRef(false);
   const resolvePageTargetForRun = pageTarget.resolveForRun;
+  const { dispatching, isDispatching, dispatch } = useRunDispatch({
+    resolvePageTarget: resolvePageTargetForRun,
+    onTargetTimeout: () => pageTarget.reportError('pageTarget.error.verifyTimeout'),
+  });
+
   const runMessage = useCallback(
     (conversationId: string, text: string, tabs?: MentionableTab[]) => {
-      if (!activeProvider || !activeModel || runDispatchRef.current) return;
+      if (!activeProvider || !activeModel) return;
       // 只允许当前查看/运行的会话沿用计划；新建会话首轮不得继承旧会话授权
       const latestPlan =
         conversationId === conversations.activeId
@@ -369,32 +362,20 @@ function ChatLayout() {
       const approvedPlan =
         latestPlan?.status === 'approved' && !latestPlan.consumedAt ? latestPlan : undefined;
 
-      runDispatchRef.current = true;
-      void (async () => {
-        let pageTargetBinding: PageTargetBinding | null = null;
-        try {
-          // 运行启动时重新核验显式目标；失效则按“无目标纯聊天”继续，绝不用活动页替代。
-          pageTargetBinding = await resolvePageTargetForRun(conversationId);
-        } catch (err) {
-          console.warn('[PageTarget] 运行前核验目标失败，按无目标继续', err);
-        }
-        try {
-          await agent.run(
-            conversationId,
-            text,
-            activeProvider,
-            activeModel.id,
-            reasoningEffort,
-            activeModel,
-            approvedPlan,
-            approvedPlan ? () => markPlanConsumed(approvedPlan.id) : undefined,
-            tabs,
-            pageTargetBinding ?? undefined,
-          );
-        } finally {
-          runDispatchRef.current = false;
-        }
-      })();
+      void dispatch(conversationId, async (_conversationId, pageTargetBinding) => {
+        await agent.run(
+          conversationId,
+          text,
+          activeProvider,
+          activeModel.id,
+          reasoningEffort,
+          activeModel,
+          approvedPlan,
+          approvedPlan ? () => markPlanConsumed(approvedPlan.id) : undefined,
+          tabs,
+          pageTargetBinding ?? undefined,
+        );
+      });
     },
     [
       conversations,
@@ -404,19 +385,39 @@ function ChatLayout() {
       reasoningEffort,
       messages,
       markPlanConsumed,
-      resolvePageTargetForRun,
+      dispatch,
     ],
   );
+
+  const ensureConversation = useCallback((): Promise<string> => {
+    if (conversations.activeId) return Promise.resolve(conversations.activeId);
+    if (!creatingConversationRef.current) {
+      creatingConversationRef.current = conversations.create().finally(() => {
+        creatingConversationRef.current = null;
+      });
+    }
+    return creatingConversationRef.current;
+  }, [conversations]);
 
   const handleSend = useCallback(
     (text: string, tabs?: MentionableTab[]) => {
       if (!activeProvider || !activeModel) return;
 
-      // 回复进行中：仅当查看的会话正是运行中的会话时入队；
-      // 其他会话在执行期间不接收发送（避免消息跨会话）
-      if (agent.status !== 'idle') {
-        if (!conversations.activeId || conversations.activeId !== agent.runningConversationId)
+      // 回复进行中或运行前核验中：入队而不是丢弃。
+      // 其他会话在执行期间不接收发送，避免消息跨会话。
+      const shouldQueue = agent.status !== 'idle' || dispatching || isDispatching();
+      if (shouldQueue) {
+        if (!conversations.activeId || conversations.activeId !== agent.runningConversationId) {
+          if (agent.status !== 'idle') return;
+        }
+        if (!conversations.activeId) {
+          void ensureConversation()
+            .then((id) =>
+              setPendingQueue((prev) => [...prev, { id: uid(), conversationId: id, text, tabs }]),
+            )
+            .catch((err) => console.warn('[Chat] 创建会话失败，消息未发送', err));
           return;
+        }
         setPendingQueue((prev) => [
           ...prev,
           { id: uid(), conversationId: conversations.activeId!, text, tabs },
@@ -425,14 +426,30 @@ function ChatLayout() {
       }
 
       if (!conversations.activeId) {
-        conversations.create().then((id) => {
-          runMessage(id, text, tabs);
-        });
+        void ensureConversation()
+          .then((id) => {
+            if (isDispatching() || agent.status !== 'idle') {
+              setPendingQueue((prev) => [...prev, { id: uid(), conversationId: id, text, tabs }]);
+              return;
+            }
+            runMessage(id, text, tabs);
+          })
+          .catch((err) => console.warn('[Chat] 创建会话失败，消息未发送', err));
         return;
       }
       runMessage(conversations.activeId, text, tabs);
     },
-    [conversations, agent, activeProvider, activeModel, reasoningEffort, runMessage],
+    [
+      conversations,
+      agent,
+      activeProvider,
+      activeModel,
+      reasoningEffort,
+      runMessage,
+      dispatching,
+      isDispatching,
+      ensureConversation,
+    ],
   );
 
   // 队列调度：队列严格归属其会话——只有用户回到目标会话且历史装载
@@ -442,6 +459,7 @@ function ChatLayout() {
       dequeueLockRef.current = false;
       return;
     }
+    if (dispatching || isDispatching()) return;
     if (pendingQueue.length === 0 || dequeueLockRef.current) return;
 
     const next = pendingQueue[0]!;
@@ -450,7 +468,15 @@ function ChatLayout() {
     dequeueLockRef.current = true;
     setPendingQueue((prev) => prev.slice(1));
     runMessage(next.conversationId, next.text, next.tabs);
-  }, [agent.status, pendingQueue, conversations.activeId, messagesLoading, runMessage]);
+  }, [
+    agent.status,
+    pendingQueue,
+    conversations.activeId,
+    messagesLoading,
+    runMessage,
+    dispatching,
+    isDispatching,
+  ]);
 
   const handleTestConnection = useCallback(
     (provider: ProviderConfig): Promise<ConnectionTestResult> =>

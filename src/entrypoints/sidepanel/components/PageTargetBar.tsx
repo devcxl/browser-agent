@@ -137,7 +137,7 @@ export function PageTargetBar({
               ? t('pageTarget.currentPage', { title: currentLabel })
               : t('pageTarget.noCurrentPage')}
         </span>
-        {!currentPage?.operable && (
+        {currentPage !== null && !currentPage.operable && (
           <span className="text-danger">{t('pageTarget.activeUnavailable')}</span>
         )}
         {!hasTarget && <span>{t('pageTarget.currentPageHint')}</span>}

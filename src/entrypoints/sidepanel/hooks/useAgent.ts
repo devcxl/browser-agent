@@ -29,7 +29,11 @@ import type { IGuardrail } from '@/shared/types/guardrail';
 import type { IConversationManager } from '@/shared/types/conversation';
 import type { IJsonRpcClient } from '@/shared/types';
 import type { AgentWorkspaceRecord } from '@/shared/types/workspace';
-import type { PageTargetBinding, PageTargetVerification } from '@/shared/types/page-target';
+import type {
+  PageTargetBinding,
+  PageTargetTabsResult,
+  PageTargetVerification,
+} from '@/shared/types/page-target';
 import {
   addTabToAgentWorkspace,
   buildAgentGroupTitle,
@@ -54,6 +58,7 @@ import { createWebMcpTools } from '@/tools/webmcp/webmcp-tools';
 import { buildLowSensitivityContext } from '@/shared/browser-context';
 import type { BrowserState, LowSensitivityContext } from '@/shared/types/browser';
 import { openCitationSource } from '../source-navigation';
+import { getSharedRpc } from '../shared-rpc';
 
 import type { ISkillStore } from '@/shared/types/skill';
 
@@ -115,7 +120,6 @@ interface AgentDeps {
   ToolRegistry: typeof import('@/registry').ToolRegistry;
   Guardrail: typeof import('@/guardrail').Guardrail;
   ConversationManager: typeof import('@/conversation').ConversationManager;
-  JsonRpcClient: typeof import('@/shared/jsonrpc/client').JsonRpcClient;
   LlmClient: typeof import('@/provider').LlmClient;
   registry: IToolRegistry;
   guardrail: IGuardrail;
@@ -134,7 +138,6 @@ async function getDeps(): Promise<AgentDeps> {
       { ToolRegistry },
       { Guardrail },
       { ConversationManager },
-      { JsonRpcClient },
       { LlmClient },
       { Database },
       { createTabsTools },
@@ -149,7 +152,6 @@ async function getDeps(): Promise<AgentDeps> {
       import('@/registry'),
       import('@/guardrail'),
       import('@/conversation'),
-      import('@/shared/jsonrpc/client'),
       import('@/provider'),
       import('@/shared/db/database'),
       import('@/tools/tabs'),
@@ -163,7 +165,7 @@ async function getDeps(): Promise<AgentDeps> {
 
     const db = Database.getInstance();
     const convManager = new ConversationManager(db);
-    const rpc = new JsonRpcClient({ name: 'chat-agent' });
+    const rpc = getSharedRpc();
 
     const registry = new ToolRegistry();
     registry.registerAll(createTabsTools(rpc));
@@ -202,7 +204,6 @@ async function getDeps(): Promise<AgentDeps> {
       ToolRegistry,
       Guardrail,
       ConversationManager,
-      JsonRpcClient,
       LlmClient,
       registry,
       guardrail,
@@ -310,7 +311,7 @@ export function useAgent() {
       modelConfig?: ProviderModelConfig,
       approvedPlan?: AgentPlan,
       onPlanConsumed?: () => void,
-      selectedTabs?: Array<{ id: number; title?: string; url?: string }>,
+      selectedTabs?: Array<{ id: number; windowId?: number; title?: string; url?: string }>,
       pageTarget?: PageTargetBinding,
     ) => {
       setRunningConversationId(conversationId);
@@ -545,16 +546,24 @@ export function useAgent() {
           },
           savedJevSettings ?? { enabled: false, apiKey: '' },
           () => ConfigStore.getInstance().get<SitePolicy>('sitePolicy'),
-          async (binding) => {
-            try {
-              return (await rpc.request('target.verify', {
-                binding,
-              })) as PageTargetVerification;
-            } catch (err) {
-              // 核验通道失败时 fail closed：按目标失效暂停页面操作。
-              console.warn('[PageTarget] 运行中核验目标失败', err);
-              return { status: 'missing', binding };
-            }
+          {
+            verifyTarget: async (binding) => {
+              try {
+                return (await rpc.request('target.verify', {
+                  binding,
+                })) as PageTargetVerification;
+              } catch (err) {
+                // 核验通道失败时 fail closed：按目标失效暂停页面操作。
+                console.warn('[PageTarget] 运行中核验目标失败', err);
+                return { status: 'missing', binding };
+              }
+            },
+            verifyTabs: async (tabIds) => {
+              const result = (await rpc.request('target.verifyTabs', {
+                tabIds,
+              })) as PageTargetTabsResult;
+              return result;
+            },
           },
         );
         loopRef.current = adapter;
@@ -578,6 +587,7 @@ export function useAgent() {
             ? {
                 selectedTabs: selectedTabs.map((tab) => ({
                   tabId: tab.id,
+                  ...(typeof tab.windowId === 'number' ? { windowId: tab.windowId } : {}),
                   ...(tab.title ? { title: tab.title } : {}),
                   ...(tab.url ? { url: tab.url } : {}),
                 })),

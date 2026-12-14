@@ -135,6 +135,52 @@ describe('PageTargetBar', () => {
     expect(screen.getByTestId('page-target-run-binding')).toHaveTextContent('Product');
   });
 
+  it('currentPage 为 null 时不误报“当前页不可作为操作目标”', () => {
+    const { rerender } = render(
+      <PageTargetBar
+        {...{
+          currentPage: null,
+          target: null,
+          verification: null,
+          runTarget: null,
+          isRunning: false,
+          candidates: [],
+          loading: true,
+          errorKey: null,
+          onRefresh: vi.fn(),
+          onSelectTab: vi.fn(),
+          onUseCurrentPage: vi.fn(),
+          onLocate: vi.fn(),
+          onClear: vi.fn(),
+        }}
+      />,
+    );
+    expect(screen.queryByText('当前页不可作为操作目标')).toBeNull();
+    expect(screen.getByTestId('page-target-current')).toHaveTextContent('正在读取网页');
+
+    rerender(
+      <PageTargetBar
+        {...{
+          currentPage: null,
+          target: null,
+          verification: null,
+          runTarget: null,
+          isRunning: false,
+          candidates: [],
+          loading: false,
+          errorKey: null,
+          onRefresh: vi.fn(),
+          onSelectTab: vi.fn(),
+          onUseCurrentPage: vi.fn(),
+          onLocate: vi.fn(),
+          onClear: vi.fn(),
+        }}
+      />,
+    );
+    expect(screen.queryByText('当前页不可作为操作目标')).toBeNull();
+    expect(screen.getByTestId('page-target-current')).toHaveTextContent('未读取到当前网页');
+  });
+
   it('当前页不可操作时禁用“使用此页”并说明原因', () => {
     renderBar({
       currentPage: { ...currentPage, operable: false, url: 'chrome-extension://ext/x.html' },

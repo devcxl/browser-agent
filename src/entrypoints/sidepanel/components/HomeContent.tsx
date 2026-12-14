@@ -124,6 +124,8 @@ export function HomeContent({
             <p className="text-xs text-mute mt-1">{t('home.subtitle')}</p>
           </div>
 
+          <PageTargetBar {...pageTargetProps} />
+
           <MessageInput {...inputProps} variant="home" />
 
           <motion.div

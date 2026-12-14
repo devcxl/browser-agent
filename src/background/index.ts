@@ -76,6 +76,7 @@ export function initBackground(): {
   // ── Windows ─────────────────────────────────────────
   router.register('windows.getAll', (p) => windowsProxy.getAll(p as any));
   router.register('windows.get', (p) => windowsProxy.get(p as any));
+  router.register('windows.getCurrent', (p) => windowsProxy.getCurrent(p as any));
   router.register('windows.create', (p) => windowsProxy.create(p as any));
   router.register('windows.update', (p) => windowsProxy.update(p as any));
   router.register('windows.remove', (p) => windowsProxy.remove(p as any));
@@ -142,8 +143,10 @@ export function initBackground(): {
   );
 
   // ── 网页操作目标 ─────────────────────────────────────
+  router.register('target.registerWindow', (p) => pageTargets.registerWindow(p as any));
   router.register('target.listCandidates', (p) => pageTargets.listCandidates(p as any));
   router.register('target.verify', (p) => pageTargets.verify(p as any));
+  router.register('target.verifyTabs', (p) => pageTargets.verifyTabs(p as any));
   router.register('target.focus', (p) => pageTargets.focus(p as any));
 
   // ── Capability & Content ────────────────────────────
@@ -238,6 +241,12 @@ export function initBackground(): {
     if (!sender.url?.startsWith(extensionOrigin)) return;
 
     connectedPorts.add(port as any);
+
+    // 扩展页在标签页中打开时，sender.tab 是可信发起窗口；提前登记并在 target RPC 中复核。
+    const senderTab = sender.tab as { windowId?: unknown } | undefined;
+    if (typeof senderTab?.windowId === 'number' && Number.isFinite(senderTab.windowId)) {
+      void pageTargets.registerWindow({ windowId: senderTab.windowId }).catch(() => {});
+    }
 
     port.onMessage.addListener(async (message: unknown) => {
       const msg = message as JsonRpcRequest;

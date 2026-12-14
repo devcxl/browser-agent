@@ -7,6 +7,7 @@ import type {
   PageTargetVerification,
 } from '@/shared/types/page-target';
 import { PageTargetController } from '../page-target-controller';
+import { getSharedRpc } from '../shared-rpc';
 
 export interface PageTargetControllerLike {
   listCurrentWindow(): Promise<PageTargetCandidatesResult>;
@@ -20,6 +21,9 @@ const EMPTY_VIEW: PageTargetCandidatesResult = {
   activePage: null,
   candidates: [],
 };
+
+/** 首页尚未创建会话时的目标暂存槽；首轮运行核验通过后迁移到新会话。 */
+const DRAFT_TARGET_KEY = '__draft__';
 
 export interface UsePageTargetResult {
   /** 当前会话显式选定的目标；切换会话/聚焦/加载都不会自动填充。 */
@@ -39,6 +43,8 @@ export interface UsePageTargetResult {
   locate: () => Promise<boolean>;
   /** 运行启动前重新核验；失效返回 null，由调用方按“纯聊天”继续。 */
   resolveForRun: (conversationId: string) => Promise<PageTargetBinding | null>;
+  /** 把错误显示在目标条（例如运行前核验超时）。 */
+  reportError: (key: string) => void;
 }
 
 /**
@@ -57,13 +63,19 @@ export function usePageTarget(
   const [view, setView] = useState<PageTargetCandidatesResult>(EMPTY_VIEW);
   const [loading, setLoading] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
+  const conversationKey = conversationId ?? DRAFT_TARGET_KEY;
 
   const targetsRef = useRef(targets);
   const conversationRef = useRef(conversationId);
-  conversationRef.current = conversationId;
   const controllerRef = useRef<PageTargetControllerLike | null>(controllerOverride ?? null);
   const viewRef = useRef(view);
-  viewRef.current = view;
+
+  useEffect(() => {
+    conversationRef.current = conversationId;
+  }, [conversationId]);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
 
   const setTargetFor = useCallback((conversation: string, binding: PageTargetBinding | null) => {
     const next = { ...targetsRef.current };
@@ -88,8 +100,7 @@ export function usePageTarget(
 
   const getController = useCallback(async (): Promise<PageTargetControllerLike> => {
     if (controllerRef.current) return controllerRef.current;
-    const { JsonRpcClient } = await import('@/shared/jsonrpc/client');
-    const client = new JsonRpcClient({ name: 'chat-agent' });
+    const client = getSharedRpc();
     const controller = new PageTargetController(client);
     controllerRef.current = {
       listCurrentWindow: () => controller.listCurrentWindow(),
@@ -125,9 +136,9 @@ export function usePageTarget(
       setLoading(false);
     }
 
-    const conversation = conversationRef.current;
-    const binding = conversation ? targetsRef.current[conversation] : undefined;
-    if (!conversation || !binding) return;
+    const conversation = conversationRef.current ?? DRAFT_TARGET_KEY;
+    const binding = targetsRef.current[conversation] ?? targetsRef.current[DRAFT_TARGET_KEY];
+    if (!binding) return;
     try {
       const verification = await controller.verify(binding);
       setVerificationFor(conversation, verification);
@@ -138,20 +149,16 @@ export function usePageTarget(
   }, [getController, setVerificationFor]);
 
   const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
+  useEffect(() => {
+    refreshRef.current = refresh;
+  }, [refresh]);
 
   useEffect(() => {
-    conversationRef.current = conversationId;
     setErrorKey(null);
-    if (!conversationId) {
-      setView(EMPTY_VIEW);
-      return;
-    }
     void refresh();
   }, [conversationId, refresh]);
 
   useEffect(() => {
-    if (!conversationId) return;
     let disposed = false;
     let unsubscribe: (() => void) | undefined;
     void (async () => {
@@ -169,12 +176,11 @@ export function usePageTarget(
       disposed = true;
       unsubscribe?.();
     };
-  }, [conversationId, getController]);
+  }, [getController]);
 
   const selectTab = useCallback(
     async (tabId: number): Promise<boolean> => {
-      const conversation = conversationRef.current;
-      if (!conversation) return false;
+      const conversation = conversationRef.current ?? DRAFT_TARGET_KEY;
       const page = viewRef.current.candidates.find((candidate) => candidate.tabId === tabId);
       if (!page) {
         setErrorKey('pageTarget.error.unavailable');
@@ -203,6 +209,7 @@ export function usePageTarget(
           return false;
         }
         setTargetFor(conversation, verification.binding);
+        if (conversation !== DRAFT_TARGET_KEY) setTargetFor(DRAFT_TARGET_KEY, null);
         setVerificationFor(conversation, verification);
         setErrorKey(null);
         return true;
@@ -225,17 +232,17 @@ export function usePageTarget(
   }, [selectTab]);
 
   const clearTarget = useCallback(() => {
-    const conversation = conversationRef.current;
-    if (!conversation) return;
-    setTargetFor(conversation, null);
-    setVerificationFor(conversation, null);
+    const conversation = conversationRef.current ?? DRAFT_TARGET_KEY;
+    const effective = targetsRef.current[conversation] ? conversation : DRAFT_TARGET_KEY;
+    setTargetFor(effective, null);
+    setVerificationFor(effective, null);
     setErrorKey(null);
   }, [setTargetFor, setVerificationFor]);
 
   const locate = useCallback(async (): Promise<boolean> => {
-    const conversation = conversationRef.current;
-    const binding = conversation ? targetsRef.current[conversation] : undefined;
-    if (!conversation || !binding) return false;
+    const conversation = conversationRef.current ?? DRAFT_TARGET_KEY;
+    const binding = targetsRef.current[conversation] ?? targetsRef.current[DRAFT_TARGET_KEY];
+    if (!binding) return false;
 
     let controller: PageTargetControllerLike;
     try {
@@ -263,16 +270,25 @@ export function usePageTarget(
 
   const resolveForRun = useCallback(
     async (conversation: string): Promise<PageTargetBinding | null> => {
-      const binding = targetsRef.current[conversation];
+      const explicit = targetsRef.current[conversation];
+      const draft = targetsRef.current[DRAFT_TARGET_KEY];
+      const binding = explicit ?? draft;
       if (!binding) return null;
 
       try {
         const controller = await getController();
         const verification = await controller.verify(binding);
-        if (conversationRef.current === conversation) {
+        if (verification.status === 'valid') {
+          if (!explicit && draft) {
+            // 首页暂存目标在首轮成功核验后迁移到新会话，避免下次运行重复采用旧草稿。
+            setTargetFor(conversation, verification.binding);
+          }
+          if (draft) setTargetFor(DRAFT_TARGET_KEY, null);
           setVerificationFor(conversation, verification);
+          return verification.binding;
         }
-        return verification.status === 'valid' ? verification.binding : null;
+        setVerificationFor(conversation, verification);
+        return null;
       } catch (err) {
         console.warn('[PageTarget] 运行前核验页面目标失败', err);
         if (conversationRef.current === conversation) {
@@ -281,12 +297,16 @@ export function usePageTarget(
         return null;
       }
     },
-    [getController, setVerificationFor],
+    [getController, setTargetFor, setVerificationFor],
   );
 
+  const reportError = useCallback((key: string) => {
+    setErrorKey(key);
+  }, []);
+
   return {
-    target: conversationId ? (targets[conversationId] ?? null) : null,
-    verification: conversationId ? (verifications[conversationId] ?? null) : null,
+    target: targets[conversationKey] ?? targets[DRAFT_TARGET_KEY] ?? null,
+    verification: verifications[conversationKey] ?? verifications[DRAFT_TARGET_KEY] ?? null,
     currentPage: view.activePage,
     candidates: view.candidates,
     loading,
@@ -297,5 +317,6 @@ export function usePageTarget(
     clearTarget,
     locate,
     resolveForRun,
+    reportError,
   };
 }

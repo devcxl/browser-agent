@@ -83,6 +83,143 @@ describe('usePageTarget', () => {
     expect(result.current.target).toBeNull();
   });
 
+  it('读取候选失败时显示错误状态，不伪造当前页', async () => {
+    (controller.listCurrentWindow as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error('rpc down'),
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+
+    await waitFor(() => expect(result.current.errorKey).toBe('pageTarget.error.loadFailed'));
+    expect(result.current.currentPage).toBeNull();
+    warn.mockRestore();
+  });
+
+  it('选择不在候选内的标签页时拒绝并提示', async () => {
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+
+    let selected: boolean | undefined;
+    await act(async () => {
+      selected = await result.current.selectTab(999);
+    });
+
+    expect(selected).toBe(false);
+    expect(result.current.target).toBeNull();
+    expect(result.current.errorKey).toBe('pageTarget.error.unavailable');
+  });
+
+  it('后台核验为非 valid 时不保存目标并显示对应原因', async () => {
+    (controller.verify as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      status: 'restricted',
+      binding: {
+        windowId: 10,
+        tabId: 3,
+        url: 'https://shop.example/p',
+        boundAt: 1,
+      },
+    });
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+
+    let selected: boolean | undefined;
+    await act(async () => {
+      selected = await result.current.selectTab(3);
+    });
+
+    expect(selected).toBe(false);
+    expect(result.current.target).toBeNull();
+    expect(result.current.errorKey).toBe('pageTarget.status.restricted');
+  });
+
+  it('定位失败后更新核验状态并拒绝继续定位', async () => {
+    (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
+    (controller.focus as ReturnType<typeof vi.fn>).mockResolvedValue({
+      success: false,
+      status: 'moved',
+    });
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+    await act(async () => {
+      await result.current.selectTab(2);
+    });
+    (controller.verify as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      status: 'moved',
+      binding: result.current.target!,
+      tab: page({ windowId: 11 }),
+    });
+
+    let located: boolean | undefined;
+    await act(async () => {
+      located = await result.current.locate();
+    });
+
+    expect(located).toBe(false);
+    expect(result.current.verification?.status).toBe('moved');
+  });
+
+  it('清除目标时同时移除核验状态', async () => {
+    (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+    await act(async () => {
+      await result.current.selectTab(2);
+    });
+    expect(result.current.target).not.toBeNull();
+
+    act(() => {
+      result.current.clearTarget();
+    });
+
+    expect(result.current.target).toBeNull();
+    expect(result.current.verification).toBeNull();
+  });
+
+  it('browser.stateChanged 通知触发重新读取候选', async () => {
+    let notify: (() => void) | undefined;
+    controller.onStateChanged = vi.fn((handler: () => void) => {
+      notify = handler;
+      return () => {};
+    });
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+    const calls = (controller.listCurrentWindow as ReturnType<typeof vi.fn>).mock.calls.length;
+
+    await act(async () => {
+      notify?.();
+    });
+
+    await waitFor(() =>
+      expect((controller.listCurrentWindow as ReturnType<typeof vi.fn>).mock.calls.length).toBe(
+        calls + 1,
+      ),
+    );
+  });
+
+  it('首页尚无会话时可先选页，首轮运行核验后迁移到新会话', async () => {
+    (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
+    const { result, rerender } = renderHook(
+      ({ conversationId }: { conversationId: string | null }) =>
+        usePageTarget(conversationId, controller),
+      { initialProps: { conversationId: null as string | null } },
+    );
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+
+    await act(async () => {
+      await result.current.selectTab(3);
+    });
+    expect(result.current.target).toMatchObject({ tabId: 3 });
+
+    let resolved: unknown;
+    await act(async () => {
+      resolved = await result.current.resolveForRun('conv-new');
+    });
+    expect(resolved).toMatchObject({ tabId: 3, windowId: 10 });
+
+    rerender({ conversationId: 'conv-new' });
+    expect(result.current.target).toMatchObject({ tabId: 3, windowId: 10 });
+  });
+
   it('运行前重新核验：失效目标不返回绑定，并保留可解释状态', async () => {
     (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
     const { result } = renderHook(() => usePageTarget('conv-1', controller));

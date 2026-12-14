@@ -5,7 +5,8 @@ export function createPageGetMetadataTool(
 ): ToolDefinition {
   return {
     name: 'page_read_metadata',
-    description: '获取当前页面的元数据信息（标题、URL、描述、OG 图片等）。',
+    description:
+      '获取聊天中显式选定网页的元数据（标题、URL、描述、OG 图片等）；未选择目标时不可操作。',
     schema: {
       type: 'object',
       properties: {
@@ -19,10 +20,11 @@ export function createPageGetMetadataTool(
     confirmationRequired: false,
     resultSensitivity: 'low',
     requireContentScript: true,
-    execute: (params) => executeFn({
-      tabId: params.tabId,
-      method: 'page.getMetadata',
-      params: {},
-    }),
+    execute: (params) =>
+      executeFn({
+        tabId: params.tabId,
+        method: 'page.getMetadata',
+        params: {},
+      }),
   };
 }

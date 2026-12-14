@@ -14,7 +14,10 @@ export function createPageScrollTool(
     schema: {
       type: 'object',
       properties: {
-        targetSelector: { type: 'string', description: '目标元素 CSS 选择器，把该元素滚到视口中央' },
+        targetSelector: {
+          type: 'string',
+          description: '目标元素 CSS 选择器，把该元素滚到视口中央',
+        },
         direction: {
           type: 'string',
           enum: ['up', 'down', 'top', 'bottom'],
@@ -22,7 +25,10 @@ export function createPageScrollTool(
         },
         amount: { type: 'number', description: '滚动像素数（up/down 时生效，优先于 pages）' },
         pages: { type: 'number', description: '滚动屏数（up/down 时生效，1 屏 = 视口高度）' },
-        tabId: { type: 'number', description: '目标标签页 ID，缺省为当前标签页' },
+        tabId: {
+          type: 'number',
+          description: '目标标签页 ID，缺省为聊天中显式选定的网页目标；未选择时不会回退当前标签页',
+        },
       },
     },
     category: 'page',
@@ -32,15 +38,16 @@ export function createPageScrollTool(
     confirmationRequired: false,
     resultSensitivity: 'low',
     requireContentScript: true,
-    execute: (params) => executeFn({
-      tabId: params.tabId,
-      method: 'page.scroll',
-      params: {
-        direction: params.direction,
-        amount: params.amount,
-        pages: params.pages,
-        targetSelector: params.targetSelector,
-      },
-    }),
+    execute: (params) =>
+      executeFn({
+        tabId: params.tabId,
+        method: 'page.scroll',
+        params: {
+          direction: params.direction,
+          amount: params.amount,
+          pages: params.pages,
+          targetSelector: params.targetSelector,
+        },
+      }),
   };
 }

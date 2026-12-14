@@ -4,7 +4,8 @@ import type { IJsonRpcClient } from '@/shared/types/jsonrpc';
 export function createPageGetScreenshotTool(rpc: IJsonRpcClient): ToolDefinition {
   return {
     name: 'page_take_screenshot',
-    description: '获取当前标签页的可视区域截图，返回 base64 编码的 PNG 图片',
+    description:
+      '获取聊天中显式选定网页所在窗口的可见区域截图，返回 base64 编码的 PNG 图片；未选择目标时不可操作。',
     schema: {
       type: 'object',
       properties: {

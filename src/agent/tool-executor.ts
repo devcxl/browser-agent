@@ -2,8 +2,7 @@ import type { Tool as AISdkTool } from 'ai';
 import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
 import type { SensitivityLevel, ToolResult, ToolResultSource } from '@/shared/types/tool';
-import type { PageTargetBinding, PageTargetVerification } from '@/shared/types/page-target';
-import { describePageTargetIssue } from './page-target-guard';
+import type { PageTargetToolCheck } from './page-target-guard';
 import type { SiteContext } from '@/shared/site';
 import { computeResultSensitivity, maxSensitivity } from '@/shared/policy';
 import { jsonSchemaToZod } from '@/shared/json-schema-to-zod';
@@ -31,10 +30,11 @@ interface Deps {
   ) => Promise<{ approved: boolean; once?: boolean }>;
   /** 运行起点绑定的标签页；工具缺省 tabId 时注入 */
   getBoundTabId?: () => number | undefined;
-  /** 运行起点显式选定的网页目标；用于执行前核验标签/窗口身份。 */
-  getPageTarget?: () => PageTargetBinding | undefined;
-  /** 核验网页目标；返回非 valid 时暂停该目标的页面操作。 */
-  verifyPageTarget?: (binding: PageTargetBinding) => Promise<PageTargetVerification>;
+  /** 执行前核验页面工具真实目标（窗口、站点与运行起点/显式选择一致）。 */
+  verifyPageToolTargets?: (
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ) => Promise<PageTargetToolCheck>;
   /** 解析 siteScoped 工具的目标站点；解析失败返回 undefined，由策略层 fail closed */
   resolveSite?: (tool: ToolDefinition, params: Record<string, unknown>) => SiteContext | undefined;
   /**
@@ -225,24 +225,21 @@ export class ToolExecutor {
     tool: ToolDefinition,
     params: Record<string, unknown>,
   ): Promise<ToolResult | undefined> {
-    if (tool.category !== 'page') return undefined;
-    const target = this.deps.getPageTarget?.();
-    if (!target || params.tabId !== target.tabId || !this.deps.verifyPageTarget) return undefined;
+    if (tool.category !== 'page' || !this.deps.verifyPageToolTargets) return undefined;
 
-    let verification: PageTargetVerification;
+    let check: PageTargetToolCheck;
     try {
-      verification = await this.deps.verifyPageTarget(target);
+      check = await this.deps.verifyPageToolTargets(tool, params);
     } catch (err) {
       return {
         success: false,
         error: `无法核验网页操作目标：${err instanceof Error ? err.message : '通信失败'}。已暂停页面操作。`,
       };
     }
-    if (verification.status === 'valid') return undefined;
-
+    if (check.valid) return undefined;
     return {
       success: false,
-      error: `网页操作目标已失效（${describePageTargetIssue(verification.status)}），已暂停页面操作。请让用户重新选择本窗口的网页。`,
+      error: `${check.reason ?? '网页操作目标未通过核验'}，已暂停页面操作。请让用户重新选择本窗口的网页。`,
     };
   }
 
@@ -251,7 +248,7 @@ export class ToolExecutor {
     tool: ToolDefinition,
     params: Record<string, unknown>,
   ): Record<string, unknown> {
-    if (params.tabId !== undefined) return params;
+    if (tool.category !== 'page' || params.tabId !== undefined) return params;
     const boundTabId = this.deps.getBoundTabId?.();
     if (boundTabId === undefined) return params;
     const properties = tool.schema?.properties ?? {};

@@ -5,7 +5,7 @@ export function createPageGetContentTool(
 ): ToolDefinition {
   return {
     name: 'page_read_content',
-    description: '提取当前页面的正文内容。',
+    description: '提取聊天中显式选定网页的正文内容；未选择目标时不可操作。',
     schema: {
       type: 'object',
       properties: {
@@ -19,11 +19,12 @@ export function createPageGetContentTool(
     confirmationRequired: true,
     resultSensitivity: 'sensitive',
     requireContentScript: true,
-    execute: (params) => executeFn({
-      tabId: params.tabId,
-      method: 'page.getContent',
-      params: {},
-    }),
+    execute: (params) =>
+      executeFn({
+        tabId: params.tabId,
+        method: 'page.getContent',
+        params: {},
+      }),
     preflight: async (params) => ({
       affectedObjects: [
         {

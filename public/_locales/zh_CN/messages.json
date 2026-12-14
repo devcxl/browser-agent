@@ -1690,5 +1690,14 @@
   },
   "pageTarget_error_focusFailed": {
     "message": "无法定位网页"
+  },
+  "pageTarget_status_navigated": {
+    "message": "目标已跳转到其他站点"
+  },
+  "pageTarget_status_untrustedWindow": {
+    "message": "目标窗口未通过核验"
+  },
+  "pageTarget_error_verifyTimeout": {
+    "message": "核验网页目标超时，本轮按无目标继续"
   }
 }

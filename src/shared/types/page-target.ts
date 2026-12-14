@@ -13,7 +13,15 @@ export interface PageTargetBinding {
 }
 
 /** 目标核验结果；失效时由 UI 暂停页面操作并允许重新选页。 */
-export type PageTargetStatus = 'valid' | 'missing' | 'moved' | 'restricted';
+export type PageTargetStatus =
+  | 'valid'
+  | 'missing'
+  | 'moved'
+  | 'restricted'
+  /** 同一标签页已导航到另一个站点：旧审批/站点策略不得继续沿用。 */
+  | 'navigated'
+  /** 目标窗口未经后台核实的当前窗口上下文，拒绝跨窗口伪造。 */
+  | 'untrustedWindow';
 
 /** 当前窗口里的一个网页标签（扩展页/浏览器页也可能作为“当前展示页”出现）。 */
 export interface PageTargetPageInfo {
@@ -45,4 +53,15 @@ export interface PageTargetCandidatesResult {
 export interface PageTargetFocusResult {
   success: boolean;
   status: PageTargetStatus;
+}
+
+/** 多个页面标签的实时核验（用于 page_read_many 的 tabIds 与显式 tabId）。 */
+export interface PageTargetTabCheck {
+  tabId: number;
+  status: 'valid' | 'missing' | 'restricted';
+  page?: PageTargetPageInfo;
+}
+
+export interface PageTargetTabsResult {
+  tabs: PageTargetTabCheck[];
 }

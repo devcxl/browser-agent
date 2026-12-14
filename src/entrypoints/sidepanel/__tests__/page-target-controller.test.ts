@@ -16,47 +16,45 @@ const binding: PageTargetBinding = {
 };
 
 describe('PageTargetController', () => {
-  it('先读取扩展页所在窗口的活动标签，再按 windowId 请求候选', async () => {
+  it('用面板自身 windows.getCurrent 固定窗口，登记后再请求候选', async () => {
     const rpc = createRpc();
     vi.mocked(rpc.request)
-      .mockResolvedValueOnce([
-        { id: 1, windowId: 10, url: 'chrome-extension://ext/sidepanel.html', active: true },
-      ])
+      .mockResolvedValueOnce({ id: 10 })
+      .mockResolvedValueOnce({ windowId: 10 })
       .mockResolvedValueOnce({ windowId: 10, activePage: null, candidates: [] });
     const controller = new PageTargetController(rpc);
 
     const result = await controller.listCurrentWindow();
 
-    expect(rpc.request).toHaveBeenNthCalledWith(1, 'tabs.query', {
-      queryInfo: { active: true, currentWindow: true },
-    });
-    expect(rpc.request).toHaveBeenNthCalledWith(2, 'target.listCandidates', { windowId: 10 });
+    expect(rpc.request).toHaveBeenNthCalledWith(1, 'windows.getCurrent');
+    expect(rpc.request).toHaveBeenNthCalledWith(2, 'target.registerWindow', { windowId: 10 });
+    expect(rpc.request).toHaveBeenNthCalledWith(3, 'target.listCandidates', { windowId: 10 });
     expect(result.windowId).toBe(10);
   });
 
-  it('无法确定窗口时不传 windowId，由后台只使用当前窗口', async () => {
+  it('无法确定窗口时直接失败，不交给后台猜窗口', async () => {
     const rpc = createRpc();
-    vi.mocked(rpc.request)
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce({ windowId: 11, activePage: null, candidates: [] });
+    vi.mocked(rpc.request).mockResolvedValueOnce({});
     const controller = new PageTargetController(rpc);
 
-    await controller.listCurrentWindow();
-
-    expect(rpc.request).toHaveBeenNthCalledWith(2, 'target.listCandidates', {});
+    await expect(controller.listCurrentWindow()).rejects.toThrow('无法确定当前窗口');
+    expect(rpc.request).toHaveBeenCalledTimes(1);
   });
 
-  it('核验与定位只调用对应后台方法', async () => {
+  it('核验、批量核验与定位只调用对应后台方法', async () => {
     const rpc = createRpc();
     vi.mocked(rpc.request)
       .mockResolvedValueOnce({ status: 'valid', binding })
+      .mockResolvedValueOnce({ tabs: [] })
       .mockResolvedValueOnce({ success: true, status: 'valid' });
     const controller = new PageTargetController(rpc);
 
     await controller.verify(binding);
+    await controller.verifyTabs([2, 3]);
     await controller.focus(binding);
 
     expect(rpc.request).toHaveBeenNthCalledWith(1, 'target.verify', { binding });
-    expect(rpc.request).toHaveBeenNthCalledWith(2, 'target.focus', { binding });
+    expect(rpc.request).toHaveBeenNthCalledWith(2, 'target.verifyTabs', { tabIds: [2, 3] });
+    expect(rpc.request).toHaveBeenNthCalledWith(3, 'target.focus', { binding });
   });
 });

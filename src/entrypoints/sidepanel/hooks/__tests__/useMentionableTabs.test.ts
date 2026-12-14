@@ -16,7 +16,7 @@ describe('useMentionableTabs', () => {
 
   it('刷新当前窗口标签页，过滤缺少 id 的项', async () => {
     mockRequest.mockResolvedValue([
-      { id: 1, title: 'A', url: 'https://a.test/', active: true },
+      { id: 1, windowId: 10, title: 'A', url: 'https://a.test/', active: true },
       { title: 'no id' },
       { id: 2 },
     ]);
@@ -30,7 +30,7 @@ describe('useMentionableTabs', () => {
       queryInfo: { currentWindow: true },
     });
     expect(result.current.tabs).toEqual([
-      { id: 1, title: 'A', url: 'https://a.test/', active: true },
+      { id: 1, windowId: 10, title: 'A', url: 'https://a.test/', active: true },
       { id: 2, active: false },
     ]);
   });
