@@ -6,6 +6,10 @@ import { EmbeddedHeader } from './EmbeddedHeader';
 interface Props {
   isEmbedded: boolean;
   onEmbeddedClose: () => void;
+  embeddedTitle?: string | null;
+  embeddedHostname?: string | null;
+  embeddedCanExpand?: boolean;
+  onEmbeddedExpand?: () => void;
   isHome: boolean;
   activeTitle: string | null;
   hasActiveConversation: boolean;
@@ -22,6 +26,10 @@ interface Props {
 export function AppHeader({
   isEmbedded,
   onEmbeddedClose,
+  embeddedTitle,
+  embeddedHostname,
+  embeddedCanExpand,
+  onEmbeddedExpand,
   isHome,
   activeTitle,
   hasActiveConversation,
@@ -37,8 +45,16 @@ export function AppHeader({
 
   return (
     <>
-      {/* 内嵌模式头部 */}
-      {isEmbedded && <EmbeddedHeader onClose={onEmbeddedClose} />}
+      {/* 内嵌模式头部（标题栏 / 拖动 / 收起） */}
+      {isEmbedded && (
+        <EmbeddedHeader
+          title={embeddedTitle}
+          hostname={embeddedHostname}
+          canExpand={embeddedCanExpand}
+          onExpand={onEmbeddedExpand}
+          onClose={onEmbeddedClose}
+        />
+      )}
 
       {/* 顶栏 */}
       <header className="h-10 border-b border-hairline bg-canvas flex items-center justify-between px-2 shrink-0">
@@ -59,9 +75,11 @@ export function AppHeader({
             <path strokeLinecap="round" d="M4 6h16M4 12h16M4 18h16" />
           </svg>
         </button>
-        <span className="text-[13px] font-semibold text-ink tracking-wide truncate px-2">
-          {isHome ? t('app.title') : (activeTitle ?? t('app.title'))}
-        </span>
+        {!isEmbedded && (
+          <span className="text-[13px] font-semibold text-ink tracking-wide truncate px-2">
+            {isHome ? t('app.title') : (activeTitle ?? t('app.title'))}
+          </span>
+        )}
         <div className="flex items-center gap-0.5">
           {onOpenVoiceMode && (
             <button
@@ -72,7 +90,13 @@ export function AppHeader({
               title={t('voice.mode.open')}
               aria-label={t('voice.mode.open')}
             >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <svg
+                className="w-4 h-4"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2}
+              >
                 <path
                   strokeLinecap="round"
                   strokeLinejoin="round"

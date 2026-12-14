@@ -33,6 +33,7 @@ import { GazeTracker } from './widget-gaze';
 
 /** 面板句柄：动态导入的 ChatPanel 在本模块使用的最小接口 */
 interface ChatPanelHandle {
+  readonly isOpen: boolean;
   toggle(): void;
   destroy(): void;
   setWidth(width: number): void;
@@ -53,7 +54,10 @@ export class FloatingWidget {
   private unsubscribePreferences: (() => void) | null = null;
   /** 状态去抖 / 庆祝 / 复位逻辑（与 DOM 解耦的纯逻辑单元） */
   private readonly botState = new BotStateController({
-    apply: (state) => this.bot?.update({ state }),
+    apply: (state) => {
+      this.bot?.update({ state });
+      this.btn?.setAttribute('data-bot-state', state);
+    },
   });
   private menu: HTMLDivElement | null = null;
   private panelContainer: HTMLDivElement | null = null;
@@ -77,6 +81,7 @@ export class FloatingWidget {
   private boundWindowPointerMove: (e: PointerEvent) => void;
   private boundDocumentPointerLeave: () => void;
   private boundWindowBlur: () => void;
+  private boundWindowResize: () => void;
 
   constructor(
     settings: FloatingButtonSettings,
@@ -117,6 +122,7 @@ export class FloatingWidget {
     this.boundWindowPointerMove = (e) => this.gazeTracker.handlePointerMove(e);
     this.boundDocumentPointerLeave = () => this.gazeTracker.reset();
     this.boundWindowBlur = () => this.gazeTracker.reset();
+    this.boundWindowResize = () => this.applyButtonTransform();
   }
 
   /** 设置位置变更回调 */
@@ -241,6 +247,8 @@ export class FloatingWidget {
   private buildButton(): HTMLButtonElement {
     const btn = document.createElement('button');
     btn.className = 'float-btn';
+    btn.dataset.botState = 'idle';
+    btn.style.setProperty('--ba-accent', this.accentColor);
     const label = translate('widget.buttonAriaLabel');
     btn.setAttribute('aria-label', label);
     btn.setAttribute('title', label);
@@ -253,6 +261,13 @@ export class FloatingWidget {
     // 按钮本身已有 aria-label；canvas 仅作视觉呈现，避免读屏重复播报
     canvas.setAttribute('aria-hidden', 'true');
     btn.appendChild(canvas);
+
+    // 展开态遮罩：球变为「收起聊天」入口
+    const closeGlyph = document.createElement('span');
+    closeGlyph.className = 'float-btn-close';
+    closeGlyph.setAttribute('aria-hidden', 'true');
+    closeGlyph.textContent = '×';
+    btn.appendChild(closeGlyph);
 
     try {
       this.bot = new GrokBot(canvas, {
@@ -317,6 +332,9 @@ export class FloatingWidget {
   /** 热更新头像主色；Canvas 不可用时同步兜底按钮底色 */
   private applyAccent(accentColor: string): void {
     this.accentColor = accentColor;
+    if (this.btn) {
+      this.btn.style.setProperty('--ba-accent', accentColor);
+    }
     if (this.bot) {
       this.bot.update({ theme: { bodyColor: accentColor, eyeColor: EYE_COLOR } });
     } else if (this.btn) {
@@ -337,6 +355,9 @@ export class FloatingWidget {
     // 全局点击关闭菜单
     document.addEventListener('click', this.boundDocClick, true);
 
+    // 视口变化后把按钮重新收敛回可视区域（显示修正，不回写配置）
+    window.addEventListener('resize', this.boundWindowResize);
+
     // 眼睛追踪仅在头像引擎可用时启用（Canvas 降级时无追踪目标）
     if (this.bot) {
       window.addEventListener('pointermove', this.boundWindowPointerMove, { passive: true });
@@ -354,6 +375,7 @@ export class FloatingWidget {
     }
     document.removeEventListener('click', this.boundDocClick, true);
     window.removeEventListener('pointermove', this.boundWindowPointerMove);
+    window.removeEventListener('resize', this.boundWindowResize);
     document.removeEventListener('pointerleave', this.boundDocumentPointerLeave);
     window.removeEventListener('blur', this.boundWindowBlur);
     this.gazeTracker.destroy();
@@ -433,19 +455,29 @@ export class FloatingWidget {
         this.position.side,
         // Canvas 不可用时 bot 为 null：apply 里用可选链兜底，不影响面板功能
         (state, reason) => this.botState.handle(mapAgentStatusToBotState(state), reason),
-        // 面板关闭（按钮或 iframe close-request）→ 立即取消去抖/庆祝并回 idle
-        () => this.botState.reset(),
+        // 面板关闭（标题栏按钮、iframe close-request 或再次点球）→ 复位头像与球外观
+        () => {
+          this.botState.reset();
+          this.syncToggleState(false);
+        },
         this.settings.panelWidth ?? PANEL_WIDTH_DEFAULT,
       );
     }
 
     this.chatPanel.toggle();
+    this.syncToggleState();
+  }
+
+  /** 让悬浮球在「打开聊天 / 收起聊天」两种入口之间切换 */
+  private syncToggleState(open: boolean = this.chatPanel?.isOpen ?? false): void {
+    if (!this.btn) return;
+    this.btn.classList.toggle('is-open', open);
+    const label = translate(open ? 'widget.collapseAriaLabel' : 'widget.buttonAriaLabel');
+    this.btn.setAttribute('aria-label', label);
+    this.btn.setAttribute('title', label);
   }
 
   // ── 定位辅助 ───────────────────────────────────────────
-
-  /** 重置拖拽偏移 */
-
 
   /** 应用吸附定位（无拖拽状态） */
   private applyButtonTransform(): void {
@@ -471,9 +503,4 @@ export class FloatingWidget {
     // 通知外部（延迟写入 storage）
     this.onPositionChange?.(this.position);
   }
-
-  // ── 工具方法 ───────────────────────────────────────────
-
-
-
 }

@@ -9,6 +9,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { VoiceModePanel } from './components/VoiceModePanel';
 import { uid } from './utils';
 import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
+import { useEmbeddedHostBridge, type EmbeddedHostInfo } from './hooks/useEmbeddedHostBridge';
 import { useReadOnlyMode } from './hooks/useReadOnlyMode';
 import { ConfigStore } from '@/shared/storage';
 import { ProviderCatalog } from '@/provider/provider-catalog';
@@ -117,6 +118,12 @@ function ChatLayout() {
   // 嵌入 iframe 时把 agent 状态同步给外层悬浮球（T3 协议，T4 消费）
   // lastRunOutcome 仅在 idle 时随消息发送，让外层区分完成/出错/中止
   useEmbeddedStatusBridge(isEmbedded, agent.status, agent.lastRunOutcome ?? undefined);
+  // 外层同步宿主页面与主界面展开能力；仅用于内嵌标题栏展示与入口禁用原因
+  const [embeddedHost, setEmbeddedHost] = useState<EmbeddedHostInfo>({
+    hostname: '',
+    canExpand: false,
+  });
+  useEmbeddedHostBridge(isEmbedded, setEmbeddedHost);
   // 消息队列：agent 运行期间发送的消息按序挂起，回合结束后依次发出
   const [pendingQueue, setPendingQueue] = useState<
     Array<{ id: string; conversationId: string; text: string; tabs?: MentionableTab[] }>
@@ -528,6 +535,9 @@ function ChatLayout() {
         <AppHeader
           isEmbedded={isEmbedded}
           onEmbeddedClose={handleEmbeddedClose}
+          embeddedTitle={activeTitle ?? null}
+          embeddedHostname={embeddedHost.hostname || null}
+          embeddedCanExpand={embeddedHost.canExpand}
           isHome={isHome}
           activeTitle={activeTitle ?? null}
           hasActiveConversation={!!conversations.activeId}
