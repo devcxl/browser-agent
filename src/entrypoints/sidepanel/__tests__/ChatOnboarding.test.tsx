@@ -385,7 +385,7 @@ describe('ChatOnboarding', () => {
 
     // ChatContentContainer provides the w-full mx-auto class pattern
     await waitFor(() => {
-      const container = document.querySelector('.flex-1.flex.flex-col.justify-center');
+      const container = document.querySelector('.flex-1.flex.flex-col.justify-center.pb-16');
       expect(container).toBeTruthy();
       expect(container?.className).toContain('w-full');
       expect(container?.className).toContain('mx-auto');

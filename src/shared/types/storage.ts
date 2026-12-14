@@ -1,6 +1,6 @@
 import type { SensitiveDataGrants } from '../policy';
 import type { AgentWorkspaceRecord } from './workspace';
-import type { ChatReadPosition } from './conversation';
+import type { ChatReadPosition, ConversationSiteHint } from './conversation';
 import type { AsrSettings } from './asr';
 import type { CitationSource } from './citation';
 import type { AgentPlan } from './plan';
@@ -157,6 +157,8 @@ export interface DbConversation {
   draft?: string;
   /** 聊天区阅读位置（仅本地）；可选字段，缺失表示没有记录 */
   readPosition?: ChatReadPosition;
+  /** 会话列表展示的站点线索；可选字段，无需 DB 版本迁移 */
+  siteHints?: ConversationSiteHint[];
 }
 
 /** messages 表 */

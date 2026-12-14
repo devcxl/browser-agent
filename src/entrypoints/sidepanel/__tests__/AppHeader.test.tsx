@@ -1,0 +1,149 @@
+import React from 'react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { AppHeader } from '../components/AppHeader';
+import type { PageTargetBinding, PageTargetPageInfo } from '@/shared/types/page-target';
+import { createI18nMock } from '@/test/i18n-mock';
+
+const currentPage: PageTargetPageInfo = {
+  tabId: 2,
+  windowId: 10,
+  title: '映像馆 / LUMA S1',
+  url: 'https://camera.example/products/s1',
+  active: true,
+  operable: true,
+};
+
+const target: PageTargetBinding = {
+  windowId: 10,
+  tabId: 3,
+  url: 'https://flight.example/search',
+  title: '航班查询',
+  boundAt: 1,
+};
+
+function pageTargetProps(
+  overrides: Partial<React.ComponentProps<typeof AppHeader>['pageTargetProps']> = {},
+): React.ComponentProps<typeof AppHeader>['pageTargetProps'] {
+  return {
+    currentPage,
+    target: null,
+    verification: null,
+    runTarget: null,
+    isRunning: false,
+    candidates: [],
+    loading: false,
+    errorKey: null,
+    onRefresh: vi.fn(),
+    onSelectTab: vi.fn(),
+    onUseCurrentPage: vi.fn(),
+    onLocate: vi.fn(),
+    onClear: vi.fn(),
+    ...overrides,
+  };
+}
+
+function renderHeader(overrides: Partial<React.ComponentProps<typeof AppHeader>> = {}) {
+  const props: React.ComponentProps<typeof AppHeader> = {
+    isEmbedded: false,
+    onEmbeddedClose: vi.fn(),
+    isHome: false,
+    activeTitle: '挑选相机',
+    hasActiveConversation: true,
+    loading: false,
+    navMode: 'persistent',
+    onOpenDrawer: vi.fn(),
+    exportMenuOpen: false,
+    setExportMenuOpen: vi.fn(),
+    onExport: vi.fn(),
+    onOpenVoiceMode: vi.fn(),
+    pageTargetProps: pageTargetProps(),
+    usage: { used: 45200, limit: 128000 },
+    ...overrides,
+  };
+  return { props, ...render(<AppHeader {...props} />) };
+}
+
+beforeEach(() => {
+  vi.stubGlobal('browser', { i18n: createI18nMock() });
+});
+
+describe('AppHeader', () => {
+  it('头部展示会话标题、当前网页与定位入口', async () => {
+    const user = userEvent.setup();
+    const { props } = renderHeader({
+      pageTargetProps: pageTargetProps({
+        target,
+        verification: { status: 'valid', binding: target },
+        onLocate: vi.fn(),
+      }),
+    });
+
+    expect(screen.getByTestId('chat-header-title')).toHaveTextContent('挑选相机');
+    expect(screen.getByTestId('chat-header-page')).toHaveTextContent('映像馆 / LUMA S1');
+
+    await user.click(screen.getByTestId('chat-header-locate'));
+    expect(props.pageTargetProps.onLocate).toHaveBeenCalledOnce();
+  });
+
+  it('目标失效时定位入口禁用', () => {
+    renderHeader({
+      pageTargetProps: pageTargetProps({
+        target,
+        verification: { status: 'missing', binding: target },
+      }),
+    });
+
+    expect(screen.getByTestId('chat-header-locate')).toBeDisabled();
+  });
+
+  it('上下文用量环唯一展示在头部，并沿用上限与数字格式', () => {
+    renderHeader();
+
+    const ring = screen.getByTestId('context-usage-ring');
+    expect(ring).toHaveAttribute('aria-label', '上下文占用：45,200 / 128,000');
+    expect(screen.getAllByTestId('context-usage-ring')).toHaveLength(1);
+  });
+
+  it('无有效用量或上限时隐藏用量环', () => {
+    renderHeader({ usage: { used: 0, limit: 128000 } });
+    expect(screen.queryByTestId('context-usage-ring')).toBeNull();
+  });
+
+  it('常驻导航时不显示抽屉按钮；抽屉模式显示并触发打开', async () => {
+    const user = userEvent.setup();
+    const persistent = renderHeader();
+    expect(screen.queryByTestId('drawer-toggle')).toBeNull();
+    persistent.unmount();
+
+    const { props } = renderHeader({
+      navMode: 'drawer',
+      onOpenDrawer: vi.fn(),
+    });
+    await user.click(screen.getByTestId('drawer-toggle'));
+    expect(props.onOpenDrawer).toHaveBeenCalledOnce();
+  });
+
+  it('内嵌形态沿用原标题栏，不重复渲染桌面标题与当前网页行', () => {
+    renderHeader({
+      isEmbedded: true,
+      embeddedHostname: 'camera.example',
+      embeddedTitle: '挑选相机',
+    });
+
+    expect(screen.getByTestId('embedded-header')).toBeInTheDocument();
+    expect(screen.getByTestId('embedded-page')).toHaveTextContent('camera.example');
+    expect(screen.queryByTestId('chat-header-title')).toBeNull();
+    expect(screen.queryByTestId('chat-header-page')).toBeNull();
+    expect(screen.getByTestId('context-usage-ring')).toBeInTheDocument();
+  });
+
+  it('读取网页时展示加载态，不伪造当前页', () => {
+    renderHeader({
+      pageTargetProps: pageTargetProps({ currentPage: null, loading: true }),
+    });
+
+    expect(screen.getByTestId('chat-header-page')).toHaveTextContent('正在读取网页');
+  });
+});

@@ -8,9 +8,8 @@ import { openMicPermissionPage } from '@/shared/mic-permission';
 import { useI18n } from '../i18n/useI18n';
 import { AnimatePresence, motion } from 'motion/react';
 import { heightCollapse } from '../motion';
-import type { MentionableTab, TokenUsage } from '../types';
+import type { MentionableTab } from '../types';
 import { ChatSelect } from './ChatSelect';
-import { ContextUsageRing } from './ContextUsageRing';
 
 interface Props {
   /**
@@ -31,10 +30,6 @@ interface Props {
   onReasoningEffortChange?: (effort: ReasoningEffort | undefined) => void;
   /** home: 居中大输入框；chat: 底部紧凑输入框 */
   variant?: 'home' | 'chat';
-  /** 最近一次请求的 token 用量（未传视为 {0,0}，进度环隐藏） */
-  tokenUsage?: TokenUsage;
-  /** 上下文窗口上限（agentSettings.contextWindowTokens；默认 128000） */
-  contextWindowTokens?: number;
   /** 排队中的消息数（agent 运行期间发送的消息；>0 时显示排队提示） */
   queuedCount?: number;
   /** 当前查看的不是正在运行的会话：输入禁用并提示稍后发送 */
@@ -103,8 +98,6 @@ export function MessageInput({
   reasoningEffort,
   onReasoningEffortChange = () => {},
   variant = 'chat',
-  tokenUsage,
-  contextWindowTokens,
   asrSettings = DEFAULT_ASR_SETTINGS,
   readOnlyMode = false,
   onToggleReadOnlyMode = () => {},
@@ -173,9 +166,6 @@ export function MessageInput({
     providers.find((provider) => provider.id === selectedProviderId) ?? providers[0] ?? null;
   const models = Object.values(activeProvider?.models ?? {});
   const activeModel = activeProvider?.models?.[selectedModelId] ?? null;
-
-  // 上下文上限解析链：模型 limit.context → agentSettings.contextWindowTokens → 默认 128000
-  const contextLimit = activeModel?.limit?.context ?? contextWindowTokens ?? 128000;
 
   const handleTranscribed = useCallback(
     (transcribedText: string) => {
@@ -620,6 +610,40 @@ export function MessageInput({
         <div className="flex items-center gap-2 px-2.5 pb-2.5">
           <button
             type="button"
+            data-testid="add-context-button"
+            aria-pressed={mentionOpen}
+            aria-label={t('chat.input.addContext')}
+            title={t('chat.input.addContext')}
+            onClick={() => {
+              const next = !mentionOpen;
+              if (next) onMentionOpen();
+              setMentionOpen(next);
+            }}
+            disabled={disabled}
+            className={cn(
+              'w-7 h-7 shrink-0 flex items-center justify-center rounded-full transition-colors',
+              mentionOpen
+                ? 'bg-accent-soft text-primary'
+                : 'text-mute hover:text-ink hover:bg-surface-soft',
+              disabled && 'opacity-40 cursor-not-allowed',
+            )}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+          <button
+            type="button"
             data-testid="read-only-toggle"
             aria-pressed={readOnlyMode}
             aria-label={t('chat.readOnly.toggle')}
@@ -646,7 +670,9 @@ export function MessageInput({
               <rect x="4" y="11" width="16" height="10" rx="2" />
               <path d="M8 11V7a4 4 0 0 1 8 0v4" />
             </svg>
-            <span>{readOnlyMode ? t('chat.readOnly.on') : t('chat.readOnly.off')}</span>
+            <span className="max-[520px]:hidden">
+              {readOnlyMode ? t('chat.readOnly.on') : t('chat.readOnly.off')}
+            </span>
           </button>
           {isRunning && readOnlyHint && (
             <span data-testid="read-only-next-run" className="text-[11px] text-mute">
@@ -697,15 +723,13 @@ export function MessageInput({
               ) : (
                 <span
                   data-testid="reasoning-unsupported"
-                  className="px-2.5 py-1 text-xs text-mute rounded-full bg-surface-soft"
+                  className="max-[520px]:hidden px-2.5 py-1 text-xs text-mute rounded-full bg-surface-soft"
                 >
                   Think: Unsupported
                 </span>
               )}
             </>
           )}
-
-          {tokenUsage && <ContextUsageRing used={tokenUsage.prompt} limit={contextLimit} />}
 
           {micButton}
 

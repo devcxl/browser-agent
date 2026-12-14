@@ -83,6 +83,27 @@
   "sidebar_delete": {
     "message": "删除"
   },
+  "conversationNav_title": {
+    "message": "最近会话"
+  },
+  "conversationNav_newChat": {
+    "message": "新建会话"
+  },
+  "conversationNav_group_today": {
+    "message": "今天"
+  },
+  "conversationNav_group_earlier": {
+    "message": "更早"
+  },
+  "conversationNav_open": {
+    "message": "打开会话导航"
+  },
+  "conversationNav_collapse": {
+    "message": "收起会话导航"
+  },
+  "conversationNav_siteHint": {
+    "message": "相关站点：{host}"
+  },
   "sidebar_input": {
     "message": "输入"
   },
@@ -104,11 +125,20 @@
   "sidebar_status_waitingConfirmation": {
     "message": "等待确认"
   },
+  "sidebar_status_waitingHandover": {
+    "message": "等待接管"
+  },
+  "sidebar_status_planReview": {
+    "message": "等待计划批准"
+  },
   "chat_emptyState": {
     "message": "开始对话，发送消息给 Browser Agent"
   },
   "chat_input_placeholder": {
     "message": "输入消息... (Enter 发送, Shift+Enter 换行)"
+  },
+  "chat_input_addContext": {
+    "message": "添加上下文"
   },
   "chat_input_disabledPlaceholder": {
     "message": "Agent 运行中..."

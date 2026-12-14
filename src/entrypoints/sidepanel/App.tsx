@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ChatProvider, useChat } from './ChatContext';
-import { ConversationSidebar } from './components/ConversationSidebar';
+import { ConversationNav } from './components/ConversationNav';
 import { SettingsPanel } from './components/SettingsPanel';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DataGrantDialog } from './components/DataGrantDialog';
@@ -14,6 +14,8 @@ import { useReadOnlyMode } from './hooks/useReadOnlyMode';
 import { usePageTarget } from './hooks/usePageTarget';
 import { useRunDispatch } from './hooks/useRunDispatch';
 import { useConversationReadPosition } from './hooks/useConversationReadPosition';
+import { useNavMode } from './hooks/useNavMode';
+import { siteHintFromUrl } from '@/shared/conversation-site-hints';
 import { useEmbeddedWidgetSession } from './hooks/useEmbeddedWidgetSession';
 import type { UseEmbeddedWidgetSessionResult } from './hooks/useEmbeddedWidgetSession';
 import { ConfigStore } from '@/shared/storage';
@@ -186,10 +188,44 @@ function ChatLayout({
   /** 首次发送的同一文本在创建会话期间只受理一次，避免双击重复发送。 */
   const firstSendRef = useRef<{ key: string; promise: Promise<boolean> } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const { mode: navMode } = useNavMode();
   const [showSettings, setShowSettings] = useState(false);
   const [showVoiceMode, setShowVoiceMode] = useState(false);
   const [readOnlyMode, setReadOnlyMode] = useReadOnlyMode();
   const pageTarget = usePageTarget(conversations.activeId);
+  /** 上次已记录的站点线索键，避免重复写入同一会话/站点 */
+  const recordedSiteHintRef = useRef<string | null>(null);
+  // 站点线索只来自显式选页或运行绑定；浏览网页本身不创建会话、不按域名合并会话。
+  useEffect(() => {
+    const conversationId = conversations.activeId;
+    if (!conversationId) return;
+    const binding =
+      pageTarget.target ??
+      (agent.runningConversationId === conversationId ? agent.runPageTarget : null);
+    if (!binding) return;
+    const hint = siteHintFromUrl(binding.url, binding.title);
+    if (!hint) return;
+    const key = `${conversationId}:${hint.host}`;
+    if (recordedSiteHintRef.current === key) return;
+    const known = conversations.list
+      .find((conversation) => conversation.id === conversationId)
+      ?.siteHints?.some((existing) => existing.host === hint.host);
+    recordedSiteHintRef.current = key;
+    if (known) return;
+    const pending = conversations.recordSiteHint?.(conversationId, hint);
+    void Promise.resolve(pending).then((saved) => {
+      if (saved === false && recordedSiteHintRef.current === key) {
+        recordedSiteHintRef.current = null;
+      }
+    });
+  }, [
+    conversations.activeId,
+    conversations.list,
+    conversations.recordSiteHint,
+    pageTarget.target,
+    agent.runningConversationId,
+    agent.runPageTarget,
+  ]);
   const [providersLoaded, setProvidersLoaded] = useState(false);
   const [autoWizardAttempted, setAutoWizardAttempted] = useState(false);
   const [onboardingRequest, setOnboardingRequest] = useState<OnboardingRequest | null>(null);
@@ -666,6 +702,8 @@ function ChatLayout({
     [conversations.activeId, activeTitle],
   );
 
+  const contextLimit = activeModel?.limit?.context ?? agentSettings.contextWindowTokens ?? 128000;
+
   // 查看的会话不是正在运行的会话时，禁止发送（防止消息跨会话/并发运行）
   const isOtherConversationRunning =
     agent.status !== 'idle' && conversations.activeId !== agent.runningConversationId;
@@ -700,31 +738,106 @@ function ChatLayout({
     },
   };
 
+  const pageTargetBarProps = {
+    currentPage: pageTarget.currentPage,
+    target: pageTarget.target,
+    verification: pageTarget.verification,
+    runTarget: agent.runningConversationId === conversations.activeId ? agent.runPageTarget : null,
+    isRunning: agent.status !== 'idle' && agent.runningConversationId === conversations.activeId,
+    candidates: pageTarget.candidates,
+    loading: pageTarget.loading,
+    errorKey: pageTarget.errorKey,
+    onRefresh: pageTarget.refresh,
+    onSelectTab: (tabId: number) => {
+      void pageTarget.selectTab(tabId);
+    },
+    onUseCurrentPage: () => {
+      void pageTarget.useCurrentPage();
+    },
+    onLocate: () => {
+      void pageTarget.locate();
+    },
+    onClear: pageTarget.clearTarget,
+    // 当前展示页与定位入口统一放在聊天头部；内嵌形态沿用目标条自带上下文。
+    showCurrentPage: isEmbedded,
+    showLocate: isEmbedded,
+  };
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="h-full flex flex-col bg-canvas relative overflow-hidden">
-        {/* 主界面展开能力当前固定禁用（#440）；后续由可信扩展通信提供，
-            不从宿主页面可写的 host-info 消息推导。 */}
-        <AppHeader
-          isEmbedded={isEmbedded}
-          onEmbeddedClose={handleEmbeddedClose}
-          embeddedTitle={activeTitle ?? null}
-          embeddedHostname={embeddedHost.hostname || null}
-          embeddedCanExpand={false}
-          isHome={isHome}
-          activeTitle={activeTitle ?? null}
-          hasActiveConversation={!!conversations.activeId}
-          loading={agent.status !== 'idle'}
-          exportMenuOpen={exportMenuOpen}
-          setExportMenuOpen={setExportMenuOpen}
-          onExport={handleExport}
-          onOpenSettings={() => {
-            setOnboardingRequest(null);
-            setShowSettings(true);
-          }}
-          onOpenDrawer={() => setDrawerOpen(true)}
-          onOpenVoiceMode={() => setShowVoiceMode((value) => !value)}
-        />
+        <div className="flex-1 min-h-0 flex relative">
+          <ConversationNav
+            conversations={conversations.list.map((conversation) => ({
+              ...conversation,
+              status: conversationStatuses[conversation.id],
+            }))}
+            activeId={conversations.activeId}
+            loading={conversations.loading}
+            error={conversations.error}
+            mode={navMode}
+            open={drawerOpen}
+            onClose={() => setDrawerOpen(false)}
+            onSelect={handleSelectConversation}
+            onNew={handleNewConversation}
+            onRename={conversations.rename}
+            onDelete={handleDeleteConversation}
+            onOpenSettings={() => {
+              setDrawerOpen(false);
+              setOnboardingRequest(null);
+              setShowSettings(true);
+            }}
+          />
+
+          <div className="flex-1 flex flex-col min-w-0">
+            {/* 主界面展开能力当前固定禁用（#440）；后续由可信扩展通信提供，
+                不从宿主页面可写的 host-info 消息推导。 */}
+            <AppHeader
+              isEmbedded={isEmbedded}
+              onEmbeddedClose={handleEmbeddedClose}
+              embeddedTitle={activeTitle ?? null}
+              embeddedHostname={embeddedHost.hostname || null}
+              embeddedCanExpand={false}
+              isHome={isHome}
+              activeTitle={activeTitle ?? null}
+              hasActiveConversation={!!conversations.activeId}
+              loading={agent.status !== 'idle'}
+              navMode={navMode}
+              onOpenDrawer={() => setDrawerOpen(true)}
+              exportMenuOpen={exportMenuOpen}
+              setExportMenuOpen={setExportMenuOpen}
+              onExport={handleExport}
+              onOpenVoiceMode={() => setShowVoiceMode((value) => !value)}
+              pageTargetProps={pageTargetBarProps}
+              usage={{ used: tokenUsage.prompt, limit: contextLimit }}
+            />
+
+            <HomeContent
+              onboardingRequest={onboardingRequest}
+              onOnboardingSave={handleOnboardingSave}
+              onCloseOnboarding={handleCloseOnboarding}
+              isHome={isHome}
+              inputProps={inputProps}
+              providersLoaded={providersLoaded}
+              completeProvidersCount={completeProviders.length}
+              onReopenWizard={handleReopenWizard}
+              activeProvider={activeProvider}
+              messagesLoading={messagesLoading}
+              messagesError={messagesError}
+              messages={messages}
+              conversationId={conversations.activeId}
+              readPosition={readPosition.position}
+              readPositionReady={readPosition.ready}
+              onReadPositionChange={readPosition.save}
+              onPlanChange={updatePlan}
+              workspace={workspace}
+              onCloseWorkspaceTabs={closeWorkspaceTabs}
+              onCollapseWorkspaceGroup={collapseWorkspaceGroup}
+              onOpenSource={openSource}
+              pageTargetProps={pageTargetBarProps}
+            />
+          </div>
+        </div>
 
         <VoiceModePanel
           open={showVoiceMode}
@@ -733,71 +846,6 @@ function ChatLayout({
           assistantText={lastAssistantText}
           assistantSensitivity={lastAssistantSensitivity}
           agentStatus={agent.status}
-        />
-
-        <HomeContent
-          onboardingRequest={onboardingRequest}
-          onOnboardingSave={handleOnboardingSave}
-          onCloseOnboarding={handleCloseOnboarding}
-          isHome={isHome}
-          inputProps={inputProps}
-          providersLoaded={providersLoaded}
-          completeProvidersCount={completeProviders.length}
-          onReopenWizard={handleReopenWizard}
-          activeProvider={activeProvider}
-          messagesLoading={messagesLoading}
-          messagesError={messagesError}
-          messages={messages}
-          conversationId={conversations.activeId}
-          readPosition={readPosition.position}
-          readPositionReady={readPosition.ready}
-          onReadPositionChange={readPosition.save}
-          onPlanChange={updatePlan}
-          workspace={workspace}
-          onCloseWorkspaceTabs={closeWorkspaceTabs}
-          onCollapseWorkspaceGroup={collapseWorkspaceGroup}
-          onOpenSource={openSource}
-          pageTargetProps={{
-            currentPage: pageTarget.currentPage,
-            target: pageTarget.target,
-            verification: pageTarget.verification,
-            runTarget:
-              agent.runningConversationId === conversations.activeId ? agent.runPageTarget : null,
-            isRunning:
-              agent.status !== 'idle' && agent.runningConversationId === conversations.activeId,
-            candidates: pageTarget.candidates,
-            loading: pageTarget.loading,
-            errorKey: pageTarget.errorKey,
-            onRefresh: pageTarget.refresh,
-            onSelectTab: (tabId) => {
-              void pageTarget.selectTab(tabId);
-            },
-            onUseCurrentPage: () => {
-              void pageTarget.useCurrentPage();
-            },
-            onLocate: () => {
-              void pageTarget.locate();
-            },
-            onClear: pageTarget.clearTarget,
-          }}
-        />
-
-        {/* 会话浮层抽屉 */}
-        <ConversationSidebar
-          conversations={conversations.list.map((c) => ({
-            ...c,
-            status: conversationStatuses[c.id],
-          }))}
-          activeId={conversations.activeId}
-          loading={conversations.loading}
-          error={conversations.error}
-          open={drawerOpen}
-          onClose={() => setDrawerOpen(false)}
-          onSelect={handleSelectConversation}
-          onNew={handleNewConversation}
-          onRename={conversations.rename}
-          onDelete={handleDeleteConversation}
-          tokenUsage={tokenUsage}
         />
 
         <SettingsPanel
