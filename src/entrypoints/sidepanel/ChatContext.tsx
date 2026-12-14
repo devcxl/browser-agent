@@ -82,8 +82,20 @@ interface MessageState {
 
 const ChatContext = createContext<ChatContextValue | null>(null);
 
-export function ChatProvider({ children }: { children: React.ReactNode }) {
-  const conversations = useConversations();
+export function ChatProvider({
+  children,
+  restoreActiveConversation = true,
+}: {
+  children: React.ReactNode;
+  /**
+   * 是否在初始化时恢复全局当前会话。
+   *
+   * 内嵌浮窗按标签记录恢复会话（见 useEmbeddedWidgetSession），不能继承
+   * 其他标签写入的全局选择，也不能回退到“最近会话”。
+   */
+  restoreActiveConversation?: boolean;
+}) {
+  const conversations = useConversations({ restoreActive: restoreActiveConversation });
   const agent = useAgent();
   const [messageState, setMessageState] = useState<MessageState>({ entries: [], error: null });
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);

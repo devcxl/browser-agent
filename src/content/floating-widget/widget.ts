@@ -17,6 +17,7 @@ import { translate } from '@/shared/i18n';
 import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from '@/shared/accent-palette';
 import { PANEL_WIDTH_DEFAULT } from '@/shared/panel-width';
 import type { FloatingButtonSettings } from '@/shared/types/storage';
+import type { WidgetTabSessionSnapshot } from '@/shared/widget-session';
 import { ConfigStore } from '@/shared/storage/config-store';
 import {
   BUTTON_SIZE,
@@ -69,6 +70,8 @@ export class FloatingWidget {
   private panelContainer: HTMLDivElement | null = null;
   /** ChatPanel 实例引用，延迟导入避免循环依赖 */
   private chatPanel: ChatPanelHandle | null = null;
+  /** 正在进行的动态 import；并发点球时复用同一次加载 */
+  private panelPromise: Promise<ChatPanelHandle> | null = null;
 
   private position: ButtonPosition;
   private readonly dragController: DragController;
@@ -77,6 +80,15 @@ export class FloatingWidget {
 
   /** 位置变更回调（防抖写入 storage） */
   private onPositionChange: ((pos: ButtonPosition) => void) | null = null;
+
+  /** 浮窗开合变化回调（用户操作触发，用于按标签持久化） */
+  private onPanelToggle: ((open: boolean) => void) | null = null;
+  /** 最近一次上报/恢复的开合状态，避免重复写后台 */
+  private lastReportedOpen: boolean | null = null;
+  /** 正在应用后台恢复状态：此时的开合变化不是用户操作，不回写 */
+  private applyingSession = false;
+  /** 后台分配的标签令牌：拼进 iframe 地址，随页面生命周期传递 */
+  private tabSession: WidgetTabSessionSnapshot | null = null;
 
   // 绑定的事件处理器引用（用于移除）
   private boundPointerDown: (e: PointerEvent) => void;
@@ -134,6 +146,28 @@ export class FloatingWidget {
   /** 设置位置变更回调 */
   setOnPositionChange(fn: (pos: ButtonPosition) => void): void {
     this.onPositionChange = fn;
+  }
+
+  /** 设置浮窗开合回调；只上报用户主动的开合，不包含恢复动作 */
+  setOnPanelToggle(fn: (open: boolean) => void): void {
+    this.onPanelToggle = fn;
+  }
+
+  /**
+   * 应用本标签的浮窗会话：恢复开合状态，并记住 iframe 需要的令牌。
+   *
+   * 只影响展示，不加载页面内容、不发送消息。同一页面的后续恢复
+   * （如 bfcache）也走这里，因此不能只应用一次。
+   */
+  applyTabSession(session: WidgetTabSessionSnapshot): void {
+    this.tabSession = session;
+    this.applyingSession = true;
+    try {
+      this.togglePanelTo(session.open);
+    } finally {
+      this.applyingSession = false;
+    }
+    this.lastReportedOpen = session.open;
   }
 
   /** 挂载到页面 */
@@ -449,34 +483,82 @@ export class FloatingWidget {
 
   // ── 面板 ───────────────────────────────────────────────
 
+  /** 按需创建 ChatPanel；并发调用共享同一次动态 import，避免重复 iframe */
+  private ensurePanel(): Promise<ChatPanelHandle> {
+    if (this.chatPanel) return Promise.resolve(this.chatPanel);
+    if (!this.panelPromise) {
+      this.panelPromise = import('./panel')
+        .then(({ ChatPanel }) => {
+          if (!this.panelContainer) throw new Error('浮窗容器不存在');
+          const panel = new ChatPanel(
+            this.panelContainer,
+            this.position.side,
+            // Canvas 不可用时 bot 为 null：apply 里用可选链兜底，不影响面板功能
+            (state, reason) => this.botState.handle(mapAgentStatusToBotState(state), reason),
+            // 面板关闭（标题栏按钮、iframe close-request 或再次点球）→ 复位头像与球外观
+            () => {
+              this.botState.reset();
+              this.syncToggleState(false);
+              this.reportOpen(false);
+            },
+            this.settings.panelWidth ?? PANEL_WIDTH_DEFAULT,
+            effectiveTop(this.position.top, window.innerHeight),
+            this.tabSession?.token,
+          );
+          this.chatPanel = panel;
+          return panel;
+        })
+        .finally(() => {
+          this.panelPromise = null;
+        });
+    }
+    return this.panelPromise;
+  }
+
+  private setPanelOpen(open: boolean): Promise<void> {
+    const existing = this.chatPanel;
+    if (existing) {
+      // 已有面板时同步切换，保证点击立即生效（关闭动画/头像复位不延后一拍）
+      this.applyPanelOpen(existing, open);
+      return Promise.resolve();
+    }
+    return this.ensurePanel()
+      .then((panel) => this.applyPanelOpen(panel, open))
+      .catch(() => {
+        // 面板加载失败：球保持可用，用户可稍后重试
+      });
+  }
+
+  private applyPanelOpen(panel: ChatPanelHandle, open: boolean): void {
+    panel.setAnchor(this.position.side, effectiveTop(this.position.top, window.innerHeight));
+    if (panel.isOpen !== open) panel.toggle();
+    this.syncToggleState();
+    this.reportOpen(panel.isOpen);
+  }
+
   private async handleTogglePanel(): Promise<void> {
     this.hideMenu();
     if (!this.panelContainer) return;
 
-    // 延迟 / 按需加载 ChatPanel
-    if (!this.chatPanel) {
-      const { ChatPanel } = await import('./panel');
-      this.chatPanel = new ChatPanel(
-        this.panelContainer,
-        this.position.side,
-        // Canvas 不可用时 bot 为 null：apply 里用可选链兜底，不影响面板功能
-        (state, reason) => this.botState.handle(mapAgentStatusToBotState(state), reason),
-        // 面板关闭（标题栏按钮、iframe close-request 或再次点球）→ 复位头像与球外观
-        () => {
-          this.botState.reset();
-          this.syncToggleState(false);
-        },
-        this.settings.panelWidth ?? PANEL_WIDTH_DEFAULT,
-        effectiveTop(this.position.top, window.innerHeight),
-      );
-    }
+    await this.setPanelOpen(!(this.chatPanel?.isOpen ?? false));
+  }
 
-    this.chatPanel.setAnchor(
-      this.position.side,
-      effectiveTop(this.position.top, window.innerHeight),
-    );
-    this.chatPanel.toggle();
-    this.syncToggleState();
+  /** 恢复到后台记录的开合状态；恢复动作本身不回写 */
+  private togglePanelTo(open: boolean): void {
+    if (!this.panelContainer) return;
+    if ((this.chatPanel?.isOpen ?? false) === open) {
+      this.syncToggleState(open);
+      return;
+    }
+    void this.setPanelOpen(open);
+  }
+
+  /** 上报用户主动的开合；恢复过程中的开合不写回后台 */
+  private reportOpen(open: boolean): void {
+    if (this.applyingSession) return;
+    if (this.lastReportedOpen === open) return;
+    this.lastReportedOpen = open;
+    this.onPanelToggle?.(open);
   }
 
   /** 让悬浮球在「打开聊天 / 收起聊天」两种入口之间切换 */

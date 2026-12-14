@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getChatConversationManager } from './chat-conversation';
-import { ConversationFieldWriter } from './conversation-field-writer';
+import { ConversationFieldWriter, flushOnPageHide } from './conversation-field-writer';
 
 /** 去抖：连续输入只落最后一次，避免每个按键都写一次 IndexedDB */
 const DRAFT_SAVE_DELAY_MS = 400;
@@ -87,6 +87,9 @@ export function useConversationDraft(conversationId: string | null): UseConversa
 
   // 卸载时把尚未落盘的输入写入
   useEffect(() => () => writer.dispose(), [writer]);
+
+  // 页面被隐藏/跨站导航时 React 卸载不一定执行：显式 flush，避免最后几个字符丢失
+  useEffect(() => flushOnPageHide(writer), [writer]);
 
   const setDraft = useCallback(
     (text: string) => {
