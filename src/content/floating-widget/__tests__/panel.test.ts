@@ -400,6 +400,18 @@ describe('ChatPanel', () => {
       expect(iframe.getAttribute('allow')).toContain('on-device-speech-recognition');
     });
 
+    it('携带标签令牌时把令牌拼进地址，供 iframe 跨站后认领同一标签会话', () => {
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const panel = new ChatPanel(container, 'right', undefined, undefined, 420, 0, 'tab-token');
+
+      panel.open();
+
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
+      expect(iframe.src).toBe('chrome-extension://test/sidepanel.html?embedded=1&ws=tab-token');
+      expect(new URL(iframe.src).searchParams.get('embedded')).toBe('1');
+    });
+
     it('iframe 填满容器样式（width/height/border）', () => {
       const { container, panel } = setupPanel();
       panel.open();

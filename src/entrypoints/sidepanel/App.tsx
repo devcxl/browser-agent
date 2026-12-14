@@ -20,6 +20,8 @@ import { useRunDispatch } from './hooks/useRunDispatch';
 import { useConversationReadPosition } from './hooks/useConversationReadPosition';
 import { useNavMode } from './hooks/useNavMode';
 import { siteHintFromUrl } from '@/shared/conversation-site-hints';
+import { useEmbeddedWidgetSession } from './hooks/useEmbeddedWidgetSession';
+import type { UseEmbeddedWidgetSessionResult } from './hooks/useEmbeddedWidgetSession';
 import { ConfigStore } from '@/shared/storage';
 import { ProviderCatalog } from '@/provider/provider-catalog';
 import { normalizeProviderConfig } from '@/provider/provider-config';
@@ -90,10 +92,14 @@ function lastAssistantTextOf(messages: UIMessage[]): string | undefined {
   return undefined;
 }
 
-function ChatLayout() {
-  const isEmbedded = new URLSearchParams(location.search).get('embedded') === '1';
+function ChatLayout({
+  isEmbedded,
+  widgetSession,
+}: {
+  isEmbedded: boolean;
+  widgetSession: UseEmbeddedWidgetSessionResult;
+}) {
   const { t } = useI18n();
-
   const handleEmbeddedClose = useCallback(() => {
     const message: CloseRequestMessage = {
       source: WIDGET_MESSAGE_SOURCE,
@@ -131,8 +137,52 @@ function ChatLayout() {
   // 外层同步宿主页面信息；仅用于内嵌标题栏展示，不作为能力/权限依据
   const [embeddedHost, setEmbeddedHost] = useState<EmbeddedHostInfo>({ hostname: '' });
   useEmbeddedHostBridge(isEmbedded, setEmbeddedHost);
+  // 标签页级浮窗会话：跨站/刷新/前进后退后恢复同一会话，只读会话 ID，不重放消息
+  const reportWidgetConversation = widgetSession.reportConversation;
   // 会话级阅读位置：按会话恢复聊天区滚动位置，不随站点或焦点变化
   const readPosition = useConversationReadPosition(conversations.activeId);
+  // 标签页会话恢复：只切到记录里的既有会话；恢复本身不发送、不休改记录
+  const appliedWidgetSessionRef = useRef(0);
+  const { select: selectConversation, exists: conversationExists } = conversations;
+  const activeConversationId = conversations.activeId;
+  useEffect(() => {
+    if (!isEmbedded || !widgetSession.loaded) return;
+    if (appliedWidgetSessionRef.current === widgetSession.revision) return;
+    appliedWidgetSessionRef.current = widgetSession.revision;
+
+    const id = widgetSession.conversationId;
+    if (id === null) {
+      // 本标签没有记录：不继承全局当前会话，避免同站新标签串会话
+      if (activeConversationId !== null) selectConversation(null);
+      return;
+    }
+    if (id === activeConversationId) return;
+
+    let cancelled = false;
+    void (async () => {
+      const exists = await conversationExists(id);
+      // 读取期间用户已切换会话（effect 清理）或出现了更新的恢复：不要覆盖
+      if (cancelled) return;
+      if (exists) {
+        selectConversation(id);
+        return;
+      }
+      // 记录指向已删除的会话：清理记录，不按域名或最近会话猜测替代目标
+      reportWidgetConversation(null);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isEmbedded,
+    widgetSession.loaded,
+    widgetSession.conversationId,
+    widgetSession.revision,
+    activeConversationId,
+    selectConversation,
+    conversationExists,
+    reportWidgetConversation,
+  ]);
   // 消息队列：agent 运行期间发送的消息按序挂起，回合结束后依次发出
   const [pendingQueue, setPendingQueue] = useState<
     Array<{ id: string; conversationId: string; text: string; tabs?: MentionableTab[] }>
@@ -143,7 +193,6 @@ function ChatLayout() {
   /** 首次发送的同一文本在创建会话期间只受理一次，避免双击重复发送。 */
   const firstSendRef = useRef<{ key: string; promise: Promise<boolean> } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  /** 按扩展视图实际宽度在常驻导航与抽屉间双向切换 */
   const { mode: navMode } = useNavMode();
   const [showSettings, setShowSettings] = useState(false);
   /** 设置分类与聊天会话相互独立：切换分类不改变当前会话 */
@@ -156,10 +205,6 @@ function ChatLayout() {
   const [showVoiceMode, setShowVoiceMode] = useState(false);
   const [readOnlyMode, setReadOnlyMode] = useReadOnlyMode();
   const pageTarget = usePageTarget(conversations.activeId);
-  /** 常驻导航变宽后关闭残留抽屉；只改布局，不移动焦点 */
-  useEffect(() => {
-    if (navMode === 'persistent') setDrawerOpen(false);
-  }, [navMode]);
   /** 上次已记录的站点线索键，避免重复写入同一会话/站点 */
   const recordedSiteHintRef = useRef<string | null>(null);
   // 站点线索只来自显式选页或运行绑定；浏览网页本身不创建会话、不按域名合并会话。
@@ -180,7 +225,6 @@ function ChatLayout() {
     recordedSiteHintRef.current = key;
     if (known) return;
     const pending = conversations.recordSiteHint?.(conversationId, hint);
-    // 会话还没落库等失败场景不锁死：清空去重键，等列表更新后重试。
     void Promise.resolve(pending).then((saved) => {
       if (saved === false && recordedSiteHintRef.current === key) {
         recordedSiteHintRef.current = null;
@@ -379,8 +423,6 @@ function ChatLayout() {
   }, []);
 
   const activeModel = activeProvider?.models?.[selectedModelId] ?? null;
-  /** 上下文上限解析链与输入区旧进度环一致：模型 limit.context → 设置 → 128000 */
-  const contextLimit = activeModel?.limit?.context ?? agentSettings.contextWindowTokens ?? 128000;
 
   // 自动引导：每次挂载无完整 Provider 时弹一次
   useEffect(() => {
@@ -481,12 +523,19 @@ function ChatLayout() {
   const ensureConversation = useCallback((): Promise<string> => {
     if (conversations.activeId) return Promise.resolve(conversations.activeId);
     if (!creatingConversationRef.current) {
-      creatingConversationRef.current = conversations.create().finally(() => {
-        creatingConversationRef.current = null;
-      });
+      creatingConversationRef.current = conversations
+        .create()
+        .then((id) => {
+          // 首次发送会新建会话：这是用户操作，可更新本标签记录
+          reportWidgetConversation(id);
+          return id;
+        })
+        .finally(() => {
+          creatingConversationRef.current = null;
+        });
     }
     return creatingConversationRef.current;
-  }, [conversations]);
+  }, [conversations, reportWidgetConversation]);
 
   const handleSend = useCallback(
     (text: string, tabs?: MentionableTab[]): boolean | Promise<boolean> => {
@@ -616,16 +665,28 @@ function ChatLayout() {
   );
 
   const handleNewConversation = useCallback(async () => {
-    await conversations.create();
+    const id = await conversations.create();
+    reportWidgetConversation(id);
     setDrawerOpen(false);
-  }, [conversations]);
+  }, [conversations, reportWidgetConversation]);
 
   const handleSelectConversation = useCallback(
     (id: string) => {
       conversations.select(id);
+      reportWidgetConversation(id);
       setDrawerOpen(false);
     },
-    [conversations],
+    [conversations, reportWidgetConversation],
+  );
+
+  const handleDeleteConversation = useCallback(
+    async (id: string) => {
+      const wasActive = conversations.activeId === id;
+      await conversations.remove(id);
+      // 删除当前会话后本标签没有可恢复的会话，不按域名或最近会话猜一个
+      if (wasActive) reportWidgetConversation(null);
+    },
+    [conversations, reportWidgetConversation],
   );
 
   /** 离开设置（切分类或返回会话）前统一处理待保存输入；失败则留在原处 */
@@ -719,6 +780,8 @@ function ChatLayout() {
     [conversations.activeId, activeTitle],
   );
 
+  const contextLimit = activeModel?.limit?.context ?? agentSettings.contextWindowTokens ?? 128000;
+
   // 查看的会话不是正在运行的会话时，禁止发送（防止消息跨会话/并发运行）
   const isOtherConversationRunning =
     agent.status !== 'idle' && conversations.activeId !== agent.runningConversationId;
@@ -737,6 +800,8 @@ function ChatLayout() {
     onSelectModel: handleSelectModel,
     reasoningEffort,
     onReasoningEffortChange: handleReasoningEffortChange,
+    tokenUsage,
+    contextWindowTokens: agentSettings.contextWindowTokens,
     asrSettings,
     readOnlyMode,
     onToggleReadOnlyMode: () => {
@@ -804,7 +869,7 @@ function ChatLayout() {
               onSelect={handleSelectConversation}
               onNew={handleNewConversation}
               onRename={conversations.rename}
-              onDelete={conversations.remove}
+              onDelete={handleDeleteConversation}
               onOpenSettings={handleOpenSettings}
             />
           )}
@@ -937,10 +1002,17 @@ function ChatLayout() {
 }
 
 export default function App() {
+  // 内嵌浮窗按标签记录恢复会话；嵌入模式由查询参数切换，不重建页面
+  const isEmbedded = new URLSearchParams(location.search).get('embedded') === '1';
+  const widgetSession = useEmbeddedWidgetSession(isEmbedded);
   return (
     <ErrorBoundary>
-      <ChatProvider>
-        <ChatLayout />
+      <ChatProvider
+        // bfcache 恢复后重建聊天状态，避免冻结前的消息/草稿覆盖较新记录
+        key={widgetSession.restoreEpoch}
+        restoreActiveConversation={!isEmbedded}
+      >
+        <ChatLayout isEmbedded={isEmbedded} widgetSession={widgetSession} />
       </ChatProvider>
     </ErrorBoundary>
   );
