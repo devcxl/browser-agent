@@ -1,4 +1,5 @@
 import type { BrowserAgentDatabase, BrowserAgentDB } from './schema';
+import type { ChatReadPosition, DbConversation } from '@/shared/types';
 import { DB_NAME, StoreNames, openBrowserAgentDB } from './schema';
 
 /**
@@ -96,6 +97,81 @@ export class Database {
     const db = await this.getDB();
     await db.delete(StoreNames.CONVERSATIONS, id);
     await this.deleteMessagesByConversation(id);
+  }
+
+  /**
+   * 单事务读-改-写整条会话记录。
+   *
+   * `update` 收到事务内的最新记录并返回新记录（返回 `null` 表示只读不写）。
+   * 与 `getConversation` + `putConversation` 分开调用不同，这里不会用过期快照
+   * 覆盖并发写入的草稿/阅读位置。会话不存在时返回 false。
+   */
+  async updateConversation(
+    id: string,
+    update: (existing: DbConversation) => DbConversation | null,
+  ): Promise<boolean> {
+    const db = await this.getDB();
+    const tx = db.transaction(StoreNames.CONVERSATIONS, 'readwrite');
+    const existing = await tx.store.get(id);
+    if (!existing) {
+      await tx.done;
+      return false;
+    }
+    const next = update(existing);
+    if (next) await tx.store.put(next);
+    await tx.done;
+    return true;
+  }
+
+  /**
+   * 只刷新会话的 `updatedAt`（单事务读-改-写）。
+   *
+   * 消息写入后用这个方法标记会话活动，避免调用方用可能过期的整条记录做 put，
+   * 从而覆盖并发写入的草稿/阅读位置。
+   */
+  async touchConversation(id: string, updatedAt = Date.now()): Promise<void> {
+    const db = await this.getDB();
+    const tx = db.transaction(StoreNames.CONVERSATIONS, 'readwrite');
+    const existing = await tx.store.get(id);
+    if (!existing) {
+      await tx.done;
+      return;
+    }
+    await tx.store.put({ ...existing, updatedAt });
+    await tx.done;
+  }
+
+  /** 更新会话级本地聊天状态（草稿 / 阅读位置），不改写 `updatedAt`。
+   *
+   * 草稿和阅读位置不是对话活动，不能让「最近会话」排序随输入漂移。
+   * `draft: ''` 或 `readPosition: null` 表示删除该字段，保持旧记录紧凑；
+   * 会话已被删除时不重建记录，返回 false 让调用方停止重试。
+   */
+  async updateConversationChatState(
+    id: string,
+    patch: { draft?: string; readPosition?: ChatReadPosition | null },
+  ): Promise<boolean> {
+    const db = await this.getDB();
+    const tx = db.transaction(StoreNames.CONVERSATIONS, 'readwrite');
+    const existing = await tx.store.get(id);
+    if (!existing) {
+      await tx.done;
+      return false;
+    }
+
+    const next: BrowserAgentDB['conversations']['value'] = { ...existing };
+    if ('draft' in patch) {
+      if (patch.draft) next.draft = patch.draft;
+      else delete next.draft;
+    }
+    if ('readPosition' in patch) {
+      if (patch.readPosition) next.readPosition = patch.readPosition;
+      else delete next.readPosition;
+    }
+
+    await tx.store.put(next);
+    await tx.done;
+    return true;
   }
 
   async listConversationsByUpdatedAt(): Promise<BrowserAgentDB['conversations']['value'][]> {

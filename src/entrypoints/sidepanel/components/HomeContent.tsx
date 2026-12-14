@@ -1,14 +1,15 @@
 import type { ComponentProps } from 'react';
 import { motion } from 'motion/react';
-import type { AgentPlan, CitationSource, ProviderConfig } from '@/shared/types';
+import type { AgentPlan, ChatReadPosition, CitationSource, ProviderConfig } from '@/shared/types';
 import type { UIMessage } from '../types';
 import type { ProviderWizardStep } from '../provider-readiness';
 import { useI18n } from '../i18n/useI18n';
 import { riseIn, staggerContainer } from '../motion';
 import { ChatContentContainer } from './ChatContentContainer';
 import { ChatView } from './ChatView';
-import { MessageInput } from './MessageInput';
+import { MessageInput, type MessageInputProps } from './MessageInput';
 import { PageTargetBar } from './PageTargetBar';
+import { useConversationDraft } from '../hooks/useConversationDraft';
 import { ProviderQuickSetup } from './ProviderQuickSetup';
 import { ProviderWizard } from './ProviderWizard';
 import { WorkspaceCard } from './WorkspaceCard';
@@ -32,7 +33,7 @@ interface Props {
   onOnboardingSave: (provider: ProviderConfig) => void;
   onCloseOnboarding: () => void;
   isHome: boolean;
-  inputProps: ComponentProps<typeof MessageInput>;
+  inputProps: Omit<MessageInputProps, 'draft' | 'onDraftChange' | 'draftScope'>;
   providersLoaded: boolean;
   completeProvidersCount: number;
   onReopenWizard: () => void;
@@ -40,6 +41,14 @@ interface Props {
   messagesLoading: boolean;
   messagesError: string | null;
   messages: UIMessage[];
+  /** 当前会话；输入草稿与阅读位置按它归属 */
+  conversationId: string | null;
+  /** 当前会话的阅读位置（null 表示没有记录） */
+  readPosition: ChatReadPosition | null;
+  /** 阅读位置是否已就绪 */
+  readPositionReady: boolean;
+  /** 用户滚动时上报阅读位置 */
+  onReadPositionChange: (position: ChatReadPosition) => void;
   onPlanChange?: (messageId: string, plan: AgentPlan) => void;
   /** 本会话最近一次运行的 agent 工作区 */
   workspace: AgentWorkspaceRecord | null;
@@ -64,6 +73,10 @@ export function HomeContent({
   messagesLoading,
   messagesError,
   messages,
+  conversationId,
+  readPosition,
+  readPositionReady,
+  onReadPositionChange,
   onPlanChange,
   workspace,
   onCloseWorkspaceTabs,
@@ -72,6 +85,10 @@ export function HomeContent({
   pageTargetProps,
 }: Props) {
   const { t } = useI18n();
+  // 草稿由 HomeContent 统一持有：首页与聊天两种形态是两个不同的输入框位置，
+  // 但不能因此各有一份草稿状态（切换形态会重挂载，可能把刚发送的文本读回来）。
+  const { draft, setDraft } = useConversationDraft(conversationId);
+  const draftProps = { draft, onDraftChange: setDraft, draftScope: conversationId };
 
   return (
     <>
@@ -126,7 +143,7 @@ export function HomeContent({
 
           <PageTargetBar {...pageTargetProps} />
 
-          <MessageInput {...inputProps} variant="home" />
+          <MessageInput {...inputProps} {...draftProps} variant="home" />
 
           <motion.div
             className="grid grid-cols-2 gap-2.5"
@@ -139,7 +156,24 @@ export function HomeContent({
                 key={s.titleKey}
                 type="button"
                 data-testid="suggestion-card"
-                onClick={() => inputProps.onSend(t(s.promptKey))}
+                onClick={() => {
+                  const prompt = t(s.promptKey);
+                  // 发送未被接受（例如其他会话正在运行）时把提示词落到草稿，避免点击后毫无反馈
+                  const result = inputProps.onSend(prompt);
+                  if (result === false) {
+                    setDraft(prompt);
+                  } else if (
+                    result &&
+                    typeof (result as Promise<boolean | void>).then === 'function'
+                  ) {
+                    const promise = result as Promise<boolean | void>;
+                    void promise
+                      .then((accepted) => {
+                        if (accepted === false) setDraft(prompt);
+                      })
+                      .catch(() => setDraft(prompt));
+                  }
+                }}
                 disabled={!activeProvider}
                 variants={riseIn}
                 className="text-left bg-surface-card border border-hairline rounded-xl p-3 shadow-sm hover:-translate-y-0.5 hover:shadow-lg transition-all duration-150 disabled:opacity-50 disabled:hover:translate-y-0"
@@ -200,13 +234,22 @@ export function HomeContent({
           )}
           <ChatContentContainer className="flex-1 flex flex-col min-w-0 overflow-hidden">
             <PageTargetBar {...pageTargetProps} />
-            <ChatView messages={messages} onPlanChange={onPlanChange} onOpenSource={onOpenSource} />
+            <ChatView
+              messages={messages}
+              conversationId={conversationId}
+              readPosition={readPosition}
+              readPositionReady={readPositionReady}
+              messagesLoading={messagesLoading}
+              onReadPositionChange={onReadPositionChange}
+              onPlanChange={onPlanChange}
+              onOpenSource={onOpenSource}
+            />
             <WorkspaceCard
               workspace={workspace}
               onCloseTabs={onCloseWorkspaceTabs}
               onCollapseGroup={onCollapseWorkspaceGroup}
             />
-            <MessageInput {...inputProps} variant="chat" />
+            <MessageInput {...inputProps} {...draftProps} variant="chat" />
           </ChatContentContainer>
         </div>
       )}

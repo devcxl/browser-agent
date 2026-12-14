@@ -52,6 +52,30 @@ export interface StoredMessage {
 /** 当前摘要格式版本；缺失该字段表示 #233 修复前生成的旧摘要（legacy）。 */
 export const SUMMARY_FORMAT_VERSION = 1;
 
+/**
+ * 会话级聊天区阅读位置。
+ *
+ * 仅保存在本地会话记录里：不进入消息历史、模型上下文或运行摘要，
+ * 也不向宿主页面暴露。缺少该字段表示没有记录（默认停在底部）。
+ */
+export interface ChatReadPosition {
+  /** 聊天滚动容器的 scrollTop（px） */
+  scrollTop: number;
+  /** 保存时是否停在底部；优先按底部恢复，容忍内容高度变化 */
+  atBottom: boolean;
+}
+
+/**
+ * 会话级本地聊天状态：未发送草稿与阅读位置。
+ * 草稿永远不进入消息历史或模型请求，只是输入框的本地恢复值。
+ */
+export interface ConversationChatState {
+  /** 未发送的输入草稿；空串表示没有草稿 */
+  draft: string;
+  /** 阅读位置；null 表示没有记录 */
+  readPosition: ChatReadPosition | null;
+}
+
 export interface Conversation {
   id: string;
   title: string;
@@ -77,6 +101,10 @@ export interface Conversation {
   sensitiveDataGrants?: SensitiveDataGrants;
   /** 最近一次运行的 Agent 工作区；null 表示上一轮记录已被清理 */
   agentWorkspace?: AgentWorkspaceRecord | null;
+  /** 未发送的输入草稿（仅本地；不进入消息历史、模型上下文或运行摘要） */
+  draft?: string;
+  /** 聊天区阅读位置（仅本地）；缺失表示没有记录 */
+  readPosition?: ChatReadPosition;
 }
 
 // ==================== Conversation Manager 接口 ====================
@@ -100,6 +128,19 @@ export interface IConversationManager {
     llmClient: ILlmClient,
     model: string,
   ): Promise<string | undefined>;
+  /** 读取会话级本地聊天状态（草稿 + 阅读位置）；会话不存在时返回 undefined */
+  getChatState(conversationId: string): Promise<ConversationChatState | undefined>;
+  /**
+   * 保存未发送草稿（空串清除）。
+   * 返回 `false` 表示会话已不存在（无需重试）；返回 `true` 表示已写入。
+   */
+  saveDraft(conversationId: string, draft: string): Promise<boolean>;
+  /**
+   * 保存聊天区阅读位置。
+   * 非法位置（如非有限 `scrollTop`）会被规范化后丢弃，仍返回 `true`（无需重试）；
+   * 会话不存在时返回 `false`。
+   */
+  saveReadPosition(conversationId: string, position: ChatReadPosition): Promise<boolean>;
   /** 更新计划状态/步骤（仅 task_propose_plan 消息） */
   updateMessagePlan(conversationId: string, messageId: string, plan: AgentPlan): Promise<void>;
 }

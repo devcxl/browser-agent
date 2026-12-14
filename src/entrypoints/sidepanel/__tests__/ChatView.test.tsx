@@ -1,9 +1,24 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ChatView } from '../components/ChatView';
 import { mockBrowserStorage } from './test-utils';
 import type { UIMessage } from '../types';
+
+const MESSAGES: UIMessage[] = [
+  { id: 'm1', role: 'user', content: '你好', timestamp: 1, status: 'complete' },
+  {
+    id: 'm2',
+    role: 'assistant',
+    content: '你好，有什么可以帮你？',
+    timestamp: 2,
+    status: 'complete',
+  },
+];
+
+function scrollContainer(): HTMLElement {
+  return screen.getByTestId('chat-scroll-container');
+}
 
 function wrappedRender(ui: React.ReactElement) {
   return render(ui);
@@ -13,6 +28,21 @@ beforeEach(() => {
   mockBrowserStorage();
   // jsdom 不支持 scrollIntoView
   Element.prototype.scrollIntoView = () => {};
+  // jsdom 没有布局：给出固定的可视高度与内容高度，便于验证恢复/上报
+  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+    configurable: true,
+    get: () => 2000,
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: () => 600,
+  });
+});
+
+afterEach(() => {
+  // 原型钩子只服务本文件：还原，避免后续同文件用例依赖假布局
+  delete (HTMLElement.prototype as { scrollHeight?: unknown }).scrollHeight;
+  delete (HTMLElement.prototype as { clientHeight?: unknown }).clientHeight;
 });
 
 describe('ChatView', () => {
@@ -104,5 +134,248 @@ describe('ChatView', () => {
 
     await waitFor(() => expect(screen.queryByText('tabs_query')).toBeNull());
     expect(screen.getByText('已完成')).toBeDefined();
+  });
+});
+
+// ── 会话级阅读位置 ──────────────────────────────────
+
+describe('ChatView 阅读位置', () => {
+  it('切换会话时恢复保存的阅读位置（不强制回到底部）', () => {
+    wrappedRender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        readPosition={{ scrollTop: 640, atBottom: false }}
+      />,
+    );
+
+    expect(scrollContainer().scrollTop).toBe(640);
+  });
+
+  it('没有阅读记录（旧会话）时停在底部', () => {
+    wrappedRender(<ChatView messages={MESSAGES} conversationId="legacy" readPosition={null} />);
+
+    expect(scrollContainer().scrollTop).toBe(2000);
+  });
+
+  it('记录标记为底部时按底部恢复，容忍内容高度变化', () => {
+    wrappedRender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        readPosition={{ scrollTop: 120, atBottom: true }}
+      />,
+    );
+
+    expect(scrollContainer().scrollTop).toBe(2000);
+  });
+
+  it('不同会话各自恢复位置', () => {
+    const { rerender } = wrappedRender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        readPosition={{ scrollTop: 640, atBottom: false }}
+      />,
+    );
+    expect(scrollContainer().scrollTop).toBe(640);
+
+    rerender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c2"
+        readPosition={{ scrollTop: 300, atBottom: false }}
+      />,
+    );
+    expect(scrollContainer().scrollTop).toBe(300);
+  });
+
+  it('历史尚未载入或阅读位置未就绪时不恢复（避免按空会话滚动）', () => {
+    const { rerender } = wrappedRender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        readPosition={{ scrollTop: 640, atBottom: false }}
+        messagesLoading
+      />,
+    );
+    expect(scrollContainer().scrollTop).toBe(0);
+
+    rerender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        readPosition={{ scrollTop: 640, atBottom: false }}
+        messagesLoading={false}
+        readPositionReady={false}
+      />,
+    );
+    expect(scrollContainer().scrollTop).toBe(0);
+
+    // 载入完成后恢复
+    rerender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        readPosition={{ scrollTop: 640, atBottom: false }}
+        messagesLoading={false}
+        readPositionReady
+      />,
+    );
+    expect(scrollContainer().scrollTop).toBe(640);
+  });
+
+  it('用户滚动时上报当前位置（含是否在底部）', async () => {
+    const onReadPositionChange = vi.fn();
+    wrappedRender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        readPosition={null}
+        onReadPositionChange={onReadPositionChange}
+      />,
+    );
+
+    const container = scrollContainer();
+    act(() => {
+      container.scrollTop = 320;
+      fireEvent.scroll(container);
+    });
+
+    expect(onReadPositionChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scrollTop: 320, atBottom: false }),
+    );
+
+    act(() => {
+      container.scrollTop = 1450;
+      fireEvent.scroll(container);
+    });
+
+    expect(onReadPositionChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scrollTop: 1450, atBottom: true }),
+    );
+
+    // 滚动事件在 jsdom 里可能延迟到测试结束后派发，先让挂起的更新结算
+    await act(async () => {});
+  });
+
+  it('未传 conversationId 时保持原来的自动滚动行为', () => {
+    wrappedRender(<ChatView messages={MESSAGES} />);
+    const container = scrollContainer();
+    act(() => {
+      container.scrollTop = 0;
+      fireEvent.scroll(container);
+    });
+    // 没有会话归属时不写入任何阅读位置
+    expect(container.scrollTop).toBe(0);
+  });
+
+  it('阅读位置未就绪时的滚动不上报（避免程序化滚动作废已保存位置）', () => {
+    const onReadPositionChange = vi.fn();
+    const { rerender } = wrappedRender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        readPosition={null}
+        readPositionReady={false}
+        onReadPositionChange={onReadPositionChange}
+      />,
+    );
+
+    act(() => {
+      scrollContainer().scrollTop = 1450;
+      fireEvent.scroll(scrollContainer());
+    });
+    expect(onReadPositionChange).not.toHaveBeenCalled();
+
+    rerender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        readPosition={null}
+        readPositionReady
+        onReadPositionChange={onReadPositionChange}
+      />,
+    );
+    act(() => {
+      scrollContainer().scrollTop = 1450;
+      fireEvent.scroll(scrollContainer());
+    });
+    expect(onReadPositionChange).toHaveBeenCalledWith(
+      expect.objectContaining({ scrollTop: 1450, atBottom: true }),
+    );
+  });
+
+  it('历史仍在载入时不上报滚动', () => {
+    const onReadPositionChange = vi.fn();
+    wrappedRender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        messagesLoading
+        onReadPositionChange={onReadPositionChange}
+      />,
+    );
+
+    act(() => {
+      scrollContainer().scrollTop = 1450;
+      fireEvent.scroll(scrollContainer());
+    });
+
+    expect(onReadPositionChange).not.toHaveBeenCalled();
+  });
+
+  it('恢复位置自身的滚动事件不上报，后续用户滚动仍上报', async () => {
+    const onReadPositionChange = vi.fn();
+    wrappedRender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        readPosition={{ scrollTop: 640, atBottom: false }}
+        onReadPositionChange={onReadPositionChange}
+      />,
+    );
+
+    // 恢复动作落在 640：紧邻的这条 scroll 事件属于程序化滚动
+    act(() => {
+      scrollContainer().scrollTop = 640;
+      fireEvent.scroll(scrollContainer());
+    });
+    expect(onReadPositionChange).not.toHaveBeenCalled();
+
+    // 用户滚动到别处：正常上报
+    act(() => {
+      scrollContainer().scrollTop = 300;
+      fireEvent.scroll(scrollContainer());
+    });
+    expect(onReadPositionChange).toHaveBeenCalledWith(
+      expect.objectContaining({ scrollTop: 300, atBottom: false }),
+    );
+
+    // 滚动事件在 jsdom 里可能延迟到测试结束后派发，先让挂起的更新结算
+    await act(async () => {});
+  });
+
+  it('恢复历史阅读位置后，新到达的内容不会把视图拽回底部', () => {
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const saved = { scrollTop: 640, atBottom: false };
+    const { rerender } = wrappedRender(
+      <ChatView messages={MESSAGES} conversationId="c1" readPosition={saved} />,
+    );
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(scrollContainer().scrollTop).toBe(640);
+
+    rerender(
+      <ChatView
+        messages={[...MESSAGES, { id: 'm3', role: 'assistant', content: '新回复', timestamp: 3 }]}
+        conversationId="c1"
+        readPosition={saved}
+      />,
+    );
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(scrollContainer().scrollTop).toBe(640);
+    scrollIntoView.mockRestore();
   });
 });

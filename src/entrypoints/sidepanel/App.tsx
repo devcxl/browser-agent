@@ -12,6 +12,7 @@ import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
 import { useReadOnlyMode } from './hooks/useReadOnlyMode';
 import { usePageTarget } from './hooks/usePageTarget';
 import { useRunDispatch } from './hooks/useRunDispatch';
+import { useConversationReadPosition } from './hooks/useConversationReadPosition';
 import { ConfigStore } from '@/shared/storage';
 import { ProviderCatalog } from '@/provider/provider-catalog';
 import { normalizeProviderConfig } from '@/provider/provider-config';
@@ -119,6 +120,8 @@ function ChatLayout() {
   // 嵌入 iframe 时把 agent 状态同步给外层悬浮球（T3 协议，T4 消费）
   // lastRunOutcome 仅在 idle 时随消息发送，让外层区分完成/出错/中止
   useEmbeddedStatusBridge(isEmbedded, agent.status, agent.lastRunOutcome ?? undefined);
+  // 会话级阅读位置：按会话恢复聊天区滚动位置，不随站点或焦点变化
+  const readPosition = useConversationReadPosition(conversations.activeId);
   // 消息队列：agent 运行期间发送的消息按序挂起，回合结束后依次发出
   const [pendingQueue, setPendingQueue] = useState<
     Array<{ id: string; conversationId: string; text: string; tabs?: MentionableTab[] }>
@@ -126,6 +129,8 @@ function ChatLayout() {
   const mentionTabs = useMentionableTabs();
   const dequeueLockRef = useRef(false);
   const creatingConversationRef = useRef<Promise<string> | null>(null);
+  /** 首次发送的同一文本在创建会话期间只受理一次，避免双击重复发送。 */
+  const firstSendRef = useRef<{ key: string; promise: Promise<boolean> } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showVoiceMode, setShowVoiceMode] = useState(false);
@@ -400,44 +405,52 @@ function ChatLayout() {
   }, [conversations]);
 
   const handleSend = useCallback(
-    (text: string, tabs?: MentionableTab[]) => {
-      if (!activeProvider || !activeModel) return;
+    (text: string, tabs?: MentionableTab[]): boolean | Promise<boolean> => {
+      if (!activeProvider || !activeModel) return false;
 
-      // 回复进行中或运行前核验中：入队而不是丢弃。
-      // 其他会话在执行期间不接收发送，避免消息跨会话。
-      const shouldQueue = agent.status !== 'idle' || dispatching || isDispatching();
-      if (shouldQueue) {
-        if (!conversations.activeId || conversations.activeId !== agent.runningConversationId) {
-          if (agent.status !== 'idle') return;
-        }
-        if (!conversations.activeId) {
-          void ensureConversation()
-            .then((id) =>
-              setPendingQueue((prev) => [...prev, { id: uid(), conversationId: id, text, tabs }]),
-            )
-            .catch((err) => console.warn('[Chat] 创建会话失败，消息未发送', err));
-          return;
+      // 首次发送：先创建会话再派发。返回 Promise 让输入框等到受理成功才清空草稿，
+      // 创建失败时保留草稿与 @ 选择；派发只使用创建出的会话 id，不读“当前目标”。
+      if (!conversations.activeId) {
+        if (agent.status !== 'idle') return false;
+        const key = `${text}\u0000${(tabs ?? []).map((tab) => tab.id).join(',')}`;
+        const inflight = firstSendRef.current;
+        if (inflight?.key === key) return inflight.promise;
+
+        const promise = ensureConversation()
+          .then((id) => {
+            if (isDispatching() || agent.status !== 'idle') {
+              setPendingQueue((prev) => [...prev, { id: uid(), conversationId: id, text, tabs }]);
+              return true;
+            }
+            runMessage(id, text, tabs);
+            return true;
+          })
+          .catch((error) => {
+            console.warn('[Chat] 创建会话失败，保留草稿', error);
+            return false;
+          });
+        firstSendRef.current = { key, promise };
+        void promise.finally(() => {
+          if (firstSendRef.current?.promise === promise) firstSendRef.current = null;
+        });
+        return promise;
+      }
+
+      // 回复进行中或运行前派发锁存：仅当查看的会话正是运行中的会话时入队；
+      // 其他会话在执行期间不接收发送（避免消息跨会话）。
+      if (agent.status !== 'idle' || dispatching || isDispatching()) {
+        if (agent.status !== 'idle' && conversations.activeId !== agent.runningConversationId) {
+          return false;
         }
         setPendingQueue((prev) => [
           ...prev,
           { id: uid(), conversationId: conversations.activeId!, text, tabs },
         ]);
-        return;
+        return true;
       }
 
-      if (!conversations.activeId) {
-        void ensureConversation()
-          .then((id) => {
-            if (isDispatching() || agent.status !== 'idle') {
-              setPendingQueue((prev) => [...prev, { id: uid(), conversationId: id, text, tabs }]);
-              return;
-            }
-            runMessage(id, text, tabs);
-          })
-          .catch((err) => console.warn('[Chat] 创建会话失败，消息未发送', err));
-        return;
-      }
       runMessage(conversations.activeId, text, tabs);
+      return true;
     },
     [
       conversations,
@@ -625,6 +638,10 @@ function ChatLayout() {
           messagesLoading={messagesLoading}
           messagesError={messagesError}
           messages={messages}
+          conversationId={conversations.activeId}
+          readPosition={readPosition.position}
+          readPositionReady={readPosition.ready}
+          onReadPositionChange={readPosition.save}
           onPlanChange={updatePlan}
           workspace={workspace}
           onCloseWorkspaceTabs={closeWorkspaceTabs}
