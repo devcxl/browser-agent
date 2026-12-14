@@ -23,6 +23,12 @@ import type { CitationSource } from './types/citation';
 import type { AgentWorkspaceRecord } from './types/workspace';
 import type { PageTargetBinding } from './types/page-target';
 import type { ToolSideEffect } from './types/tool';
+import {
+  normalizePageTaskPauseInfo,
+  normalizeRunContinuityCheckpoint,
+  type PageTaskPauseInfo,
+  type RunContinuityCheckpoint,
+} from './run-continuity';
 
 export const AGENT_RUN_PORT = 'agent-run';
 export const AGENT_RUN_PROTOCOL = 'agent-run';
@@ -38,6 +44,13 @@ export interface AgentRunRecord {
   updatedAt: number;
   /** 当前可能已开始但结果未确认的工具副作用等级（仅低敏分级，不含参数） */
   pendingSideEffect?: ToolSideEffect;
+  /**
+   * 跨站只读续跑检查点（#449）。可选字段，兼容旧记录；
+   * 仅含标识/导航归一化地址/工具名与副作用分级，不含参数、正文或凭据。
+   */
+  continuity?: RunContinuityCheckpoint;
+  /** 页面任务暂停原因与最后已知进度；存在时等待用户主动继续并重新核验 */
+  pause?: PageTaskPauseInfo;
 }
 
 const RUN_STATES: readonly AgentRunState[] = [
@@ -91,6 +104,9 @@ export function normalizeAgentRunRecord(value: unknown): AgentRunRecord | null {
   ) {
     return null;
   }
+  // 新字段损坏时按缺失处理（随之保守暂停续跑），不让整条记录失效。
+  const continuity = normalizeRunContinuityCheckpoint(value.continuity);
+  const pause = normalizePageTaskPauseInfo(value.pause);
   return {
     version: AGENT_RUN_RECORD_VERSION,
     runId: value.runId,
@@ -101,6 +117,8 @@ export function normalizeAgentRunRecord(value: unknown): AgentRunRecord | null {
     ...(value.pendingSideEffect !== undefined
       ? { pendingSideEffect: value.pendingSideEffect as ToolSideEffect }
       : {}),
+    ...(continuity ? { continuity } : {}),
+    ...(pause ? { pause } : {}),
   };
 }
 
@@ -120,6 +138,8 @@ export interface AgentRunStateSnapshot {
   lastRunOutcome: WidgetStatusReason | null;
   runningConversationId: string | null;
   runPageTarget: PageTargetBinding | null;
+  /** 页面任务暂停信息；无暂停时不出现（向后兼容旧快照） */
+  pause?: PageTaskPauseInfo | null;
 }
 
 /** 附上存活运行时的完整最新状态；消息只走扩展端口，不进入持久化运行摘要。 */
@@ -254,11 +274,23 @@ export type AgentRunClientCommand =
       requestId: string;
       conversationId: string;
       stored?: AgentWorkspaceRecord | null;
+    }
+  | {
+      protocol: typeof AGENT_RUN_PROTOCOL;
+      type: 'resumeTask';
+      requestId: string;
+      conversationId: string;
+      /** 暂停记录对应的原运行 ID；不匹配时拒绝，避免续跑错误任务 */
+      runId: string;
     };
 
 export type AgentRunStartResponse =
   | { started: true; runId: string; existing: boolean }
   | { started: false; runId?: string; reason: 'another-run' | 'invalid' };
+
+/** 手动「继续」的核验结果：通过后启动只读续跑，否则返回最新暂停信息。 */
+export type AgentRunResumeResponse =
+  { resumed: true; runId: string } | { resumed: false; pause: PageTaskPauseInfo };
 
 export type AgentRunControlFailureReason =
   'no-active-run' | 'conversation-mismatch' | 'run-mismatch' | 'not-attached' | 'control-changed';
@@ -423,6 +455,8 @@ export function isAgentRunClientCommand(value: unknown): value is AgentRunClient
       return isRecord(value.source);
     case 'restoreWorkspace':
       return isId(value.conversationId);
+    case 'resumeTask':
+      return isId(value.conversationId) && isId(value.runId);
     default:
       return false;
   }

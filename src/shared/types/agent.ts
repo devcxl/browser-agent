@@ -10,6 +10,7 @@ import type { EgressPreview } from './egress';
 import type { OnRequestHandover } from './handover';
 import type { RunSummary } from './run-summary';
 import type { PageTargetBinding } from './page-target';
+import type { PageTaskPauseInfo, RunContinuityCheckpoint } from '../run-continuity';
 
 // ==================== Agent 配置 ====================
 
@@ -80,6 +81,16 @@ export interface AgentRunCallbacks {
    * UI 用它给最终消息附上 metadata，后台落库由运行层负责。
    */
   onRunSummary?: (summary: RunSummary) => void;
+  /** 页面任务需要暂停（改道/受限/进度不明/非只读下一步等）；运行据此停止并展示原因 */
+  onPageTaskPause?: (info: PageTaskPauseInfo) => void;
+  /** 预期导航经核验后更新了运行绑定的页面目标（仅 URL/标题变化，不改变授权） */
+  onPageTargetUpdated?: (binding: PageTargetBinding) => void;
+}
+
+/** 跨站只读续跑输入（#449）：不复用旧快照，只允许只读步骤。 */
+export interface AgentRunContinuationInput {
+  /** 上一次运行留下的低敏续跑检查点 */
+  previous: RunContinuityCheckpoint;
 }
 
 export interface AgentRunInput {
@@ -121,6 +132,8 @@ export interface AgentRunInput {
   grantedPermissions?: string[];
   /** 流式回调（推理、文本、工具） */
   callbacks?: AgentRunCallbacks;
+  /** 断开后的只读续跑；存在时只装配 sideEffect=none 工具并跳过新增用户消息 */
+  continuation?: AgentRunContinuationInput;
 }
 
 export interface AgentRunOutput {

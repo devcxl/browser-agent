@@ -47,6 +47,7 @@ import { exportConversationMarkdown, exportConversationJson } from '@/shared/dat
 
 import { AppHeader } from './components/AppHeader';
 import { SplitViewNotice } from './components/SplitViewNotice';
+import { PageTaskPauseNotice } from './components/PageTaskPauseNotice';
 import { HomeContent } from './components/HomeContent';
 import type { OnboardingRequest } from './components/HomeContent';
 import { getProviderReadiness } from './provider-readiness';
@@ -966,6 +967,8 @@ function ChatLayout({
               {splitView.noticeKey && (
                 <SplitViewNotice messageKey={splitView.noticeKey} onDismiss={splitView.dismiss} />
               )}
+
+              <PageTaskPauseNotice pause={agent.pause} onContinue={() => agent.resumeTask()} />
 
               <div
                 className="absolute inset-0 flex flex-col"

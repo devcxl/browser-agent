@@ -523,3 +523,39 @@ describe('createToolApprovalHandler 网页目标失效', () => {
     expect(verifyPageToolTargets).not.toHaveBeenCalled();
   });
 });
+
+describe('审批前站点策略刷新失败保守拒绝', () => {
+  it('refreshContext 抛错或返回 false 时拒绝，不请求确认', async () => {
+    for (const refreshContext of [
+      vi.fn().mockRejectedValue(new Error('storage down')),
+      vi.fn().mockResolvedValue(false),
+    ]) {
+      const tool = makeTool();
+      const onRequestApproval = vi.fn();
+      const handler = createToolApprovalHandler({
+        guardrail: makeGuardrail(baseCheck),
+        registry: makeRegistry(tool),
+        getGuardrailContext: () => ({
+          providerId: 'p',
+          isLocal: false,
+          expertModeEnabled: false,
+          expertSwitches: {},
+          grantedPermissions: [],
+          sensitiveDataGrants: {},
+        }),
+        resolveSite: vi.fn().mockReturnValue(siteA),
+        onRequestApproval,
+        refreshContext,
+      } as never);
+      const decision = await handler({
+        toolCall: { toolName: 'page_read_many', input: {} },
+      });
+      expect(decision).toEqual({
+        type: 'denied',
+        reason: expect.stringContaining('站点策略'),
+      });
+      expect(onRequestApproval).not.toHaveBeenCalled();
+      expect(refreshContext).toHaveBeenCalledTimes(1);
+    }
+  });
+});

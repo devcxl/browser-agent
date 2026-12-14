@@ -38,6 +38,13 @@ export interface WidgetSessionPatch {
   conversationId?: string | null;
 }
 
+/** 前台新标签跟随：把同一会话的展示位置从原标签迁到本任务新开标签。 */
+export interface WidgetSessionTransferResult {
+  migrated: boolean;
+  source: WidgetTabSessionRecord | null;
+  target: WidgetTabSessionRecord | null;
+}
+
 /** storage.session 的键前缀；每标签一条记录 */
 const KEY_PREFIX = 'ba:widget-tab-session:';
 
@@ -92,8 +99,11 @@ export function getWidgetSessionStorage(): WidgetSessionArea | null {
 export class WidgetTabSessionStore {
   private readonly memory = new Map<number, WidgetTabSessionRecord>();
   private readonly tokenToTab = new Map<string, number>();
-  /** 同一标签的读改写串行化，避免开合与会话 ID 的并发更新互相覆盖 */
-  private readonly locks = new Map<number, Promise<unknown>>();
+  /**
+   * 全局变更串行锁：ensure/patch/remove/transfer/closeOtherOpenTabs 共用同一临界区，
+   * 避免同标签并发覆盖与跨标签互斥关闭/迁移交错导致两个浮窗同时展开。
+   */
+  private mutationChain: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly storage: WidgetSessionArea | null,
@@ -108,7 +118,7 @@ export class WidgetTabSessionStore {
 
   /** 读取标签记录；不存在时创建一条空记录（open=false / conversationId=null） */
   async ensure(tabId: number): Promise<WidgetTabSessionRecord> {
-    return this.withLock(tabId, async () => {
+    return this.withMutationLock(async () => {
       const existing = await this.load(tabId);
       if (existing) return existing;
       const record = this.create(tabId);
@@ -131,22 +141,125 @@ export class WidgetTabSessionStore {
 
   /** 合并更新记录；缺失字段保持不变，未显式提供的会话 ID 不会被猜成其他值 */
   async patch(tabId: number, patch: WidgetSessionPatch): Promise<WidgetTabSessionRecord> {
-    return this.withLock(tabId, async () => {
-      const current = (await this.load(tabId)) ?? this.create(tabId);
-      const next: WidgetTabSessionRecord = {
-        ...current,
-        ...(patch.open === undefined ? {} : { open: patch.open }),
-        ...(patch.conversationId === undefined ? {} : { conversationId: patch.conversationId }),
-        updatedAt: this.now(),
-      };
-      await this.save(next);
-      return next;
+    return this.withMutationLock(() => this.patchUnlocked(tabId, patch));
+  }
+
+  /**
+   * 在同一临界区更新记录并在展开同会话时收起其他承载页，返回被收起的记录。
+   * 避免 patch 与 closeOtherOpenTabs 分成两次加锁期间被并发迁移/展开插队。
+   */
+  async patchWithExclusiveClose(
+    tabId: number,
+    patch: WidgetSessionPatch,
+  ): Promise<{ record: WidgetTabSessionRecord; closed: WidgetTabSessionRecord[] }> {
+    return this.withMutationLock(async () => {
+      const record = await this.patchUnlocked(tabId, patch);
+      if (!record.open || !record.conversationId) return { record, closed: [] };
+      const closed = await this.closeOtherOpenTabsUnlocked(record.tabId, record.conversationId);
+      return { record, closed };
     });
+  }
+
+  private async patchUnlocked(
+    tabId: number,
+    patch: WidgetSessionPatch,
+  ): Promise<WidgetTabSessionRecord> {
+    const current = (await this.load(tabId)) ?? this.create(tabId);
+    const next: WidgetTabSessionRecord = {
+      ...current,
+      ...(patch.open === undefined ? {} : { open: patch.open }),
+      ...(patch.conversationId === undefined ? {} : { conversationId: patch.conversationId }),
+      updatedAt: this.now(),
+    };
+    await this.save(next);
+    return next;
+  }
+
+  /**
+   * 把本任务会话的展示位置从原标签迁到新开的前台标签（#449）。
+   *
+   * 只移动展示：不复制会话、不改变授权；目标标签若已有其他会话或已被用户打开，
+   * 拒绝覆盖。原标签保留 conversationId 但收起，便于用户主动点球接回。
+   */
+  async transfer(params: {
+    fromTabId: number;
+    toTabId: number;
+    conversationId: string;
+    open?: boolean;
+  }): Promise<WidgetSessionTransferResult> {
+    if (params.fromTabId === params.toTabId) {
+      const record = await this.load(params.fromTabId);
+      return { migrated: false, source: record, target: record };
+    }
+    return this.withMutationLock(async () => {
+      const source = await this.load(params.fromTabId);
+      const target = await this.load(params.toTabId);
+      if (!source || source.conversationId !== params.conversationId) {
+        return { migrated: false, source, target };
+      }
+      // 不覆盖其他会话，也不抢占用户已打开的面板/会话
+      if (
+        target &&
+        (target.open ||
+          (target.conversationId !== null && target.conversationId !== params.conversationId))
+      ) {
+        return { migrated: false, source, target };
+      }
+      const now = this.now();
+      const nextTarget: WidgetTabSessionRecord = {
+        ...(target ?? this.create(params.toTabId)),
+        conversationId: params.conversationId,
+        open: params.open ?? source.open,
+        updatedAt: now,
+      };
+      const nextSource: WidgetTabSessionRecord = {
+        ...source,
+        open: false,
+        updatedAt: now,
+      };
+      await this.save(nextSource);
+      await this.save(nextTarget);
+      return { migrated: true, source: nextSource, target: nextTarget };
+    });
+  }
+
+  /** 同一会话只允许一个浮窗展开：收起其他仍展开该会话的标签，返回被收起的记录 */
+  async closeOtherOpenTabs(
+    tabId: number,
+    conversationId: string,
+  ): Promise<WidgetTabSessionRecord[]> {
+    return this.withMutationLock(() => this.closeOtherOpenTabsUnlocked(tabId, conversationId));
+  }
+
+  private async closeOtherOpenTabsUnlocked(
+    tabId: number,
+    conversationId: string,
+  ): Promise<WidgetTabSessionRecord[]> {
+    const all = await this.loadAll();
+    const closed: WidgetTabSessionRecord[] = [];
+    for (const record of all) {
+      if (record.tabId === tabId || record.conversationId !== conversationId || !record.open) {
+        continue;
+      }
+      const updated = await this.patchUnlocked(record.tabId, { open: false });
+      closed.push(updated);
+    }
+    return closed;
+  }
+
+  private withMutationLock<T>(task: () => Promise<T>): Promise<T> {
+    const previous = this.mutationChain;
+    const next = previous.then(task, task);
+    this.mutationChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   }
 
   /** 标签关闭时清理；不影响其他标签 */
   async remove(tabId: number): Promise<void> {
-    await this.withLock(tabId, async () => {
+    await this.withMutationLock(async () => {
       const cached = this.memory.get(tabId);
       if (cached) this.tokenToTab.delete(cached.token);
       this.memory.delete(tabId);
@@ -227,18 +340,6 @@ export class WidgetTabSessionStore {
     this.tokenToTab.set(record.token, record.tabId);
   }
 
-  private withLock<T>(tabId: number, task: () => Promise<T>): Promise<T> {
-    const previous = this.locks.get(tabId) ?? Promise.resolve();
-    const next = previous.then(task, task);
-    this.locks.set(
-      tabId,
-      next.then(
-        () => undefined,
-        () => undefined,
-      ),
-    );
-    return next;
-  }
 }
 
 /**
@@ -256,6 +357,7 @@ export async function handleWidgetTabSessionMessage(
   message: unknown,
   sender: WidgetSessionSender,
   extensionId: string,
+  onOtherTabClosed?: (record: WidgetTabSessionRecord) => void,
 ): Promise<WidgetTabSessionResult | undefined> {
   if (!isRecord(message)) return undefined;
   if (message.type !== WIDGET_TAB_SESSION_GET && message.type !== WIDGET_TAB_SESSION_PATCH) {
@@ -276,10 +378,12 @@ export async function handleWidgetTabSessionMessage(
     if ('error' in record) return record;
     const tabId = record.record?.tabId ?? sender.tab?.id;
     if (!isValidTabId(tabId)) return { error: '缺少标签标识' };
-    const updated = await store.patch(tabId, {
+    // 同一会话只允许一个浮窗展开：用户在原页主动点球接回时，在同一临界区收起另一承载页。
+    const { record: updated, closed } = await store.patchWithExclusiveClose(tabId, {
       open: message.open,
       conversationId: message.conversationId,
     });
+    for (const record of closed) onOtherTabClosed?.(record);
     return { session: toSnapshot(updated) };
   }
 

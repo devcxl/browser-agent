@@ -138,6 +138,8 @@ vi.mock('@/shared/storage', () => ({
 }));
 
 import { useAgent } from '../useAgent';
+import { AgentRunEngine } from '@/agent/agent-run-engine';
+import { createExpectedNavigation } from '@/shared/run-continuity';
 import type { ConfirmRequest, UIMessage } from '../../types';
 import type { ToolApprovalSite } from '@/agent/tool-loop-types';
 
@@ -2581,5 +2583,544 @@ describe('useAgent', () => {
       await expect(workspaceHook.result.current.restoreWorkspace('conv-empty')).resolves.toBeNull();
       await expect(workspaceHook.result.current.restoreWorkspace('conv-empty')).resolves.toBeNull();
     });
+  });
+});
+
+describe('跨站续跑引擎路径（#449）', () => {
+  const provider = {
+    id: 'test',
+    name: 'Test',
+    endpoint: 'https://api.test.com',
+    apiKey: 'key',
+    models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+    isLocal: false,
+  };
+  const pageA = { windowId: 1, tabId: 7, url: 'https://a.test/', title: 'A', boundAt: 1 };
+  const pauseInfo = {
+    reason: 'unexpected-navigation' as const,
+    canResume: true,
+    pausedAt: 10,
+    lastProgress: {
+      completedToolCalls: 1,
+      lastTool: { toolName: 'tab_navigate', sideEffect: 'navigation' as const },
+      expectedUrl: 'https://b.test/item',
+      tabId: 7,
+      windowId: 1,
+    },
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.capturedApprovalFn = null;
+    state.capturedAdapterArgs = [];
+    mockRun.mockReset();
+    mockRun.mockResolvedValue({ finalMessage: '完成', toolCalls: [] });
+    mockAbort.mockReset();
+    mockGenerateTitle.mockReset();
+    mockGenerateTitle.mockResolvedValue(undefined);
+    mockConfigStoreGet.mockReset();
+    mockConfigStoreGet.mockResolvedValue(null);
+    mockConfigStoreSet.mockReset();
+    mockConfigStoreSet.mockResolvedValue(undefined);
+    mockRpcRequest.mockReset();
+    mockRpcRequest.mockResolvedValue({ windows: [], tabs: [], tabGroups: [], capturedAt: 1 });
+    mockConvGet.mockReset();
+    mockConvGet.mockResolvedValue(undefined);
+    mockConvUpdate.mockReset();
+    mockConvUpdate.mockResolvedValue(undefined);
+  });
+
+  it('页面任务暂停：保留已知片段为 interrupted、不追加中止文案并暴露暂停信息', async () => {
+    const messages: UIMessage[] = [];
+    const pauses: unknown[] = [];
+    mockRun.mockImplementation(async (input: any) => {
+      input.callbacks.onStreamChunk?.('已知片段');
+      input.callbacks.onToolStart?.({
+        toolName: 'page_read',
+        sideEffect: 'none',
+        riskLevel: 'low',
+      });
+      input.callbacks.onToolEnd?.({ toolName: 'page_read', sideEffect: 'none', riskLevel: 'low' });
+      input.callbacks.onPageTargetUpdated?.({
+        windowId: 1,
+        tabId: 7,
+        url: 'https://b.test/item',
+        boundAt: 2,
+      });
+      input.callbacks.onPageTaskPause?.(pauseInfo);
+      throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    });
+    const { result } = renderHook(() => useAgent());
+    act(() => {
+      result.current.setCallbacks({
+        onMessage: (message) => messages.push(message),
+        onPageTaskPause: (info) => pauses.push(info),
+      });
+    });
+    await act(async () => {
+      await result.current.run(
+        'conv-1',
+        'q',
+        provider,
+        'gpt-4o',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        pageA,
+      );
+    });
+    expect(pauses).toEqual([pauseInfo]);
+    expect(result.current.runState).toBe('interrupted');
+    expect(result.current.pause).toEqual(pauseInfo);
+    const interrupted = messages.find(
+      (m) => m.role === 'assistant' && m.runStatus === 'interrupted',
+    );
+    expect(interrupted?.content).toContain('已知片段');
+    expect(interrupted?.content).not.toContain('操作已中止');
+    expect(mockAbort).toHaveBeenCalled();
+  });
+
+  it('只读续跑不预取页面/不注入正文，仅传低敏检查点且不新增用户消息/标题生成', async () => {
+    const messages: UIMessage[] = [];
+    let capturedInput: any;
+    mockRpcRequest.mockImplementation(async () => ({
+      windows: [],
+      tabs: [],
+      tabGroups: [],
+      capturedAt: 1,
+    }));
+    mockRun.mockImplementation(async (input: any) => {
+      capturedInput = input;
+      return { finalMessage: '继续完成', toolCalls: [] };
+    });
+    const { result } = renderHook(() => useAgent());
+    act(() => {
+      result.current.setCallbacks({ onMessage: (message) => messages.push(message) });
+    });
+    const runFn = result.current.run as unknown as (...args: any[]) => Promise<void>;
+    const previous = {
+      completedToolCalls: 1,
+      lastCompletedTool: { toolName: 'tab_navigate', sideEffect: 'navigation' as const },
+      expectedNavigation: createExpectedNavigation({
+        tabId: 7,
+        windowId: 1,
+        fromUrl: 'https://a.test',
+        toUrl: 'https://b.test/item',
+        toolName: 'tab_navigate',
+        requestedAt: 1,
+      })!,
+      originTab: { tabId: 7, windowId: 1, displayUrl: 'https://a.test' },
+      permissionFingerprint: 'fp-old',
+      providerId: 'test',
+      model: 'gpt-4o',
+    };
+    await act(async () => {
+      await runFn(
+        'conv-1',
+        '',
+        provider,
+        'gpt-4o',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { windowId: 1, tabId: 7, url: 'https://b.test/item', title: 'B', boundAt: 2 },
+        { previous },
+      );
+    });
+    expect(mockRpcRequest).not.toHaveBeenCalledWith('content.execute', expect.anything());
+    expect(capturedInput.continuation.previous.expectedNavigation).toMatchObject({
+      toDisplayUrl: 'https://b.test/item',
+      tabId: 7,
+      windowId: 1,
+    });
+    expect(capturedInput.continuation.freshPageStateText).toBeUndefined();
+    expect(messages.some((m) => m.role === 'user')).toBe(false);
+    expect(messages.some((m) => m.role === 'assistant' && m.content === '继续完成')).toBe(true);
+    expect(mockGenerateTitle).not.toHaveBeenCalled();
+  });
+
+  it('续跑不通过 content.execute 预取快照（即使内容脚本通道异常也由正常工具链路处理）', async () => {
+    mockRpcRequest.mockImplementation(async (method: string) => {
+      if (method === 'content.execute') throw new Error('should not prefetch');
+      return { windows: [], tabs: [], tabGroups: [], capturedAt: 1 };
+    });
+    mockRun.mockResolvedValue({ finalMessage: '继续完成', toolCalls: [] });
+    const { result } = renderHook(() => useAgent());
+    const runFn = result.current.run as unknown as (...args: any[]) => Promise<void>;
+    await act(async () => {
+      await runFn(
+        'conv-1',
+        '',
+        provider,
+        'gpt-4o',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { windowId: 1, tabId: 7, url: 'https://b.test/item', boundAt: 2 },
+        {
+          previous: {
+            completedToolCalls: 1,
+            lastCompletedTool: { toolName: 'tab_navigate', sideEffect: 'navigation' as const },
+            expectedNavigation: createExpectedNavigation({
+              tabId: 7,
+              windowId: 1,
+              fromUrl: 'https://a.test',
+              toUrl: 'https://b.test/item',
+              toolName: 'tab_navigate',
+              requestedAt: 1,
+            })!,
+            originTab: { tabId: 7, windowId: 1, displayUrl: 'https://a.test' },
+          },
+        },
+      );
+    });
+    expect(mockRun).toHaveBeenCalledTimes(1);
+    expect(mockRpcRequest).not.toHaveBeenCalledWith('content.execute', expect.anything());
+    expect(result.current.runState).toBe('idle');
+  });
+
+  it('工具回执更新进度/预期导航/新开标签并处理缺失结果与未知工具副作用', async () => {
+    const opened: unknown[] = [];
+    mockRun.mockImplementation(async (input: any) => {
+      const cb = input.callbacks;
+      cb.onToolStart({ toolName: 'tab_open', sideEffect: 'navigation', riskLevel: 'low' });
+      cb.onToolEnd({ toolName: 'tab_open', sideEffect: 'navigation', riskLevel: 'low' });
+      cb.onToolCall({
+        toolName: 'tab_open',
+        params: { url: 'https://b.test/item' },
+        result: {
+          success: true,
+          data: { id: 12, windowId: 1, url: 'https://b.test/item', title: 'B' },
+        },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 1,
+        toolCallId: 't1',
+      });
+      cb.onToolCall({
+        toolName: 'tab_navigate',
+        params: { tabId: 12, url: 'https://c.test/item' },
+        result: { success: true, data: { id: 12, windowId: 1, url: 'https://c.test/item' } },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 2,
+        toolCallId: 't2',
+      });
+      cb.onToolCall({
+        toolName: 'tab_navigate',
+        params: { tabId: 5, url: 'https://selected.test/item' },
+        result: { success: true, data: { id: 5, url: 'https://selected.test/item' } },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 3,
+        toolCallId: 't3',
+      });
+      cb.onToolCall({
+        toolName: 'tab_open',
+        params: { url: 'https://d.test/item', active: false },
+        result: { success: true, data: { id: 13, url: 'https://d.test/item' } },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 4,
+        toolCallId: 't4',
+      });
+      cb.onToolCall({
+        toolName: 'tab_open',
+        params: { url: 'https://e.test/item' },
+        result: { success: true, data: { id: 22 } },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 4,
+        toolCallId: 't4b',
+      });
+      cb.onToolCall({
+        toolName: 'tab_navigate',
+        params: { tabId: 6, url: 'https://shop-b.test/item' },
+        result: { success: true, data: {} },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 4,
+        toolCallId: 't4c',
+      });
+      cb.onToolCall({
+        toolName: 'tab_navigate',
+        params: { tabId: 99, url: 'https://else.test/' },
+        result: { success: true, data: { id: 99 } },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 4,
+        toolCallId: 't4d',
+      });
+      cb.onToolCall({
+        toolName: 'tab_open',
+        params: { url: 'not a url' },
+        result: { success: true, data: { id: 14, url: '' } },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 5,
+        toolCallId: 't5',
+      });
+      cb.onToolCall({
+        toolName: 'unknown_tool',
+        params: {},
+        result: { success: false, error: 'x' },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 6,
+        toolCallId: 't6',
+      });
+      cb.onToolCall({
+        toolName: 'no_result_tool',
+        params: {},
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 7,
+      });
+      cb.onToolCall({
+        toolName: 'task_propose_plan',
+        params: {},
+        result: { success: true, data: {} },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 8,
+        toolCallId: 't7',
+      });
+      cb.onToolCall({
+        toolName: 'tab_navigate',
+        params: { tabId: 12, url: 'https://d.test/item' },
+        result: { success: true, data: {} },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 9,
+        toolCallId: 't8',
+      });
+      cb.onPageTargetUpdated?.({
+        windowId: 1,
+        tabId: 12,
+        url: 'https://c.test/item',
+        boundAt: 2,
+      });
+      return { finalMessage: '完成', toolCalls: [] };
+    });
+    const { result } = renderHook(() => useAgent());
+    act(() => {
+      result.current.setCallbacks({ onOpenedTab: (info) => opened.push(info) });
+    });
+    await act(async () => {
+      await result.current.run(
+        'conv-1',
+        '任务',
+        provider,
+        'gpt-4o',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        [
+          { id: 5, windowId: 1, url: 'https://selected.test/', title: 'S' },
+          { id: 6, windowId: 1 },
+        ],
+        pageA,
+      );
+    });
+    expect(opened).toHaveLength(4);
+    expect(result.current.status).toBe('idle');
+  });
+
+  it('仅选中单个标签时也会以它建立运行起点原标签检查点', async () => {
+    const { result } = renderHook(() => useAgent());
+    await act(async () => {
+      await result.current.run(
+        'conv-1',
+        '任务',
+        provider,
+        'gpt-4o',
+        'low',
+        undefined,
+        undefined,
+        undefined,
+        [{ id: 5, windowId: 1, url: 'https://selected.test/' }],
+      );
+    });
+    expect(mockRun).toHaveBeenCalled();
+    expect(result.current.status).toBe('idle');
+  });
+
+  it('续跑目标缺少标题时仍不注入页面正文，只传脱敏检查点', async () => {
+    mockRpcRequest.mockResolvedValue({ windows: [], tabs: [], tabGroups: [], capturedAt: 1 });
+    mockRun.mockImplementation(async (input: any) => {
+      expect(input.continuation.freshPageStateText).toBeUndefined();
+      expect(input.continuation.previous.expectedNavigation.toDisplayUrl).toBe(
+        'https://b.test/item',
+      );
+      return { finalMessage: '完成', toolCalls: [] };
+    });
+    const { result } = renderHook(() => useAgent());
+    const runFn = result.current.run as unknown as (...args: any[]) => Promise<void>;
+    await act(async () => {
+      await runFn(
+        'conv-1',
+        '',
+        provider,
+        'gpt-4o',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { windowId: 1, tabId: 7, url: 'https://b.test/item', boundAt: 2 },
+        {
+          previous: {
+            completedToolCalls: 1,
+            lastCompletedTool: { toolName: 'tab_navigate', sideEffect: 'navigation' as const },
+            expectedNavigation: createExpectedNavigation({
+              tabId: 7,
+              windowId: 1,
+              fromUrl: 'https://a.test',
+              toUrl: 'https://b.test/item',
+              toolName: 'tab_navigate',
+              requestedAt: 1,
+            })!,
+            originTab: { tabId: 7, windowId: 1, displayUrl: 'https://a.test' },
+          },
+        },
+      );
+    });
+    expect(mockRun).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('运行进度与 pendingSideEffect 原子提交（#449 复审）', () => {
+  const provider = {
+    id: 'test',
+    name: 'Test',
+    endpoint: 'https://api.test.com',
+    apiKey: 'key',
+    models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+    isLocal: false,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRun.mockReset();
+    mockAbort.mockReset();
+    mockGenerateTitle.mockReset();
+    mockGenerateTitle.mockResolvedValue(undefined);
+    mockConfigStoreGet.mockReset();
+    mockConfigStoreGet.mockResolvedValue(null);
+    mockRpcRequest.mockReset();
+    mockRpcRequest.mockResolvedValue({ windows: [], tabs: [], tabGroups: [], capturedAt: 1 });
+    mockConvGet.mockReset();
+    mockConvGet.mockResolvedValue(undefined);
+    mockConvUpdate.mockReset();
+    mockConvUpdate.mockResolvedValue(undefined);
+  });
+
+  function createEngine() {
+    const progress: Array<Record<string, unknown>> = [];
+    const engine = new AgentRunEngine({
+      getCallbacks: () => ({}),
+      onState: () => {},
+      onRunProgress: (p) => progress.push(p as Record<string, unknown>),
+    });
+    return { engine, progress };
+  }
+
+  it('工具已返回但进度未提交（onToolCall 缺失）时保留 pendingSideEffect 且不推进完成步骤', async () => {
+    const { engine, progress } = createEngine();
+    mockRun.mockImplementation(async (input: any) => {
+      const cb = input.callbacks;
+      cb.onToolStart({ toolName: 'page_click', sideEffect: 'write', riskLevel: 'low' });
+      cb.onToolEnd({ toolName: 'page_click', sideEffect: 'write', riskLevel: 'low' });
+      const err = new Error('aborted');
+      err.name = 'AbortError';
+      throw err;
+    });
+    await engine.run('conv-1', '任务', provider, 'gpt-4o');
+    expect(progress.some((p) => p.pendingSideEffect === 'write')).toBe(true);
+    // 没有在 onToolEnd 提前清 pendingSideEffect，也没有推进已完成步骤
+    expect(
+      progress.some(
+        (p) =>
+          Object.prototype.hasOwnProperty.call(p, 'pendingSideEffect') &&
+          p.pendingSideEffect === undefined,
+      ),
+    ).toBe(false);
+    expect(
+      progress.some(
+        (p) =>
+          p.continuity &&
+          (p.continuity as { completedToolCalls?: number }).completedToolCalls === 1,
+      ),
+    ).toBe(false);
+  });
+
+  it('失败结果清 pending 但不推进进度；成功结果在同一通知中原子提交进度并清 pending', async () => {
+    const { engine, progress } = createEngine();
+    mockRun.mockImplementationOnce(async (input: any) => {
+      const cb = input.callbacks;
+      cb.onToolStart({ toolName: 'page_click', sideEffect: 'write', riskLevel: 'low' });
+      cb.onToolEnd({ toolName: 'page_click', sideEffect: 'write', riskLevel: 'low' });
+      cb.onToolCall({
+        toolName: 'page_click',
+        params: { ref: 's1:0' },
+        result: { success: false, error: 'failed' },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 1,
+        toolCallId: 't-fail',
+      });
+      return { finalMessage: '完成', toolCalls: [] };
+    });
+    await engine.run('conv-1', '任务', provider, 'gpt-4o');
+    expect(
+      progress.some(
+        (p) =>
+          Object.prototype.hasOwnProperty.call(p, 'pendingSideEffect') &&
+          p.pendingSideEffect === undefined,
+      ),
+    ).toBe(true);
+    expect(
+      progress.some(
+        (p) =>
+          ((p.continuity as { completedToolCalls?: number } | undefined)?.completedToolCalls ??
+            0) > 0,
+      ),
+    ).toBe(false);
+
+    progress.length = 0;
+    mockRun.mockImplementationOnce(async (input: any) => {
+      const cb = input.callbacks;
+      cb.onToolStart({ toolName: 'page_click', sideEffect: 'write', riskLevel: 'low' });
+      cb.onToolEnd({ toolName: 'page_click', sideEffect: 'write', riskLevel: 'low' });
+      cb.onToolCall({
+        toolName: 'page_click',
+        params: { ref: 's1:0' },
+        result: { success: true, data: { ok: true } },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 2,
+        toolCallId: 't-ok',
+      });
+      return { finalMessage: '完成', toolCalls: [] };
+    });
+    await engine.run('conv-1', '任务', provider, 'gpt-4o');
+    const atomic = progress.find(
+      (p) =>
+        Object.prototype.hasOwnProperty.call(p, 'pendingSideEffect') &&
+        p.pendingSideEffect === undefined &&
+        p.continuity &&
+        (p.continuity as { completedToolCalls?: number }).completedToolCalls === 1,
+    );
+    expect(atomic).toBeTruthy();
+    expect(
+      (atomic?.continuity as { lastCompletedTool?: unknown }).lastCompletedTool,
+    ).toMatchObject({ toolName: 'page_click' });
   });
 });

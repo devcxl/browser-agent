@@ -4,6 +4,7 @@ import {
   getWidgetSessionStorage,
   handleWidgetTabSessionMessage,
   type WidgetSessionArea,
+  type WidgetTabSessionRecord,
 } from '../widget-session';
 import { WIDGET_TAB_SESSION_GET, WIDGET_TAB_SESSION_PATCH } from '@/shared/widget-session';
 
@@ -402,5 +403,59 @@ describe('handleWidgetTabSessionMessage', () => {
       ),
     ).resolves.toBeUndefined();
     expect(area.set).not.toHaveBeenCalled();
+  });
+});
+
+describe('浮窗会话并发与互斥串行化（#449 复审）', () => {
+  it('并发展开同一会话的两次 patch 串行化后只保留最后展开的一处', async () => {
+    const store = createStore(createArea());
+    await store.patch(10, { conversationId: 'conv-1', open: false });
+    await store.patch(20, { conversationId: 'conv-1', open: false });
+    const token10 = (await store.get(10))!.token;
+    const token20 = (await store.get(20))!.token;
+    const closed: WidgetTabSessionRecord[] = [];
+    const [res10, res20] = await Promise.all([
+      handleWidgetTabSessionMessage(
+        store,
+        { type: WIDGET_TAB_SESSION_PATCH, token: token10, open: true, conversationId: 'conv-1' },
+        { id: EXT_ID, tab: { id: 10 } },
+        EXT_ID,
+        (record) => closed.push(record),
+      ),
+      handleWidgetTabSessionMessage(
+        store,
+        { type: WIDGET_TAB_SESSION_PATCH, token: token20, open: true, conversationId: 'conv-1' },
+        { id: EXT_ID, tab: { id: 20 } },
+        EXT_ID,
+        (record) => closed.push(record),
+      ),
+    ]);
+    expect(res10).toMatchObject({ session: { conversationId: 'conv-1' } });
+    expect(res20).toMatchObject({ session: { conversationId: 'conv-1' } });
+    const records = [await store.get(10), await store.get(20)];
+    expect(records.filter((record) => record?.open === true)).toHaveLength(1);
+    expect(closed).toHaveLength(1);
+    expect(closed[0]?.open).toBe(false);
+  });
+
+  it('transfer 与 patch 共享同一临界区，不出现源/目标同时展开', async () => {
+    const store = createStore(createArea());
+    await store.patch(10, { conversationId: 'conv-1', open: true });
+    const token10 = (await store.get(10))!.token;
+    const results = await Promise.allSettled([
+      store.transfer({ fromTabId: 10, toTabId: 20, conversationId: 'conv-1', open: true }),
+      handleWidgetTabSessionMessage(
+        store,
+        { type: WIDGET_TAB_SESSION_PATCH, token: token10, open: false },
+        { id: EXT_ID, tab: { id: 10 } },
+        EXT_ID,
+      ),
+    ]);
+    expect(results.every((r) => r.status === 'fulfilled')).toBe(true);
+    const source = await store.get(10);
+    const target = await store.get(20);
+    if (target?.conversationId === 'conv-1' && source?.conversationId === 'conv-1') {
+      expect([source.open, target.open].filter(Boolean)).toHaveLength(1);
+    }
   });
 });

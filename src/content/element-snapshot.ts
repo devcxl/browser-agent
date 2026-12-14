@@ -128,7 +128,20 @@ interface SnapshotRefRecord {
   identity: SnapshotElementIdentity;
 }
 
-let nextSnapshotId = 1;
+/** 每文档随机种子，避免新文档从 1 重新编号导致旧 ref 在另页/新文档 coincidentally 可用 */
+function createDocumentSnapshotSeed(): number {
+  try {
+    const buffer = new Uint32Array(1);
+    globalThis.crypto?.getRandomValues?.(buffer);
+    const value = buffer[0] ?? 0;
+    // 保留在安全正整数范围，且确保不为 1（避免与旧固定编号测试/旧文档刚好碰撞）
+    return 1_000_000 + (value % 1_000_000_000);
+  } catch {
+    return 1_000_000 + Math.floor(Math.random() * 1_000_000_000);
+  }
+}
+
+let nextSnapshotId = createDocumentSnapshotSeed();
 let activeSnapshot: ActiveSnapshot | null = null;
 
 function isIframeTag(el: Element): boolean {

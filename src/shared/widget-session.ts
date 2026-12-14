@@ -13,6 +13,12 @@ export const WIDGET_TAB_SESSION_GET = 'widget-tab-session:get';
 /** content script / 内嵌 iframe → 后台：更新开合或会话 ID */
 export const WIDGET_TAB_SESSION_PATCH = 'widget-tab-session:patch';
 
+/** 后台 → content script：同步本标签最新的浮窗会话/开合状态（仅展示） */
+export const WIDGET_TAB_SESSION_SYNC = 'widget-tab-session:sync';
+
+/** 后台 → content script：迁移/反向收起前探测目标页是否可接收/挂载浮窗 */
+export const WIDGET_TAB_SESSION_PING = 'widget-tab-session:ping';
+
 /** 标签会话记录允许的最大令牌/会话 ID 长度（防止异常输入撑大存储） */
 const MAX_ID_LENGTH = 128;
 
@@ -46,6 +52,21 @@ export interface WidgetTabSessionPatchRequest {
 export interface WidgetTabSessionResponse {
   /** 不存在时返回 null（不猜测替代会话）；调用方按“无可恢复状态”处理 */
   session: WidgetTabSessionSnapshot | null;
+}
+
+export interface WidgetTabSessionSyncMessage {
+  type: typeof WIDGET_TAB_SESSION_SYNC;
+  session: WidgetTabSessionSnapshot;
+  /** 展示被迁移/互斥收起：原页下次打开面板时必须重建 iframe 从存储重载，避免旧草稿覆盖 */
+  reload?: boolean;
+}
+
+export interface WidgetTabSessionPingMessage {
+  type: typeof WIDGET_TAB_SESSION_PING;
+}
+
+export interface WidgetTabSessionPingResponse {
+  ok: true;
 }
 
 export interface WidgetTabSessionErrorResponse {
@@ -91,6 +112,21 @@ export function isWidgetTabSessionPatchRequest(
   }
   // 空 patch 没有意义，也不应凭空创建记录
   return data.open !== undefined || data.conversationId !== undefined;
+}
+
+/** 校验后台推送的浮窗会话同步消息 */
+export function isWidgetTabSessionSyncMessage(data: unknown): data is WidgetTabSessionSyncMessage {
+  if (!isRecord(data) || data.type !== WIDGET_TAB_SESSION_SYNC) return false;
+  if (data.reload !== undefined && typeof data.reload !== 'boolean') return false;
+  return normalizeWidgetTabSessionResponse({ session: data.session }) !== null;
+}
+
+export function isWidgetTabSessionPingMessage(data: unknown): data is WidgetTabSessionPingMessage {
+  return isRecord(data) && data.type === WIDGET_TAB_SESSION_PING;
+}
+
+export function isWidgetTabSessionPingResponse(data: unknown): data is WidgetTabSessionPingResponse {
+  return isRecord(data) && data.ok === true;
 }
 
 /**

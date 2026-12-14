@@ -412,6 +412,30 @@ describe('ChatPanel', () => {
       expect(new URL(iframe.src).searchParams.get('embedded')).toBe('1');
     });
 
+    it('token 变更后 markReloadOnNextOpen：下次打开重建 iframe 从存储重载', () => {
+      const { container, panel } = setupPanel();
+      panel.open();
+      const first = container.querySelector('iframe') as HTMLIFrameElement;
+      panel.markReloadOnNextOpen();
+      panel.close();
+      container.dispatchEvent(new Event('transitionend'));
+      panel.open();
+      const second = container.querySelector('iframe') as HTMLIFrameElement;
+      expect(second).not.toBeNull();
+      expect(second).not.toBe(first);
+      expect(container.querySelectorAll('iframe')).toHaveLength(1);
+      // 旧消息监听已移除：旧 iframe 的 source 伪造 close-request 不再影响新面板
+      panel.destroy();
+    });
+
+    it('未打开时 markReloadOnNextOpen 不影响首次创建 iframe', () => {
+      const { container, panel } = setupPanel();
+      panel.markReloadOnNextOpen();
+      panel.open();
+      expect(container.querySelectorAll('iframe')).toHaveLength(1);
+      panel.destroy();
+    });
+
     it('iframe 填满容器样式（width/height/border）', () => {
       const { container, panel } = setupPanel();
       panel.open();

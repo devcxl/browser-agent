@@ -21,8 +21,8 @@ interface Deps {
     tool: ToolDefinition,
     params: Record<string, unknown>,
   ) => Array<SiteContext | undefined> | undefined;
-  /** 审批前刷新运行上下文（站点策略撤销即时生效） */
-  refreshContext?: () => Promise<void>;
+  /** 审批前刷新运行上下文（站点策略撤销即时生效）；失败时返回 false 必须保守拒绝 */
+  refreshContext?: () => Promise<boolean>;
   /** 变更动作因缺少计划被拦截时通知运行层（累计重试次数） */
   onPlanRequired?: () => void;
   /** 审批前核验页面工具真实目标；失效时不展示旧确认入口。 */
@@ -52,7 +52,17 @@ export function createToolApprovalHandler({
   }: {
     toolCall: { toolName: string; input: unknown };
   }): Promise<ToolApprovalDecision> => {
-    await refreshContext?.();
+    if (refreshContext) {
+      let refreshed = false;
+      try {
+        refreshed = await refreshContext();
+      } catch {
+        refreshed = false;
+      }
+      if (!refreshed) {
+        return { type: 'denied', reason: '无法读取当前站点策略，已暂停页面操作' };
+      }
+    }
     // 常驻元工具不执行浏览器动作，也没有注册表定义；直接放行，避免被
     // Guardrail 当作未知工具拒绝（否则计划提交与接管请求永远无法执行）。
     if (ALWAYS_ON_META_TOOL_NAMES.has(toolCall.toolName)) return { type: 'approved' };

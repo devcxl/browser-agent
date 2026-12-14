@@ -11,7 +11,11 @@ import { shouldMount } from './blacklist';
 import { ConfigStore } from '@/shared/storage/config-store';
 import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from '@/shared/accent-palette';
 import { loadWidgetTabSession, updateWidgetTabSession } from '@/shared/widget-session-client';
-import type { WidgetTabSessionSnapshot } from '@/shared/widget-session';
+import {
+  isWidgetTabSessionPingMessage,
+  isWidgetTabSessionSyncMessage,
+  type WidgetTabSessionSnapshot,
+} from '@/shared/widget-session';
 import type { FloatingButtonSettings, UserPreferences } from '@/shared/types/storage';
 
 /** 全局唯一实例引用 */
@@ -31,6 +35,10 @@ let tabSession: WidgetTabSessionSnapshot | null = null;
 let sessionRevision = 0;
 /** bfcache 恢复监听 */
 let pageShowHandler: ((event: PageTransitionEvent) => void) | null = null;
+/** 后台推送的展示迁移/互斥收起同步监听 */
+let sessionSyncListener:
+  | ((message: unknown, sender?: unknown, sendResponse?: (response: unknown) => void) => unknown)
+  | null = null;
 
 /**
  * 启动浮动控件（仅在 content script 中调用）。
@@ -53,6 +61,37 @@ export async function startFloatingWidget(): Promise<void> {
   tabSession = await loadWidgetTabSession();
 
   mountWidget(settings, hostname);
+
+  // 后台可推送展示迁移（前台新标签跟随）或同会话互斥收起；只应用展示状态
+  const runtimeOnMessage = (
+    browser as unknown as {
+      runtime?: {
+        onMessage?: {
+          addListener?: (fn: (...args: any[]) => unknown) => void;
+          removeListener?: (fn: (...args: any[]) => unknown) => void;
+        };
+      };
+    }
+  ).runtime?.onMessage;
+  if (runtimeOnMessage?.addListener) {
+    const listener = (
+      message: unknown,
+      _sender?: unknown,
+      sendResponse?: (response: unknown) => void,
+    ) => {
+      if (isWidgetTabSessionPingMessage(message)) {
+        // 仅已挂载浮窗的内容脚本会响应，用于后台迁移前确认目标页可接收展示。
+        sendResponse?.({ ok: true });
+        return;
+      }
+      if (!isWidgetTabSessionSyncMessage(message)) return;
+      sessionRevision += 1;
+      tabSession = message.session;
+      activeWidget?.applyTabSession(message.session, { reload: message.reload === true });
+    };
+    sessionSyncListener = listener;
+    runtimeOnMessage.addListener(listener);
+  }
 
   // bfcache 恢复：页面被冻结期间记录可能已在同一标签的其他页面更新，
   // 以后台记录为准重新同步开合，不让旧视图覆盖较新状态。
@@ -157,6 +196,16 @@ export function stopFloatingWidget(): void {
   if (pageShowHandler) {
     window.removeEventListener('pageshow', pageShowHandler);
     pageShowHandler = null;
+  }
+
+  if (sessionSyncListener) {
+    const runtimeOnMessage = (
+      browser as unknown as {
+        runtime?: { onMessage?: { removeListener?: (fn: (message: unknown) => void) => void } };
+      }
+    ).runtime?.onMessage;
+    runtimeOnMessage?.removeListener?.(sessionSyncListener as (...args: any[]) => unknown);
+    sessionSyncListener = null;
   }
 
   if (unsubscribe) {

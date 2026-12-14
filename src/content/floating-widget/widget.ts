@@ -40,6 +40,7 @@ import { GazeTracker } from './widget-gaze';
 /** 面板句柄：动态导入的 ChatPanel 在本模块使用的最小接口 */
 interface ChatPanelHandle {
   readonly isOpen: boolean;
+  markReloadOnNextOpen(): void;
   setAnchor(side: 'left' | 'right', top: number): void;
   toggle(): void;
   destroy(): void;
@@ -89,6 +90,8 @@ export class FloatingWidget {
   private applyingSession = false;
   /** 后台分配的标签令牌：拼进 iframe 地址，随页面生命周期传递 */
   private tabSession: WidgetTabSessionSnapshot | null = null;
+  /** 面板尚未创建时收到的「下次打开重载」标记 */
+  private pendingReloadOnOpen = false;
 
   // 绑定的事件处理器引用（用于移除）
   private boundPointerDown: (e: PointerEvent) => void;
@@ -159,8 +162,15 @@ export class FloatingWidget {
    * 只影响展示，不加载页面内容、不发送消息。同一页面的后续恢复
    * （如 bfcache）也走这里，因此不能只应用一次。
    */
-  applyTabSession(session: WidgetTabSessionSnapshot): void {
+  applyTabSession(
+    session: WidgetTabSessionSnapshot,
+    options?: { reload?: boolean },
+  ): void {
     this.tabSession = session;
+    if (options?.reload) {
+      if (this.chatPanel) this.chatPanel.markReloadOnNextOpen();
+      else this.pendingReloadOnOpen = true;
+    }
     this.applyingSession = true;
     try {
       this.togglePanelTo(session.open);
@@ -505,6 +515,10 @@ export class FloatingWidget {
             effectiveTop(this.position.top, window.innerHeight),
             this.tabSession?.token,
           );
+          if (this.pendingReloadOnOpen) {
+            panel.markReloadOnNextOpen();
+            this.pendingReloadOnOpen = false;
+          }
           this.chatPanel = panel;
           return panel;
         })
