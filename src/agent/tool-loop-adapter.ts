@@ -399,14 +399,17 @@ export class ToolLoopAdapter implements IAgentRuntime {
       if (!item) {
         return { valid: false, reason: `标签页 ${tabId} 不在本轮核验结果中` };
       }
-      if (item.status === 'missing' || !item.page) {
+      if (item.status === 'missing') {
         return { valid: false, reason: `目标标签页 ${tabId} 已关闭` };
+      }
+      if (item.status === 'untrustedWindow') {
+        return { valid: false, reason: `标签页 ${tabId} 不属于当前发起窗口` };
       }
       if (item.status === 'restricted') {
         return { valid: false, reason: `目标标签页 ${tabId} 页面不可操作` };
       }
-      if (item.status === 'untrustedWindow') {
-        return { valid: false, reason: `标签页 ${tabId} 不属于当前发起窗口` };
+      if (!item.page) {
+        return { valid: false, reason: `目标标签页 ${tabId} 已关闭` };
       }
       if (expected.windowId !== undefined && item.page.windowId !== expected.windowId) {
         return { valid: false, reason: `标签页 ${tabId} 已移到其他窗口` };

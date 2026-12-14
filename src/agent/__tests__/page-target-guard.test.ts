@@ -25,6 +25,11 @@ describe('collectPageToolTabIds', () => {
     expect(collectPageToolTabIds(tool, {}, target)).toEqual([7]);
   });
 
+  it('页面工具声明 tabId 但没有页面目标时返回空列表', () => {
+    const tool = { category: 'page', schema: { properties: { tabId: {} } } };
+    expect(collectPageToolTabIds(tool, {})).toEqual([]);
+  });
+
   it('非页面工具或没有 tabId 参数的页面工具不被注入目标', () => {
     expect(
       collectPageToolTabIds(

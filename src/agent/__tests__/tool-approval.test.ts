@@ -493,6 +493,24 @@ describe('createToolApprovalHandler 网页目标失效', () => {
     expect(onRequestApproval).not.toHaveBeenCalled();
   });
 
+  it('目标核验失败但没有原因时使用通用原因', async () => {
+    const tool = makeTool();
+    const onRequestApproval = vi.fn();
+    const deps = baseDeps(tool, {
+      onRequestApproval,
+      verifyPageToolTargets: vi.fn().mockResolvedValue({ valid: false }),
+    });
+    const handler = createToolApprovalHandler(deps as never);
+
+    const decision = await handler({ toolCall: { toolName: 'page_read_many', input: {} } });
+
+    expect(decision).toEqual({
+      type: 'denied',
+      reason: expect.stringContaining('网页操作目标未通过核验'),
+    });
+    expect(onRequestApproval).not.toHaveBeenCalled();
+  });
+
   it('非页面工具不触发页面目标核验', async () => {
     const tool = makeTool({ category: 'tabs', sideEffect: 'none' });
     const onRequestApproval = vi.fn().mockResolvedValue('approve');

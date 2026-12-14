@@ -163,6 +163,101 @@ describe('PageTargets', () => {
     await expect(targets.registerWindow({ windowId: 20 })).rejects.toThrow('已绑定其他发起窗口');
   });
 
+  it('拒绝畸形绑定与缺失参数，失败关闭而不是猜默认值', async () => {
+    const adapter = createAdapter();
+    const targets = new PageTargets(adapter as never);
+    await allowWindow(targets);
+
+    await expect(targets.verify()).rejects.toThrow('页面目标参数无效');
+    await expect(targets.verify({ binding: { windowId: 10, tabId: 2 } })).rejects.toThrow(
+      '页面目标参数无效',
+    );
+    await expect(
+      targets.verify({ binding: { windowId: '10', tabId: 2, url: 'https://x.test/' } }),
+    ).rejects.toThrow('页面目标参数无效');
+    await expect(
+      targets.verify({ binding: { windowId: 10, tabId: '2', url: 'https://x.test/' } }),
+    ).rejects.toThrow('页面目标参数无效');
+  });
+
+  it('登记窗口缺少 id 或窗口不存在时拒绝', async () => {
+    const adapter = createAdapter();
+    const targets = new PageTargets(adapter as never);
+
+    await expect(targets.registerWindow({})).rejects.toThrow('缺少发起窗口');
+    adapter.windows.get.mockRejectedValueOnce(new Error('No window'));
+    await expect(targets.registerWindow({ windowId: 10 })).rejects.toThrow('发起窗口不存在');
+  });
+
+  it('没有活动标签时 activePage 为 null，非法 windowId 仍使用本连接窗口', async () => {
+    const adapter = createAdapter();
+    adapter.tabs.query.mockResolvedValue([tab({ active: false })]);
+    const targets = new PageTargets(adapter as never);
+    await allowWindow(targets);
+
+    const result = await targets.listCandidates({ windowId: 'not-a-number' });
+
+    expect(result.activePage).toBeNull();
+    expect(result.windowId).toBe(10);
+  });
+
+  it('实时标签缺少数值 id 时按缺失处理', async () => {
+    const adapter = createAdapter();
+    adapter.tabs.get.mockResolvedValueOnce({ windowId: 10, url: 'https://shop.example/order' });
+    const targets = new PageTargets(adapter as never);
+    await allowWindow(targets);
+
+    await expect(targets.verify({ binding })).resolves.toMatchObject({ status: 'missing' });
+  });
+
+  it('有效目标标题为空时保留原绑定标题', async () => {
+    const adapter = createAdapter();
+    adapter.tabs.get.mockResolvedValue(tab({ title: '' }));
+    const targets = new PageTargets(adapter as never);
+    await allowWindow(targets);
+
+    const result = await targets.verify({ binding });
+
+    expect(result.status).toBe('valid');
+    expect(result.binding.title).toBe('Order');
+  });
+
+  it('绑定缺少 boundAt 时补当前时间，不把数据形状差异当作失效', async () => {
+    const adapter = createAdapter();
+    adapter.tabs.get.mockResolvedValue(tab());
+    const targets = new PageTargets(adapter as never);
+    await allowWindow(targets);
+
+    const result = await targets.verify({
+      binding: { windowId: 10, tabId: 2, url: 'https://shop.example/order' },
+    });
+
+    expect(result.status).toBe('valid');
+    expect(result.binding.boundAt).toBeGreaterThan(0);
+  });
+
+  it('窗口聚焦失败不影响已完成的标签定位', async () => {
+    const adapter = createAdapter();
+    adapter.tabs.get.mockResolvedValue(tab());
+    adapter.windows.update.mockRejectedValueOnce(new Error('windows unavailable'));
+    const targets = new PageTargets(adapter as never);
+    await allowWindow(targets);
+
+    await expect(targets.focus({ binding })).resolves.toMatchObject({ success: true });
+    expect(adapter.tabs.update).toHaveBeenCalledWith(2, { active: true });
+  });
+
+  it('批量核验非数组或缺少 id 的标签时安全降级', async () => {
+    const adapter = createAdapter();
+    adapter.tabs.get.mockResolvedValueOnce({ windowId: 10, url: 'https://shop.example/order' });
+    const targets = new PageTargets(adapter as never);
+    await allowWindow(targets);
+
+    await expect(targets.verifyTabs({ tabIds: 'nope' })).resolves.toEqual({ tabs: [] });
+    await expect(targets.verifyTabs({ tabIds: [2] })).resolves.toEqual({
+      tabs: [{ tabId: 2, status: 'missing' }],
+    });
+  });
   it('两个连接各自固定窗口，A 不能验证、定位或批量核验 B 的标签', async () => {
     const adapter = createAdapter();
     adapter.tabs.get.mockImplementation(async (tabId: number) =>

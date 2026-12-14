@@ -59,6 +59,17 @@ describe('toPageTargetPageInfo', () => {
     });
   });
 
+  it('标题或 URL 缺失时归一为空串，并保持不可操作', () => {
+    expect(toPageTargetPageInfo(tab({ title: undefined, url: undefined, active: false }))).toEqual({
+      tabId: 1,
+      windowId: 10,
+      title: '',
+      url: '',
+      active: false,
+      operable: false,
+    });
+  });
+
   it('缺少数值 id 时返回 null，避免把无身份标签当成目标', () => {
     expect(toPageTargetPageInfo(tab({ id: undefined }))).toBeNull();
   });
