@@ -319,4 +319,49 @@ describe('ConfirmDialog', () => {
       expect(onSiteDecision).toHaveBeenCalledWith('allow-always');
     });
   });
+
+  it('独立的交接入口只触发交接，不批准/拒绝或关闭当前请求', async () => {
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
+    const onSiteDecision = vi.fn();
+    const onHandoff = vi.fn();
+    render(
+      <ConfirmDialog
+        request={baseRequest}
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+        onSiteDecision={onSiteDecision}
+        handoffAction={{
+          label: '展开到主界面',
+          hint: '保留当前审批请求',
+          testId: 'confirm-handoff-action',
+          onClick: onHandoff,
+        }}
+      />,
+      { wrapper: TestWrapper },
+    );
+
+    const button = screen.getByTestId('confirm-handoff-action');
+    expect(button).toHaveAttribute('title', '保留当前审批请求');
+    await userEvent.click(button);
+    expect(onHandoff).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(onSiteDecision).not.toHaveBeenCalled();
+    expect(screen.getByTestId('confirm-dialog')).toBeDefined();
+  });
+
+  it('交接进行中禁用交接入口但请求仍保持可见', () => {
+    render(
+      <ConfirmDialog
+        request={baseRequest}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+        handoffAction={{ label: '返回悬浮聊天', busy: true, onClick: vi.fn() }}
+      />,
+      { wrapper: TestWrapper },
+    );
+    expect(screen.getByTestId('confirm-handoff-action')).toBeDisabled();
+    expect(screen.getByTestId('confirm-dialog')).toBeDefined();
+  });
 });

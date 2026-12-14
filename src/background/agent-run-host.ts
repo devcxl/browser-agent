@@ -216,6 +216,8 @@ interface ActiveRun {
   plans: Map<string, AgentPlan>;
   /** 已接受 abort 后标记：初始化完成前不再真正调用引擎 */
   abortRequested: boolean;
+  /** 运行结束标记已批准计划消费的异步链；收尾前等待并广播权威状态 */
+  planConsumeChain?: Promise<void> | null;
   tokenUsage: TokenUsage | null;
   workspace: AgentWorkspaceRecord | null;
   state: AgentRunStateSnapshot;
@@ -307,6 +309,46 @@ export class AgentRunHost {
         ? { sourceTabId }
         : {}),
       sourceEmbedded: isEmbeddedSenderUrl(controller?.sender.url),
+    };
+  }
+
+  /**
+   * 分屏交接时由后台原子把运行控制权交给指定聊天标签连接（#450）。
+   * 校验仍在同一会话运行、目标连接已附着且 sender tab 匹配；失败不改变原控制端。
+   */
+  transferControlToTab(params: {
+    conversationId: string;
+    tabId: number;
+    windowId?: number;
+  }): { granted: boolean; reason?: string; runId?: string; controlEpoch?: number } {
+    const active = this.active;
+    if (!active || active.finished) return { granted: true, reason: 'no-active-run' };
+    if (active.conversationId !== params.conversationId) {
+      return { granted: true, reason: 'conversation-mismatch' };
+    }
+    const client = [...this.clients.values()].find(
+      (item) =>
+        item.conversationId === active.conversationId &&
+        item.sender.tab?.id === params.tabId &&
+        (params.windowId === undefined ||
+          item.sender.tab?.windowId === params.windowId) &&
+        !isEmbeddedSenderUrl(item.sender.url),
+    );
+    if (!client) return { granted: false, reason: 'client-missing' };
+    if (active.controllerId === client.id) {
+      return {
+        granted: true,
+        runId: active.runId,
+        controlEpoch: active.controlEpoch,
+      };
+    }
+    active.controllerId = client.id;
+    active.controlEpoch += 1;
+    this.broadcastControl(active);
+    return {
+      granted: true,
+      runId: active.runId,
+      controlEpoch: active.controlEpoch,
     };
   }
 
@@ -953,7 +995,7 @@ export class AgentRunHost {
         payload.approvedPlan,
         payload.approvedPlan
           ? () => {
-              void this.consumePlan(payload.conversationId, payload.approvedPlan!);
+              active.planConsumeChain = this.consumePlan(active, payload.approvedPlan!);
             }
           : undefined,
         payload.selectedTabs,
@@ -966,9 +1008,25 @@ export class AgentRunHost {
     }
   }
 
-  private async consumePlan(conversationId: string, plan: AgentPlan): Promise<void> {
+  private async consumePlan(active: ActiveRun, plan: AgentPlan): Promise<void> {
+    const consumed: AgentPlan = { ...plan, consumedAt: this.now() };
+    active.plans.set(plan.id, consumed);
+    for (const [messageId, message] of [...active.messages.entries()]) {
+      if (message.plan?.id !== plan.id) continue;
+      const next = { ...message, plan: consumed };
+      active.messages.set(messageId, next);
+      if (!active.finished) {
+        this.broadcast({
+          protocol: AGENT_RUN_PROTOCOL,
+          type: 'message',
+          conversationId: active.conversationId,
+          runId: active.runId,
+          message: next,
+        });
+      }
+    }
     try {
-      await this.options.onPlanConsumed?.(conversationId, plan);
+      await this.options.onPlanConsumed?.(active.conversationId, consumed);
     } catch (err) {
       console.warn('[AgentRunHost] 标记计划已消费失败', err);
     }
@@ -982,6 +1040,7 @@ export class AgentRunHost {
     this.clearPendingRequests(active);
     try {
       await active.persistChain;
+      if (active.planConsumeChain) await active.planConsumeChain.catch(() => undefined);
       if (active.draftWorker) await active.draftWorker.catch(() => undefined);
       await this.flushDrafts(active);
       if (pause) {

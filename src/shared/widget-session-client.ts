@@ -8,8 +8,12 @@
 
 import {
   WIDGET_TAB_SESSION_GET,
+  WIDGET_TAB_SESSION_OPEN_INTENT,
   WIDGET_TAB_SESSION_PATCH,
+  normalizeWidgetOpenIntentResponse,
   normalizeWidgetTabSessionResponse,
+  type WidgetOpenIntentRequest,
+  type WidgetOpenIntentResponse,
   type WidgetTabSessionGetRequest,
   type WidgetTabSessionPatchRequest,
   type WidgetTabSessionSnapshot,
@@ -52,6 +56,26 @@ export async function updateWidgetTabSession(patch: {
     };
     const response = await browser.runtime.sendMessage(request);
     return normalizeWidgetTabSessionResponse(response);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 点球打开浮窗前询问后台：主界面已存在时只定位聊天标签，否则打开浮窗。
+ * 失败返回 null，由调用方保持本地浮窗可用，不阻断聊天。
+ */
+export async function requestWidgetOpenIntent(
+  token?: string,
+): Promise<WidgetOpenIntentResponse | null> {
+  if (!runtimeAvailable()) return null;
+  try {
+    const request: WidgetOpenIntentRequest = {
+      type: WIDGET_TAB_SESSION_OPEN_INTENT,
+      ...(token ? { token } : {}),
+    };
+    const response = await browser.runtime.sendMessage(request);
+    return normalizeWidgetOpenIntentResponse(response);
   } catch {
     return null;
   }

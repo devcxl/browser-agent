@@ -223,4 +223,97 @@ describe('useSplitView', () => {
     expect(result.current.canOpen).toBe(false);
     expect(result.current.canExit).toBe(true);
   });
+
+  it('主界面显式返回悬浮聊天：仅对可证明配对展示并调用后台释放', async () => {
+    const controller = createController({
+      open: vi.fn().mockResolvedValue({ status: 'created', pair, canExit: true }),
+      returnToWidget: vi.fn().mockResolvedValue({ status: 'returned', capability: { supported: true } }),
+    });
+    const { result } = renderHook(() =>
+      useSplitView(binding, validVerification, controller, 'conv-flights'),
+    );
+    await waitFor(() => expect(result.current.capability?.supported).toBe(true));
+    expect(result.current.canReturnToWidget).toBe(false);
+
+    await act(async () => {
+      await result.current.open();
+    });
+    expect(result.current.canReturnToWidget).toBe(true);
+
+    let returned: boolean | undefined;
+    await act(async () => {
+      returned = await result.current.returnToWidget();
+    });
+    expect(returned).toBe(true);
+    expect(controller.returnToWidget).toHaveBeenCalledWith({
+      pair,
+      conversationId: 'conv-flights',
+    });
+    expect(result.current.pair).toBeNull();
+    expect(result.current.canReturnToWidget).toBe(false);
+    expect(result.current.returnNoticeKey).toBeNull();
+  });
+
+  it('返回无法证明/失败时保留配对并给出原因；请求取消后可重试', async () => {
+    const controller = createController({
+      open: vi.fn().mockResolvedValue({ status: 'created', pair, canExit: true }),
+      returnToWidget: vi.fn().mockResolvedValueOnce({
+        status: 'unproven',
+        capability: { supported: true },
+      }),
+    });
+    const { result } = renderHook(() =>
+      useSplitView(binding, validVerification, controller, 'conv-1'),
+    );
+    await waitFor(() => expect(result.current.capability?.supported).toBe(true));
+    await act(async () => {
+      await result.current.open();
+    });
+
+    let returned: boolean | undefined;
+    await act(async () => {
+      returned = await result.current.returnToWidget();
+    });
+    expect(returned).toBe(false);
+    expect(result.current.returnNoticeKey).toBe('splitView.status.unproven');
+    expect(result.current.pair).toEqual(pair);
+    expect(result.current.canReturnToWidget).toBe(true);
+
+    (controller.returnToWidget as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('rpc down'));
+    await act(async () => {
+      returned = await result.current.returnToWidget();
+    });
+    expect(returned).toBe(false);
+    expect(result.current.returnNoticeKey).toBe('splitView.error.exit');
+    expect(result.current.pair).toEqual(pair);
+
+    await act(async () => {
+      result.current.dismiss();
+    });
+    expect(result.current.returnNoticeKey).toBeNull();
+  });
+
+  it('未创建配对或控制器不支持返回时不调用后台', async () => {
+    const controller = createController();
+    const { result } = renderHook(() => useSplitView(binding, validVerification, controller));
+    await waitFor(() => expect(result.current.capability?.supported).toBe(true));
+    expect(result.current.canReturnToWidget).toBe(false);
+    expect(await result.current.returnToWidget()).toBe(false);
+
+    const noReturn = createController({
+      open: vi.fn().mockResolvedValue({ status: 'created', pair, canExit: true }),
+    });
+    delete noReturn.returnToWidget;
+    const view = renderHook(() => useSplitView(binding, validVerification, noReturn));
+    await waitFor(() => expect(view.result.current.capability?.supported).toBe(true));
+    await act(async () => {
+      await view.result.current.open();
+    });
+    let returned: boolean | undefined;
+    await act(async () => {
+      returned = await view.result.current.returnToWidget();
+    });
+    expect(returned).toBe(false);
+    expect(view.result.current.returnNoticeKey).toBe('splitView.error.exit');
+  });
 });

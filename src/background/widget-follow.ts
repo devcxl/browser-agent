@@ -88,6 +88,8 @@ export interface WidgetFollowOptions {
   canDisplayTab?: (tabId: number) => Promise<boolean>;
   /** 迁移前复核控制端代次/来源仍成立；缺省不校验 */
   verifyControl?: (info: WidgetFollowControlCheck) => boolean | Promise<boolean>;
+  /** 同一会话是否已有存活的已交接主界面；有则取消迁移，避免双入口 */
+  hasActiveMain?: (conversationId: string) => boolean | Promise<boolean>;
   /** 通知某标签的 content script 应用最新展示状态（只含会话 ID/开合/令牌） */
   notifyTab: (
     tabId: number,
@@ -271,6 +273,17 @@ export class WidgetFollowController {
     if (this.options.canDisplayTab) {
       try {
         if (!(await this.options.canDisplayTab(tabId))) {
+          return this.cancel(pending);
+        }
+      } catch {
+        return this.cancel(pending);
+      }
+    }
+
+    // 该会话若已有存活的已交接主界面：不再迁移浮窗，避免出现第二入口
+    if (this.options.hasActiveMain) {
+      try {
+        if (await this.options.hasActiveMain(pending.conversationId)) {
           return this.cancel(pending);
         }
       } catch {

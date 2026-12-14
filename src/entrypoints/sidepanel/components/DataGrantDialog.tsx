@@ -5,11 +5,14 @@ import type { EgressCategory } from '@/shared/types/egress';
 import { useI18n } from '../i18n/useI18n';
 import { overlayBackdrop, overlayCard } from '../motion';
 import { cn } from '../utils';
+import type { DialogHandoffAction } from './ConfirmDialog';
 
 interface Props {
   request: DataGrantRequest | null;
   onConfirm: (scope: 'once' | 'session') => void;
   onCancel: () => void;
+  /** 独立的显式视图交接入口：只触发交接，不结算/关闭当前请求 */
+  handoffAction?: DialogHandoffAction;
 }
 
 const CATEGORY_LABEL_KEYS: Record<EgressCategory, string> = {
@@ -28,7 +31,7 @@ const CATEGORY_LABEL_KEYS: Record<EgressCategory, string> = {
 };
 
 /** 敏感数据外发授权弹窗：展示类别级预览，用户选择仅本次 / 本会话 / 拒绝。 */
-export function DataGrantDialog({ request, onConfirm, onCancel }: Props) {
+export function DataGrantDialog({ request, onConfirm, onCancel, handoffAction }: Props) {
   const { t } = useI18n();
   const preview = request?.preview;
 
@@ -131,6 +134,18 @@ export function DataGrantDialog({ request, onConfirm, onCancel }: Props) {
             </div>
 
             <div className="px-5 py-3.5 border-t border-hairline flex flex-wrap justify-end gap-2">
+              {handoffAction && (
+                <button
+                  type="button"
+                  data-testid={handoffAction.testId ?? 'data-grant-handoff-action'}
+                  onClick={handoffAction.onClick}
+                  disabled={handoffAction.busy}
+                  title={handoffAction.hint ?? handoffAction.label}
+                  className="mr-auto px-3.5 py-1.5 text-xs font-medium rounded-lg border border-hairline bg-surface-card text-body hover:bg-surface-soft transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {handoffAction.label}
+                </button>
+              )}
               <button
                 type="button"
                 data-testid="data-grant-cancel"

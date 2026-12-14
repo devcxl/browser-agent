@@ -79,6 +79,27 @@ vi.mock('../hooks/useAgent', () => ({
 
 import { ChatProvider, useChat } from '../ChatContext';
 
+function PlanResolveInspector({ conversationId = 'conv-A' }: { conversationId?: string }) {
+  const chat = useChat();
+  const [resolved, setResolved] = React.useState('(none)');
+  return (
+    <div>
+      <div data-testid="resolved-plan">{resolved}</div>
+      <button
+        type="button"
+        data-testid="resolve-for-run"
+        onClick={() => {
+          void chat.resolveUsableApprovedPlan(conversationId).then((plan) => {
+            setResolved(plan ? `${plan.id}:${plan.consumedAt ?? 'fresh'}` : '(none)');
+          });
+        }}
+      >
+        resolve
+      </button>
+    </div>
+  );
+}
+
 function ContextInspector() {
   const chat = useChat();
   return (
@@ -1400,5 +1421,126 @@ describe('ChatContext message loading', () => {
     await waitFor(() => expect(screen.getByTestId('fragment-content').textContent).toBe('已知片段'));
     expect(screen.getByTestId('fragment-run-status').textContent).toBe('interrupted');
     expect(screen.getByTestId('fragment-status').textContent).toBe('complete');
+  });
+
+  it('首次附着流式运行：历史与快照 live 气泡按会话/消息 ID 去重', async () => {
+    const now = Date.now();
+    mockConversationManager.list.mockResolvedValue([
+      { id: 'conv-A', title: 'Conv A', titleGenerated: true, updatedAt: now, createdAt: now, messages: [], sensitiveDataGranted: false },
+    ]);
+    let resolveConv!: (value: unknown) => void;
+    mockConversationManager.get.mockImplementation(
+      () => new Promise((resolve) => { resolveConv = resolve; }),
+    );
+    mockConfigStore.get.mockResolvedValue(undefined);
+    mockAgent.status = 'running';
+    mockAgent.runningConversationId = 'conv-A';
+
+    function UniqueInspector() {
+      const chat = useChat();
+      return (
+        <div>
+          <div data-testid="count">{chat.messages.length}</div>
+          <div data-testid="ids">{chat.messages.map((m) => m.id).join('|')}</div>
+          <div data-testid="contents">{chat.messages.map((m) => m.content).join('|')}</div>
+        </div>
+      );
+    }
+    render(
+      <ChatProvider>
+        <UniqueInspector />
+      </ChatProvider>,
+    );
+    await waitFor(() => expect(mockConversationManager.get).toHaveBeenCalled());
+    // 新主界面附着快照：同一条用户消息与流式助手气泡先到达内存
+    act(() => {
+      mockAgent.callbacks.onMessage?.(
+        { id: 'u1', role: 'user', content: '一次提问', timestamp: now, status: 'complete' },
+        'conv-A',
+      );
+      mockAgent.callbacks.onMessage?.(
+        { id: 'a1', role: 'assistant', content: '流式片段', timestamp: now + 1, status: 'streaming' },
+        'conv-A',
+      );
+    });
+    resolveConv!({
+      id: 'conv-A',
+      title: 'Conv A',
+      titleGenerated: true,
+      createdAt: now,
+      updatedAt: now,
+      messages: [
+        { id: 'u1', role: 'user', content: '一次提问', timestamp: now },
+        { id: 'a1', role: 'assistant', content: '旧草稿', timestamp: now + 1, runId: 'r1', runStatus: 'streaming' },
+        { id: 'h0', role: 'user', content: '更早历史', timestamp: now - 10 },
+      ],
+      sensitiveDataGranted: false,
+    });
+    await waitFor(() => expect(screen.getByTestId('count').textContent).toBe('3'));
+    expect(screen.getByTestId('ids').textContent?.split('|')).toEqual(
+      expect.arrayContaining(['h0', 'u1', 'a1']),
+    );
+    expect(screen.getByTestId('ids').textContent?.split('|').filter((id) => id === 'u1')).toHaveLength(1);
+    expect(screen.getByTestId('ids').textContent?.split('|').filter((id) => id === 'a1')).toHaveLength(1);
+    expect(screen.getByTestId('contents').textContent).toContain('流式片段');
+    expect(screen.getByTestId('contents').textContent).toContain('更早历史');
+  });
+
+  it('resolveUsableApprovedPlan 以持久化/权威 consumedAt 为准，不信任界面旧副本', async () => {
+    const now = Date.now();
+    mockConversationManager.list.mockResolvedValue([
+      { id: 'conv-A', title: 'Conv A', titleGenerated: true, updatedAt: now, createdAt: now, messages: [], sensitiveDataGranted: false },
+    ]);
+    const approvedPlan = {
+      id: 'plan-1',
+      goal: '整理',
+      sites: [],
+      allowedTools: [],
+      steps: [{ description: '步骤', sideEffect: 'none' as const }],
+      expectedChanges: [],
+      status: 'approved' as const,
+      createdAt: 1,
+    };
+    mockConversationManager.get.mockResolvedValue({
+      id: 'conv-A',
+      title: 'Conv A',
+      titleGenerated: true,
+      createdAt: now,
+      updatedAt: now,
+      messages: [{ id: 'plan-1', role: 'tool', content: 'task_propose_plan', timestamp: now, plan: approvedPlan }],
+      sensitiveDataGranted: false,
+    });
+    const user = userEvent.setup();
+    render(
+      <ChatProvider>
+        <PlanResolveInspector conversationId="conv-A" />
+      </ChatProvider>,
+    );
+    await user.click(screen.getByTestId('resolve-for-run'));
+    await waitFor(() => expect(screen.getByTestId('resolved-plan').textContent).toBe('plan-1:fresh'));
+
+    mockConversationManager.get.mockResolvedValue({
+      id: 'conv-A',
+      title: 'Conv A',
+      titleGenerated: true,
+      createdAt: now,
+      updatedAt: now,
+      messages: [
+        {
+          id: 'plan-1',
+          role: 'tool',
+          content: 'task_propose_plan',
+          timestamp: now,
+          plan: { ...approvedPlan, consumedAt: 999 },
+        },
+      ],
+      sensitiveDataGranted: false,
+    });
+    await user.click(screen.getByTestId('resolve-for-run'));
+    await waitFor(() => expect(screen.getByTestId('resolved-plan').textContent).toBe('(none)'));
+
+    mockConversationManager.get.mockRejectedValueOnce(new Error('db down'));
+    await user.click(screen.getByTestId('resolve-for-run'));
+    await waitFor(() => expect(screen.getByTestId('resolved-plan').textContent).toBe('(none)'));
   });
 });

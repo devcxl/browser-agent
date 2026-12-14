@@ -26,6 +26,7 @@ import { DnrProxy } from './proxies/dnr-proxy';
 import { AsrProxy } from './asr-proxy';
 import { PageTargets } from './page-targets';
 import { SplitView } from './split-view';
+import { WidgetSplitController } from './widget-split';
 import {
   WidgetTabSessionStore,
   getWidgetSessionStorage,
@@ -34,8 +35,10 @@ import {
 import {
   WIDGET_TAB_SESSION_PING,
   WIDGET_TAB_SESSION_SYNC,
+  isWidgetOpenIntentRequest,
   isWidgetTabSessionMessage,
   isWidgetTabSessionPingResponse,
+  isWidgetTabSessionSyncAck,
   type WidgetTabSessionPingMessage,
   type WidgetTabSessionSnapshot,
   type WidgetTabSessionSyncMessage,
@@ -83,6 +86,11 @@ export function initBackground(): {
   const dnrProxy = new DnrProxy(adapter);
   const asrProxy = new AsrProxy();
   const splitView = new SplitView(adapter);
+  let widgetSplit: WidgetSplitController | null = null;
+  const requireWidgetSplit = (): WidgetSplitController => {
+    if (!widgetSplit) throw new Error('浮窗分屏协调器尚未初始化');
+    return widgetSplit;
+  };
   /** 每个连接创建独立目标会话；窗口固定后不与其他连接共享授权。 */
   const createTargetSession = (trustedWindowId?: number, callerTabId?: number) =>
     new PageTargets(adapter, trustedWindowId, callerTabId);
@@ -191,12 +199,90 @@ export function initBackground(): {
 
   // ── 原生分屏 ─────────────────────────────────────────
   router.register('split.capability', async () => splitView.capability());
-  router.register('split.open', (p, context) =>
-    splitView.open(requireTargetSession(context), p as any),
-  );
+  router.register('split.open', (p, context) => {
+    const senderTabId = context?.sender?.tab?.id;
+    if (senderTabId !== undefined && widgetSplit?.hasActiveHandoffForChatTab(senderTabId)) {
+      return Promise.resolve({
+        status: 'occupied',
+        capability: splitView.capability(),
+        detail: 'handoff-active',
+      });
+    }
+    return splitView.open(requireTargetSession(context), p as any);
+  });
   router.register('split.exit', (p, context) =>
     splitView.exit(requireTargetSession(context), p as any),
   );
+  router.register('split.expandWidget', (p, context) => {
+    const params = (p ?? {}) as Record<string, unknown>;
+    return requireWidgetSplit().expand({
+      token: typeof params.token === 'string' ? params.token : undefined,
+      conversationId:
+        typeof params.conversationId === 'string' || params.conversationId === null
+          ? (params.conversationId as string | null)
+          : null,
+      pendingInput: params.pendingInput,
+      senderTabId: context?.sender?.tab?.id,
+      senderWindowId:
+        context?.sender?.tab?.windowId ?? context?.pageTargetSession?.getTrustedWindowId(),
+    });
+  });
+  router.register('split.claimHandoff', (p, context) => {
+    const params = (p ?? {}) as Record<string, unknown>;
+    return requireWidgetSplit().claimHandoff({
+      handoffId: typeof params.handoffId === 'string' ? params.handoffId : undefined,
+      senderTabId: context?.sender?.tab?.id,
+    });
+  });
+  router.register('split.confirmHandoff', (p, context) => {
+    const params = (p ?? {}) as Record<string, unknown>;
+    return requireWidgetSplit().confirmHandoff({
+      handoffId: typeof params.handoffId === 'string' ? params.handoffId : undefined,
+      senderTabId: context?.sender?.tab?.id,
+      trustedWindowId: context?.pageTargetSession?.getTrustedWindowId(),
+      ok: params.ok === true,
+      conversationId:
+        typeof params.conversationId === 'string' || params.conversationId === null
+          ? (params.conversationId as string | null)
+          : undefined,
+    });
+  });
+  router.register('split.syncSelection', (p, context) => {
+    const params = (p ?? {}) as Record<string, unknown>;
+    return requireWidgetSplit().syncSelection({
+      handoffId: typeof params.handoffId === 'string' ? params.handoffId : undefined,
+      conversationId:
+        typeof params.conversationId === 'string' || params.conversationId === null
+          ? (params.conversationId as string | null)
+          : null,
+      senderTabId: context?.sender?.tab?.id,
+      trustedWindowId: context?.pageTargetSession?.getTrustedWindowId(),
+    });
+  });
+  router.register('split.takePendingInput', (p, context) => {
+    const params = (p ?? {}) as Record<string, unknown>;
+    return requireWidgetSplit().takePendingInput({
+      handoffId: typeof params.handoffId === 'string' ? params.handoffId : undefined,
+      senderTabId: context?.sender?.tab?.id,
+      trustedWindowId: context?.pageTargetSession?.getTrustedWindowId(),
+    });
+  });
+  router.register('split.returnToWidget', (p, context) => {
+    const params = (p ?? {}) as Record<string, unknown>;
+    const trustedWindowId = requireTargetSession(context).getTrustedWindowId();
+    return requireWidgetSplit().returnToWidget(
+      {
+        conversationId:
+          typeof params.conversationId === 'string' || params.conversationId === null
+            ? (params.conversationId as string | null)
+            : null,
+        pair: params.pair,
+        senderTabId: context?.sender?.tab?.id,
+        trustedWindowId,
+      },
+      trustedWindowId,
+    );
+  });
 
   // ── Capability & Content ────────────────────────────
   router.register('capability.detect', async () => capabilityDetector.detect());
@@ -316,7 +402,22 @@ export function initBackground(): {
           port.postMessage(response);
           return;
         }
-        const response: JsonRpcResponse = await router.handle(msg, { pageTargetSession });
+        const senderTab =
+          sender.tab && typeof sender.tab === 'object'
+            ? (sender.tab as { id?: unknown; windowId?: unknown })
+            : undefined;
+        const response: JsonRpcResponse = await router.handle(msg, {
+          pageTargetSession,
+          sender: {
+            url: sender.url,
+            tab: {
+              ...(typeof senderTab?.id === 'number' ? { id: senderTab.id } : {}),
+              ...(typeof senderTab?.windowId === 'number'
+                ? { windowId: senderTab.windowId }
+                : {}),
+            },
+          },
+        });
         port.postMessage(response);
       }
     });
@@ -354,23 +455,27 @@ export function initBackground(): {
     tabId: number,
     session: WidgetTabSessionSnapshot,
     options?: { reload?: boolean },
-  ): void => {
+  ): Promise<boolean> => {
     try {
       const tabsApi = browser.tabs as unknown as {
-        sendMessage?: (tabId: number, message: unknown) => Promise<unknown> | void;
+        sendMessage?: (tabId: number, message: unknown) => Promise<unknown> | unknown;
       };
-      if (typeof tabsApi.sendMessage !== 'function') return;
+      if (typeof tabsApi.sendMessage !== 'function') return Promise.resolve(false);
       const message: WidgetTabSessionSyncMessage = {
         type: WIDGET_TAB_SESSION_SYNC,
         session,
         ...(options?.reload ? { reload: true } : {}),
       };
       const result = tabsApi.sendMessage(tabId, message);
-      if (result && typeof (result as Promise<unknown>).catch === 'function') {
-        void (result as Promise<unknown>).catch(() => undefined);
+      if (result && typeof (result as Promise<unknown>).then === 'function') {
+        return (result as Promise<unknown>)
+          .then((response) => isWidgetTabSessionSyncAck(response))
+          .catch(() => false);
       }
+      return Promise.resolve(isWidgetTabSessionSyncAck(result));
     } catch {
-      // 标签尚未注入 content script 或已关闭：下次加载会自行读取会话
+      // 标签尚未注入 content script 或已关闭：视为未确认应用
+      return Promise.resolve(false);
     }
   };
   const canDisplayTab = async (tabId: number): Promise<boolean> => {
@@ -387,16 +492,20 @@ export function initBackground(): {
       return false;
     }
   };
+  const getFloatingSettings = async (): Promise<
+    Pick<FloatingButtonSettings, 'enabled' | 'blacklist'> | undefined
+  > => {
+    // 读取异常必须向上传播，由调用方保守取消/拒绝。
+    const settings =
+      await ConfigStore.getInstance().get<FloatingButtonSettings>('floatingButtonSettings');
+    return settings ? { enabled: settings.enabled, blacklist: settings.blacklist } : undefined;
+  };
   const widgetFollow = new WidgetFollowController({
     store: widgetSessionStore,
     tabs: { get: (tabId) => adapter.tabs.get(tabId) },
-    getSettings: async () => {
-      // 读取异常必须向上传播，由跟随控制器保守取消迁移。
-      const settings =
-        await ConfigStore.getInstance().get<FloatingButtonSettings>('floatingButtonSettings');
-      return settings ? { enabled: settings.enabled, blacklist: settings.blacklist } : undefined;
-    },
+    getSettings: getFloatingSettings,
     canDisplayTab,
+    hasActiveMain: (conversationId) => widgetSplit!.hasLiveMainForConversation(conversationId),
     verifyControl: (info) => {
       const current = agentRunHost?.getActiveRunControl(info.runId);
       if (!current) return false;
@@ -411,11 +520,47 @@ export function initBackground(): {
     },
     notifyTab: notifyWidgetTabSession,
   });
+  widgetSplit = new WidgetSplitController({
+    splitView,
+    store: widgetSessionStore,
+    adapter,
+    notifyTab: notifyWidgetTabSession,
+    canDisplayTab,
+    getSettings: getFloatingSettings,
+    transferControl: ({ conversationId, chatTabId, windowId }) => {
+      const result = agentRunHost?.transferControlToTab({
+        conversationId,
+        tabId: chatTabId,
+        windowId,
+      });
+      return result?.granted === false
+        ? { ok: false, detail: result.reason ?? 'control-transfer-failed' }
+        : { ok: true };
+    },
+  });
   const onWidgetSessionMessage = (
     message: unknown,
     sender: unknown,
     sendResponse: (response: unknown) => void,
   ): boolean | undefined => {
+    if (isWidgetOpenIntentRequest(message)) {
+      const senderInfo = sender as { id?: string; tab?: { id?: number; windowId?: number } };
+      if (!senderInfo?.id || senderInfo.id !== browser.runtime.id) {
+        sendResponse({ error: '来源不是本扩展' });
+        return true;
+      }
+      void widgetSplit!
+        .handleOpenIntent(
+          {
+            token: message.token,
+            senderTabId: senderInfo.tab?.id,
+          },
+          senderInfo.tab?.windowId,
+        )
+        .then((result) => sendResponse(result))
+        .catch(() => sendResponse({ error: '打开意图处理失败' }));
+      return true;
+    }
     if (!isWidgetTabSessionMessage(message)) return undefined;
     void handleWidgetTabSessionMessage(
       widgetSessionStore,
@@ -443,6 +588,7 @@ export function initBackground(): {
 
   const onWidgetTabRemoved = (tabId: number): void => {
     widgetFollow.handleTabRemoved(tabId);
+    widgetSplit?.handleTabRemoved(tabId);
     void widgetSessionStore.remove(tabId);
   };
   browser.tabs.onRemoved.addListener(onWidgetTabRemoved);
@@ -500,7 +646,7 @@ export function initBackground(): {
       if (!existing?.plan || existing.plan.consumedAt) return;
       await conversationManager.updateMessagePlan(conversationId, plan.id, {
         ...existing.plan,
-        consumedAt: Date.now(),
+        consumedAt: plan.consumedAt ?? Date.now(),
       });
     },
   });

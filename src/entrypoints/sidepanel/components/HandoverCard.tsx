@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import type { HandoverReason, HandoverRequest } from '@/shared/types/handover';
 import { useI18n } from '../i18n/useI18n';
 import { riseIn } from '../motion';
+import type { DialogHandoffAction } from './ConfirmDialog';
 
 interface Props {
   request: HandoverRequest | null;
@@ -10,6 +11,8 @@ interface Props {
   onCancel: () => void;
   /** 切换到目标标签页；缺省或没有 tabId 时不显示切换按钮 */
   onFocusTab?: (request: HandoverRequest) => void;
+  /** 独立的显式视图交接入口：不完成/取消当前接管请求 */
+  handoffAction?: DialogHandoffAction;
 }
 
 /** 原因 → 文案 key；新增原因时类型检查会强制补齐。 */
@@ -29,7 +32,7 @@ const REASON_KEY: Record<HandoverReason, string> = {
  * 侧栏与嵌入式面板复用同一组件，不读取 `embedded` 参数。
  * 卡片只展示原因、目标与说明，不收集也不显示密码/验证码。
  */
-export function HandoverCard({ request, onComplete, onCancel, onFocusTab }: Props) {
+export function HandoverCard({ request, onComplete, onCancel, onFocusTab, handoffAction }: Props) {
   const { t } = useI18n();
   if (!request) return null;
 
@@ -87,6 +90,18 @@ export function HandoverCard({ request, onComplete, onCancel, onFocusTab }: Prop
         <p className="text-[11px] text-mute">{t('handover.hint')}</p>
 
         <div className="flex flex-wrap justify-end gap-2">
+          {handoffAction && (
+            <button
+              type="button"
+              data-testid={handoffAction.testId ?? 'handover-handoff-action'}
+              onClick={handoffAction.onClick}
+              disabled={handoffAction.busy}
+              title={handoffAction.hint ?? handoffAction.label}
+              className="mr-auto rounded-lg border border-hairline px-3 py-1.5 text-xs text-body hover:bg-surface-soft disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {handoffAction.label}
+            </button>
+          )}
           {hasTarget && onFocusTab && (
             <button
               type="button"

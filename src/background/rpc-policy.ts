@@ -99,6 +99,12 @@ export const RPC_METHOD_POLICIES: Record<string, RpcMethodPolicy> = {
   'split.capability': { riskLevel: 'low' },
   'split.open': { riskLevel: 'medium' },
   'split.exit': { riskLevel: 'medium' },
+  'split.expandWidget': { riskLevel: 'medium' },
+  'split.claimHandoff': { riskLevel: 'low' },
+  'split.confirmHandoff': { riskLevel: 'low' },
+  'split.syncSelection': { riskLevel: 'low' },
+  'split.takePendingInput': { riskLevel: 'low' },
+  'split.returnToWidget': { riskLevel: 'medium' },
 
   // Browser snapshot / Misc
   'browser.getState': { riskLevel: 'low' },

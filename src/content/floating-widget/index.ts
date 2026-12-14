@@ -10,7 +10,11 @@ import { FloatingWidget } from './widget';
 import { shouldMount } from './blacklist';
 import { ConfigStore } from '@/shared/storage/config-store';
 import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from '@/shared/accent-palette';
-import { loadWidgetTabSession, updateWidgetTabSession } from '@/shared/widget-session-client';
+import {
+  loadWidgetTabSession,
+  requestWidgetOpenIntent,
+  updateWidgetTabSession,
+} from '@/shared/widget-session-client';
 import {
   isWidgetTabSessionPingMessage,
   isWidgetTabSessionSyncMessage,
@@ -88,6 +92,7 @@ export async function startFloatingWidget(): Promise<void> {
       sessionRevision += 1;
       tabSession = message.session;
       activeWidget?.applyTabSession(message.session, { reload: message.reload === true });
+      sendResponse?.({ ok: true });
     };
     sessionSyncListener = listener;
     runtimeOnMessage.addListener(listener);
@@ -153,6 +158,21 @@ function mountWidget(settings: FloatingButtonSettings, hostname: string): void {
       }
     }, 300);
   });
+
+  // 点球打开前询问后台：主界面存活时只定位聊天标签，不重复展开浮窗。
+  if (typeof activeWidget.setOnOpenRequest === 'function') {
+    activeWidget.setOnOpenRequest(async () => {
+      const response = await requestWidgetOpenIntent(tabSession?.token);
+      if (!response || 'error' in response) return null;
+      if (response.action === 'focus-main') return { action: 'focus-main' };
+      if (response.session) {
+        sessionRevision += 1;
+        tabSession = response.session;
+        return { action: 'open', session: response.session };
+      }
+      return { action: 'open' };
+    });
+  }
 
   // 用户主动开合 → 按标签持久化；恢复动作不会触发这里
   activeWidget.setOnPanelToggle((open) => {

@@ -459,18 +459,34 @@ test.describe('浮动按钮 E2E', () => {
     await expect.poll(async () => (await inspectShadow(cdp)).buttonClass).not.toContain('is-open');
   });
 
-  test('标题栏展示会话标题与当前网页，展开入口禁用并解释原因', async () => {
+  test('标题栏展示会话标题与当前网页，展开入口按运行时能力启用或解释不可用原因', async () => {
     const frame = await openPanel(page, cdp);
 
     await expect(frame.getByTestId('embedded-title')).toHaveText('BrowserAgent');
     await expect(frame.getByTestId('embedded-page')).toHaveText('当前网页：example.com');
 
     const expand = frame.getByTestId('embedded-expand-button');
-    await expect(expand).toBeDisabled();
-    await expect(expand).toHaveAttribute('title', '主界面展开暂不可用');
-    const describedBy = await expand.getAttribute('aria-describedby');
-    expect(describedBy).toBeTruthy();
-    await expect(frame.locator(`#${describedBy}`)).toHaveText(/尚不支持/);
+    // #450：用独立运行时能力来源判定，而不是根据按钮 disabled 循环自证。
+    const worker = context.serviceWorkers()[0];
+    const splitSupported = worker
+      ? await worker.evaluate(
+          () =>
+            typeof (chrome.tabs as unknown as { createSplit?: unknown }).createSplit ===
+              'function' &&
+            typeof (chrome.tabs as unknown as { unsplit?: unknown }).unsplit === 'function',
+        )
+      : false;
+    if (!splitSupported) {
+      await expect(expand).toBeDisabled();
+      await expect(expand).toHaveAttribute('title', '主界面展开暂不可用');
+      const describedBy = await expand.getAttribute('aria-describedby');
+      expect(describedBy).toBeTruthy();
+      await expect(frame.locator(`#${describedBy}`)).toHaveText(/尚不支持/);
+    } else {
+      await expect(expand).toBeEnabled();
+      await expect(expand).toHaveAttribute('title', '展开到主界面');
+      await expect(expand).not.toHaveAttribute('aria-describedby', /.+/);
+    }
   });
 
   test('左右两侧停靠时浮窗避开悬浮球，标题栏操作可点击', async () => {

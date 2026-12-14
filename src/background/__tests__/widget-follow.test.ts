@@ -734,4 +734,46 @@ describe('前台新标签跟随安全加固（#449 复审）', () => {
     await expect(throwing.handleTabUpdated(21, { status: 'complete' })).resolves.toBe(false);
     expect((await store.get(10))?.open).toBe(true);
   });
+
+  it('同会话已有存活主界面时取消新标签跟随，避免出现第二入口', async () => {
+    const store = createStore();
+    await setupSource(store);
+    const tabs = new Map<number, FakeTab>([
+      [
+        10,
+        { id: 10, windowId: 1, url: 'https://shop-a.test/', title: 'A', active: true, status: 'complete' },
+      ],
+      [
+        20,
+        { id: 20, windowId: 1, url: 'https://shop-b.test/item', title: 'B', active: true, status: 'complete' },
+      ],
+    ]);
+    const hasActiveMain = vi.fn(async () => true);
+    const notifications: unknown[] = [];
+    const controller = new WidgetFollowController({
+      store,
+      tabs: { get: vi.fn(async (id: number) => tabs.get(id)!) },
+      getSettings: async () => ({ enabled: true, blacklist: [] }),
+      notifyTab: (tabId, session, options) => notifications.push({ tabId, session, options }),
+      hasActiveMain,
+      now: () => 500,
+    });
+    controller.handleOpenedTab(OPEN_INFO);
+    await expect(controller.handleTabUpdated(20, { status: 'complete' })).resolves.toBe(false);
+    expect(hasActiveMain).toHaveBeenCalledWith('conv-1');
+    expect(notifications).toEqual([]);
+    expect(await store.get(20)).toBeNull();
+    const failed = new WidgetFollowController({
+      store,
+      tabs: { get: vi.fn(async (id: number) => tabs.get(id)!) },
+      getSettings: async () => ({ enabled: true, blacklist: [] }),
+      notifyTab: (tabId, session, options) => notifications.push({ tabId, session, options }),
+      hasActiveMain: async () => {
+        throw new Error('check failed');
+      },
+      now: () => 500,
+    });
+    failed.handleOpenedTab(OPEN_INFO);
+    await expect(failed.handleTabUpdated(20, { status: 'complete' })).resolves.toBe(false);
+  });
 });

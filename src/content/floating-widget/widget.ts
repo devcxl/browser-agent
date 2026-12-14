@@ -84,6 +84,19 @@ export class FloatingWidget {
 
   /** 浮窗开合变化回调（用户操作触发，用于按标签持久化） */
   private onPanelToggle: ((open: boolean) => void) | null = null;
+  /**
+   * 点球打开前询问后台：主界面存在时只定位，不打开第二份浮窗。
+   * 返回 null/失败时按本地打开，保证后台不可用时浮窗仍可用。
+   */
+  private onOpenRequest:
+    | (() => Promise<
+        | { action: 'open'; session?: WidgetTabSessionSnapshot }
+        | { action: 'focus-main' }
+        | null
+      >)
+    | null = null;
+  /** 打开意图处理中：连续快速点击只处理一次，避免重复请求/重复展开 */
+  private openIntentBusy = false;
   /** 最近一次上报/恢复的开合状态，避免重复写后台 */
   private lastReportedOpen: boolean | null = null;
   /** 正在应用后台恢复状态：此时的开合变化不是用户操作，不回写 */
@@ -154,6 +167,17 @@ export class FloatingWidget {
   /** 设置浮窗开合回调；只上报用户主动的开合，不包含恢复动作 */
   setOnPanelToggle(fn: (open: boolean) => void): void {
     this.onPanelToggle = fn;
+  }
+
+  /** 设置点球打开前的后台意图回调（主界面存在时只聚焦；失败回退本地打开） */
+  setOnOpenRequest(
+    fn: () => Promise<
+      | { action: 'open'; session?: WidgetTabSessionSnapshot }
+      | { action: 'focus-main' }
+      | null
+    >,
+  ): void {
+    this.onOpenRequest = fn;
   }
 
   /**
@@ -554,7 +578,32 @@ export class FloatingWidget {
     this.hideMenu();
     if (!this.panelContainer) return;
 
-    await this.setPanelOpen(!(this.chatPanel?.isOpen ?? false));
+    if (this.chatPanel?.isOpen) {
+      await this.setPanelOpen(false);
+      return;
+    }
+    if (this.openIntentBusy) return;
+    this.openIntentBusy = true;
+    try {
+      const decision = await this.onOpenRequest?.().catch(() => null);
+      if (decision?.action === 'focus-main') {
+        // 主界面已存在：只定位聊天标签，不打开第二份浮窗。
+        this.syncToggleState(false);
+        return;
+      }
+      if (decision?.session) {
+        const previous = this.tabSession;
+        this.tabSession = decision.session;
+        // 会话已在主界面切换过：下次打开从头加载，避免旧草稿/旧会话覆盖。
+        if (previous && previous.conversationId !== decision.session.conversationId) {
+          if (this.chatPanel) this.chatPanel.markReloadOnNextOpen();
+          else this.pendingReloadOnOpen = true;
+        }
+      }
+      await this.setPanelOpen(true);
+    } finally {
+      this.openIntentBusy = false;
+    }
   }
 
   /** 恢复到后台记录的开合状态；恢复动作本身不回写 */

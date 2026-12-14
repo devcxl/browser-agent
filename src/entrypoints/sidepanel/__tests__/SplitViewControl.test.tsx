@@ -77,6 +77,26 @@ describe('SplitViewControl', () => {
     expect(screen.getByTestId('split-view-open')).toBeDisabled();
     expect(screen.getByTestId('split-view-exit')).toBeDisabled();
   });
+
+  it('可证明配对时展示「返回悬浮聊天」入口并触发显式返回', async () => {
+    const user = userEvent.setup();
+    const onReturnToWidget = vi.fn();
+    renderControl({ canReturnToWidget: true, onReturnToWidget });
+
+    const button = screen.getByTestId('split-view-return-widget');
+    expect(button).toHaveAttribute('title', '解除本次创建的分屏并在原网页展开悬浮聊天');
+    await user.click(button);
+    expect(onReturnToWidget).toHaveBeenCalledOnce();
+  });
+
+  it('返回进行中禁用返回入口；未证明配对时不展示', () => {
+    const busy = renderControl({ canReturnToWidget: true, returnBusy: true });
+    expect(screen.getByTestId('split-view-return-widget')).toBeDisabled();
+    busy.unmount();
+
+    renderControl({ canReturnToWidget: false });
+    expect(screen.queryByTestId('split-view-return-widget')).toBeNull();
+  });
 });
 
 describe('SplitViewNotice', () => {

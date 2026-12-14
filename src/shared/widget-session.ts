@@ -19,6 +19,9 @@ export const WIDGET_TAB_SESSION_SYNC = 'widget-tab-session:sync';
 /** 后台 → content script：迁移/反向收起前探测目标页是否可接收/挂载浮窗 */
 export const WIDGET_TAB_SESSION_PING = 'widget-tab-session:ping';
 
+/** content script → 后台：点球打开浮窗前确认主界面是否已存在（存在则只定位） */
+export const WIDGET_TAB_SESSION_OPEN_INTENT = 'widget-tab-session:open-intent';
+
 /** 标签会话记录允许的最大令牌/会话 ID 长度（防止异常输入撑大存储） */
 const MAX_ID_LENGTH = 128;
 
@@ -65,7 +68,21 @@ export interface WidgetTabSessionPingMessage {
   type: typeof WIDGET_TAB_SESSION_PING;
 }
 
+export interface WidgetOpenIntentRequest {
+  type: typeof WIDGET_TAB_SESSION_OPEN_INTENT;
+  token?: string;
+}
+
+export type WidgetOpenIntentResponse =
+  | { action: 'open'; session?: WidgetTabSessionSnapshot | null }
+  | { action: 'focus-main' }
+  | { error: string };
+
 export interface WidgetTabSessionPingResponse {
+  ok: true;
+}
+
+export interface WidgetTabSessionSyncAck {
   ok: true;
 }
 
@@ -125,7 +142,30 @@ export function isWidgetTabSessionPingMessage(data: unknown): data is WidgetTabS
   return isRecord(data) && data.type === WIDGET_TAB_SESSION_PING;
 }
 
+export function isWidgetOpenIntentRequest(data: unknown): data is WidgetOpenIntentRequest {
+  if (!isRecord(data) || data.type !== WIDGET_TAB_SESSION_OPEN_INTENT) return false;
+  return data.token === undefined || isWidgetSessionId(data.token);
+}
+
+/** 校验后台返回的打开意图响应；损坏值返回 null，由界面按本地降级打开 */
+export function normalizeWidgetOpenIntentResponse(
+  value: unknown,
+): WidgetOpenIntentResponse | null {
+  if (!isRecord(value)) return null;
+  if (value.action === 'focus-main') return { action: 'focus-main' };
+  if (value.action === 'open') {
+    const session = 'session' in value ? normalizeWidgetTabSessionResponse({ session: value.session }) : null;
+    return { action: 'open', ...(session ? { session } : {}) };
+  }
+  if (typeof value.error === 'string') return { error: value.error };
+  return null;
+}
+
 export function isWidgetTabSessionPingResponse(data: unknown): data is WidgetTabSessionPingResponse {
+  return isRecord(data) && data.ok === true;
+}
+
+export function isWidgetTabSessionSyncAck(data: unknown): data is WidgetTabSessionSyncAck {
   return isRecord(data) && data.ok === true;
 }
 

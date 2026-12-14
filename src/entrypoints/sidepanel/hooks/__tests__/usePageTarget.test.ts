@@ -285,4 +285,73 @@ describe('usePageTarget', () => {
     expect(result.current.target).toBeNull();
     expect(result.current.errorKey).toBe('pageTarget.activeUnavailable');
   });
+
+  it('采用分屏交接的显式目标：只写入指定会话，不改变其他会话的目标', async () => {
+    (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
+    const binding = {
+      windowId: 10,
+      tabId: 3,
+      url: 'https://shop.example/p',
+      title: 'Product',
+      boundAt: 1,
+    };
+    const { result, rerender } = renderHook(
+      ({ conversationId }: { conversationId: string }) => usePageTarget(conversationId, controller),
+      { initialProps: { conversationId: 'conv-camera' } },
+    );
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+
+    let adopted: boolean | undefined;
+    await act(async () => {
+      adopted = await result.current.adoptTarget('conv-camera', binding);
+    });
+
+    expect(adopted).toBe(true);
+    expect(controller.verify).toHaveBeenCalledWith(binding);
+    expect(result.current.target).toMatchObject({ tabId: 3, windowId: 10 });
+
+    // 切换到另一个会话时不会自动继承商品页目标
+    rerender({ conversationId: 'conv-flights' });
+    await waitFor(() => expect(result.current.currentPage?.tabId).toBe(2));
+    expect(result.current.target).toBeNull();
+  });
+
+  it('采用目标核验失效或异常时返回 false，不写入目标', async () => {
+    (controller.verify as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      status: 'missing',
+      binding: {
+        windowId: 10,
+        tabId: 99,
+        url: 'https://shop.example/order',
+        boundAt: 1,
+      },
+    });
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+
+    let adopted: boolean | undefined;
+    await act(async () => {
+      adopted = await result.current.adoptTarget('conv-1', {
+        windowId: 10,
+        tabId: 99,
+        url: 'https://shop.example/order',
+        boundAt: 1,
+      });
+    });
+    expect(adopted).toBe(false);
+    expect(result.current.target).toBeNull();
+    expect(result.current.verification?.status).toBe('missing');
+
+    (controller.verify as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('rpc down'));
+    await act(async () => {
+      adopted = await result.current.adoptTarget('conv-1', {
+        windowId: 10,
+        tabId: 99,
+        url: 'https://shop.example/order',
+        boundAt: 1,
+      });
+    });
+    expect(adopted).toBe(false);
+    expect(result.current.target).toBeNull();
+  });
 });

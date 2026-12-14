@@ -1802,6 +1802,12 @@
   "splitView_dismiss": {
     "message": "关闭提示"
   },
+  "splitView_returnWidget": {
+    "message": "返回悬浮聊天"
+  },
+  "splitView_returnWidgetHint": {
+    "message": "解除本次创建的分屏并在原网页展开悬浮聊天"
+  },
   "splitView_status_created": {
     "message": "已在原生分屏中打开；原网页与表单保持不变，可用「定位」核对网页。"
   },
@@ -1846,6 +1852,12 @@
   },
   "splitView_error_exit": {
     "message": "解除分屏请求失败，原网页仍保持打开。"
+  },
+  "splitView_status_handoffFailed": {
+    "message": "展开到主界面失败，已保留当前浮窗；可稍后重试。"
+  },
+  "splitView_error_expandFailed": {
+    "message": "展开请求失败，当前浮窗仍可继续使用。"
   },
   "agent_pause_title": {
     "message": "页面任务已暂停"

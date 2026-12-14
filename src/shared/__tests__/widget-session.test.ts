@@ -1,15 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   WIDGET_TAB_SESSION_GET,
+  WIDGET_TAB_SESSION_OPEN_INTENT,
   WIDGET_TAB_SESSION_PATCH,
   WIDGET_TAB_SESSION_PING,
   WIDGET_TAB_SESSION_SYNC,
+  isWidgetOpenIntentRequest,
   isWidgetTabSessionGetRequest,
+  isWidgetTabSessionSyncAck,
   isWidgetTabSessionMessage,
   isWidgetTabSessionPatchRequest,
   isWidgetTabSessionPingMessage,
   isWidgetTabSessionPingResponse,
   isWidgetTabSessionSyncMessage,
+  normalizeWidgetOpenIntentResponse,
   normalizeWidgetTabSessionResponse,
   readWidgetSessionToken,
 } from '../widget-session';
@@ -127,5 +131,52 @@ describe('浮窗同步 reload 与目标探测协议（#449 复审）', () => {
     expect(isWidgetTabSessionPingResponse({ ok: true })).toBe(true);
     expect(isWidgetTabSessionPingResponse({ ok: false })).toBe(false);
     expect(isWidgetTabSessionPingResponse(null)).toBe(false);
+    expect(isWidgetTabSessionSyncAck({ ok: true })).toBe(true);
+    expect(isWidgetTabSessionSyncAck({ ok: false })).toBe(false);
+    expect(isWidgetTabSessionSyncAck(null)).toBe(false);
+  });
+});
+
+describe('浮窗打开意图协议（#450）', () => {
+  it('校验请求类型与可选令牌', () => {
+    expect(isWidgetOpenIntentRequest({ type: WIDGET_TAB_SESSION_OPEN_INTENT })).toBe(true);
+    expect(
+      isWidgetOpenIntentRequest({ type: WIDGET_TAB_SESSION_OPEN_INTENT, token: 't1' }),
+    ).toBe(true);
+    expect(
+      isWidgetOpenIntentRequest({ type: WIDGET_TAB_SESSION_OPEN_INTENT, token: '' }),
+    ).toBe(false);
+    expect(
+      isWidgetOpenIntentRequest({ type: WIDGET_TAB_SESSION_OPEN_INTENT, token: 'x'.repeat(129) }),
+    ).toBe(false);
+    expect(isWidgetOpenIntentRequest({ type: WIDGET_TAB_SESSION_GET })).toBe(false);
+    expect(isWidgetOpenIntentRequest(null)).toBe(false);
+  });
+
+  it('规范化打开意图响应：保留焦点/打开/错误并丢弃损坏会话', () => {
+    expect(normalizeWidgetOpenIntentResponse({ action: 'focus-main' })).toEqual({
+      action: 'focus-main',
+    });
+    expect(
+      normalizeWidgetOpenIntentResponse({
+        action: 'open',
+        session: { token: 't', open: false, conversationId: 'c' },
+      }),
+    ).toEqual({
+      action: 'open',
+      session: { token: 't', open: false, conversationId: 'c' },
+    });
+    expect(
+      normalizeWidgetOpenIntentResponse({ action: 'open', session: { token: '', open: true } }),
+    ).toEqual({ action: 'open' });
+    expect(normalizeWidgetOpenIntentResponse({ action: 'open' })).toEqual({ action: 'open' });
+    expect(normalizeWidgetOpenIntentResponse({ action: 'open', session: null })).toEqual({
+      action: 'open',
+    });
+    expect(normalizeWidgetOpenIntentResponse({ error: '来源不是本扩展' })).toEqual({
+      error: '来源不是本扩展',
+    });
+    expect(normalizeWidgetOpenIntentResponse({ action: 'other' })).toBeNull();
+    expect(normalizeWidgetOpenIntentResponse(null)).toBeNull();
   });
 });

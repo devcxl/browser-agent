@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadWidgetTabSession, updateWidgetTabSession } from '../widget-session-client';
-import { WIDGET_TAB_SESSION_GET, WIDGET_TAB_SESSION_PATCH } from '../widget-session';
+import {
+  loadWidgetTabSession,
+  requestWidgetOpenIntent,
+  updateWidgetTabSession,
+} from '../widget-session-client';
+import {
+  WIDGET_TAB_SESSION_GET,
+  WIDGET_TAB_SESSION_OPEN_INTENT,
+  WIDGET_TAB_SESSION_PATCH,
+} from '../widget-session';
 
 /** 只暴露 sendMessage 的运行时替身；返回给定响应或抛出给定错误 */
 function stubRuntime(
@@ -21,6 +29,7 @@ describe('浮窗标签会话客户端', () => {
 
     await expect(loadWidgetTabSession('t')).resolves.toBeNull();
     await expect(updateWidgetTabSession({ open: true })).resolves.toBeNull();
+    await expect(requestWidgetOpenIntent('t')).resolves.toBeNull();
   });
 
   it('没有 browser 全局时也按不可用处理', async () => {
@@ -85,5 +94,35 @@ describe('浮窗标签会话客户端', () => {
 
     stubRuntime(async () => ({ error: '来源不是本扩展' }));
     await expect(updateWidgetTabSession({ open: true })).resolves.toBeNull();
+  });
+
+  it('点球打开意图：焦点主界面与打开浮窗均按协议返回，失败降级 null', async () => {
+    const spy = stubRuntime(async () => ({ action: 'focus-main' }));
+    await expect(requestWidgetOpenIntent('t1')).resolves.toEqual({ action: 'focus-main' });
+    expect(spy).toHaveBeenCalledWith({ type: WIDGET_TAB_SESSION_OPEN_INTENT, token: 't1' });
+
+    stubRuntime(async () => ({
+      action: 'open',
+      session: { token: 't1', open: false, conversationId: 'c1' },
+    }));
+    await expect(requestWidgetOpenIntent()).resolves.toEqual({
+      action: 'open',
+      session: { token: 't1', open: false, conversationId: 'c1' },
+    });
+
+    // 会话快照损坏时仍按“打开”处理但不携带损坏会话
+    stubRuntime(async () => ({ action: 'open', session: { token: '', open: true } }));
+    await expect(requestWidgetOpenIntent('t')).resolves.toEqual({ action: 'open' });
+
+    stubRuntime(async () => ({ error: '来源不是本扩展' }));
+    await expect(requestWidgetOpenIntent('t')).resolves.toEqual({ error: '来源不是本扩展' });
+
+    stubRuntime(async () => ({ action: 'unknown' }));
+    await expect(requestWidgetOpenIntent('t')).resolves.toBeNull();
+
+    stubRuntime(async () => {
+      throw new Error('no receiver');
+    });
+    await expect(requestWidgetOpenIntent('t')).resolves.toBeNull();
   });
 });

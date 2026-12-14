@@ -135,11 +135,17 @@ describe('浮窗展示同步消息', () => {
     expect(instance.session).toEqual(next);
     expect(instance.applyOptions).toEqual({ reload: false });
 
-    // 迁移/互斥收起携带 reload:true，要求原页下次打开重载 iframe
+    // 迁移/互斥收起携带 reload:true，要求原页下次打开重载 iframe，并回执应用成功
+    const acks: unknown[] = [];
     for (const listener of listeners) {
-      listener({ type: WIDGET_TAB_SESSION_SYNC, session: next, reload: true });
+      listener(
+        { type: WIDGET_TAB_SESSION_SYNC, session: next, reload: true },
+        undefined,
+        (response: unknown) => acks.push(response),
+      );
     }
     expect(instance.applyOptions).toEqual({ reload: true });
+    expect(acks).toEqual([{ ok: true }]);
   });
 
   it('响应后台 ping 探测（仅已挂载浮窗时）', async () => {
