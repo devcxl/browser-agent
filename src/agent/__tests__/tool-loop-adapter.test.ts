@@ -883,7 +883,7 @@ describe('ToolLoopAdapter', () => {
     );
   });
 
-  it('未显式传 tabId 时使用 bound tab 解析站点', async () => {
+  it('未显式传 tabId 时使用显式运行目标解析站点', async () => {
     const registry = createMockToolRegistry([
       createMockTool('page_probe', { success: true, data: {} }, 'none', true),
     ]);
@@ -901,7 +901,14 @@ describe('ToolLoopAdapter', () => {
         currentWindow: { tabs: [] },
         allWindows: [],
         tabGroups: [],
-        activeTab: { id: 7, title: 'Bound', url: 'https://bound.example.com', windowId: 1 },
+        activeTab: { id: 9, title: 'Current', url: 'https://current.example.com', windowId: 1 },
+      },
+      pageTarget: {
+        windowId: 1,
+        tabId: 7,
+        url: 'https://bound.example.com',
+        title: 'Bound',
+        boundAt: 1,
       },
     });
 
@@ -4020,7 +4027,7 @@ describe('ToolLoopAdapter 工具执行与结果截断', () => {
     providerConfig = createMockProviderConfig();
   });
 
-  it('页面工具缺省 tabId 时使用运行起点绑定，显式 tabId 优先', async () => {
+  it('页面工具缺省 tabId 时使用运行起点显式目标，显式 tabId 优先', async () => {
     const pageTool: ToolDefinition = {
       ...createMockTool('page_read_content'),
       category: 'page',
@@ -4041,7 +4048,14 @@ describe('ToolLoopAdapter 工具执行与结果截断', () => {
       ...basicInput,
       browserContext: {
         ...basicInput.browserContext,
-        activeTab: { id: 42, title: 'T', url: 'https://t.test', windowId: 1 },
+        activeTab: { id: 1, title: 'Current', url: 'https://current.test', windowId: 1 },
+      },
+      pageTarget: {
+        windowId: 1,
+        tabId: 42,
+        url: 'https://target.test',
+        title: 'Target',
+        boundAt: 1,
       },
     });
     const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
@@ -4060,7 +4074,7 @@ describe('ToolLoopAdapter 工具执行与结果截断', () => {
     expect(plainTool.execute).toHaveBeenCalledWith({});
   });
 
-  it('没有绑定标签页时不注入 tabId', async () => {
+  it('只有活动标签页、没有显式目标时不注入 tabId', async () => {
     const pageTool: ToolDefinition = {
       ...createMockTool('page_read_content'),
       schema: { type: 'object', properties: { tabId: { type: 'number' } } },
@@ -4073,13 +4087,72 @@ describe('ToolLoopAdapter 工具执行与结果截断', () => {
       providerConfig,
       'test-model',
     );
-    await noBoundAdapter.run(basicInput);
+    await noBoundAdapter.run({
+      ...basicInput,
+      browserContext: {
+        ...basicInput.browserContext,
+        activeTab: { id: 42, title: 'Current', url: 'https://current.test', windowId: 1 },
+      },
+    });
     const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
       string,
       { execute: (input: Record<string, unknown>, options: unknown) => Promise<ToolResult> }
     >;
     await tools['page_read_content']!.execute({}, {});
     expect(pageTool.execute).toHaveBeenCalledWith({});
+  });
+
+  it('运行中目标失效时在审批前暂停页面工具并解释原因', async () => {
+    const pageTool: ToolDefinition = {
+      ...createMockTool('page_read_content'),
+      category: 'page',
+      riskLevel: 'high',
+      confirmationRequired: true,
+      schema: { type: 'object', properties: { tabId: { type: 'number' } } },
+    };
+    const registry = createMockToolRegistry([pageTool]);
+    const guardrail = createMockGuardrail();
+    const verifyPageTarget = vi.fn().mockResolvedValue({
+      status: 'moved',
+      binding: {
+        windowId: 1,
+        tabId: 7,
+        url: 'https://bound.example.com',
+        boundAt: 1,
+      },
+    });
+    const adapterWithTarget = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      verifyPageTarget,
+    );
+    await adapterWithTarget.run({
+      ...basicInput,
+      pageTarget: {
+        windowId: 1,
+        tabId: 7,
+        url: 'https://bound.example.com',
+        boundAt: 1,
+      },
+    });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: Record<string, unknown>, options: unknown) => Promise<ToolResult> }
+    >;
+    const result = await tools['page_read_content']!.execute({}, {});
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('目标已移到其他窗口');
+    expect(pageTool.execute).not.toHaveBeenCalled();
+    expect(guardrail.check).not.toHaveBeenCalled();
   });
 
   it('tools getter 通过 execute 代理调用 guardrail→preflight→execute→filter→截断', async () => {

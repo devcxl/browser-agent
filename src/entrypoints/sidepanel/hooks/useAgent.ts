@@ -29,6 +29,7 @@ import type { IGuardrail } from '@/shared/types/guardrail';
 import type { IConversationManager } from '@/shared/types/conversation';
 import type { IJsonRpcClient } from '@/shared/types';
 import type { AgentWorkspaceRecord } from '@/shared/types/workspace';
+import type { PageTargetBinding, PageTargetVerification } from '@/shared/types/page-target';
 import {
   addTabToAgentWorkspace,
   buildAgentGroupTitle,
@@ -256,6 +257,8 @@ export function useAgent() {
   /** 最近一次运行的结束原因；仅 idle 转换时供外层悬浮球区分「完成/出错/中止」 */
   const [lastRunOutcome, setLastRunOutcome] = useState<WidgetStatusReason | null>(null);
   const [runningConversationId, setRunningConversationId] = useState<string | null>(null);
+  /** 本次运行启动时核验并绑定的网页目标；运行结束后清空，不代表用户当前选择。 */
+  const [runPageTarget, setRunPageTarget] = useState<PageTargetBinding | null>(null);
   const cbRef = useRef<AgentCallbacks>({});
   const loopRef = useRef<IAgentRuntime | null>(null);
   const runActiveRef = useRef(false);
@@ -308,8 +311,10 @@ export function useAgent() {
       approvedPlan?: AgentPlan,
       onPlanConsumed?: () => void,
       selectedTabs?: Array<{ id: number; title?: string; url?: string }>,
+      pageTarget?: PageTargetBinding,
     ) => {
       setRunningConversationId(conversationId);
+      setRunPageTarget(pageTarget ?? null);
       setError(null);
       runActiveRef.current = true;
 
@@ -540,6 +545,17 @@ export function useAgent() {
           },
           savedJevSettings ?? { enabled: false, apiKey: '' },
           () => ConfigStore.getInstance().get<SitePolicy>('sitePolicy'),
+          async (binding) => {
+            try {
+              return (await rpc.request('target.verify', {
+                binding,
+              })) as PageTargetVerification;
+            } catch (err) {
+              // 核验通道失败时 fail closed：按目标失效暂停页面操作。
+              console.warn('[PageTarget] 运行中核验目标失败', err);
+              return { status: 'missing', binding };
+            }
+          },
         );
         loopRef.current = adapter;
         const displayedToolCallIds = new Set<string>();
@@ -567,6 +583,8 @@ export function useAgent() {
                 })),
               }
             : {}),
+          // 运行起点已核验的网页目标；缺省时页面工具不会回退到活动标签页。
+          ...(pageTarget ? { pageTarget } : {}),
           callbacks: {
             onRunSummary: (summary) => {
               runSummary = summary;
@@ -749,6 +767,8 @@ export function useAgent() {
         loopRef.current = null;
         setStatus('idle');
       } finally {
+        // 运行绑定只描述本次运行；结束后清空，用户当前选择仍由目标条维护。
+        setRunPageTarget(null);
         // 已批准计划只对本次运行生效；结束后标记消费，下一次运行不再复用
         if (approvedPlan) onPlanConsumed?.();
       }
@@ -948,5 +968,6 @@ export function useAgent() {
     collapseWorkspaceGroup,
     restoreWorkspace,
     runningConversationId,
+    runPageTarget,
   };
 }

@@ -1609,5 +1609,86 @@
   },
   "settings_provider_notConfigured": {
     "message": "未配置"
+  },
+  "pageTarget_title": {
+    "message": "操作目标"
+  },
+  "pageTarget_none": {
+    "message": "未选择网页"
+  },
+  "pageTarget_currentPage": {
+    "message": "当前页：{title}"
+  },
+  "pageTarget_currentPageHint": {
+    "message": "仅显示，不代表操作目标"
+  },
+  "pageTarget_noCurrentPage": {
+    "message": "未读取到当前网页"
+  },
+  "pageTarget_useCurrent": {
+    "message": "使用此页"
+  },
+  "pageTarget_choose": {
+    "message": "选择网页"
+  },
+  "pageTarget_change": {
+    "message": "更换网页"
+  },
+  "pageTarget_locate": {
+    "message": "定位"
+  },
+  "pageTarget_clear": {
+    "message": "清除"
+  },
+  "pageTarget_runBound": {
+    "message": "本次运行目标：{title}"
+  },
+  "pageTarget_runNone": {
+    "message": "本次运行未绑定网页"
+  },
+  "pageTarget_status_valid": {
+    "message": "目标有效"
+  },
+  "pageTarget_status_missing": {
+    "message": "目标标签已关闭"
+  },
+  "pageTarget_status_moved": {
+    "message": "目标已移到其他窗口"
+  },
+  "pageTarget_status_restricted": {
+    "message": "目标页面不可操作"
+  },
+  "pageTarget_issueHint": {
+    "message": "已暂停相关页面操作。请在本窗口重新选择网页。"
+  },
+  "pageTarget_loading": {
+    "message": "正在读取网页…"
+  },
+  "pageTarget_noCandidates": {
+    "message": "当前窗口没有可操作的网页"
+  },
+  "pageTarget_activeUnavailable": {
+    "message": "当前页不可作为操作目标"
+  },
+  "pageTarget_selectionHint": {
+    "message": "选择网页不会放宽站点策略、操作审批、只读模式或数据外发授权。"
+  },
+  "pageTarget_pickerTitle": {
+    "message": "选择本窗口的网页"
+  },
+  "pageTarget_error_loadFailed": {
+    "message": "读取网页列表失败"
+  },
+  "pageTarget_error_verifyFailed": {
+    "message": "无法核验网页目标"
+  },
+  "pageTarget_error_unavailable": {
+    "message": "该网页已不可用，请重新选择"
+  },
+  "pageTarget_error_selectionFailed": {
+    "message": "无法选择该网页，请重新选择"
+  },
+  "pageTarget_error_focusFailed": {
+    "message": "无法定位网页"
   }
 }

@@ -10,6 +10,7 @@ import { VoiceModePanel } from './components/VoiceModePanel';
 import { uid } from './utils';
 import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
 import { useReadOnlyMode } from './hooks/useReadOnlyMode';
+import { usePageTarget } from './hooks/usePageTarget';
 import { ConfigStore } from '@/shared/storage';
 import { ProviderCatalog } from '@/provider/provider-catalog';
 import { normalizeProviderConfig } from '@/provider/provider-config';
@@ -33,6 +34,7 @@ import { MotionConfig } from 'motion/react';
 import { exportConversationMarkdown, exportConversationJson } from '@/shared/data-transfer';
 
 import { AppHeader } from './components/AppHeader';
+import type { PageTargetBinding } from '@/shared/types/page-target';
 import { HomeContent } from './components/HomeContent';
 import type { OnboardingRequest } from './components/HomeContent';
 import { getProviderReadiness } from './provider-readiness';
@@ -127,6 +129,7 @@ function ChatLayout() {
   const [showSettings, setShowSettings] = useState(false);
   const [showVoiceMode, setShowVoiceMode] = useState(false);
   const [readOnlyMode, setReadOnlyMode] = useReadOnlyMode();
+  const pageTarget = usePageTarget(conversations.activeId);
   const [providersLoaded, setProvidersLoaded] = useState(false);
   const [autoWizardAttempted, setAutoWizardAttempted] = useState(false);
   const [onboardingRequest, setOnboardingRequest] = useState<OnboardingRequest | null>(null);
@@ -341,9 +344,23 @@ function ChatLayout() {
     [activeProvider, activeModel, persistProviderSelection],
   );
 
+  // 目标关闭/移窗/受限后，撤下仍指向该目标的旧页面审批入口；
+  // 用户会在目标条看到暂停原因，并可重新选页。站点策略与审批规则本身不变。
+  useEffect(() => {
+    const status = pageTarget.verification?.status;
+    const target = pageTarget.target;
+    if (!confirmRequest || !target || !status || status === 'valid') return;
+    if (!confirmRequest.toolName.startsWith('page_')) return;
+    const explicitTabId = confirmRequest.params.tabId;
+    if (typeof explicitTabId === 'number' && explicitTabId !== target.tabId) return;
+    resolveConfirm('deny');
+  }, [confirmRequest, pageTarget.verification, pageTarget.target, resolveConfirm]);
+
+  const runDispatchRef = useRef(false);
+  const resolvePageTargetForRun = pageTarget.resolveForRun;
   const runMessage = useCallback(
     (conversationId: string, text: string, tabs?: MentionableTab[]) => {
-      if (!activeProvider || !activeModel) return;
+      if (!activeProvider || !activeModel || runDispatchRef.current) return;
       // 只允许当前查看/运行的会话沿用计划；新建会话首轮不得继承旧会话授权
       const latestPlan =
         conversationId === conversations.activeId
@@ -351,17 +368,33 @@ function ChatLayout() {
           : undefined;
       const approvedPlan =
         latestPlan?.status === 'approved' && !latestPlan.consumedAt ? latestPlan : undefined;
-      agent.run(
-        conversationId,
-        text,
-        activeProvider,
-        activeModel.id,
-        reasoningEffort,
-        activeModel,
-        approvedPlan,
-        approvedPlan ? () => markPlanConsumed(approvedPlan.id) : undefined,
-        tabs,
-      );
+
+      runDispatchRef.current = true;
+      void (async () => {
+        let pageTargetBinding: PageTargetBinding | null = null;
+        try {
+          // 运行启动时重新核验显式目标；失效则按“无目标纯聊天”继续，绝不用活动页替代。
+          pageTargetBinding = await resolvePageTargetForRun(conversationId);
+        } catch (err) {
+          console.warn('[PageTarget] 运行前核验目标失败，按无目标继续', err);
+        }
+        try {
+          await agent.run(
+            conversationId,
+            text,
+            activeProvider,
+            activeModel.id,
+            reasoningEffort,
+            activeModel,
+            approvedPlan,
+            approvedPlan ? () => markPlanConsumed(approvedPlan.id) : undefined,
+            tabs,
+            pageTargetBinding ?? undefined,
+          );
+        } finally {
+          runDispatchRef.current = false;
+        }
+      })();
     },
     [
       conversations,
@@ -371,6 +404,7 @@ function ChatLayout() {
       reasoningEffort,
       messages,
       markPlanConsumed,
+      resolvePageTargetForRun,
     ],
   );
 
@@ -570,6 +604,29 @@ function ChatLayout() {
           onCloseWorkspaceTabs={closeWorkspaceTabs}
           onCollapseWorkspaceGroup={collapseWorkspaceGroup}
           onOpenSource={openSource}
+          pageTargetProps={{
+            currentPage: pageTarget.currentPage,
+            target: pageTarget.target,
+            verification: pageTarget.verification,
+            runTarget:
+              agent.runningConversationId === conversations.activeId ? agent.runPageTarget : null,
+            isRunning:
+              agent.status !== 'idle' && agent.runningConversationId === conversations.activeId,
+            candidates: pageTarget.candidates,
+            loading: pageTarget.loading,
+            errorKey: pageTarget.errorKey,
+            onRefresh: pageTarget.refresh,
+            onSelectTab: (tabId) => {
+              void pageTarget.selectTab(tabId);
+            },
+            onUseCurrentPage: () => {
+              void pageTarget.useCurrentPage();
+            },
+            onLocate: () => {
+              void pageTarget.locate();
+            },
+            onClear: pageTarget.clearTarget,
+          }}
         />
 
         {/* 会话浮层抽屉 */}

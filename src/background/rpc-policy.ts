@@ -87,6 +87,11 @@ export const RPC_METHOD_POLICIES: Record<string, RpcMethodPolicy> = {
   'storage.local.set': { riskLevel: 'high' },
   'storage.local.remove': { riskLevel: 'high' },
 
+  // 网页操作目标
+  'target.listCandidates': { riskLevel: 'low' },
+  'target.verify': { riskLevel: 'low' },
+  'target.focus': { riskLevel: 'low' },
+
   // Browser snapshot / Misc
   'browser.getState': { riskLevel: 'low' },
   'notifications.create': { riskLevel: 'low' },

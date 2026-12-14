@@ -24,6 +24,7 @@ import { ProxySettingsProxy } from './proxies/proxy-proxy';
 import { DebuggerProxy } from './proxies/debugger-proxy';
 import { DnrProxy } from './proxies/dnr-proxy';
 import { AsrProxy } from './asr-proxy';
+import { PageTargets } from './page-targets';
 import { getAdapter } from '@/adapters';
 import { registerBuiltinSkills } from '@/shared/skills/builtin-skills';
 
@@ -54,16 +55,12 @@ export function initBackground(): {
   const debuggerProxy = new DebuggerProxy(adapter);
   const dnrProxy = new DnrProxy(adapter);
   const asrProxy = new AsrProxy();
+  const pageTargets = new PageTargets(adapter);
 
+  /** 页面工具必须带明确 tabId；绝不回退到活动标签页，否则会猜测操作目标。 */
   const resolveContentTabId = async (tabId: unknown): Promise<number> => {
-    if (typeof tabId === 'number') return tabId;
-
-    const tabs = await adapter.tabs.query({ active: true, currentWindow: true });
-    const activeTabId = tabs[0]?.id;
-    if (typeof activeTabId !== 'number') {
-      throw new Error('无法确定当前活动标签页');
-    }
-    return activeTabId;
+    if (typeof tabId === 'number' && Number.isFinite(tabId)) return tabId;
+    throw new Error('content.execute 需要明确的 tabId，不会回退到活动标签页');
   };
 
   // ── Tabs ────────────────────────────────────────────
@@ -144,11 +141,17 @@ export function initBackground(): {
     asrProxy.openAiClientSecret(p as { providerId?: unknown }),
   );
 
+  // ── 网页操作目标 ─────────────────────────────────────
+  router.register('target.listCandidates', (p) => pageTargets.listCandidates(p as any));
+  router.register('target.verify', (p) => pageTargets.verify(p as any));
+  router.register('target.focus', (p) => pageTargets.focus(p as any));
+
   // ── Capability & Content ────────────────────────────
   router.register('capability.detect', async () => capabilityDetector.detect());
   router.register('content.execute', async (p) => {
     const params = p as any;
     const tabId = await resolveContentTabId(params.tabId);
+    await pageTargets.assertOperable(tabId);
     return contentBridge.sendToContent(tabId, params.method, params.params);
   });
 

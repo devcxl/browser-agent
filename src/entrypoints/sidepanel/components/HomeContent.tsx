@@ -8,6 +8,7 @@ import { riseIn, staggerContainer } from '../motion';
 import { ChatContentContainer } from './ChatContentContainer';
 import { ChatView } from './ChatView';
 import { MessageInput } from './MessageInput';
+import { PageTargetBar } from './PageTargetBar';
 import { ProviderQuickSetup } from './ProviderQuickSetup';
 import { ProviderWizard } from './ProviderWizard';
 import { WorkspaceCard } from './WorkspaceCard';
@@ -45,6 +46,8 @@ interface Props {
   onCloseWorkspaceTabs: () => boolean | Promise<boolean>;
   onCollapseWorkspaceGroup: () => boolean | Promise<boolean>;
   onOpenSource?: (source: CitationSource) => boolean | void | Promise<boolean | void>;
+  /** 网页操作目标条：区分当前展示页、显式目标与本次运行绑定 */
+  pageTargetProps: ComponentProps<typeof PageTargetBar>;
 }
 
 /** 主区域：引导页 / 首页 / 聊天流三选一。 */
@@ -66,6 +69,7 @@ export function HomeContent({
   onCloseWorkspaceTabs,
   onCollapseWorkspaceGroup,
   onOpenSource,
+  pageTargetProps,
 }: Props) {
   const { t } = useI18n();
 
@@ -193,6 +197,7 @@ export function HomeContent({
             </div>
           )}
           <ChatContentContainer className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            <PageTargetBar {...pageTargetProps} />
             <ChatView messages={messages} onPlanChange={onPlanChange} onOpenSource={onOpenSource} />
             <WorkspaceCard
               workspace={workspace}

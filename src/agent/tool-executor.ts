@@ -2,6 +2,8 @@ import type { Tool as AISdkTool } from 'ai';
 import type { IToolRegistry, ToolDefinition } from '@/registry/types';
 import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
 import type { SensitivityLevel, ToolResult, ToolResultSource } from '@/shared/types/tool';
+import type { PageTargetBinding, PageTargetVerification } from '@/shared/types/page-target';
+import { describePageTargetIssue } from './page-target-guard';
 import type { SiteContext } from '@/shared/site';
 import { computeResultSensitivity, maxSensitivity } from '@/shared/policy';
 import { jsonSchemaToZod } from '@/shared/json-schema-to-zod';
@@ -29,6 +31,10 @@ interface Deps {
   ) => Promise<{ approved: boolean; once?: boolean }>;
   /** 运行起点绑定的标签页；工具缺省 tabId 时注入 */
   getBoundTabId?: () => number | undefined;
+  /** 运行起点显式选定的网页目标；用于执行前核验标签/窗口身份。 */
+  getPageTarget?: () => PageTargetBinding | undefined;
+  /** 核验网页目标；返回非 valid 时暂停该目标的页面操作。 */
+  verifyPageTarget?: (binding: PageTargetBinding) => Promise<PageTargetVerification>;
   /** 解析 siteScoped 工具的目标站点；解析失败返回 undefined，由策略层 fail closed */
   resolveSite?: (tool: ToolDefinition, params: Record<string, unknown>) => SiteContext | undefined;
   /**
@@ -121,6 +127,8 @@ export class ToolExecutor {
     params: Record<string, unknown>,
   ): Promise<ToolResult> {
     const effectiveParams = this.applyBoundTab(tool, params);
+    const targetFailure = await this.checkPageTarget(tool, effectiveParams);
+    if (targetFailure) return targetFailure;
     const baseContext = this.deps.getGuardrailContext();
     const sites = tool.siteScoped ? this.deps.resolveSites?.(tool, effectiveParams) : undefined;
     const site =
@@ -207,6 +215,35 @@ export class ToolExecutor {
       if (err instanceof Error && err.name === 'AbortError') throw err;
       return { result: { success: false, error: formatToolError(err) }, failed: true };
     }
+  }
+
+  /**
+   * 页面工具若操作运行起点绑定的目标，执行前重新核验标签与窗口。
+   * 失效时在审批前返回失败，避免用户为一个已关闭/移窗的标签确认操作。
+   */
+  private async checkPageTarget(
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+  ): Promise<ToolResult | undefined> {
+    if (tool.category !== 'page') return undefined;
+    const target = this.deps.getPageTarget?.();
+    if (!target || params.tabId !== target.tabId || !this.deps.verifyPageTarget) return undefined;
+
+    let verification: PageTargetVerification;
+    try {
+      verification = await this.deps.verifyPageTarget(target);
+    } catch (err) {
+      return {
+        success: false,
+        error: `无法核验网页操作目标：${err instanceof Error ? err.message : '通信失败'}。已暂停页面操作。`,
+      };
+    }
+    if (verification.status === 'valid') return undefined;
+
+    return {
+      success: false,
+      error: `网页操作目标已失效（${describePageTargetIssue(verification.status)}），已暂停页面操作。请让用户重新选择本窗口的网页。`,
+    };
   }
 
   /** 页面工具未显式传 tabId 时，落到运行起点绑定的标签页。 */

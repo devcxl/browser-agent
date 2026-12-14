@@ -1,12 +1,43 @@
 import { describe, it, expect } from 'vitest';
 import type { ModelMessage } from 'ai';
 import {
+  buildPageTargetMessage,
   buildSelectedTabsMessage,
   buildSourceReferencesMessage,
   buildSystemMessageContent,
   injectSourceReferences,
   isSourceReferencesMessage,
 } from '../system-message';
+
+describe('buildPageTargetMessage', () => {
+  it('没有目标时禁止把活动标签页当作默认操作对象', () => {
+    const content = String(buildPageTargetMessage().content);
+
+    expect(content).toContain('没有明确选定的网页操作目标');
+    expect(content).toContain('不要猜测页面目标');
+    expect(content).toContain('activeTab');
+    expect(content).toContain('不要调用依赖页面目标的工具');
+  });
+
+  it('有目标时注入 tabId/windowId，并说明焦点变化不改写绑定', () => {
+    const content = String(
+      buildPageTargetMessage({
+        windowId: 3,
+        tabId: 42,
+        title: 'Order\nInjected',
+        url: 'https://shop.test/order',
+        boundAt: 1,
+      }).content,
+    );
+
+    expect(content).toContain('tabId 42');
+    expect(content).toContain('windowId 3');
+    expect(content).toContain('Order Injected');
+    expect(content).toContain('不要替换成活动标签页');
+    expect(content).toContain('焦点变化不改变该绑定');
+    expect(content).toContain('不构成操作批准');
+  });
+});
 
 describe('buildSelectedTabsMessage', () => {
   it('列出 tabId，并按需附带标题/URL', () => {

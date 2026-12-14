@@ -250,6 +250,42 @@ describe('useAgent', () => {
     });
   });
 
+  it('把已核验的显式网页目标传给 adapter，并在结束后清空运行绑定', async () => {
+    const { result } = renderHook(() => useAgent());
+    const target = {
+      windowId: 1,
+      tabId: 42,
+      url: 'https://target.test/',
+      title: 'Target',
+      boundAt: 1,
+    };
+
+    await act(async () => {
+      await result.current.run(
+        'conv-1',
+        '你好',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocal: false,
+        },
+        'gpt-4o',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        target,
+      );
+    });
+
+    expect(mockRun.mock.calls[0]![0]).toMatchObject({ pageTarget: target });
+    expect(result.current.runPageTarget).toBeNull();
+  });
+
   it('初始状态为 idle', () => {
     const { result } = renderHook(() => useAgent());
     expect(result.current.status).toBe('idle');

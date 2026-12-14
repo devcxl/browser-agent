@@ -1,0 +1,40 @@
+import type { IJsonRpcClient } from '@/shared/types/jsonrpc';
+import type { Tab } from '@/shared/types/browser';
+import type {
+  PageTargetBinding,
+  PageTargetCandidatesResult,
+  PageTargetFocusResult,
+  PageTargetVerification,
+} from '@/shared/types/page-target';
+
+type RpcLike = Pick<IJsonRpcClient, 'request'>;
+
+/**
+ * 网页目标 RPC 的最小封装。
+ *
+ * 从扩展页先读取自身所在窗口的活动标签，再用该 windowId 向后台要候选；
+ * 避免在后台 service worker 里用 lastFocusedWindow 猜窗口。
+ */
+export class PageTargetController {
+  constructor(private readonly rpc: RpcLike) {}
+
+  async listCurrentWindow(): Promise<PageTargetCandidatesResult> {
+    const activeTabs = (await this.rpc.request('tabs.query', {
+      queryInfo: { active: true, currentWindow: true },
+    })) as Tab[];
+    const windowId = activeTabs.find((tab) => typeof tab.windowId === 'number')?.windowId;
+
+    return (await this.rpc.request(
+      'target.listCandidates',
+      windowId !== undefined ? { windowId } : {},
+    )) as PageTargetCandidatesResult;
+  }
+
+  async verify(binding: PageTargetBinding): Promise<PageTargetVerification> {
+    return (await this.rpc.request('target.verify', { binding })) as PageTargetVerification;
+  }
+
+  async focus(binding: PageTargetBinding): Promise<PageTargetFocusResult> {
+    return (await this.rpc.request('target.focus', { binding })) as PageTargetFocusResult;
+  }
+}

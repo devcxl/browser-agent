@@ -406,3 +406,160 @@ describe('createToolApprovalHandler 多站点', () => {
     expect(captured?.sites).toEqual([{ key: 'b.com', host: 'b.com', axis: 'read' }]);
   });
 });
+
+describe('createToolApprovalHandler 网页目标失效', () => {
+  it('目标失效时在请求用户确认与策略检查前拒绝页面操作', async () => {
+    const tool = makeTool();
+    const guardrail = makeGuardrail(baseCheck);
+    const onRequestApproval = vi.fn();
+    const verifyPageTarget = vi.fn().mockResolvedValue({
+      status: 'moved',
+      binding: {
+        windowId: 1,
+        tabId: 7,
+        url: 'https://a.com/',
+        boundAt: 1,
+      },
+    });
+    const handler = createToolApprovalHandler({
+      guardrail,
+      registry: makeRegistry(tool),
+      getGuardrailContext: () => ({
+        providerId: 'p',
+        isLocal: false,
+        expertModeEnabled: false,
+        expertSwitches: {},
+        grantedPermissions: [],
+        sensitiveDataGrants: {},
+      }),
+      onRequestApproval,
+      getPageTarget: () => ({
+        windowId: 1,
+        tabId: 7,
+        url: 'https://a.com/',
+        boundAt: 1,
+      }),
+      verifyPageTarget,
+      resolveSite: vi.fn().mockReturnValue(siteA),
+    });
+
+    const decision = await handler({
+      toolCall: { toolName: 'page_read_many', input: {} },
+    });
+
+    expect(decision).toEqual({
+      type: 'denied',
+      reason: expect.stringContaining('目标已移到其他窗口'),
+    });
+    expect(onRequestApproval).not.toHaveBeenCalled();
+    expect(guardrail.check).not.toHaveBeenCalled();
+  });
+
+  it('显式指向其他标签页的页面确认不受运行目标失效影响', async () => {
+    const tool = makeTool();
+    const guardrail = makeGuardrail(baseCheck);
+    const onRequestApproval = vi.fn().mockResolvedValue('approve');
+    const verifyPageTarget = vi.fn();
+    const handler = createToolApprovalHandler({
+      guardrail,
+      registry: makeRegistry(tool),
+      getGuardrailContext: () => ({
+        providerId: 'p',
+        isLocal: false,
+        expertModeEnabled: false,
+        expertSwitches: {},
+        grantedPermissions: [],
+        sensitiveDataGrants: {},
+      }),
+      onRequestApproval,
+      getPageTarget: () => ({
+        windowId: 1,
+        tabId: 7,
+        url: 'https://a.com/',
+        boundAt: 1,
+      }),
+      verifyPageTarget,
+      resolveSite: vi.fn().mockReturnValue(siteA),
+    });
+
+    await handler({ toolCall: { toolName: 'page_read_many', input: { tabId: 9 } } });
+
+    expect(verifyPageTarget).not.toHaveBeenCalled();
+  });
+
+  it('目标有效时继续正常审批', async () => {
+    const tool = makeTool();
+    const guardrail = makeGuardrail(baseCheck);
+    const onRequestApproval = vi.fn().mockResolvedValue('approve');
+    const verifyPageTarget = vi.fn().mockResolvedValue({
+      status: 'valid',
+      binding: {
+        windowId: 1,
+        tabId: 7,
+        url: 'https://a.com/',
+        boundAt: 1,
+      },
+    });
+    const handler = createToolApprovalHandler({
+      guardrail,
+      registry: makeRegistry(tool),
+      getGuardrailContext: () => ({
+        providerId: 'p',
+        isLocal: false,
+        expertModeEnabled: false,
+        expertSwitches: {},
+        grantedPermissions: [],
+        sensitiveDataGrants: {},
+      }),
+      onRequestApproval,
+      getPageTarget: () => ({
+        windowId: 1,
+        tabId: 7,
+        url: 'https://a.com/',
+        boundAt: 1,
+      }),
+      verifyPageTarget,
+      resolveSite: vi.fn().mockReturnValue(siteA),
+    });
+
+    const decision = await handler({ toolCall: { toolName: 'page_read_many', input: {} } });
+
+    expect(decision).toEqual({ type: 'approved' });
+    expect(verifyPageTarget).toHaveBeenCalledTimes(1);
+    expect(onRequestApproval).toHaveBeenCalledTimes(1);
+  });
+
+  it('目标核验通道失败时 fail closed，不请求确认', async () => {
+    const tool = makeTool();
+    const onRequestApproval = vi.fn();
+    const handler = createToolApprovalHandler({
+      guardrail: makeGuardrail(baseCheck),
+      registry: makeRegistry(tool),
+      getGuardrailContext: () => ({
+        providerId: 'p',
+        isLocal: false,
+        expertModeEnabled: false,
+        expertSwitches: {},
+        grantedPermissions: [],
+        sensitiveDataGrants: {},
+      }),
+      onRequestApproval,
+      getPageTarget: () => ({
+        windowId: 1,
+        tabId: 7,
+        url: 'https://a.com/',
+        boundAt: 1,
+      }),
+      verifyPageTarget: vi.fn().mockRejectedValue(new Error('rpc down')),
+      resolveSite: vi.fn().mockReturnValue(siteA),
+    });
+
+    const decision = await handler({ toolCall: { toolName: 'page_read_many', input: {} } });
+
+    expect(decision).toEqual({
+      type: 'denied',
+      reason: expect.stringContaining('无法核验网页操作目标'),
+    });
+    expect(onRequestApproval).not.toHaveBeenCalled();
+  });
+});

@@ -59,6 +59,7 @@ import { jsonSchemaToZod } from '@/shared/json-schema-to-zod';
 import { TOOL_CATEGORY_NAMES } from '@/shared/tool-categories';
 import {
   buildBrowserContextMessage,
+  buildPageTargetMessage,
   buildReadOnlyMessage,
   buildSelectedTabsMessage,
   buildSystemMessageContent,
@@ -67,6 +68,7 @@ import {
 import { SourceRegistry, validateCitations } from './source-citations';
 import { resolveCookieSiteFromParams, resolveSiteFromUrl, type SiteContext } from '@/shared/site';
 import type { LowSensitivityContext } from '@/shared/types/browser';
+import type { PageTargetBinding, PageTargetVerification } from '@/shared/types/page-target';
 import { convertToModelMessage as toModelMessage } from './message-conversion';
 import { recordStepToolCalls, persistStepMessages } from './step-persistence';
 import { buildRunSummary } from './run-summary';
@@ -117,6 +119,12 @@ export class ToolLoopAdapter implements IAgentRuntime {
   /** 本次运行是否出现过被取消/超时的接管；置位后拒绝变更类工具 */
   private handoverCancelled = false;
   private boundTabId?: number;
+  /** 运行起点显式选定并核验的网页目标；未选择时保持 undefined。 */
+  private pageTarget?: PageTargetBinding;
+  /** 网页目标核验器；由应用层通过 RPC 提供，后台负责窗口/标签身份校验。 */
+  private readonly pageTargetVerifier?: (
+    binding: PageTargetBinding,
+  ) => Promise<PageTargetVerification>;
   /** 运行起点的低敏浏览器上下文；用于 tabId → URL 的站点解析 */
   private currentBrowserContext?: LowSensitivityContext;
   /** 缓存的 LanguageModel；provider 或模型变化时由调用方重建 adapter */
@@ -147,9 +155,11 @@ export class ToolLoopAdapter implements IAgentRuntime {
     private jevSettings: JevSettings = { enabled: false, apiKey: '' },
     /** 每轮工具审批前重新读取站点策略，保证设置页撤销立即生效 */
     private loadSitePolicy?: () => Promise<SitePolicy>,
+    pageTargetVerifier?: (binding: PageTargetBinding) => Promise<PageTargetVerification>,
   ) {
     this.modelConfig = this.providerConfig.models?.[this.modelId];
     this.onRequestApproval = onRequestApproval;
+    this.pageTargetVerifier = pageTargetVerifier;
     this.toolClassifier = new ToolClassifier();
     this.toolExecutor = new ToolExecutor({
       registry: toolRegistry,
@@ -157,6 +167,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
       getGuardrailContext: () => this.guardrailContext,
       duplicateGuard: this.duplicateGuard,
       getBoundTabId: () => this.boundTabId,
+      getPageTarget: () => this.pageTarget,
+      verifyPageTarget: this.pageTargetVerifier,
       resolveSite: (tool, params) => this.resolveSiteForTool(tool, params),
       resolveSites: (tool, params) => this.resolveSitesForTool(tool, params),
       resolveSource: (tool, params) => this.resolveSourceForTool(tool, params),
@@ -472,7 +484,9 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.currentConversationId = input.conversationId;
     this.dataGrantCallback = input.callbacks?.onRequestDataGrant;
     this.handoverCallback = input.callbacks?.onRequestHandover;
-    this.boundTabId = input.browserContext.activeTab?.id;
+    // 只绑定用户显式选定并已核验的目标；活动标签页仅用于展示“当前页”，不是默认操作对象。
+    this.pageTarget = input.pageTarget;
+    this.boundTabId = input.pageTarget?.tabId;
     this.currentBrowserContext = input.browserContext;
     // 运行摘要的计时/步数/工具耗时基线：每次 run 重置
     const runStartedAt = Date.now();
@@ -713,6 +727,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
         onPlanRequired: () => {
           this.planGateFailures += 1;
         },
+        getPageTarget: () => this.pageTarget,
+        verifyPageTarget: this.pageTargetVerifier,
       }),
       prepareStep: async ({ messages, stepNumber, model }) => {
         console.debug(
@@ -836,6 +852,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
     if (this.agentConfig.readOnlyMode) messages.push(buildReadOnlyMessage());
     // 2. 动态浏览器上下文（放在静态前缀之后，变化不影响缓存命中）
     messages.push(buildBrowserContextMessage(input.browserContext));
+    // 2a. 本轮显式网页目标；没有目标时明确禁止猜测活动标签页。
+    messages.push(buildPageTargetMessage(input.pageTarget));
     // 2b. 输入框 @ 显式选择的标签页：仅本轮，取消选择后不会残留。
     if (input.selectedTabs && input.selectedTabs.length > 0) {
       messages.push(buildSelectedTabsMessage(input.selectedTabs));
@@ -947,6 +965,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       },
       ...(this.agentConfig.readOnlyMode ? [buildReadOnlyMessage()] : []),
       buildBrowserContextMessage(input.browserContext),
+      buildPageTargetMessage(input.pageTarget),
       { role: 'user', content: input.userMessage },
     ];
     const rawTargetTokens = Math.max(

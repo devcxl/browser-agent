@@ -298,6 +298,13 @@ describe('Background initialization', () => {
 
   it('should handle content.execute RPC method with provided tabId', async () => {
     contentBridgeMocks.sendToContent.mockResolvedValue({ title: 'Example' });
+    const adapter = getAdapter() as any;
+    adapter.tabs.get.mockResolvedValue({
+      id: 5,
+      windowId: 1,
+      title: 'Example',
+      url: 'https://example.com/',
+    });
     const { router, destroy } = initBackground();
 
     const response = await router.handle({
@@ -313,8 +320,7 @@ describe('Background initialization', () => {
     destroy();
   });
 
-  it('should use current active tab when content.execute has no tabId', async () => {
-    contentBridgeMocks.sendToContent.mockResolvedValue({ text: 'selected' });
+  it('content.execute 缺少 tabId 时拒绝执行，不回退到活动标签页', async () => {
     const adapter = getAdapter() as any;
     adapter.tabs.query.mockResolvedValue([{ id: 7 }]);
     const { router, destroy } = initBackground();
@@ -326,9 +332,31 @@ describe('Background initialization', () => {
       params: { method: 'page.getSelection', params: {} },
     });
 
-    expect(response.error).toBeUndefined();
-    expect(adapter.tabs.query).toHaveBeenCalledWith({ active: true, currentWindow: true });
-    expect(contentBridgeMocks.sendToContent).toHaveBeenCalledWith(7, 'page.getSelection', {});
+    expect(response.error?.message).toContain('明确的 tabId');
+    expect(adapter.tabs.query).not.toHaveBeenCalledWith({ active: true, currentWindow: true });
+    expect(contentBridgeMocks.sendToContent).not.toHaveBeenCalled();
+    destroy();
+  });
+
+  it('content.execute 拒绝活动扩展页等非网页目标', async () => {
+    const adapter = getAdapter() as any;
+    adapter.tabs.get.mockResolvedValue({
+      id: 8,
+      windowId: 1,
+      title: 'Extension',
+      url: 'chrome-extension://ext-test/sidepanel.html',
+    });
+    const { router, destroy } = initBackground();
+
+    const response = await router.handle({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'content.execute',
+      params: { tabId: 8, method: 'page.getSelection', params: {} },
+    });
+
+    expect(response.error?.message).toContain('不是可操作的网页');
+    expect(contentBridgeMocks.sendToContent).not.toHaveBeenCalled();
     destroy();
   });
 });
