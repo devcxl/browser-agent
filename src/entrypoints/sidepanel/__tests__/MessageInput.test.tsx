@@ -1101,4 +1101,41 @@ describe('MessageInput 会话草稿', () => {
     expect(inputValue()).toBe('第一段 第二段');
     expect(onDraftChange).toHaveBeenLastCalledWith('第一段 第二段');
   });
+
+  it('draftScope 变化时清空 @ 标签选择', async () => {
+    const availableTabs = [{ id: 1, title: '标签一', url: 'https://one.test/' }];
+    const { rerender } = renderDraftInput({ draftScope: 'c1', availableTabs });
+
+    await userEvent.type(screen.getByTestId('message-input'), '@');
+    await userEvent.click(screen.getByTestId('mention-tab-option'));
+    expect(screen.getAllByTestId('mention-tab-chip')).toHaveLength(1);
+
+    rerender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+        draftScope="c2"
+        availableTabs={availableTabs}
+      />,
+    );
+
+    expect(screen.queryAllByTestId('mention-tab-chip')).toHaveLength(0);
+  });
+
+  it('发送未被接受时保留已选 @ 标签', async () => {
+    const availableTabs = [{ id: 1, title: '标签一', url: 'https://one.test/' }];
+    const onSend = vi.fn().mockReturnValue(false);
+    renderDraftInput({ draftScope: 'c1', availableTabs, onSend });
+
+    await userEvent.type(screen.getByTestId('message-input'), '@');
+    await userEvent.click(screen.getByTestId('mention-tab-option'));
+    await userEvent.type(screen.getByTestId('message-input'), '问题');
+    await userEvent.click(screen.getByTestId('send-button'));
+
+    expect(onSend).toHaveBeenCalledWith('问题', [availableTabs[0]]);
+    expect(screen.getAllByTestId('mention-tab-chip')).toHaveLength(1);
+  });
 });

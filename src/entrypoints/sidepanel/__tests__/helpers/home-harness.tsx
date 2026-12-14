@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ComponentProps } from 'react';
 import { vi } from 'vitest';
-import type { ChatReadPosition } from '@/shared/types';
+import type { ChatReadPosition, ProviderConfig } from '@/shared/types';
 import { HomeContent } from '../../components/HomeContent';
 import type { UIMessage } from '../../types';
 
@@ -13,6 +13,7 @@ interface Props {
   messages?: UIMessage[];
   readPosition?: ChatReadPosition | null;
   readPositionReady?: boolean;
+  activeProvider?: ProviderConfig | null;
   inputProps?: Partial<ComponentProps<typeof HomeContent>['inputProps']>;
   onReadPositionChange?: (position: ChatReadPosition) => void;
 }
@@ -27,6 +28,7 @@ export function HomeHarness({
   messages = [],
   readPosition = null,
   readPositionReady = true,
+  activeProvider = null,
   inputProps,
   onReadPositionChange,
 }: Props) {
@@ -47,7 +49,7 @@ export function HomeHarness({
       providersLoaded
       completeProvidersCount={0}
       onReopenWizard={() => {}}
-      activeProvider={null}
+      activeProvider={activeProvider}
       messagesLoading={false}
       messagesError={null}
       messages={messages}

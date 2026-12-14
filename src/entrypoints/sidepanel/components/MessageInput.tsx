@@ -236,7 +236,8 @@ export function MessageInput({
     if (selectedTabs.length >= maxMentionTabs) return;
     setSelectedTabs((prev) => [...prev, tab]);
     // 移除触发选择器的 “@”，避免它被当成消息正文发送。
-    if (text.endsWith('@')) updateDraft(text.slice(0, -1));
+    const current = textRef.current;
+    if (current.endsWith('@')) updateDraft(current.slice(0, -1));
     setMentionOpen(false);
   };
 

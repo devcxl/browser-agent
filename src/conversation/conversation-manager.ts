@@ -211,11 +211,8 @@ export class ConversationManager implements IConversationManager {
       })),
     );
 
-    const existing = await this.db.getConversation(conversationId);
-    if (existing) {
-      existing.updatedAt = Date.now();
-      await this.db.putConversation(existing);
-    }
+    // 单事务只刷新 updatedAt：不做整条记录的读改写，避免覆盖并发写入的草稿/阅读位置
+    await this.db.touchConversation(conversationId);
   }
 
   async updateMessagePlan(

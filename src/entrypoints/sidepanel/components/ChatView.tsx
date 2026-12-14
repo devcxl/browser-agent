@@ -61,8 +61,11 @@ function ChatViewComponent({
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
     autoScrollRef.current = atBottom;
     setScrollTop(el.scrollTop);
+    // 阅读位置尚未载入时不写库：此时滚动可能来自程序化的自动到底部，
+    // 上报会以「用户滚动」作废已保存的位置（旧结果被丢弃）。
+    if (conversationId && !readPositionReady) return;
     onReadPositionChange?.({ scrollTop: el.scrollTop, atBottom });
-  }, [onReadPositionChange]);
+  }, [conversationId, readPositionReady, onReadPositionChange]);
 
   const lastMsgContent = messages[messages.length - 1]?.content;
 

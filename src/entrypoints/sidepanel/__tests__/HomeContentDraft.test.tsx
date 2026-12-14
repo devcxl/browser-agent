@@ -147,6 +147,27 @@ describe('HomeContent 会话草稿', () => {
     await waitFor(() => expect(inputValue()).toBe(''));
   });
 
+  it('建议词的发送未被接受时落到草稿，避免点击后毫无反馈', async () => {
+    const onSend = vi.fn().mockReturnValue(false);
+    const provider = {
+      id: 'p1',
+      name: 'Provider',
+      apiKey: '',
+      isLocal: true,
+      models: { m1: { id: 'm1', name: 'm1' } },
+      defaultModelId: 'm1',
+    };
+    render(
+      <HomeHarness conversationId="c1" isHome activeProvider={provider} inputProps={{ onSend }} />,
+    );
+    await waitFor(() => expect(inputValue()).toBe(''));
+
+    fireEvent.click(screen.getAllByTestId('suggestion-card')[0]!);
+
+    expect(onSend).toHaveBeenCalledOnce();
+    await waitFor(() => expect(inputValue().length).toBeGreaterThan(0));
+  });
+
   it('首页发送第一条消息切到聊天流时，不会把刚发送的文本读回输入框', async () => {
     mockManager.getChatState.mockResolvedValue({ draft: '旧草稿', readPosition: null });
     const onSend = vi.fn().mockReturnValue(true);

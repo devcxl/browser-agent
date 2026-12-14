@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ConversationManager } from '@/conversation';
-import { Database } from '@/shared/db/database';
+import { getChatConversationManager } from './chat-conversation';
 import type { ChatReadPosition } from '@/shared/types';
 import { ConversationFieldWriter } from './conversation-field-writer';
-
-const db = Database.getInstance();
-const manager = new ConversationManager(db);
 
 /** 去抖：滚动事件密集，只落最后一次位置 */
 const READ_POSITION_SAVE_DELAY_MS = 300;
@@ -47,7 +43,7 @@ export function useConversationReadPosition(
   const [writer] = useState(
     () =>
       new ConversationFieldWriter<ChatReadPosition>(
-        (id, position) => manager.saveReadPosition(id, position),
+        (id, position) => getChatConversationManager().saveReadPosition(id, position),
         READ_POSITION_SAVE_DELAY_MS,
       ),
   );
@@ -71,7 +67,7 @@ export function useConversationReadPosition(
     const rev = revRef.current.get(conversationId) ?? 0;
     let cancelled = false;
 
-    void manager
+    void getChatConversationManager()
       .getChatState(conversationId)
       .then((saved) => {
         if (cancelled) return;

@@ -40,6 +40,7 @@ function createMockDb(): Database {
     getConversation: vi.fn(),
     getAllConversations: vi.fn(),
     putConversation: vi.fn(),
+    touchConversation: vi.fn(),
     updateConversationTitleIfPending: vi.fn().mockResolvedValue(true),
     updateConversationChatState: vi.fn().mockResolvedValue(true),
     deleteConversation: vi.fn(),
@@ -295,9 +296,8 @@ describe('ConversationManager', () => {
       expect.objectContaining({ id: 'm1', conversationId: 'c1' }),
     ]);
     expect(db.putMessage).not.toHaveBeenCalled();
-    expect(db.putConversation).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'c1', updatedAt: expect.any(Number) }),
-    );
+    expect(db.touchConversation).toHaveBeenCalledWith('c1');
+    expect(db.putConversation).not.toHaveBeenCalled();
   });
 
   it('addMessage() 保留工具结果敏感级', async () => {
@@ -470,7 +470,9 @@ describe('ConversationManager', () => {
       }),
     );
     expect(db.putMessage).not.toHaveBeenCalled();
-    expect(db.putConversation).toHaveBeenCalledOnce();
+    // 只刷新 updatedAt：不再整条 put，避免覆盖并发草稿写入
+    expect(db.touchConversation).toHaveBeenCalledWith('c1');
+    expect(db.putConversation).not.toHaveBeenCalled();
   });
 
   // #232
@@ -478,7 +480,7 @@ describe('ConversationManager', () => {
     await mgr.addMessages('c1', []);
 
     expect(db.appendMessages).not.toHaveBeenCalled();
-    expect(db.putConversation).not.toHaveBeenCalled();
+    expect(db.touchConversation).not.toHaveBeenCalled();
   });
 
   // #232
@@ -495,7 +497,7 @@ describe('ConversationManager', () => {
         },
       ]),
     ).rejects.toThrow('write failed');
-    expect(db.putConversation).not.toHaveBeenCalled();
+    expect(db.touchConversation).not.toHaveBeenCalled();
   });
 
   // #10c (Slice F)

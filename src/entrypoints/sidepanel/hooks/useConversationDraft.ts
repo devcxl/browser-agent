@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ConversationManager } from '@/conversation';
-import { Database } from '@/shared/db/database';
+import { getChatConversationManager } from './chat-conversation';
 import { ConversationFieldWriter } from './conversation-field-writer';
-
-const db = Database.getInstance();
-const manager = new ConversationManager(db);
 
 /** 去抖：连续输入只落最后一次，避免每个按键都写一次 IndexedDB */
 const DRAFT_SAVE_DELAY_MS = 400;
@@ -40,7 +36,7 @@ export function useConversationDraft(conversationId: string | null): UseConversa
   const [writer] = useState(
     () =>
       new ConversationFieldWriter<string>(
-        (id, text) => manager.saveDraft(id, text),
+        (id, text) => getChatConversationManager().saveDraft(id, text),
         DRAFT_SAVE_DELAY_MS,
       ),
   );
@@ -65,7 +61,7 @@ export function useConversationDraft(conversationId: string | null): UseConversa
     const rev = revRef.current.get(conversationId) ?? 0;
     let cancelled = false;
 
-    void manager
+    void getChatConversationManager()
       .getChatState(conversationId)
       .then((saved) => {
         if (cancelled) return;

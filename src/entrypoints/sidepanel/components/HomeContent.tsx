@@ -1,4 +1,3 @@
-import type { ComponentProps } from 'react';
 import { motion } from 'motion/react';
 import type { AgentPlan, ChatReadPosition, CitationSource, ProviderConfig } from '@/shared/types';
 import type { UIMessage } from '../types';
@@ -7,7 +6,7 @@ import { useI18n } from '../i18n/useI18n';
 import { riseIn, staggerContainer } from '../motion';
 import { ChatContentContainer } from './ChatContentContainer';
 import { ChatView } from './ChatView';
-import { MessageInput } from './MessageInput';
+import { MessageInput, type MessageInputProps } from './MessageInput';
 import { useConversationDraft } from '../hooks/useConversationDraft';
 import { ProviderQuickSetup } from './ProviderQuickSetup';
 import { ProviderWizard } from './ProviderWizard';
@@ -32,7 +31,7 @@ interface Props {
   onOnboardingSave: (provider: ProviderConfig) => void;
   onCloseOnboarding: () => void;
   isHome: boolean;
-  inputProps: ComponentProps<typeof MessageInput>;
+  inputProps: Omit<MessageInputProps, 'draft' | 'onDraftChange' | 'draftScope'>;
   providersLoaded: boolean;
   completeProvidersCount: number;
   onReopenWizard: () => void;
@@ -150,7 +149,11 @@ export function HomeContent({
                 key={s.titleKey}
                 type="button"
                 data-testid="suggestion-card"
-                onClick={() => inputProps.onSend(t(s.promptKey))}
+                onClick={() => {
+                  const prompt = t(s.promptKey);
+                  // 发送未被接受（例如其他会话正在运行）时把提示词落到草稿，避免点击后毫无反馈
+                  if (inputProps.onSend(prompt) === false) setDraft(prompt);
+                }}
                 disabled={!activeProvider}
                 variants={riseIn}
                 className="text-left bg-surface-card border border-hairline rounded-xl p-3 shadow-sm hover:-translate-y-0.5 hover:shadow-lg transition-all duration-150 disabled:opacity-50 disabled:hover:translate-y-0"

@@ -532,4 +532,31 @@ describe('Database', () => {
       await expect(db.getConversation('missing-conv')).resolves.toBeUndefined();
     });
   });
+
+  // #439 消息写入后用单事务刷新 updatedAt，避免整条写回覆盖并发草稿
+  describe('touchConversation', () => {
+    it('只刷新 updatedAt，保留草稿与阅读位置', async () => {
+      const db = Database.getInstance();
+      const conv = makeConv({
+        id: 'conv-touch',
+        updatedAt: 100,
+        draft: '输入中',
+        readPosition: { scrollTop: 8, atBottom: false },
+      });
+      await db.putConversation(conv);
+
+      await db.touchConversation('conv-touch', 500);
+
+      const saved = await db.getConversation('conv-touch');
+      expect(saved?.updatedAt).toBe(500);
+      expect(saved?.draft).toBe('输入中');
+      expect(saved?.readPosition).toEqual({ scrollTop: 8, atBottom: false });
+    });
+
+    it('会话不存在时忽略，不新建记录', async () => {
+      const db = Database.getInstance();
+      await expect(db.touchConversation('missing-touch')).resolves.toBeUndefined();
+      await expect(db.getConversation('missing-touch')).resolves.toBeUndefined();
+    });
+  });
 });

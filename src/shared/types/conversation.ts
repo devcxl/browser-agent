@@ -130,9 +130,16 @@ export interface IConversationManager {
   ): Promise<string | undefined>;
   /** 读取会话级本地聊天状态（草稿 + 阅读位置）；会话不存在时返回 undefined */
   getChatState(conversationId: string): Promise<ConversationChatState | undefined>;
-  /** 保存未发送草稿（空串清除）；会话不存在时返回 false */
+  /**
+   * 保存未发送草稿（空串清除）。
+   * 返回 `false` 表示会话已不存在（无需重试）；返回 `true` 表示已写入。
+   */
   saveDraft(conversationId: string, draft: string): Promise<boolean>;
-  /** 保存聊天区阅读位置；会话不存在时返回 false */
+  /**
+   * 保存聊天区阅读位置。
+   * 非法位置（如非有限 `scrollTop`）会被规范化后丢弃，仍返回 `true`（无需重试）；
+   * 会话不存在时返回 `false`。
+   */
   saveReadPosition(conversationId: string, position: ChatReadPosition): Promise<boolean>;
   /** 更新计划状态/步骤（仅 task_propose_plan 消息） */
   updateMessagePlan(conversationId: string, messageId: string, plan: AgentPlan): Promise<void>;

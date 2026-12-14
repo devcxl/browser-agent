@@ -270,6 +270,42 @@ describe('ChatView 阅读位置', () => {
     expect(container.scrollTop).toBe(0);
   });
 
+  it('阅读位置未就绪时的滚动不上报（避免程序化滚动作废已保存位置）', () => {
+    const onReadPositionChange = vi.fn();
+    const { rerender } = wrappedRender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        readPosition={null}
+        readPositionReady={false}
+        onReadPositionChange={onReadPositionChange}
+      />,
+    );
+
+    act(() => {
+      scrollContainer().scrollTop = 1450;
+      fireEvent.scroll(scrollContainer());
+    });
+    expect(onReadPositionChange).not.toHaveBeenCalled();
+
+    rerender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        readPosition={null}
+        readPositionReady
+        onReadPositionChange={onReadPositionChange}
+      />,
+    );
+    act(() => {
+      scrollContainer().scrollTop = 1450;
+      fireEvent.scroll(scrollContainer());
+    });
+    expect(onReadPositionChange).toHaveBeenCalledWith(
+      expect.objectContaining({ scrollTop: 1450, atBottom: true }),
+    );
+  });
+
   it('恢复历史阅读位置后，新到达的内容不会把视图拽回底部', () => {
     const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
     const saved = { scrollTop: 640, atBottom: false };

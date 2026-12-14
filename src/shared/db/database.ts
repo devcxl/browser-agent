@@ -100,7 +100,24 @@ export class Database {
   }
 
   /**
-   * 更新会话级本地聊天状态（草稿 / 阅读位置），不改写 `updatedAt`。
+   * 只刷新会话的 `updatedAt`（单事务读-改-写）。
+   *
+   * 消息写入后用这个方法标记会话活动，避免调用方用可能过期的整条记录做 put，
+   * 从而覆盖并发写入的草稿/阅读位置。
+   */
+  async touchConversation(id: string, updatedAt = Date.now()): Promise<void> {
+    const db = await this.getDB();
+    const tx = db.transaction(StoreNames.CONVERSATIONS, 'readwrite');
+    const existing = await tx.store.get(id);
+    if (!existing) {
+      await tx.done;
+      return;
+    }
+    await tx.store.put({ ...existing, updatedAt });
+    await tx.done;
+  }
+
+  /** 更新会话级本地聊天状态（草稿 / 阅读位置），不改写 `updatedAt`。
    *
    * 草稿和阅读位置不是对话活动，不能让「最近会话」排序随输入漂移。
    * `draft: ''` 或 `readPosition: null` 表示删除该字段，保持旧记录紧凑；

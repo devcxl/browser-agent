@@ -14,13 +14,15 @@ import type { BrowserAgentDB } from './db/schema';
 
 type DbConversation = BrowserAgentDB['conversations']['value'];
 type DbMessage = BrowserAgentDB['messages']['value'];
+/** 快照/单会话导出的会话行：DB 行剔除仅本地的聊天状态字段 */
+type SnapshotConversation = Omit<DbConversation, 'draft' | 'readPosition'>;
 import { Database } from '@/shared/db/database';
 import { ConfigStore } from '@/shared/storage';
 import type { StorageSchema } from './types/storage';
 
-/** 剔除仅本地的聊天状态（草稿/阅读位置）：它们不随备份导出 */
-function withoutLocalChatState(conv: DbConversation): DbConversation {
-  const record = { ...conv };
+/** 剔除仅本地的聊天状态（草稿/阅读位置）：它们不随备份或单会话导出进入文件 */
+function withoutLocalChatState(conv: DbConversation): SnapshotConversation {
+  const record: DbConversation = { ...conv };
   delete record.draft;
   delete record.readPosition;
   return record;
@@ -31,8 +33,8 @@ export interface FullSnapshot {
   format: 'browser-agent-snapshot';
   version: 1;
   exportedAt: number;
-  /** IndexedDB conversations + messages（DB 行原样） */
-  conversations: Array<DbConversation & { messages: DbMessage[] }>;
+  /** IndexedDB conversations + messages（DB 行，但剔除仅本地的 draft / readPosition） */
+  conversations: Array<SnapshotConversation & { messages: DbMessage[] }>;
   /** ConfigStore 键值（agentSettings / expertModeSettings / preferences / floatingButtonSettings / skills / skillSubscriptions；不含 providers、jevSettings、sitePolicy） */
   settings: Record<string, unknown>;
 }
@@ -129,7 +131,7 @@ export async function exportConversationMarkdown(
   download(`${safeName(title)}-${timestamp()}.md`, md, 'text/markdown');
 }
 
-/** 导出单条会话为 JSON 文件（完整结构） */
+/** 导出单条会话为 JSON 文件（完整结构；含未发送草稿与阅读位置的本地字段不导出） */
 export async function exportConversationJson(conversationId: string, title: string): Promise<void> {
   const db = Database.getInstance();
   const conversation = await db.getConversation(conversationId);
@@ -139,7 +141,7 @@ export async function exportConversationJson(conversationId: string, title: stri
     format: 'browser-agent-conversation' as const,
     version: 1 as const,
     exportedAt: Date.now(),
-    conversation,
+    conversation: withoutLocalChatState(conversation),
     messages,
   };
   download(
