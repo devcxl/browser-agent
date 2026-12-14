@@ -746,6 +746,57 @@ describe('FloatingWidget', () => {
 
       expect(toggleSpy).toHaveBeenCalledWith(false);
     });
+
+    it('未挂载时恢复会话只记录状态，不创建面板', () => {
+      widget = new FloatingWidget(baseSettings, HOSTNAME);
+      const toggleSpy = vi.fn();
+      widget.setOnPanelToggle(toggleSpy);
+
+      expect(() => widget!.applyTabSession(SESSION)).not.toThrow();
+      expect(document.getElementById('ba-floating-host')).toBeNull();
+      expect(panelIsOpen).toBe(false);
+      expect(toggleSpy).not.toHaveBeenCalled();
+    });
+
+    it('恢复收起状态且面板本来未打开时只同步按钮外观', async () => {
+      const shadow = mountWithShadow();
+      const toggleSpy = vi.fn();
+      widget!.setOnPanelToggle(toggleSpy);
+      const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
+
+      widget!.applyTabSession({ token: 't', open: false, conversationId: null });
+      await flush();
+
+      expect(panelIsOpen).toBe(false);
+      expect(ctorMock).not.toHaveBeenCalled();
+      expect(toggleSpy).not.toHaveBeenCalled();
+      expect(btn.classList.contains('is-open')).toBe(false);
+      expect(btn.getAttribute('aria-label')).toBe('打开聊天');
+    });
+
+    it('面板加载完成前被销毁时不残留浮窗，也不抛错', async () => {
+      mountWithShadow();
+      const toggleSpy = vi.fn();
+      widget!.setOnPanelToggle(toggleSpy);
+
+      widget!.applyTabSession(SESSION);
+      widget!.destroy();
+      widget = null;
+      await flush();
+
+      expect(document.getElementById('ba-floating-host')).toBeNull();
+      expect(toggleSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('视口变化', () => {
+    it('面板未创建时窗口 resize 也收敛按钮位置', () => {
+      const shadow = mountWithShadow({ ...baseSettings, position: { side: 'left', top: 50 } });
+      const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
+
+      expect(() => window.dispatchEvent(new Event('resize'))).not.toThrow();
+      expect(btn.style.transform).not.toBe('');
+    });
   });
 
   describe('健壮性分支', () => {

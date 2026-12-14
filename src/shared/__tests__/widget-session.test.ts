@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   WIDGET_TAB_SESSION_GET,
   WIDGET_TAB_SESSION_PATCH,
@@ -44,6 +44,10 @@ describe('浮窗标签会话协议', () => {
     expect(
       isWidgetTabSessionPatchRequest({ type: WIDGET_TAB_SESSION_PATCH, conversationId: '' }),
     ).toBe(false);
+    expect(isWidgetTabSessionPatchRequest({ type: 'other', open: true })).toBe(false);
+    expect(
+      isWidgetTabSessionPatchRequest({ type: WIDGET_TAB_SESSION_PATCH, token: '', open: true }),
+    ).toBe(false);
   });
 
   it('规范化后台响应：损坏数据按无记录处理', () => {
@@ -73,5 +77,22 @@ describe('浮窗标签会话协议', () => {
     expect(readWidgetSessionToken('?embedded=1')).toBeUndefined();
     expect(readWidgetSessionToken('?embedded=1&ws=')).toBeUndefined();
     expect(readWidgetSessionToken('?embedded=1&ws=' + 'x'.repeat(129))).toBeUndefined();
+  });
+
+  it('地址解析失败时按无令牌处理，不抛错阻断浮窗', () => {
+    const original = globalThis.URLSearchParams;
+    vi.stubGlobal(
+      'URLSearchParams',
+      class {
+        constructor() {
+          throw new Error('bad search');
+        }
+      },
+    );
+    try {
+      expect(readWidgetSessionToken('?ws=t')).toBeUndefined();
+    } finally {
+      vi.stubGlobal('URLSearchParams', original);
+    }
   });
 });
