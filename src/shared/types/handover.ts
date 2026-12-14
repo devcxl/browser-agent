@@ -39,6 +39,8 @@ export const HANDOVER_TOOL_METADATA = {
 
 /** 交给应用层渲染接管卡的最小信息；标题/URL 来自运行起点快照，不发给模型。 */
 export interface HandoverRequest {
+  /** 宿主为每个待确认请求生成的独立身份；客户端结算时必须回传，避免旧回调命中新请求 */
+  pendingRequestId?: string;
   reason: HandoverReason;
   instructions: string;
   tabId?: number;

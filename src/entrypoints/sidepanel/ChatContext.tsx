@@ -113,6 +113,17 @@ export function ChatProvider({
   const prevTokenResetIdRef = useRef<string | null>(null);
   /** 本次运行中通过计划卡批准的计划 ID；run 结束统一标记消费 */
   const runningPlanIdRef = useRef<string | null>(null);
+  /** 本地/旧协议请求缺少宿主 id 时补齐本地身份（远端旧宿主仍会拒绝不匹配） */
+  const localPendingSeqRef = useRef(0);
+  /** 计划更新序号：迟到的后台响应不覆盖更新的计划操作 */
+  const planUpdateSeqRef = useRef(0);
+  const ensurePendingRequestId = <T extends { pendingRequestId?: string }>(
+    request: T | null,
+  ): T | null => {
+    if (!request || request.pendingRequestId) return request;
+    localPendingSeqRef.current += 1;
+    return { ...request, pendingRequestId: `local-pending-${localPendingSeqRef.current}` };
+  };
   const activeId = conversations.activeId;
   const runningConversationId = agent.runningConversationId;
   runningConversationIdRef.current = runningConversationId;
@@ -140,14 +151,14 @@ export function ChatProvider({
       addMessage(msg, conversationId);
     },
     onConfirm: (req) => {
-      setConfirmRequest(req);
+      setConfirmRequest(ensurePendingRequestId(req));
     },
     onDataGrant: (req) => {
-      setDataGrantRequest(req);
+      setDataGrantRequest(ensurePendingRequestId(req));
     },
     onHandover: (req) => {
       // null 表示接管结束（完成/取消/超时/中止），卡片随之收起
-      setHandoverRequest(req);
+      setHandoverRequest(ensurePendingRequestId(req));
     },
     onTokenUsage: setTokenUsage,
     onWorkspace: (record, conversationId) => {
@@ -180,28 +191,49 @@ export function ChatProvider({
     (decision: ConfirmDecision) => {
       // 非操作端不能结算审批；等待后台广播或显式接管后再操作
       if (agent.hasControl === false) return;
-      agent.resolveConfirm(decision);
-      setConfirmRequest(null);
+      const pendingRequestId = confirmRequest?.pendingRequestId;
+      if (!pendingRequestId) return;
+      void Promise.resolve(agent.resolveConfirm(decision, pendingRequestId))
+        .then((ok) => {
+          if (ok === false) return;
+          // 宿主清空广播会先到达；响应成功时按 id 兜底清理，避免误清已换成的新请求。
+          setConfirmRequest((prev) => (prev?.pendingRequestId === pendingRequestId ? null : prev));
+        })
+        .catch((err) => console.warn('[Agent] 提交审批决定失败', err));
     },
-    [agent],
+    [agent, confirmRequest],
   );
 
   const resolveDataGrant = useCallback(
     (scope: DataGrantScope) => {
       if (agent.hasControl === false) return;
-      agent.resolveDataGrant(scope);
-      setDataGrantRequest(null);
+      const pendingRequestId = dataGrantRequest?.pendingRequestId;
+      if (!pendingRequestId) return;
+      void Promise.resolve(agent.resolveDataGrant(scope, pendingRequestId))
+        .then((ok) => {
+          if (ok === false) return;
+          setDataGrantRequest((prev) =>
+            prev?.pendingRequestId === pendingRequestId ? null : prev,
+          );
+        })
+        .catch((err) => console.warn('[Agent] 提交数据授权决定失败', err));
     },
-    [agent],
+    [agent, dataGrantRequest],
   );
 
   const resolveHandover = useCallback(
     (outcome: HandoverOutcome) => {
       if (agent.hasControl === false) return;
-      agent.resolveHandover(outcome);
-      setHandoverRequest(null);
+      const pendingRequestId = handoverRequest?.pendingRequestId;
+      if (!pendingRequestId) return;
+      void Promise.resolve(agent.resolveHandover(outcome, pendingRequestId))
+        .then((ok) => {
+          if (ok === false) return;
+          setHandoverRequest((prev) => (prev?.pendingRequestId === pendingRequestId ? null : prev));
+        })
+        .catch((err) => console.warn('[Agent] 提交接管决定失败', err));
     },
-    [agent],
+    [agent, handoverRequest],
   );
 
   const focusHandoverTab = useCallback(
@@ -229,28 +261,41 @@ export function ChatProvider({
     return result.collapsed;
   }, [agent, activeId]);
 
+  const applyPlanLocally = useCallback((messageId: string, owner: string, plan: AgentPlan) => {
+    setMessageState((prev) => ({
+      ...prev,
+      entries: prev.entries.map((entry) =>
+        entry.msg.id === messageId ? { ...entry, msg: { ...entry.msg, plan } } : entry,
+      ),
+    }));
+    void manager.updateMessagePlan(owner, messageId, plan).catch((err) => {
+      console.warn('[Plan] 保存计划状态失败', err);
+    });
+  }, []);
+
   const updatePlan = useCallback(
     (messageId: string, plan: AgentPlan) => {
       // 非操作端不能批准/修订计划，避免与操作端并发改同一计划
       if (agent.hasControl === false) return;
       const owner = messageState.entries.find((entry) => entry.msg.id === messageId)?.owner;
-      setMessageState((prev) => ({
-        ...prev,
-        entries: prev.entries.map((entry) =>
-          entry.msg.id === messageId ? { ...entry, msg: { ...entry.msg, plan } } : entry,
-        ),
-      }));
-      // 只有当前运行会话里的计划能进入 run 级授权；历史会话的计划卡只更新记录。
-      if (owner !== undefined && owner === agent.runningConversationId) {
-        runningPlanIdRef.current = plan.status === 'approved' ? plan.id : null;
-        agent.setApprovedPlan(plan.status === 'approved' ? plan : null);
-      }
       if (owner === undefined) return;
-      void manager.updateMessagePlan(owner, messageId, plan).catch((err) => {
-        console.warn('[Plan] 保存计划状态失败', err);
-      });
+      // 只有当前运行会话里的计划能进入 run 级授权；历史会话的计划卡只更新记录。
+      if (owner === agent.runningConversationId) {
+        const seq = (planUpdateSeqRef.current += 1);
+        void Promise.resolve(agent.setApprovedPlan(plan))
+          .then((ok) => {
+            // 后台拒绝/失败时保持原计划状态，不落库为 approved，也不保留乐观批准。
+            if (ok === false) return;
+            if (planUpdateSeqRef.current !== seq) return;
+            runningPlanIdRef.current = plan.status === 'approved' ? plan.id : null;
+            applyPlanLocally(messageId, owner, plan);
+          })
+          .catch((err) => console.warn('[Plan] 同步计划状态失败', err));
+        return;
+      }
+      applyPlanLocally(messageId, owner, plan);
     },
-    [agent, messageState.entries],
+    [agent, messageState.entries, applyPlanLocally],
   );
 
   const markPlanConsumed = useCallback(

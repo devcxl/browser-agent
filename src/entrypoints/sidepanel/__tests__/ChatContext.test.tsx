@@ -101,11 +101,15 @@ function PlanInspector() {
     allowedTools: [],
     steps: [{ description: '步骤', sideEffect: 'none' as const }],
     expectedChanges: [],
-    status: 'approved' as const,
+    status: 'proposed' as const,
     createdAt: 1,
   };
+  const approved = { ...plan, status: 'approved' as const };
   return (
     <>
+      <div data-testid="plan-status">
+        {chat.messages.find((message) => message.id === 'plan-1')?.plan?.status ?? '(none)'}
+      </div>
       <button
         type="button"
         data-testid="register-plan"
@@ -118,7 +122,11 @@ function PlanInspector() {
       >
         register
       </button>
-      <button type="button" data-testid="approve-plan" onClick={() => chat.updatePlan('plan-1', plan)}>
+      <button
+        type="button"
+        data-testid="approve-plan"
+        onClick={() => chat.updatePlan('plan-1', approved)}
+      >
         approve
       </button>
       <button
@@ -216,7 +224,7 @@ describe('ChatContext message loading', () => {
     );
 
     await user.click(screen.getByTestId('complete-handover'));
-    expect(mockAgent.resolveHandover).toHaveBeenCalledWith('completed');
+    expect(mockAgent.resolveHandover).toHaveBeenCalledWith('completed', expect.any(String));
     expect(screen.getByTestId('handover-reason').textContent).toBe('(none)');
   });
 
@@ -1217,8 +1225,100 @@ describe('ChatContext message loading', () => {
     // 交接完成后才能正常结算同一请求
     mockAgent.hasControl = true;
     await user.click(screen.getByTestId('complete-handover'));
-    expect(mockAgent.resolveHandover).toHaveBeenCalledWith('completed');
+    expect(mockAgent.resolveHandover).toHaveBeenCalledWith('completed', expect.any(String));
     expect(screen.getByTestId('handover-reason').textContent).toBe('(none)');
+  });
+
+  it('后台拒绝结算时不清空本地待确认请求，成功后按请求身份清空', async () => {
+    function PendingConfirmInspector() {
+      const chat = useChat();
+      return (
+        <div>
+          <div data-testid="pending-handover">{chat.handoverRequest?.pendingRequestId ?? '(none)'}</div>
+          <button
+            type="button"
+            data-testid="emit-pending"
+            onClick={() =>
+              mockAgent.callbacks.onHandover?.({
+                reason: 'login',
+                instructions: '请登录',
+                pendingRequestId: 'pr-9',
+              })
+            }
+          >
+            emit
+          </button>
+          <button
+            type="button"
+            data-testid="resolve-pending"
+            onClick={() => chat.resolveHandover('completed')}
+          >
+            resolve
+          </button>
+        </div>
+      );
+    }
+    const user = userEvent.setup();
+    render(
+      <ChatProvider>
+        <PendingConfirmInspector />
+      </ChatProvider>,
+    );
+    await user.click(screen.getByTestId('emit-pending'));
+    expect(screen.getByTestId('pending-handover').textContent).toBe('pr-9');
+
+    mockAgent.resolveHandover.mockResolvedValueOnce(false);
+    await user.click(screen.getByTestId('resolve-pending'));
+    await waitFor(() =>
+      expect(mockAgent.resolveHandover).toHaveBeenCalledWith('completed', 'pr-9'),
+    );
+    // 后台拒绝（例如已失权）不能本地先清空，接管/重试后仍保留同一请求
+    expect(screen.getByTestId('pending-handover').textContent).toBe('pr-9');
+
+    mockAgent.resolveHandover.mockResolvedValueOnce(true);
+    await user.click(screen.getByTestId('resolve-pending'));
+    await waitFor(() => expect(screen.getByTestId('pending-handover').textContent).toBe('(none)'));
+  });
+
+  it('后台拒绝计划批准时不更新本地状态也不落库', async () => {
+    mockConversationManager.list.mockResolvedValue([
+      {
+        id: 'conv-A',
+        title: 'Conv A',
+        titleGenerated: true,
+        updatedAt: 1,
+        createdAt: 1,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
+    ]);
+    mockConversationManager.get.mockResolvedValue({
+      id: 'conv-A',
+      title: 'Conv A',
+      titleGenerated: true,
+      updatedAt: 1,
+      createdAt: 1,
+      messages: [],
+      sensitiveDataGranted: false,
+    });
+    mockAgent.runningConversationId = 'conv-A';
+    mockAgent.setApprovedPlan.mockResolvedValueOnce(false);
+    mockConversationManager.updateMessagePlan.mockClear();
+    const user = userEvent.setup();
+    render(
+      <ChatProvider>
+        <PlanInspector />
+      </ChatProvider>,
+    );
+    await user.click(screen.getByTestId('register-plan'));
+    await user.click(screen.getByTestId('approve-plan'));
+    await waitFor(() =>
+      expect(mockAgent.setApprovedPlan).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'plan-1', status: 'approved' }),
+      ),
+    );
+    await waitFor(() => expect(screen.getByTestId('plan-status').textContent).toBe('proposed'));
+    expect(mockConversationManager.updateMessagePlan).not.toHaveBeenCalled();
   });
 
   it('执行者丢失后按 historyRevision 重载历史：中断片段覆盖旧的流式内存气泡', async () => {

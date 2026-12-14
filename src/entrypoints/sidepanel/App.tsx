@@ -207,9 +207,11 @@ function ChatLayout({
   const [showVoiceMode, setShowVoiceMode] = useState(false);
   const [takeControlPending, setTakeControlPending] = useState(false);
   const hasControl = agent.hasControl !== false;
+  const hasControlRef = useRef(hasControl);
+  hasControlRef.current = hasControl;
   const handleTakeControl = useCallback(() => {
     // 必须由用户显式点击触发；焦点/视图切换不会调用这里
-    if (!hasControl || takeControlPending) return;
+    if (hasControl || takeControlPending) return;
     setTakeControlPending(true);
     void agent
       .takeControl()
@@ -504,8 +506,9 @@ function ChatLayout({
   });
 
   const runMessage = useCallback(
-    (conversationId: string, text: string, tabs?: MentionableTab[]) => {
-      if (!activeProvider || !activeModel) return;
+    (conversationId: string, text: string, tabs?: MentionableTab[]): boolean => {
+      if (!activeProvider || !activeModel) return false;
+      if (!hasControlRef.current) return false;
       // 只允许当前查看/运行的会话沿用计划；新建会话首轮不得继承旧会话授权
       const latestPlan =
         conversationId === conversations.activeId
@@ -515,6 +518,8 @@ function ChatLayout({
         latestPlan?.status === 'approved' && !latestPlan.consumedAt ? latestPlan : undefined;
 
       void dispatch(conversationId, async (_conversationId, pageTargetBinding) => {
+        // 目标核验是异步的：完成后再读最新控制权，失权后不再自动派发
+        if (!hasControlRef.current) return;
         await agent.run(
           conversationId,
           text,
@@ -528,6 +533,7 @@ function ChatLayout({
           pageTargetBinding ?? undefined,
         );
       });
+      return true;
     },
     [
       conversations,
@@ -561,7 +567,7 @@ function ChatLayout({
   const handleSend = useCallback(
     (text: string, tabs?: MentionableTab[]): boolean | Promise<boolean> => {
       if (!activeProvider || !activeModel) return false;
-      if (agent.hasControl === false) return false;
+      if (!hasControlRef.current) return false;
 
       // 首次发送：先创建会话再派发。返回 Promise 让输入框等到受理成功才清空草稿，
       // 创建失败时保留草稿与 @ 选择；派发只使用创建出的会话 id，不读“当前目标”。
@@ -573,12 +579,13 @@ function ChatLayout({
 
         const promise = ensureConversation()
           .then((id) => {
+            // 创建会话期间可能已失权：保留草稿，不入队也不派发
+            if (!hasControlRef.current) return false;
             if (isDispatching() || agent.status !== 'idle') {
               setPendingQueue((prev) => [...prev, { id: uid(), conversationId: id, text, tabs }]);
               return true;
             }
-            runMessage(id, text, tabs);
-            return true;
+            return runMessage(id, text, tabs);
           })
           .catch((error) => {
             console.warn('[Chat] 创建会话失败，保留草稿', error);
@@ -604,8 +611,7 @@ function ChatLayout({
         return true;
       }
 
-      runMessage(conversations.activeId, text, tabs);
-      return true;
+      return runMessage(conversations.activeId, text, tabs);
     },
     [
       conversations,
@@ -621,12 +627,13 @@ function ChatLayout({
   );
 
   // 队列调度：队列严格归属其会话——只有用户回到目标会话且历史装载
-  // 完成后才出队发送，绝不把排队消息发进其他会话
+  // 完成后才出队发送，绝不把排队消息发进其他会话；失权期间暂停保留队列。
   useEffect(() => {
     if (agent.status !== 'idle') {
       dequeueLockRef.current = false;
       return;
     }
+    if (!hasControlRef.current) return;
     if (dispatching || isDispatching()) return;
     if (pendingQueue.length === 0 || dequeueLockRef.current) return;
 
@@ -638,6 +645,7 @@ function ChatLayout({
     runMessage(next.conversationId, next.text, next.tabs);
   }, [
     agent.status,
+    hasControl,
     pendingQueue,
     conversations.activeId,
     messagesLoading,
@@ -814,7 +822,8 @@ function ChatLayout({
     disabled: !activeProvider || isOtherConversationRunning,
     otherRunning: isOtherConversationRunning,
     canControl: hasControl,
-    queuedCount: conversations.activeId === agent.runningConversationId ? pendingQueue.length : 0,
+    queuedCount: pendingQueue.filter((item) => item.conversationId === conversations.activeId)
+      .length,
     isRunning: agent.status !== 'idle',
     providers: completeProviders,
     selectedProviderId: activeProvider?.id ?? '',

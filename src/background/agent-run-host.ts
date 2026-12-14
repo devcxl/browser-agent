@@ -13,6 +13,7 @@ import type { ConfirmDecision, ConfirmRequest, TokenUsage, UIMessage } from '@/s
 import type { DataGrantRequest, DataGrantScope } from '@/shared/types/agent';
 import type { HandoverOutcome, HandoverRequest } from '@/shared/types/handover';
 import type { AgentPlan } from '@/shared/types/plan';
+import { isApprovedPlan } from '@/shared/plan-policy';
 import type { AgentWorkspaceRecord } from '@/shared/types/workspace';
 import type { PageTargetBinding } from '@/shared/types/page-target';
 import type { ToolSideEffect } from '@/shared/types/tool';
@@ -155,6 +156,12 @@ interface ActiveRun {
   confirmRequest: ConfirmRequest | null;
   dataGrantRequest: DataGrantRequest | null;
   handoverRequest: HandoverRequest | null;
+  /** 待确认请求身份序号：同一次运行内单调递增，R1 迟到回调无法命中 R2 */
+  pendingRequestSeq: number;
+  /** 本次运行的计划权威状态（按 plan.id），含用户修订与批准结果 */
+  plans: Map<string, AgentPlan>;
+  /** 已接受 abort 后标记：初始化完成前不再真正调用引擎 */
+  abortRequested: boolean;
   tokenUsage: TokenUsage | null;
   workspace: AgentWorkspaceRecord | null;
   state: AgentRunStateSnapshot;
@@ -164,6 +171,18 @@ interface ActiveRun {
   draftWorker: Promise<void> | null;
   persistChain: Promise<void>;
   finished: boolean;
+}
+
+function planBaseSignature(plan: AgentPlan): string {
+  return JSON.stringify([
+    plan.goal,
+    plan.sites,
+    plan.allowedTools,
+    plan.steps,
+    plan.expectedChanges,
+    plan.risks ?? [],
+    plan.readOnly === true,
+  ]);
 }
 
 function toStoredDraft(runId: string, msg: UIMessage): StoredMessage {
@@ -329,51 +348,106 @@ export class AgentRunHost {
     this.persistActiveRecord(active);
   }
 
+  private nextPendingRequestId(active: ActiveRun): string {
+    active.pendingRequestSeq += 1;
+    return `pending-${active.pendingRequestSeq}`;
+  }
+
   private createCallbacks(active: ActiveRun): AgentCallbacks {
     return {
       onMessage: (msg, conversationId) => {
         if (conversationId !== active.conversationId) return;
-        active.messages.set(msg.id, msg);
-        if (msg.role === 'assistant') this.queueDraft(active, msg);
+        // 计划消息里的状态以宿主权威副本为准，避免旧流式消息把已批准计划覆盖回 proposed。
+        const authoritative = msg.plan ? active.plans.get(msg.plan.id) : undefined;
+        const effectivePlan = msg.plan ? (authoritative ?? msg.plan) : undefined;
+        if (effectivePlan) active.plans.set(effectivePlan.id, effectivePlan);
+        const stored = effectivePlan && msg.plan ? { ...msg, plan: effectivePlan } : msg;
+        active.messages.set(stored.id, stored);
+        if (stored.role === 'assistant') this.queueDraft(active, stored);
         this.broadcast({
           protocol: AGENT_RUN_PROTOCOL,
           type: 'message',
           conversationId: active.conversationId,
           runId: active.runId,
-          message: msg,
+          message: stored,
         });
       },
       onConfirm: (request) => {
         if (active.finished) return;
-        active.confirmRequest = request;
+        if (!request) {
+          active.confirmRequest = null;
+          this.broadcast({
+            protocol: AGENT_RUN_PROTOCOL,
+            type: 'confirm',
+            conversationId: active.conversationId,
+            runId: active.runId,
+            request: null,
+            pendingRequestId: null,
+          });
+          return;
+        }
+        const pendingRequestId = this.nextPendingRequestId(active);
+        const next = { ...request, pendingRequestId };
+        active.confirmRequest = next;
         this.broadcast({
           protocol: AGENT_RUN_PROTOCOL,
           type: 'confirm',
           conversationId: active.conversationId,
           runId: active.runId,
-          request,
+          request: next,
+          pendingRequestId,
         });
       },
       onDataGrant: (request) => {
         if (active.finished) return;
-        active.dataGrantRequest = request;
+        if (!request) {
+          active.dataGrantRequest = null;
+          this.broadcast({
+            protocol: AGENT_RUN_PROTOCOL,
+            type: 'dataGrant',
+            conversationId: active.conversationId,
+            runId: active.runId,
+            request: null,
+            pendingRequestId: null,
+          });
+          return;
+        }
+        const pendingRequestId = this.nextPendingRequestId(active);
+        const next = { ...request, pendingRequestId };
+        active.dataGrantRequest = next;
         this.broadcast({
           protocol: AGENT_RUN_PROTOCOL,
           type: 'dataGrant',
           conversationId: active.conversationId,
           runId: active.runId,
-          request,
+          request: next,
+          pendingRequestId,
         });
       },
       onHandover: (request) => {
         if (active.finished) return;
-        active.handoverRequest = request;
+        if (!request) {
+          active.handoverRequest = null;
+          this.broadcast({
+            protocol: AGENT_RUN_PROTOCOL,
+            type: 'handover',
+            conversationId: active.conversationId,
+            runId: active.runId,
+            request: null,
+            pendingRequestId: null,
+          });
+          return;
+        }
+        const pendingRequestId = this.nextPendingRequestId(active);
+        const next = { ...request, pendingRequestId };
+        active.handoverRequest = next;
         this.broadcast({
           protocol: AGENT_RUN_PROTOCOL,
           type: 'handover',
           conversationId: active.conversationId,
           runId: active.runId,
-          request,
+          request: next,
+          pendingRequestId,
         });
       },
       onTokenUsage: (usage) => {
@@ -420,11 +494,17 @@ export class AgentRunHost {
         this.handleStart(client, cmd.requestId, cmd.payload);
         return;
       case 'abort': {
+        // 没有任何活动运行：停止是幂等的；但存在活动运行时，错误会话/旧 runId 必须明确拒绝，
+        // 不能把旧端迟到的停止误报成功或命中当前新运行。
+        if (!this.active) return this.respond(client.port, cmd.requestId, true);
         const active = this.requireActiveForConversation(cmd.conversationId, cmd.runId);
-        if (!active) return this.respond(client.port, cmd.requestId, true);
+        if (!active) {
+          return this.respond(client.port, cmd.requestId, false, undefined, '运行不存在或已变更');
+        }
         if (!this.requireController(client, active)) {
           return this.respond(client.port, cmd.requestId, false, undefined, '当前界面不是操作端');
         }
+        active.abortRequested = true;
         this.engine.abort();
         this.clearPendingRequests(active);
         this.respond(client.port, cmd.requestId, true);
@@ -451,7 +531,11 @@ export class AgentRunHost {
         if (!allowed.includes(decision)) {
           return this.respond(client.port, cmd.requestId, false, undefined, '无效的审批决定');
         }
-        if (!active.confirmRequest) {
+        if (
+          !active.confirmRequest ||
+          !cmd.pendingRequestId ||
+          active.confirmRequest.pendingRequestId !== cmd.pendingRequestId
+        ) {
           return this.respond(client.port, cmd.requestId, false, undefined, '请求已处理或已失效');
         }
         active.confirmRequest = null;
@@ -461,6 +545,7 @@ export class AgentRunHost {
           conversationId: active.conversationId,
           runId: active.runId,
           request: null,
+          pendingRequestId: null,
         });
         this.engine.resolveConfirm(decision);
         this.respond(client.port, cmd.requestId, true);
@@ -477,7 +562,11 @@ export class AgentRunHost {
         if (!allowed.includes(cmd.scope)) {
           return this.respond(client.port, cmd.requestId, false, undefined, '无效的数据授权决定');
         }
-        if (!active.dataGrantRequest) {
+        if (
+          !active.dataGrantRequest ||
+          !cmd.pendingRequestId ||
+          active.dataGrantRequest.pendingRequestId !== cmd.pendingRequestId
+        ) {
           return this.respond(client.port, cmd.requestId, false, undefined, '请求已处理或已失效');
         }
         active.dataGrantRequest = null;
@@ -487,6 +576,7 @@ export class AgentRunHost {
           conversationId: active.conversationId,
           runId: active.runId,
           request: null,
+          pendingRequestId: null,
         });
         this.engine.resolveDataGrant(cmd.scope);
         this.respond(client.port, cmd.requestId, true);
@@ -503,7 +593,11 @@ export class AgentRunHost {
         if (!allowed.includes(cmd.outcome)) {
           return this.respond(client.port, cmd.requestId, false, undefined, '无效的接管决定');
         }
-        if (!active.handoverRequest) {
+        if (
+          !active.handoverRequest ||
+          !cmd.pendingRequestId ||
+          active.handoverRequest.pendingRequestId !== cmd.pendingRequestId
+        ) {
           return this.respond(client.port, cmd.requestId, false, undefined, '请求已处理或已失效');
         }
         active.handoverRequest = null;
@@ -513,25 +607,57 @@ export class AgentRunHost {
           conversationId: active.conversationId,
           runId: active.runId,
           request: null,
+          pendingRequestId: null,
         });
         this.engine.resolveHandover(cmd.outcome);
         this.respond(client.port, cmd.requestId, true);
         return;
       }
       case 'setApprovedPlan': {
-        const active = this.active;
-        if (
-          active &&
-          active.conversationId === cmd.conversationId &&
-          !this.requireController(client, active)
-        ) {
-          return this.respond(client.port, cmd.requestId, false, undefined, '当前界面不是操作端');
-        }
-        if (active && active.conversationId === cmd.conversationId && cmd.runId !== undefined) {
-          if (active.runId !== cmd.runId || active.finished) {
-            return this.respond(client.port, cmd.requestId, false, undefined, '运行不存在');
+        const current = this.active;
+        if (current) {
+          // 只要存在活动运行，计划同步必须命中该会话的当前运行且来自操作端；
+          // 会话/运行不匹配或已结束时一律拒绝，绝不写入其它会话的运行引擎。
+          const active = this.requireActiveForConversation(cmd.conversationId, cmd.runId);
+          if (!active) {
+            return this.respond(client.port, cmd.requestId, false, undefined, '运行不存在或已变更');
           }
+          if (!this.requireController(client, active)) {
+            return this.respond(client.port, cmd.requestId, false, undefined, '当前界面不是操作端');
+          }
+          const plan = cmd.plan ?? null;
+          if (plan) {
+            const existing = active.plans.get(plan.id);
+            if (existing && (existing.status === 'approved' || existing.status === 'rejected')) {
+              return this.respond(client.port, cmd.requestId, false, undefined, '计划已结算');
+            }
+            if (
+              existing &&
+              plan.status === 'approved' &&
+              planBaseSignature(existing) !== planBaseSignature(plan)
+            ) {
+              // 旧副本（例如修订前的 proposed）迟到的批准：拒绝，避免绕过最新修订。
+              return this.respond(client.port, cmd.requestId, false, undefined, '计划已变更');
+            }
+            active.plans.set(plan.id, plan);
+            for (const [messageId, message] of [...active.messages.entries()]) {
+              if (message.plan?.id !== plan.id) continue;
+              const updated = { ...message, plan };
+              active.messages.set(messageId, updated);
+              this.broadcast({
+                protocol: AGENT_RUN_PROTOCOL,
+                type: 'message',
+                conversationId: active.conversationId,
+                runId: active.runId,
+                message: updated,
+              });
+            }
+          }
+          this.engine.setApprovedPlan(isApprovedPlan(plan) ? plan : null);
+          this.respond(client.port, cmd.requestId, true);
+          return;
         }
+        // 没有活动运行时保持旧的同步语义；不会命中任何其它会话运行。
         this.engine.setApprovedPlan(cmd.plan ?? null);
         this.respond(client.port, cmd.requestId, true);
         return;
@@ -637,6 +763,9 @@ export class AgentRunHost {
       confirmRequest: null,
       dataGrantRequest: null,
       handoverRequest: null,
+      pendingRequestSeq: 0,
+      plans: new Map(),
+      abortRequested: false,
       tokenUsage: null,
       workspace: null,
       state,
@@ -681,6 +810,18 @@ export class AgentRunHost {
       active.record = { ...active.record, updatedAt: this.now() };
       await this.writeRecord(active.record);
       if (this.active !== active) return;
+      if (active.abortRequested) {
+        // 启动阶段已接受停止：不再真正启动引擎，直接按中止收尾。
+        active.state = {
+          status: 'idle',
+          runState: 'aborted',
+          error: null,
+          lastRunOutcome: 'abort',
+          runningConversationId: null,
+          runPageTarget: null,
+        };
+        return;
+      }
       await this.engine.run(
         payload.conversationId,
         payload.userMessage,
@@ -903,6 +1044,7 @@ export class AgentRunHost {
         conversationId: active.conversationId,
         runId: active.runId,
         request: null,
+        pendingRequestId: null,
       });
     }
     if (active.dataGrantRequest) {
@@ -913,6 +1055,7 @@ export class AgentRunHost {
         conversationId: active.conversationId,
         runId: active.runId,
         request: null,
+        pendingRequestId: null,
       });
     }
     if (active.handoverRequest) {
@@ -923,6 +1066,7 @@ export class AgentRunHost {
         conversationId: active.conversationId,
         runId: active.runId,
         request: null,
+        pendingRequestId: null,
       });
     }
   }
@@ -941,10 +1085,18 @@ export class AgentRunHost {
         reason,
       } satisfies AgentRunControlResponse);
     };
+    if (
+      !cmd.runId ||
+      typeof cmd.expectedEpoch !== 'number' ||
+      !Number.isInteger(cmd.expectedEpoch) ||
+      cmd.expectedEpoch < 0
+    ) {
+      return this.respond(client.port, cmd.requestId, false, undefined, '无效的接管请求');
+    }
     const active = this.active;
     if (!active || active.finished) return fail('no-active-run');
     if (active.conversationId !== cmd.conversationId) return fail('conversation-mismatch');
-    if (cmd.runId !== undefined && active.runId !== cmd.runId) return fail('run-mismatch');
+    if (active.runId !== cmd.runId) return fail('run-mismatch');
     if (client.conversationId !== active.conversationId) return fail('not-attached');
 
     // 重复点击/仍是操作端：幂等返回当前代次，不重复广播或重置任何状态。
@@ -956,7 +1108,7 @@ export class AgentRunHost {
         controlEpoch: active.controlEpoch,
       } satisfies AgentRunControlResponse);
     }
-    if (cmd.expectedEpoch !== undefined && cmd.expectedEpoch !== active.controlEpoch) {
+    if (cmd.expectedEpoch !== active.controlEpoch) {
       // 发起方基于旧代次（旧端迟到的重复接管）：拒绝，不让过期端抢回控制权。
       return fail('control-changed');
     }

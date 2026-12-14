@@ -589,7 +589,9 @@ describe('useAgent', () => {
     });
 
     expect(result.current.status).toBe('planReview');
-    act(() => result.current.setApprovedPlan({ ...plan, status: 'approved' }));
+    await act(async () => {
+      await result.current.setApprovedPlan({ ...plan, status: 'approved' });
+    });
     expect(result.current.status).toBe('running');
 
     resolveRun(undefined);
@@ -738,6 +740,34 @@ describe('useAgent', () => {
     expect(result.current.status).toBe('idle');
     expect(result.current.lastRunOutcome).toBe('abort');
     expect(result.current.error).toBeNull();
+  });
+
+  it('初始化阶段 abort 后不再真正调用工具循环', async () => {
+    const { result } = renderHook(() => useAgent());
+    result.current.setCallbacks({ onMessage: vi.fn() });
+    let runPromise: Promise<void> = Promise.resolve();
+    act(() => {
+      runPromise = result.current.run(
+        'conv-1',
+        '你好',
+        {
+          id: 'test',
+          name: 'Test',
+          endpoint: 'https://api.test.com',
+          apiKey: 'key',
+          models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+          isLocal: false,
+        },
+        'gpt-4o',
+      );
+      result.current.abort();
+    });
+    await act(async () => {
+      await runPromise;
+    });
+    expect(mockRun).not.toHaveBeenCalled();
+    expect(result.current.status).toBe('idle');
+    expect(result.current.lastRunOutcome).toBe('abort');
   });
 
   it('abort 在 idle 时安全调用', () => {
@@ -1197,7 +1227,9 @@ describe('useAgent', () => {
       await waitFor(() => expect(result.current.status).toBe('waitingHandover'));
       expect(onHandover).toHaveBeenCalledWith(request);
 
-      act(() => result.current.resolveHandover('completed'));
+      act(() => {
+        void result.current.resolveHandover('completed');
+      });
       expect(result.current.status).toBe('running');
 
       await act(async () => {
@@ -1227,7 +1259,9 @@ describe('useAgent', () => {
       });
       await waitFor(() => expect(result.current.status).toBe('waitingHandover'));
 
-      act(() => result.current.resolveHandover('cancelled'));
+      act(() => {
+        void result.current.resolveHandover('cancelled');
+      });
       expect(result.current.status).toBe('running');
 
       await act(async () => {
@@ -2379,9 +2413,9 @@ describe('useAgent', () => {
       expect(outcomeValue).toBe('deny');
 
       // 空闲时同步已批准计划不崩溃；运行中清空计划回到 planReview
-      act(() => {
-        second.result.current.setApprovedPlan(null);
-        second.result.current.setApprovedPlan({ ...basePlan, status: 'approved' });
+      await act(async () => {
+        await second.result.current.setApprovedPlan(null);
+        await second.result.current.setApprovedPlan({ ...basePlan, status: 'approved' });
       });
     });
 
@@ -2527,9 +2561,13 @@ describe('useAgent', () => {
         );
       });
       await waitFor(() => expect(result.current.status).toBe('planReview'));
-      act(() => result.current.setApprovedPlan(null));
+      await act(async () => {
+        await result.current.setApprovedPlan(null);
+      });
       expect(result.current.status).toBe('planReview');
-      act(() => result.current.setApprovedPlan({ ...basePlan, status: 'approved' }));
+      await act(async () => {
+        await result.current.setApprovedPlan({ ...basePlan, status: 'approved' });
+      });
       expect(result.current.status).toBe('running');
       act(() => (globalThis as { __releasePlanRun?: () => void }).__releasePlanRun?.());
       await act(async () => {

@@ -182,10 +182,10 @@ export type AgentRunClientCommand =
       type: 'takeControl';
       requestId: string;
       conversationId: string;
-      /** 请求接管的运行身份；不匹配表示目标已改变，交接失败 */
-      runId?: string;
-      /** 发起方看到的操作端代次；用于拒绝旧端迟到的重复接管 */
-      expectedEpoch?: number;
+      /** 请求接管的运行身份；不匹配表示目标已改变，交接失败（必需，不可省略代次校验） */
+      runId: string;
+      /** 发起方看到的操作端代次；用于拒绝旧端迟到的重复接管（必需） */
+      expectedEpoch: number;
     }
   | {
       protocol: typeof AGENT_RUN_PROTOCOL;
@@ -193,6 +193,8 @@ export type AgentRunClientCommand =
       requestId: string;
       conversationId: string;
       runId: string;
+      /** 宿主生成的待确认请求身份（不是 RPC requestId） */
+      pendingRequestId: string;
       decision: ConfirmDecision;
     }
   | {
@@ -201,6 +203,7 @@ export type AgentRunClientCommand =
       requestId: string;
       conversationId: string;
       runId: string;
+      pendingRequestId: string;
       scope: DataGrantScope;
     }
   | {
@@ -209,6 +212,7 @@ export type AgentRunClientCommand =
       requestId: string;
       conversationId: string;
       runId: string;
+      pendingRequestId: string;
       outcome: HandoverOutcome;
     }
   | {
@@ -311,6 +315,7 @@ export type AgentRunHostMessage =
       conversationId: string;
       runId: string;
       request: ConfirmRequest | null;
+      pendingRequestId?: string | null;
     }
   | {
       protocol: typeof AGENT_RUN_PROTOCOL;
@@ -318,6 +323,7 @@ export type AgentRunHostMessage =
       conversationId: string;
       runId: string;
       request: DataGrantRequest | null;
+      pendingRequestId?: string | null;
     }
   | {
       protocol: typeof AGENT_RUN_PROTOCOL;
@@ -325,6 +331,7 @@ export type AgentRunHostMessage =
       conversationId: string;
       runId: string;
       request: HandoverRequest | null;
+      pendingRequestId?: string | null;
     }
   | {
       protocol: typeof AGENT_RUN_PROTOCOL;
@@ -378,18 +385,32 @@ export function isAgentRunClientCommand(value: unknown): value is AgentRunClient
     case 'takeControl':
       return (
         isId(value.conversationId) &&
-        (value.runId === undefined || isId(value.runId)) &&
-        (value.expectedEpoch === undefined ||
-          (isFiniteNumber(value.expectedEpoch) &&
-            Number.isInteger(value.expectedEpoch) &&
-            value.expectedEpoch >= 0))
+        isId(value.runId) &&
+        isFiniteNumber(value.expectedEpoch) &&
+        Number.isInteger(value.expectedEpoch) &&
+        value.expectedEpoch >= 0
       );
     case 'resolveConfirm':
-      return isId(value.conversationId) && isId(value.runId) && typeof value.decision === 'string';
+      return (
+        isId(value.conversationId) &&
+        isId(value.runId) &&
+        isId(value.pendingRequestId) &&
+        typeof value.decision === 'string'
+      );
     case 'resolveDataGrant':
-      return isId(value.conversationId) && isId(value.runId) && typeof value.scope === 'string';
+      return (
+        isId(value.conversationId) &&
+        isId(value.runId) &&
+        isId(value.pendingRequestId) &&
+        typeof value.scope === 'string'
+      );
     case 'resolveHandover':
-      return isId(value.conversationId) && isId(value.runId) && typeof value.outcome === 'string';
+      return (
+        isId(value.conversationId) &&
+        isId(value.runId) &&
+        isId(value.pendingRequestId) &&
+        typeof value.outcome === 'string'
+      );
     case 'setApprovedPlan':
       return (
         isId(value.conversationId) &&
