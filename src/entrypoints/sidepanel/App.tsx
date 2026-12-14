@@ -378,7 +378,7 @@ function ChatLayout() {
   );
 
   const handleSend = useCallback(
-    (text: string, tabs?: MentionableTab[]): boolean => {
+    (text: string, tabs?: MentionableTab[]): boolean | Promise<boolean> => {
       if (!activeProvider || !activeModel) return false;
 
       // 回复进行中：仅当查看的会话正是运行中的会话时入队；
@@ -394,17 +394,18 @@ function ChatLayout() {
       }
 
       if (!conversations.activeId) {
-        // 同步返回值只表示「已被接收」，草稿随发送清空；
-        // 创建会话是异步的，失败时记录错误，避免未处理的 rejection。
-        conversations
+        // 首次发送：先创建会话再派发。返回 Promise 让输入框等到受理成功才清空草稿，
+        // 创建失败时保留草稿与 @ 选择；派发只使用创建出的会话 id，不读“当前目标”。
+        return conversations
           .create()
           .then((id) => {
             runMessage(id, text, tabs);
+            return true;
           })
           .catch((error) => {
-            console.warn('[Chat] 创建会话失败，本次输入未发送', error);
+            console.warn('[Chat] 创建会话失败，保留草稿', error);
+            return false;
           });
-        return true;
       }
       runMessage(conversations.activeId, text, tabs);
       return true;

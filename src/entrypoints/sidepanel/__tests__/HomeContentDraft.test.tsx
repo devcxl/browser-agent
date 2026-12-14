@@ -168,6 +168,28 @@ describe('HomeContent 会话草稿', () => {
     await waitFor(() => expect(inputValue().length).toBeGreaterThan(0));
   });
 
+  it('首次发送（尚未创建会话）创建失败时保留草稿与 @', async () => {
+    const pending = deferred<boolean>();
+    const availableTabs = [{ id: 1, title: '标签一', url: 'https://one.test/' }];
+    const onSend = vi.fn().mockReturnValue(pending.promise);
+    render(<HomeHarness conversationId={null} isHome inputProps={{ onSend, availableTabs }} />);
+
+    typeText('@');
+    fireEvent.click(screen.getByTestId('mention-tab-option'));
+    typeText('首条问题');
+    fireEvent.click(screen.getByTestId('send-button'));
+
+    expect(inputValue()).toBe('首条问题');
+    expect(screen.getAllByTestId('mention-tab-chip')).toHaveLength(1);
+
+    await act(async () => {
+      pending.resolve(false);
+    });
+
+    expect(inputValue()).toBe('首条问题');
+    expect(screen.getAllByTestId('mention-tab-chip')).toHaveLength(1);
+  });
+
   it('首页发送第一条消息切到聊天流时，不会把刚发送的文本读回输入框', async () => {
     mockManager.getChatState.mockResolvedValue({ draft: '旧草稿', readPosition: null });
     const onSend = vi.fn().mockReturnValue(true);

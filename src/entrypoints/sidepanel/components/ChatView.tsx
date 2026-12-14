@@ -53,6 +53,11 @@ function ChatViewComponent({
    * 否则旧的自动滚动回调会在位置恢复后又把视图拽回底部。
    */
   const autoScrollRef = useRef(true);
+  /**
+   * 恢复阅读位置的程序化落点：紧随其后的 scroll 事件若落在该位置，视为程序化滚动，
+   * 不回写阅读位置（避免恢复动作本身被当成用户滚动）。
+   */
+  const restoreTargetRef = useRef<number | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
 
   const handleScroll = useCallback(() => {
@@ -61,11 +66,19 @@ function ChatViewComponent({
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
     autoScrollRef.current = atBottom;
     setScrollTop(el.scrollTop);
-    // 阅读位置尚未载入时不写库：此时滚动可能来自程序化的自动到底部，
-    // 上报会以「用户滚动」作废已保存的位置（旧结果被丢弃）。
-    if (conversationId && !readPositionReady) return;
+
+    // 程序化恢复位置产生的滚动：只更新本地状态，不写库
+    const restoreTarget = restoreTargetRef.current;
+    if (restoreTarget !== null) {
+      restoreTargetRef.current = null;
+      if (Math.abs(el.scrollTop - restoreTarget) <= 1) return;
+    }
+
+    // 历史仍在载入或阅读位置未就绪：此时的滚动可能来自程序化定位，不上报，
+    // 避免以「用户滚动」作废已保存的位置。
+    if (conversationId && (messagesLoading || !readPositionReady)) return;
     onReadPositionChange?.({ scrollTop: el.scrollTop, atBottom });
-  }, [conversationId, readPositionReady, onReadPositionChange]);
+  }, [conversationId, messagesLoading, readPositionReady, onReadPositionChange]);
 
   const lastMsgContent = messages[messages.length - 1]?.content;
 
@@ -87,9 +100,11 @@ function ChatViewComponent({
     if (readPosition && !readPosition.atBottom) {
       // 明确停在历史消息处：不启用自动滚动，避免新回复把用户拽回底部
       autoScrollRef.current = false;
+      restoreTargetRef.current = readPosition.scrollTop;
       scrollInstantly(el, readPosition.scrollTop);
     } else {
       autoScrollRef.current = true;
+      restoreTargetRef.current = el.scrollHeight;
       scrollInstantly(el, el.scrollHeight);
     }
   }, [conversationId, messagesLoading, readPositionReady, readPosition]);

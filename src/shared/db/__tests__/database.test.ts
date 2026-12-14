@@ -559,4 +559,50 @@ describe('Database', () => {
       await expect(db.getConversation('missing-touch')).resolves.toBeUndefined();
     });
   });
+
+  // #439 单事务读改写：避免按过期快照整条写回覆盖并发草稿
+  describe('updateConversation', () => {
+    it('回调拿到事务内记录，未修改的草稿与阅读位置保持原值', async () => {
+      const db = Database.getInstance();
+      const conv = makeConv({
+        id: 'conv-update-atomic',
+        draft: '保留的草稿',
+        readPosition: { scrollTop: 12, atBottom: false },
+      });
+      await db.putConversation(conv);
+
+      let seenTitle: string | undefined;
+      const updated = await db.updateConversation('conv-update-atomic', (existing) => {
+        seenTitle = existing.title;
+        return { ...existing, title: '新标题', updatedAt: 9_999 };
+      });
+
+      expect(updated).toBe(true);
+      expect(seenTitle).toBe('Test Conversation');
+      const saved = await db.getConversation('conv-update-atomic');
+      expect(saved?.title).toBe('新标题');
+      expect(saved?.updatedAt).toBe(9_999);
+      expect(saved?.draft).toBe('保留的草稿');
+      expect(saved?.readPosition).toEqual({ scrollTop: 12, atBottom: false });
+    });
+
+    it('回调返回 null 时不写入，但仍表示会话存在', async () => {
+      const db = Database.getInstance();
+      const conv = makeConv({ id: 'conv-update-noop', title: '不改' });
+      await db.putConversation(conv);
+
+      await expect(db.updateConversation('conv-update-noop', () => null)).resolves.toBe(true);
+      await expect(db.getConversation('conv-update-noop')).resolves.toEqual(
+        expect.objectContaining({ title: '不改' }),
+      );
+    });
+
+    it('会话不存在时返回 false', async () => {
+      const db = Database.getInstance();
+      await expect(db.updateConversation('missing-update', (existing) => existing)).resolves.toBe(
+        false,
+      );
+      await expect(db.getConversation('missing-update')).resolves.toBeUndefined();
+    });
+  });
 });

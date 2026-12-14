@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { cn } from '../utils';
 import type { ProviderConfig, ReasoningEffort } from '@/shared/types';
 import type { AsrSettings } from '@/shared/types/asr';
@@ -15,9 +15,10 @@ import { ContextUsageRing } from './ContextUsageRing';
 interface Props {
   /**
    * 发送一条消息；返回 `false` 表示本次发送未被接受（例如会话状态已变化），
-   * 此时输入框保留草稿，不清空。
+   * 返回 Promise 表示需要先完成异步准备（如首次发送创建会话），输入框会等到受理成功再清空，
+   * 失败时保留草稿与 @ 选择。
    */
-  onSend: (text: string, tabs?: MentionableTab[]) => boolean | void;
+  onSend: (text: string, tabs?: MentionableTab[]) => SendResult;
   onAbort: () => void;
   disabled: boolean;
   isRunning: boolean;
@@ -54,7 +55,7 @@ interface Props {
    * 传入时父组件负责按会话恢复/保存，草稿不进入消息历史或模型请求。
    */
   draft?: string;
-  /** 草稿变化（编辑、转写追加、发送后清空）；输入法组字期间只上报最终文本 */
+  /** 草稿变化（编辑、转写追加、发送后清空）；组字期间的中间文本也会上报（与输入框值一致） */
   onDraftChange?: (text: string) => void;
   /**
    * 草稿归属键（会话 ID）。变化时清空随本次输入存在的 @ 标签选择，
@@ -64,6 +65,13 @@ interface Props {
 }
 
 export type MessageInputProps = Props;
+
+/** 发送结果：同步接受/拒绝，或等待异步准备完成后再判定 */
+export type SendResult = boolean | void | Promise<boolean | void>;
+
+function isPromiseLike(value: SendResult): value is Promise<boolean | void> {
+  return !!value && typeof (value as Promise<boolean | void>).then === 'function';
+}
 
 const SpinnerIcon = (
   <svg
@@ -125,8 +133,12 @@ export function MessageInput({
   if (isDraftControlled && draft !== syncedDraft) {
     setSyncedDraft(draft);
     setText(draft);
-    textRef.current = draft;
   }
+  // 不在渲染期写 ref（并发渲染下可能留下被丢弃渲染的值）：
+  // 提交后在绘制前同步最新草稿，事件处理器读到的仍是已提交的文本。
+  useLayoutEffect(() => {
+    textRef.current = text;
+  }, [text]);
 
   // 草稿归属会话变化时，丢弃上一会话的 @ 标签选择（显式上下文随会话隔离）
   const [mentionScope, setMentionScope] = useState(draftScope);
@@ -194,9 +206,26 @@ export function MessageInput({
     const trimmed = text.trim();
     if (!trimmed || disabled || (activeProvider && !activeModel)) return;
     // 显式选择随本轮发送；发送后清空，不保留隐式上下文。
-    const accepted = selectedTabs.length > 0 ? onSend(trimmed, selectedTabs) : onSend(trimmed);
-    // 未被接受（例如会话状态已变化）：保留草稿与已选标签，避免静默丢输入
-    if (accepted === false) return;
+    const tabs = selectedTabs;
+    const result = tabs.length > 0 ? onSend(trimmed, tabs) : onSend(trimmed);
+    // 未接受（例如会话状态已变化）：保留草稿与已选标签，避免静默丢输入
+    if (result === false) return;
+    if (isPromiseLike(result)) {
+      // 异步受理（首次发送需先创建会话）：先保留草稿与 @；
+      // 受理成功且用户没再改输入才清空，失败或期间有新输入都不覆盖。
+      void result
+        .then((accepted) => {
+          if (accepted === false) return;
+          if (textRef.current.trim() !== trimmed) return;
+          updateDraft('');
+          setSelectedTabs([]);
+          setMentionOpen(false);
+        })
+        .catch((error) => {
+          console.warn('[ChatInput] 发送失败，保留草稿', error);
+        });
+      return;
+    }
     updateDraft('');
     setSelectedTabs([]);
     setMentionOpen(false);

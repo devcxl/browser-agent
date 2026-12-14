@@ -18,7 +18,8 @@ const { exportConversationJson } = await import('../data-transfer');
 /** 拦截 createObjectURL，拿到导出的 Blob 内容 */
 async function captureExport(): Promise<string> {
   let captured: Blob | undefined;
-  const original = URL.createObjectURL;
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
   URL.createObjectURL = ((blob: Blob) => {
     captured = blob;
     return 'blob:mock';
@@ -27,7 +28,8 @@ async function captureExport(): Promise<string> {
   try {
     await exportConversationJson('c1', '测试会话');
   } finally {
-    URL.createObjectURL = original;
+    URL.createObjectURL = originalCreate;
+    URL.revokeObjectURL = originalRevoke;
   }
   if (!captured) throw new Error('未触发下载');
   return captured.text();

@@ -141,12 +141,9 @@ export class ConversationManager implements IConversationManager {
   }
 
   async update(id: string, patch: Partial<Conversation>): Promise<void> {
-    const existing = await this.db.getConversation(id);
-    if (!existing) {
-      throw new Error(`会话 ${id} 不存在`);
-    }
-
-    await this.db.putConversation({
+    // 单事务读-改-写：用事务内的最新记录合并，避免按过期快照整条写回，
+    // 覆盖并发写入的草稿/阅读位置。
+    const updated = await this.db.updateConversation(id, (existing) => ({
       ...existing,
       title: patch.title ?? existing.title,
       titleGenerated:
@@ -158,7 +155,8 @@ export class ConversationManager implements IConversationManager {
       sensitiveDataGrants: patch.sensitiveDataGrants ?? existing.sensitiveDataGrants,
       agentWorkspace: 'agentWorkspace' in patch ? patch.agentWorkspace : existing.agentWorkspace,
       updatedAt: Date.now(),
-    });
+    }));
+    if (!updated) throw new Error(`会话 ${id} 不存在`);
   }
 
   async delete(id: string): Promise<void> {

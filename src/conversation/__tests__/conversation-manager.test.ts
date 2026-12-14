@@ -36,10 +36,11 @@ function mockMsg(conversationId: string, overrides: Partial<DbMessage> = {}): Db
 }
 
 function createMockDb(): Database {
-  return {
+  const mockDb = {
     getConversation: vi.fn(),
     getAllConversations: vi.fn(),
     putConversation: vi.fn(),
+    updateConversation: vi.fn(),
     touchConversation: vi.fn(),
     updateConversationTitleIfPending: vi.fn().mockResolvedValue(true),
     updateConversationChatState: vi.fn().mockResolvedValue(true),
@@ -57,7 +58,21 @@ function createMockDb(): Database {
     getDB: vi.fn(),
     close: vi.fn(),
     deleteDatabase: vi.fn(),
-  } as unknown as Database;
+  };
+
+  // 模拟单事务读改写：updater 收到 getConversation 的现有记录，结果落回 putConversation，
+  // 这样既有断言（检查最终写入的记录）仍然有效。
+  mockDb.updateConversation.mockImplementation(
+    async (id: string, update: (existing: DbConversation) => DbConversation | null) => {
+      const existing = (await mockDb.getConversation(id)) as DbConversation | undefined;
+      if (!existing) return false;
+      const next = update(existing);
+      if (next) mockDb.putConversation(next);
+      return true;
+    },
+  );
+
+  return mockDb as unknown as Database;
 }
 
 function createMockLlm(): ILlmClient {
@@ -271,6 +286,33 @@ describe('ConversationManager', () => {
   it('update() 不存在的 id 抛错', async () => {
     vi.mocked(db.getConversation).mockResolvedValue(undefined);
     await expect(mgr.update('nope', { title: 'x' })).rejects.toThrow('不存在');
+  });
+
+  it('update() 与 saveDraft() 并发时不丢草稿（单事务字段更新）', async () => {
+    Database.resetInstance();
+    const realDb = Database.getInstance();
+    await realDb.deleteDatabase();
+
+    try {
+      const realManager = new ConversationManager(realDb);
+      const conversation = await realManager.create();
+
+      await Promise.all([
+        realManager.saveDraft(conversation.id, '输入中的草稿'),
+        realManager.update(conversation.id, { title: '并发标题' }),
+      ]);
+
+      await expect(realManager.get(conversation.id)).resolves.toEqual(
+        expect.objectContaining({
+          title: '并发标题',
+          titleGenerated: true,
+          draft: '输入中的草稿',
+        }),
+      );
+    } finally {
+      await realDb.deleteDatabase();
+      Database.resetInstance();
+    }
   });
 
   // #8

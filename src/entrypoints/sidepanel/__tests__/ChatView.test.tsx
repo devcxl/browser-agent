@@ -306,6 +306,56 @@ describe('ChatView 阅读位置', () => {
     );
   });
 
+  it('历史仍在载入时不上报滚动', () => {
+    const onReadPositionChange = vi.fn();
+    wrappedRender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        messagesLoading
+        onReadPositionChange={onReadPositionChange}
+      />,
+    );
+
+    act(() => {
+      scrollContainer().scrollTop = 1450;
+      fireEvent.scroll(scrollContainer());
+    });
+
+    expect(onReadPositionChange).not.toHaveBeenCalled();
+  });
+
+  it('恢复位置自身的滚动事件不上报，后续用户滚动仍上报', async () => {
+    const onReadPositionChange = vi.fn();
+    wrappedRender(
+      <ChatView
+        messages={MESSAGES}
+        conversationId="c1"
+        readPosition={{ scrollTop: 640, atBottom: false }}
+        onReadPositionChange={onReadPositionChange}
+      />,
+    );
+
+    // 恢复动作落在 640：紧邻的这条 scroll 事件属于程序化滚动
+    act(() => {
+      scrollContainer().scrollTop = 640;
+      fireEvent.scroll(scrollContainer());
+    });
+    expect(onReadPositionChange).not.toHaveBeenCalled();
+
+    // 用户滚动到别处：正常上报
+    act(() => {
+      scrollContainer().scrollTop = 300;
+      fireEvent.scroll(scrollContainer());
+    });
+    expect(onReadPositionChange).toHaveBeenCalledWith(
+      expect.objectContaining({ scrollTop: 300, atBottom: false }),
+    );
+
+    // 滚动事件在 jsdom 里可能延迟到测试结束后派发，先让挂起的更新结算
+    await act(async () => {});
+  });
+
   it('恢复历史阅读位置后，新到达的内容不会把视图拽回底部', () => {
     const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
     const saved = { scrollTop: 640, atBottom: false };

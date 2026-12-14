@@ -1,5 +1,5 @@
 import type { BrowserAgentDatabase, BrowserAgentDB } from './schema';
-import type { ChatReadPosition } from '@/shared/types';
+import type { ChatReadPosition, DbConversation } from '@/shared/types';
 import { DB_NAME, StoreNames, openBrowserAgentDB } from './schema';
 
 /**
@@ -97,6 +97,30 @@ export class Database {
     const db = await this.getDB();
     await db.delete(StoreNames.CONVERSATIONS, id);
     await this.deleteMessagesByConversation(id);
+  }
+
+  /**
+   * 单事务读-改-写整条会话记录。
+   *
+   * `update` 收到事务内的最新记录并返回新记录（返回 `null` 表示只读不写）。
+   * 与 `getConversation` + `putConversation` 分开调用不同，这里不会用过期快照
+   * 覆盖并发写入的草稿/阅读位置。会话不存在时返回 false。
+   */
+  async updateConversation(
+    id: string,
+    update: (existing: DbConversation) => DbConversation | null,
+  ): Promise<boolean> {
+    const db = await this.getDB();
+    const tx = db.transaction(StoreNames.CONVERSATIONS, 'readwrite');
+    const existing = await tx.store.get(id);
+    if (!existing) {
+      await tx.done;
+      return false;
+    }
+    const next = update(existing);
+    if (next) await tx.store.put(next);
+    await tx.done;
+    return true;
   }
 
   /**
