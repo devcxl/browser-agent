@@ -7,6 +7,12 @@ function createMockAdapter(browserType: 'chrome' | 'firefox'): IBrowserAdapter {
     browserType,
     tabs: {} as any,
     windows: {} as any,
+    splitView: {
+      isSupported: () => false,
+      createPaired: vi.fn() as any,
+      createSplit: vi.fn() as any,
+      unsplit: vi.fn() as any,
+    },
     tabGroups: {} as any,
     history: {} as any,
     notifications: {} as any,

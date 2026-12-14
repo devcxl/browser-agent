@@ -1771,5 +1771,71 @@
   },
   "pageTarget_error_verifyTimeout": {
     "message": "Page target verification timed out; continuing without a target"
+  },
+  "splitView_open": {
+    "message": "Chat beside page"
+  },
+  "splitView_openHint": {
+    "message": "Open chat beside the original page in a native browser split"
+  },
+  "splitView_exit": {
+    "message": "Leave split view"
+  },
+  "splitView_exitHint": {
+    "message": "Release the split created by this action without closing the page"
+  },
+  "splitView_needTarget": {
+    "message": "Choose a page to place beside chat first"
+  },
+  "splitView_unsupportedHint": {
+    "message": "This browser cannot create splits automatically; keep using the floating chat or the toolbar tab"
+  },
+  "splitView_dismiss": {
+    "message": "Dismiss notice"
+  },
+  "splitView_status_created": {
+    "message": "Opened in a native split. The original page and its form stay unchanged; use Locate to verify the page."
+  },
+  "splitView_status_paired": {
+    "message": "Reused the existing native split for this page; no other tab was created or ungrouped."
+  },
+  "splitView_status_released": {
+    "message": "Released the split created by this action; the original page stays open."
+  },
+  "splitView_status_occupied": {
+    "message": "This page is already split with another tab, so your layout was left untouched. Release that split first and try again."
+  },
+  "splitView_status_unsupported": {
+    "message": "This browser cannot create splits automatically. Keep using the floating chat or the toolbar tab."
+  },
+  "splitView_status_missing": {
+    "message": "The page was closed and cannot be split. Choose a page again."
+  },
+  "splitView_status_moved": {
+    "message": "The page moved to another window; splits do not cross windows. Choose a page in this window."
+  },
+  "splitView_status_navigated": {
+    "message": "The page navigated to another site. Choose the page again before splitting."
+  },
+  "splitView_status_restricted": {
+    "message": "This page is not operable (browser or restricted page) and cannot be split. Choose a normal page."
+  },
+  "splitView_status_untrustedWindow": {
+    "message": "The page window could not be verified. Choose a page in this window."
+  },
+  "splitView_status_failed": {
+    "message": "Failed to create the native split; the original page was not changed. Try again later."
+  },
+  "splitView_status_exitFailed": {
+    "message": "Failed to release the split; the original page stays open. Try again later."
+  },
+  "splitView_status_unproven": {
+    "message": "This split cannot be proven to come from this action, so it was not released and no page was closed."
+  },
+  "splitView_error_open": {
+    "message": "The split request failed; the original page was not changed."
+  },
+  "splitView_error_exit": {
+    "message": "The release request failed; the original page stays open."
   }
 }

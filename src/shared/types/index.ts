@@ -149,6 +149,15 @@ export type {
 } from './site-policy';
 
 export type {
+  SplitViewCapability,
+  SplitViewPair,
+  SplitViewOpenStatus,
+  SplitViewOpenResult,
+  SplitViewExitStatus,
+  SplitViewExitResult,
+} from './split-view';
+
+export type {
   AgentConfig,
   AgentRunInput,
   AgentRunOutput,

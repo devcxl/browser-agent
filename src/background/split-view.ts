@@ -1,0 +1,260 @@
+import type { IBrowserAdapter } from '@/adapters/types';
+import { extensionUrl } from '@/shared/extension-url';
+import type { Tab } from '@/shared/types/browser';
+import type {
+  SplitViewCapability,
+  SplitViewExitResult,
+  SplitViewOpenResult,
+  SplitViewPair,
+} from '@/shared/types/split-view';
+import type { PageTargetStatus } from '@/shared/types/page-target';
+import type { PageTargets } from './page-targets';
+
+type SplitAdapter = Pick<IBrowserAdapter, 'tabs' | 'splitView'>;
+
+/** 后台记录只在本次扩展进程内有效；进程重启后无法证明配对由本次操作创建。 */
+interface SplitRecord extends SplitViewPair {
+  createdAt: number;
+}
+
+/** Chrome 未分屏时 splitViewId 为 -1；字段缺失（旧浏览器）同样视为未分屏。 */
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isSplitId(value: unknown): value is number {
+  return isFiniteNumber(value) && value !== -1;
+}
+
+function normalizePair(value: unknown): SplitViewPair | null {
+  if (!value || typeof value !== 'object') return null;
+  const candidate = value as Record<string, unknown>;
+  const numbers = ['splitViewId', 'windowId', 'pageTabId', 'chatTabId'] as const;
+  if (numbers.some((key) => !isFiniteNumber(candidate[key]))) return null;
+  return {
+    splitViewId: candidate.splitViewId as number,
+    windowId: candidate.windowId as number,
+    pageTabId: candidate.pageTabId as number,
+    chatTabId: candidate.chatTabId as number,
+  };
+}
+
+/** 目标核验失败时可直接复用的状态子集（valid 已单独处理）。 */
+type TargetFailureStatus = Exclude<PageTargetStatus, 'valid'>;
+
+/**
+ * 原生分屏的后台执行与核验。
+ *
+ * 只在运行时能力存在、目标标签有效且属于本连接窗口时尝试；创建后重新读取两侧标签，
+ * 核验同窗口与 splitViewId 配对后才算成功。退出只解除本进程记录且仍匹配的配对，
+ * 不关闭用户网页，也不拆用户自己的分屏或跨窗口寻找替代目标。
+ */
+export class SplitView {
+  /** 按「窗口 + 原网页标签」记录本次扩展创建的配对。 */
+  private readonly records = new Map<string, SplitRecord>();
+
+  constructor(
+    private readonly adapter: SplitAdapter,
+    private readonly now: () => number = Date.now,
+    /** 创建后等待浏览器同步 splitViewId 的间隔；测试可注入 no-op。 */
+    private readonly wait: (ms: number) => Promise<void> = (ms) =>
+      new Promise((resolve) => setTimeout(resolve, ms)),
+  ) {}
+
+  capability(): SplitViewCapability {
+    return this.adapter.splitView.isSupported()
+      ? { supported: true }
+      : { supported: false, reason: 'unsupported' };
+  }
+
+  async open(targets: PageTargets, params?: { binding?: unknown }): Promise<SplitViewOpenResult> {
+    const capability = this.capability();
+    if (!capability.supported) return { status: 'unsupported', capability };
+
+    const verification = await targets.verify({ binding: params?.binding });
+    if (verification.status !== 'valid') {
+      return { status: verification.status as TargetFailureStatus, capability };
+    }
+
+    const windowId = verification.binding.windowId;
+    const pageTabId = verification.binding.tabId;
+    const pageTab = await this.adapter.tabs.get(pageTabId).catch(() => null);
+    if (!pageTab) return { status: 'missing', capability };
+    // 核验与读取之间标签被移窗：仍按明确失效处理，不跨窗口创建。
+    if (pageTab.windowId !== windowId) return { status: 'moved', capability };
+
+    const callerTabId = targets.getCallerTabId();
+    const existing = await this.findMatchingPair(pageTab, callerTabId);
+    if (existing) {
+      const record = this.records.get(this.recordKey(existing.windowId, existing.pageTabId));
+      const canExit =
+        record !== undefined &&
+        record.splitViewId === existing.splitViewId &&
+        record.chatTabId === existing.chatTabId;
+      return { status: 'paired', capability, pair: existing, canExit };
+    }
+    // 原网页已在其他分屏中：保持用户布局，不拆组也不跨窗口找替代。
+    if (isSplitId(pageTab.splitViewId)) return { status: 'occupied', capability };
+
+    const chatUrl = extensionUrl('sidepanel.html?split=1');
+    let chatTabId: number | undefined;
+    let createdNewChatTab = false;
+
+    try {
+      if (callerTabId !== undefined) {
+        const caller = await this.adapter.tabs.get(callerTabId).catch(() => null);
+        // 只复用未参与其他分屏的扩展标签；已在别的分屏里时改为新建，绝不拆用户分屏。
+        if (
+          caller?.id !== undefined &&
+          caller.windowId === pageTab.windowId &&
+          !isSplitId(caller.splitViewId) &&
+          this.isChatTab(caller)
+        ) {
+          chatTabId = caller.id;
+        }
+      }
+
+      if (chatTabId !== undefined) {
+        // 工具栏标签/扩展页自身可以原地组成分屏，不新建第二个聊天视图。
+        await this.adapter.splitView.createSplit([chatTabId, pageTabId]);
+      } else if (pageTab.id !== undefined) {
+        const created = await this.adapter.splitView.createPaired(
+          chatUrl,
+          pageTab.id,
+          pageTab.index,
+        );
+        chatTabId = created.id;
+        createdNewChatTab = true;
+      }
+
+      if (chatTabId === undefined) {
+        return { status: 'failed', capability, detail: 'missing-chat-tab' };
+      }
+
+      const pair = await this.readVerifiedPair(pageTabId, chatTabId);
+      if (!pair) {
+        // 只清理本次新建且未能配对成功的扩展标签；原网页与用户标签一律不动。
+        if (createdNewChatTab) {
+          await this.adapter.tabs.remove(chatTabId).catch(() => {});
+        }
+        return { status: 'failed', capability, detail: 'pair-unverified' };
+      }
+
+      this.records.set(this.recordKey(pair.windowId, pair.pageTabId), {
+        ...pair,
+        createdAt: this.now(),
+      });
+      return { status: 'created', capability, pair, canExit: true };
+    } catch {
+      return { status: 'failed', capability, detail: 'create-rejected' };
+    }
+  }
+
+  async exit(targets: PageTargets, params?: { pair?: unknown }): Promise<SplitViewExitResult> {
+    const capability = this.capability();
+    if (!capability.supported) return { status: 'unsupported', capability };
+
+    const pair = normalizePair(params?.pair);
+    if (!pair) return { status: 'unproven', capability, detail: 'invalid-pair' };
+
+    const trustedWindowId = targets.getTrustedWindowId();
+    if (trustedWindowId === undefined || pair.windowId !== trustedWindowId) {
+      return { status: 'unproven', capability, detail: 'untrusted-window' };
+    }
+
+    const record = this.records.get(this.recordKey(pair.windowId, pair.pageTabId));
+    if (!record || record.splitViewId !== pair.splitViewId || record.chatTabId !== pair.chatTabId) {
+      // 没有本次创建的记录，或用户改动了配对：不解除任何分屏。
+      return { status: 'unproven', capability, detail: 'not-recorded' };
+    }
+
+    const [pageTab, chatTab] = await Promise.all([
+      this.adapter.tabs.get(record.pageTabId).catch(() => null),
+      this.adapter.tabs.get(record.chatTabId).catch(() => null),
+    ]);
+    if (!pageTab || !chatTab) {
+      this.records.delete(this.recordKey(pair.windowId, pair.pageTabId));
+      return { status: 'unproven', capability, detail: 'pair-missing' };
+    }
+    if (
+      pageTab.windowId !== record.windowId ||
+      chatTab.windowId !== record.windowId ||
+      pageTab.splitViewId !== record.splitViewId ||
+      chatTab.splitViewId !== record.splitViewId ||
+      !this.isChatTab(chatTab)
+    ) {
+      return { status: 'unproven', capability, detail: 'pair-stale' };
+    }
+
+    try {
+      await this.adapter.splitView.unsplit(record.splitViewId);
+    } catch {
+      // 解除失败保留记录，允许用户重试；不关闭任何标签作为补偿。
+      return { status: 'failed', capability, detail: 'unsplit-rejected' };
+    }
+
+    this.records.delete(this.recordKey(pair.windowId, pair.pageTabId));
+    return { status: 'released', capability };
+  }
+
+  /** 只把「原网页 + 本扩展聊天标签」视为可复用的正确组合。 */
+  private async findMatchingPair(
+    pageTab: Tab,
+    callerTabId?: number,
+  ): Promise<SplitViewPair | null> {
+    if (pageTab.id === undefined || !isSplitId(pageTab.splitViewId)) return null;
+    const tabs = await this.adapter.tabs.query({ windowId: pageTab.windowId });
+    const peer = tabs.find(
+      (tab) =>
+        tab.id !== undefined && tab.id !== pageTab.id && tab.splitViewId === pageTab.splitViewId,
+    );
+    if (peer?.id === undefined) return null;
+    if (peer.id !== callerTabId && !this.isChatTab(peer)) return null;
+    return {
+      splitViewId: pageTab.splitViewId,
+      windowId: pageTab.windowId,
+      pageTabId: pageTab.id,
+      chatTabId: peer.id,
+    };
+  }
+
+  /** 创建后重新读取两侧标签：必须同窗口、同 splitViewId 且 id 完整。 */
+  private async readVerifiedPair(
+    pageTabId: number,
+    chatTabId: number,
+  ): Promise<SplitViewPair | null> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const [pageTab, chatTab] = await Promise.all([
+        this.adapter.tabs.get(pageTabId).catch(() => null),
+        this.adapter.tabs.get(chatTabId).catch(() => null),
+      ]);
+      if (
+        pageTab &&
+        chatTab &&
+        pageTab.id !== undefined &&
+        chatTab.id !== undefined &&
+        pageTab.windowId === chatTab.windowId &&
+        isSplitId(pageTab.splitViewId) &&
+        pageTab.splitViewId === chatTab.splitViewId
+      ) {
+        return {
+          splitViewId: pageTab.splitViewId,
+          windowId: pageTab.windowId,
+          pageTabId: pageTab.id,
+          chatTabId: chatTab.id,
+        };
+      }
+      if (attempt < 2) await this.wait(120);
+    }
+    return null;
+  }
+
+  private isChatTab(tab: Tab): boolean {
+    if (typeof tab.url !== 'string') return false;
+    return tab.url.startsWith(extensionUrl('sidepanel.html'));
+  }
+
+  private recordKey(windowId: number, pageTabId: number): string {
+    return `${windowId}:${pageTabId}`;
+  }
+}

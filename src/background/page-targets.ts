@@ -53,8 +53,23 @@ export class PageTargets {
   constructor(
     private readonly adapter: TargetAdapter,
     trustedWindowId?: number,
+    /**
+     * 发起连接所在的扩展标签（工具栏标签页或内嵌 iframe 的宿主标签）。
+     * 只有它确实属于可信窗口且仍是扩展界面时，分屏才会复用该标签而不是新建。
+     */
+    private readonly callerTabId?: number,
   ) {
     this.trustedWindowId = trustedWindowId;
+  }
+
+  /** 供原生分屏复用当前扩展标签；无标签上下文（Chrome 侧栏）时为 undefined。 */
+  getCallerTabId(): number | undefined {
+    return this.callerTabId;
+  }
+
+  /** 后台分屏操作只能作用于本连接已固定的窗口。 */
+  getTrustedWindowId(): number | undefined {
+    return this.trustedWindowId;
   }
 
   /**
