@@ -12,14 +12,11 @@ const DRAFT_SAVE_DELAY_MS = 400;
 interface DraftState {
   conversationId: string | null;
   text: string;
-  ready: boolean;
 }
 
 export interface UseConversationDraftResult {
   /** 当前会话的未发送草稿（载入完成前为空串） */
   draft: string;
-  /** 当前会话的草稿是否已就绪（内存缓存命中或读库完成） */
-  ready: boolean;
   /** 更新草稿；草稿永远不进入消息历史或模型请求，只按会话本地保存 */
   setDraft: (text: string) => void;
 }
@@ -35,7 +32,6 @@ export function useConversationDraft(conversationId: string | null): UseConversa
   const [state, setState] = useState<DraftState>({
     conversationId: null,
     text: '',
-    ready: false,
   });
   /** 本进程内已确认的草稿：切回会话无需读库，也避免异步读覆盖本地输入 */
   const cacheRef = useRef(new Map<string, string>());
@@ -54,18 +50,18 @@ export function useConversationDraft(conversationId: string | null): UseConversa
     writer.flush();
 
     if (!conversationId) {
-      setState({ conversationId: null, text: '', ready: true });
+      setState({ conversationId: null, text: '' });
       return;
     }
 
     const cached = cacheRef.current.get(conversationId);
     if (cached !== undefined) {
-      setState({ conversationId, text: cached, ready: true });
+      setState({ conversationId, text: cached });
       return;
     }
 
     // 尚未载入：先展示空输入；载入期间的用户输入会提升版本号
-    setState({ conversationId, text: '', ready: false });
+    setState({ conversationId, text: '' });
     const rev = revRef.current.get(conversationId) ?? 0;
     let cancelled = false;
 
@@ -77,7 +73,7 @@ export function useConversationDraft(conversationId: string | null): UseConversa
         // 用户已经开始输入或发送清空：保留本地文本，旧结果作废
         const text = changed ? (cacheRef.current.get(conversationId) ?? '') : (saved?.draft ?? '');
         if (!changed) cacheRef.current.set(conversationId, text);
-        setState({ conversationId, text, ready: true });
+        setState({ conversationId, text });
       })
       .catch((error) => {
         if (cancelled) return;
@@ -85,7 +81,6 @@ export function useConversationDraft(conversationId: string | null): UseConversa
         setState({
           conversationId,
           text: cacheRef.current.get(conversationId) ?? '',
-          ready: true,
         });
       });
 
@@ -101,12 +96,12 @@ export function useConversationDraft(conversationId: string | null): UseConversa
     (text: string) => {
       if (!conversationId) {
         // 尚未创建会话：只在内存保留，发送后随会话创建进入消息历史
-        setState({ conversationId: null, text, ready: true });
+        setState({ conversationId: null, text });
         return;
       }
       revRef.current.set(conversationId, (revRef.current.get(conversationId) ?? 0) + 1);
       cacheRef.current.set(conversationId, text);
-      setState({ conversationId, text, ready: true });
+      setState({ conversationId, text });
       writer.schedule(conversationId, text);
     },
     [conversationId, writer],
@@ -119,11 +114,5 @@ export function useConversationDraft(conversationId: string | null): UseConversa
     : conversationId
       ? (cacheRef.current.get(conversationId) ?? '')
       : '';
-  const ready = matches
-    ? state.ready
-    : conversationId
-      ? cacheRef.current.has(conversationId)
-      : true;
-
-  return { draft, ready, setDraft };
+  return { draft, setDraft };
 }

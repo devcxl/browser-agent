@@ -948,6 +948,28 @@ describe('ConversationManager', () => {
         readPosition: { scrollTop: 0, atBottom: true },
       });
     });
+
+    it('get()/list() 的 readPosition 与 getChatState() 同样归一化', async () => {
+      vi.mocked(db.getConversation).mockResolvedValue(
+        mockConv({
+          id: 'broken',
+          readPosition: { scrollTop: Number.NaN, atBottom: false } as never,
+        }),
+      );
+      vi.mocked(db.listConversationsByUpdatedAt).mockResolvedValue([
+        mockConv({
+          id: 'broken',
+          readPosition: { scrollTop: Number.NaN, atBottom: false } as never,
+        }),
+      ]);
+      vi.mocked(db.getMessagesByConversation).mockResolvedValue([]);
+
+      await expect(mgr.get('broken')).resolves.toEqual(
+        expect.objectContaining({ readPosition: undefined }),
+      );
+      const list = await mgr.list();
+      expect(list[0]?.readPosition).toBeUndefined();
+    });
   });
 
   describe('saveDraft() / saveReadPosition()', () => {
@@ -972,6 +994,13 @@ describe('ConversationManager', () => {
       expect(db.updateConversationChatState).toHaveBeenCalledWith('c1', {
         readPosition: position,
       });
+    });
+
+    it('saveReadPosition() 非法位置不落库（读取侧同样会丢弃）', async () => {
+      await expect(
+        mgr.saveReadPosition('c1', { scrollTop: Number.NaN, atBottom: false }),
+      ).resolves.toBe(true);
+      expect(db.updateConversationChatState).not.toHaveBeenCalled();
     });
   });
 

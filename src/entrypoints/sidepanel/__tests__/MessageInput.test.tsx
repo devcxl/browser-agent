@@ -1087,4 +1087,18 @@ describe('MessageInput 会话草稿', () => {
     expect(inputValue()).toBe('hello world');
     expect(onDraftChange).toHaveBeenLastCalledWith('hello world');
   });
+
+  it('同一 tick 的连续转写结果依次追加，不互相覆盖', () => {
+    const onDraftChange = vi.fn();
+    renderDraftInput({ draft: '', onDraftChange });
+
+    act(() => {
+      const voice = getLatestMockReturn();
+      voice.__onTranscribed('第一段');
+      voice.__onTranscribed('第二段');
+    });
+
+    expect(inputValue()).toBe('第一段 第二段');
+    expect(onDraftChange).toHaveBeenLastCalledWith('第一段 第二段');
+  });
 });

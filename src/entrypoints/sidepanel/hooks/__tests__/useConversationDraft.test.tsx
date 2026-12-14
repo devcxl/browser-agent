@@ -27,11 +27,10 @@ function deferred<T>() {
 }
 
 function DraftHarness({ conversationId }: { conversationId: string | null }) {
-  const { draft, ready, setDraft } = useConversationDraft(conversationId);
+  const { draft, setDraft } = useConversationDraft(conversationId);
   return (
     <div>
       <div data-testid="draft">{draft}</div>
-      <div data-testid="ready">{String(ready)}</div>
       <input
         data-testid="draft-input"
         value={draft}
@@ -82,7 +81,6 @@ describe('useConversationDraft', () => {
     await act(async () => {});
 
     expect(draftText()).toBe('写了一半');
-    expect(screen.getByTestId('ready').textContent).toBe('true');
   });
 
   it('没有草稿的旧会话显示空草稿，仍可继续输入并落库', async () => {

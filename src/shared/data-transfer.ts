@@ -18,6 +18,14 @@ import { Database } from '@/shared/db/database';
 import { ConfigStore } from '@/shared/storage';
 import type { StorageSchema } from './types/storage';
 
+/** 剔除仅本地的聊天状态（草稿/阅读位置）：它们不随备份导出 */
+function withoutLocalChatState(conv: DbConversation): DbConversation {
+  const record = { ...conv };
+  delete record.draft;
+  delete record.readPosition;
+  return record;
+}
+
 /** 全量快照格式（v1） */
 export interface FullSnapshot {
   format: 'browser-agent-snapshot';
@@ -150,10 +158,14 @@ export async function exportFullSnapshot(): Promise<void> {
 
   const conversations = await db.listConversationsByUpdatedAt();
   const withMessages = await Promise.all(
-    conversations.map(async (conv) => ({
-      ...conv,
-      messages: await db.getMessagesByConversation(conv.id),
-    })),
+    conversations.map(async (conv) => {
+      // 草稿与阅读位置是本地临时 UI 状态：不随备份导出，
+      // 避免未发送文本进入用户可能分享的备份文件；导入侧同样不恢复它们。
+      return {
+        ...withoutLocalChatState(conv),
+        messages: await db.getMessagesByConversation(conv.id),
+      };
+    }),
   );
 
   const settings: Record<string, unknown> = {};

@@ -115,7 +115,8 @@ export class ConversationManager implements IConversationManager {
       sensitiveDataGrants: conv.sensitiveDataGrants,
       agentWorkspace: conv.agentWorkspace,
       draft: conv.draft,
-      readPosition: conv.readPosition,
+      // 与 getChatState() 共用归一化：损坏/旧格式的阅读位置不进入公共类型
+      readPosition: normalizeReadPosition(conv.readPosition) ?? undefined,
     };
   }
 
@@ -135,7 +136,7 @@ export class ConversationManager implements IConversationManager {
       sensitiveDataGrants: c.sensitiveDataGrants,
       agentWorkspace: c.agentWorkspace,
       draft: c.draft,
-      readPosition: c.readPosition,
+      readPosition: normalizeReadPosition(c.readPosition) ?? undefined,
     }));
   }
 
@@ -178,7 +179,10 @@ export class ConversationManager implements IConversationManager {
   }
 
   async saveReadPosition(id: string, position: ChatReadPosition): Promise<boolean> {
-    return this.db.updateConversationChatState(id, { readPosition: position });
+    // 非法位置不落库（读取侧同样会丢弃），避免长期保留脏数据
+    const normalized = normalizeReadPosition(position);
+    if (!normalized) return true;
+    return this.db.updateConversationChatState(id, { readPosition: normalized });
   }
 
   async addMessage(conversationId: string, message: StoredMessage): Promise<void> {

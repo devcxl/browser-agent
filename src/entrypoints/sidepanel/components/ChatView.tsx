@@ -25,7 +25,15 @@ interface Props {
 const OVERSCAN = 10;
 const ITEM_HEIGHT = 80;
 
-export function ChatView({
+/** 恢复阅读位置必须瞬时完成：容器带 scroll-smooth 时，程序化赋值也会走平滑动画 */
+function scrollInstantly(el: HTMLElement, top: number): void {
+  const previous = el.style.scrollBehavior;
+  el.style.scrollBehavior = 'auto';
+  el.scrollTop = top;
+  el.style.scrollBehavior = previous;
+}
+
+function ChatViewComponent({
   messages,
   onPlanChange,
   onOpenSource,
@@ -76,10 +84,10 @@ export function ChatView({
     if (readPosition && !readPosition.atBottom) {
       // 明确停在历史消息处：不启用自动滚动，避免新回复把用户拽回底部
       autoScrollRef.current = false;
-      el.scrollTop = readPosition.scrollTop;
+      scrollInstantly(el, readPosition.scrollTop);
     } else {
       autoScrollRef.current = true;
-      el.scrollTop = el.scrollHeight;
+      scrollInstantly(el, el.scrollHeight);
     }
   }, [conversationId, messagesLoading, readPositionReady, readPosition]);
 
@@ -145,3 +153,9 @@ export function ChatView({
     </div>
   );
 }
+
+/**
+ * 消息流用 memo 隔离：草稿输入的每次按键只会重渲染输入框所在的 HomeContent，
+ * 消息列表的 props（messages、会话、阅读位置、回调）在输入期间保持稳定。
+ */
+export const ChatView = React.memo(ChatViewComponent);

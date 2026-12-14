@@ -394,9 +394,16 @@ function ChatLayout() {
       }
 
       if (!conversations.activeId) {
-        conversations.create().then((id) => {
-          runMessage(id, text, tabs);
-        });
+        // 同步返回值只表示「已被接收」，草稿随发送清空；
+        // 创建会话是异步的，失败时记录错误，避免未处理的 rejection。
+        conversations
+          .create()
+          .then((id) => {
+            runMessage(id, text, tabs);
+          })
+          .catch((error) => {
+            console.warn('[Chat] 创建会话失败，本次输入未发送', error);
+          });
         return true;
       }
       runMessage(conversations.activeId, text, tabs);

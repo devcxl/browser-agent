@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Database } from '@/shared/db/database';
 import { ConversationManager } from '@/conversation';
-import { ConversationMessageInput } from '../components/ConversationMessageInput';
+import { HomeHarness } from './helpers/home-harness';
 import { mockBrowserStorage } from './test-utils';
 
 // 不 mock 会话存储：这里验证草稿/阅读位置真的落进 IndexedDB 并能在重新挂载后恢复，
@@ -18,16 +18,7 @@ function inputValue(): string {
 }
 
 function renderComposer(conversationId: string, onSend = vi.fn().mockReturnValue(true)) {
-  const ui = (id: string) => (
-    <ConversationMessageInput
-      conversationId={id}
-      onSend={onSend}
-      onAbort={vi.fn()}
-      disabled={false}
-      isRunning={false}
-      providers={[]}
-    />
-  );
+  const ui = (id: string) => <HomeHarness conversationId={id} inputProps={{ onSend }} />;
   const utils = render(ui(conversationId));
   return { ...utils, rerenderTo: (id: string) => utils.rerender(ui(id)), onSend };
 }
@@ -41,6 +32,8 @@ async function createConversation(title: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   mockBrowserStorage();
+  // 聊天流订阅了滚动位置，jsdom 不支持 scrollIntoView
+  Element.prototype.scrollIntoView = () => {};
 });
 
 afterEach(async () => {

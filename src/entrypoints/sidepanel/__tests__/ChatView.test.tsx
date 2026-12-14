@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ChatView } from '../components/ChatView';
 import { mockBrowserStorage } from './test-utils';
 import type { UIMessage } from '../types';
@@ -37,6 +37,12 @@ beforeEach(() => {
     configurable: true,
     get: () => 600,
   });
+});
+
+afterEach(() => {
+  // 原型钩子只服务本文件：还原，避免后续同文件用例依赖假布局
+  delete (HTMLElement.prototype as { scrollHeight?: unknown }).scrollHeight;
+  delete (HTMLElement.prototype as { clientHeight?: unknown }).clientHeight;
 });
 
 describe('ChatView', () => {

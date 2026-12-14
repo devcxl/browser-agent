@@ -44,7 +44,7 @@ export class ConversationFieldWriter<T> {
         await this.write(pending.conversationId, pending.value);
       })
       .catch((error) => {
-        // 保存失败不影响后续输入：最新值仍会在下一次写入时重试
+        // 保存失败只告警，本次值不重试；用户下一次输入（或下次切换会话 flush）会再写入最新值
         console.warn('[ChatState] 保存会话草稿/阅读位置失败', error);
       });
   }

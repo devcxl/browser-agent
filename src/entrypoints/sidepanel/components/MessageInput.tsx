@@ -120,9 +120,12 @@ export function MessageInput({
   // 在渲染期同步（而不是 effect）——切换会话时必须先替换输入框内容再绘制，
   // 否则上一会话的草稿会短暂显示在新会话下，甚至被误发到新会话。
   const [syncedDraft, setSyncedDraft] = useState(draft);
+  /** 最新文本：连续事件（如同一 tick 的两次语音转写）不能依赖渲染快照 */
+  const textRef = useRef(text);
   if (isDraftControlled && draft !== syncedDraft) {
     setSyncedDraft(draft);
     setText(draft);
+    textRef.current = draft;
   }
 
   // 草稿归属会话变化时，丢弃上一会话的 @ 标签选择（显式上下文随会话隔离）
@@ -136,6 +139,7 @@ export function MessageInput({
   /** 统一的文本更新入口：组件内状态与草稿回调同时更新，保证草稿与输入框一致 */
   const updateDraft = useCallback(
     (next: string) => {
+      textRef.current = next;
       setText(next);
       onDraftChange?.(next);
     },
@@ -163,10 +167,11 @@ export function MessageInput({
 
   const handleTranscribed = useCallback(
     (transcribedText: string) => {
-      const separator = text.trim() ? ' ' : '';
-      updateDraft(text + separator + transcribedText);
+      const current = textRef.current;
+      const separator = current.trim() ? ' ' : '';
+      updateDraft(current + separator + transcribedText);
     },
-    [text, updateDraft],
+    [updateDraft],
   );
 
   const {

@@ -7,8 +7,8 @@ import { useI18n } from '../i18n/useI18n';
 import { riseIn, staggerContainer } from '../motion';
 import { ChatContentContainer } from './ChatContentContainer';
 import { ChatView } from './ChatView';
-import { ConversationMessageInput } from './ConversationMessageInput';
 import { MessageInput } from './MessageInput';
+import { useConversationDraft } from '../hooks/useConversationDraft';
 import { ProviderQuickSetup } from './ProviderQuickSetup';
 import { ProviderWizard } from './ProviderWizard';
 import { WorkspaceCard } from './WorkspaceCard';
@@ -81,6 +81,10 @@ export function HomeContent({
   onOpenSource,
 }: Props) {
   const { t } = useI18n();
+  // 草稿由 HomeContent 统一持有：首页与聊天两种形态是两个不同的输入框位置，
+  // 但不能因此各有一份草稿状态（切换形态会重挂载，可能把刚发送的文本读回来）。
+  const { draft, setDraft } = useConversationDraft(conversationId);
+  const draftProps = { draft, onDraftChange: setDraft, draftScope: conversationId };
 
   return (
     <>
@@ -133,11 +137,7 @@ export function HomeContent({
             <p className="text-xs text-mute mt-1">{t('home.subtitle')}</p>
           </div>
 
-          <ConversationMessageInput
-            {...inputProps}
-            conversationId={conversationId}
-            variant="home"
-          />
+          <MessageInput {...inputProps} {...draftProps} variant="home" />
 
           <motion.div
             className="grid grid-cols-2 gap-2.5"
@@ -225,11 +225,7 @@ export function HomeContent({
               onCloseTabs={onCloseWorkspaceTabs}
               onCollapseGroup={onCollapseWorkspaceGroup}
             />
-            <ConversationMessageInput
-              {...inputProps}
-              conversationId={conversationId}
-              variant="chat"
-            />
+            <MessageInput {...inputProps} {...draftProps} variant="chat" />
           </ChatContentContainer>
         </div>
       )}
