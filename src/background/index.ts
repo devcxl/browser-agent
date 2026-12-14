@@ -26,6 +26,12 @@ import { DnrProxy } from './proxies/dnr-proxy';
 import { AsrProxy } from './asr-proxy';
 import { PageTargets } from './page-targets';
 import { SplitView } from './split-view';
+import {
+  WidgetTabSessionStore,
+  getWidgetSessionStorage,
+  handleWidgetTabSessionMessage,
+} from './widget-session';
+import { isWidgetTabSessionMessage } from '@/shared/widget-session';
 import { getAdapter } from '@/adapters';
 import { registerBuiltinSkills } from '@/shared/skills/builtin-skills';
 
@@ -321,6 +327,33 @@ export function initBackground(): {
 
   eventHub.start();
 
+  // ── 浮窗标签会话（#444） ────────────────────────────
+  // 只按 sender.tab / 标签令牌登记会话 ID 与开合状态，不涉及消息、草稿或页面内容。
+  const widgetSessionStore = new WidgetTabSessionStore(getWidgetSessionStorage());
+  const onWidgetSessionMessage = (
+    message: unknown,
+    sender: unknown,
+    sendResponse: (response: unknown) => void,
+  ): boolean | undefined => {
+    if (!isWidgetTabSessionMessage(message)) return undefined;
+    void handleWidgetTabSessionMessage(
+      widgetSessionStore,
+      message,
+      sender as { id?: string; tab?: { id?: number } },
+      browser.runtime.id,
+    )
+      .then((result) => sendResponse(result))
+      .catch(() => sendResponse({ error: '浮窗会话处理失败' }));
+    // 保持消息通道直到 sendResponse
+    return true;
+  };
+  browser.runtime.onMessage.addListener(onWidgetSessionMessage as any);
+
+  const onWidgetTabRemoved = (tabId: number): void => {
+    void widgetSessionStore.remove(tabId);
+  };
+  browser.tabs.onRemoved.addListener(onWidgetTabRemoved);
+
   registerBuiltinSkills();
 
   return {
@@ -331,6 +364,8 @@ export function initBackground(): {
     destroy: () => {
       eventHub.stop();
       browser.runtime.onConnect.removeListener(onConnectHandler as any);
+      browser.runtime.onMessage.removeListener(onWidgetSessionMessage as any);
+      browser.tabs.onRemoved.removeListener(onWidgetTabRemoved);
       connectedPorts.clear();
       rpcPolicy.clear();
     },

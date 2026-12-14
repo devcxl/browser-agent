@@ -324,7 +324,7 @@ describe('ChatOnboarding', () => {
     });
   });
 
-  it('按钮点击时 SettingsPanel 与引导互斥', async () => {
+  it('进入设置只覆盖聊天区，不销毁引导；返回后继续显示', async () => {
     const incomplete = makeIncompleteProvider();
     mockBrowserHolder.storage = makeBaseStorage({ providers: [incomplete] });
 
@@ -335,12 +335,21 @@ describe('ChatOnboarding', () => {
       expect(screen.getByTestId('provider-wizard')).toBeTruthy();
     });
 
-    // Open settings — should close wizard
+    // Open settings：引导留在聊天区（inert），设置内容覆盖其上
     await userEvent.click(screen.getByTestId('settings-button'));
 
     await waitFor(() => {
-      expect(screen.queryByTestId('provider-wizard')).toBeNull();
+      expect(screen.getByTestId('settings-panel')).toBeTruthy();
     });
+    expect(screen.getByTestId('provider-wizard')).toBeInTheDocument();
+    expect(screen.getByTestId('settings-nav')).toBeInTheDocument();
+
+    // 返回会话后引导仍在，未因进出设置重启或丢失
+    await userEvent.click(screen.getByTestId('settings-return-button'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('settings-panel')).toBeNull();
+    });
+    expect(screen.getByTestId('provider-wizard')).toBeInTheDocument();
   });
 
   it('引导弹窗只自动打开一次', async () => {

@@ -1,13 +1,17 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ChatProvider, useChat } from './ChatContext';
 import { ConversationNav } from './components/ConversationNav';
-import { SettingsPanel } from './components/SettingsPanel';
+import { SettingsNav } from './components/SettingsNav';
+import { SettingsPanel, type SettingsLeaveBlocked } from './components/SettingsPanel';
+import { SettingsSaveIndicator, createSettingsSaveRegistry } from './components/settings/auto-save';
+import { DEFAULT_SETTINGS_TAB, type SettingsTabKey } from './components/settings/categories';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DataGrantDialog } from './components/DataGrantDialog';
 import { HandoverCard } from './components/HandoverCard';
 import { ErrorBoundary } from './ErrorBoundary';
 import { VoiceModePanel } from './components/VoiceModePanel';
 import { uid } from './utils';
+import { useI18n } from './i18n/useI18n';
 import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
 import { useEmbeddedHostBridge, type EmbeddedHostInfo } from './hooks/useEmbeddedHostBridge';
 import { useReadOnlyMode } from './hooks/useReadOnlyMode';
@@ -17,6 +21,8 @@ import { useRunDispatch } from './hooks/useRunDispatch';
 import { useConversationReadPosition } from './hooks/useConversationReadPosition';
 import { useNavMode } from './hooks/useNavMode';
 import { siteHintFromUrl } from '@/shared/conversation-site-hints';
+import { useEmbeddedWidgetSession } from './hooks/useEmbeddedWidgetSession';
+import type { UseEmbeddedWidgetSessionResult } from './hooks/useEmbeddedWidgetSession';
 import { ConfigStore } from '@/shared/storage';
 import { ProviderCatalog } from '@/provider/provider-catalog';
 import { normalizeProviderConfig } from '@/provider/provider-config';
@@ -88,9 +94,14 @@ function lastAssistantTextOf(messages: UIMessage[]): string | undefined {
   return undefined;
 }
 
-function ChatLayout() {
-  const isEmbedded = new URLSearchParams(location.search).get('embedded') === '1';
-
+function ChatLayout({
+  isEmbedded,
+  widgetSession,
+}: {
+  isEmbedded: boolean;
+  widgetSession: UseEmbeddedWidgetSessionResult;
+}) {
+  const { t } = useI18n();
   const handleEmbeddedClose = useCallback(() => {
     const message: CloseRequestMessage = {
       source: WIDGET_MESSAGE_SOURCE,
@@ -128,8 +139,52 @@ function ChatLayout() {
   // 外层同步宿主页面信息；仅用于内嵌标题栏展示，不作为能力/权限依据
   const [embeddedHost, setEmbeddedHost] = useState<EmbeddedHostInfo>({ hostname: '' });
   useEmbeddedHostBridge(isEmbedded, setEmbeddedHost);
+  // 标签页级浮窗会话：跨站/刷新/前进后退后恢复同一会话，只读会话 ID，不重放消息
+  const reportWidgetConversation = widgetSession.reportConversation;
   // 会话级阅读位置：按会话恢复聊天区滚动位置，不随站点或焦点变化
   const readPosition = useConversationReadPosition(conversations.activeId);
+  // 标签页会话恢复：只切到记录里的既有会话；恢复本身不发送、不休改记录
+  const appliedWidgetSessionRef = useRef(0);
+  const { select: selectConversation, exists: conversationExists } = conversations;
+  const activeConversationId = conversations.activeId;
+  useEffect(() => {
+    if (!isEmbedded || !widgetSession.loaded) return;
+    if (appliedWidgetSessionRef.current === widgetSession.revision) return;
+    appliedWidgetSessionRef.current = widgetSession.revision;
+
+    const id = widgetSession.conversationId;
+    if (id === null) {
+      // 本标签没有记录：不继承全局当前会话，避免同站新标签串会话
+      if (activeConversationId !== null) selectConversation(null);
+      return;
+    }
+    if (id === activeConversationId) return;
+
+    let cancelled = false;
+    void (async () => {
+      const exists = await conversationExists(id);
+      // 读取期间用户已切换会话（effect 清理）或出现了更新的恢复：不要覆盖
+      if (cancelled) return;
+      if (exists) {
+        selectConversation(id);
+        return;
+      }
+      // 记录指向已删除的会话：清理记录，不按域名或最近会话猜测替代目标
+      reportWidgetConversation(null);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isEmbedded,
+    widgetSession.loaded,
+    widgetSession.conversationId,
+    widgetSession.revision,
+    activeConversationId,
+    selectConversation,
+    conversationExists,
+    reportWidgetConversation,
+  ]);
   // 消息队列：agent 运行期间发送的消息按序挂起，回合结束后依次发出
   const [pendingQueue, setPendingQueue] = useState<
     Array<{ id: string; conversationId: string; text: string; tabs?: MentionableTab[] }>
@@ -140,9 +195,15 @@ function ChatLayout() {
   /** 首次发送的同一文本在创建会话期间只受理一次，避免双击重复发送。 */
   const firstSendRef = useRef<{ key: string; promise: Promise<boolean> } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  /** 按扩展视图实际宽度在常驻导航与抽屉间双向切换 */
   const { mode: navMode } = useNavMode();
   const [showSettings, setShowSettings] = useState(false);
+  /** 设置分类与聊天会话相互独立：切换分类不改变当前会话 */
+  const [settingsTab, setSettingsTab] = useState<SettingsTabKey>(DEFAULT_SETTINGS_TAB);
+  const [settingsLeaveBlocked, setSettingsLeaveBlocked] = useState<SettingsLeaveBlocked>(null);
+  const [settingsProviderDraft, setSettingsProviderDraft] = useState(false);
+  /** 设置内容区的保存协调器：导航切换/返回会话统一走这里校验 */
+  const [settingsRegistry] = useState(() => createSettingsSaveRegistry());
+  const settingsLeaveBusyRef = useRef(false);
   const [showVoiceMode, setShowVoiceMode] = useState(false);
   const [readOnlyMode, setReadOnlyMode] = useReadOnlyMode();
   const pageTarget = usePageTarget(conversations.activeId);
@@ -172,7 +233,6 @@ function ChatLayout() {
     recordedSiteHintRef.current = key;
     if (known) return;
     const pending = conversations.recordSiteHint?.(conversationId, hint);
-    // 会话还没落库等失败场景不锁死：清空去重键，等列表更新后重试。
     void Promise.resolve(pending).then((saved) => {
       if (saved === false && recordedSiteHintRef.current === key) {
         recordedSiteHintRef.current = null;
@@ -371,8 +431,6 @@ function ChatLayout() {
   }, []);
 
   const activeModel = activeProvider?.models?.[selectedModelId] ?? null;
-  /** 上下文上限解析链与输入区旧进度环一致：模型 limit.context → 设置 → 128000 */
-  const contextLimit = activeModel?.limit?.context ?? agentSettings.contextWindowTokens ?? 128000;
 
   // 自动引导：每次挂载无完整 Provider 时弹一次
   useEffect(() => {
@@ -473,12 +531,19 @@ function ChatLayout() {
   const ensureConversation = useCallback((): Promise<string> => {
     if (conversations.activeId) return Promise.resolve(conversations.activeId);
     if (!creatingConversationRef.current) {
-      creatingConversationRef.current = conversations.create().finally(() => {
-        creatingConversationRef.current = null;
-      });
+      creatingConversationRef.current = conversations
+        .create()
+        .then((id) => {
+          // 首次发送会新建会话：这是用户操作，可更新本标签记录
+          reportWidgetConversation(id);
+          return id;
+        })
+        .finally(() => {
+          creatingConversationRef.current = null;
+        });
     }
     return creatingConversationRef.current;
-  }, [conversations]);
+  }, [conversations, reportWidgetConversation]);
 
   const handleSend = useCallback(
     (text: string, tabs?: MentionableTab[]): boolean | Promise<boolean> => {
@@ -608,22 +673,100 @@ function ChatLayout() {
   );
 
   const handleNewConversation = useCallback(async () => {
-    await conversations.create();
+    const id = await conversations.create();
+    reportWidgetConversation(id);
     setDrawerOpen(false);
-  }, [conversations]);
+  }, [conversations, reportWidgetConversation]);
 
   const handleSelectConversation = useCallback(
     (id: string) => {
       conversations.select(id);
+      reportWidgetConversation(id);
       setDrawerOpen(false);
     },
-    [conversations],
+    [conversations, reportWidgetConversation],
   );
+
+  const handleDeleteConversation = useCallback(
+    async (id: string) => {
+      const wasActive = conversations.activeId === id;
+      await conversations.remove(id);
+      // 删除当前会话后本标签没有可恢复的会话，不按域名或最近会话猜一个
+      if (wasActive) reportWidgetConversation(null);
+    },
+    [conversations, reportWidgetConversation],
+  );
+
+  /** 离开设置（切分类或返回会话）前统一处理待保存输入；失败则留在原处 */
+  const canLeaveSettings = useCallback(async (): Promise<boolean> => {
+    if (settingsLeaveBusyRef.current) return false;
+    if (settingsProviderDraft) {
+      setSettingsLeaveBlocked('providerDraft');
+      return false;
+    }
+    settingsLeaveBusyRef.current = true;
+    try {
+      const ok = await settingsRegistry.flushAll();
+      setSettingsLeaveBlocked(ok ? null : 'save');
+      return ok;
+    } finally {
+      settingsLeaveBusyRef.current = false;
+    }
+  }, [settingsProviderDraft, settingsRegistry]);
+
+  const handleOpenSettings = useCallback(() => {
+    // 设置只替换左侧导航与中栏内容：不清空引导/聊天，不取消运行或审批。
+    // 抽屉模式下保留当前抽屉，直接展示设置分类。
+    setShowSettings(true);
+    setSettingsTab(DEFAULT_SETTINGS_TAB);
+    setSettingsLeaveBlocked(null);
+  }, []);
+
+  const handleSelectSettingsTab = useCallback(
+    (nextTab: SettingsTabKey) => {
+      if (nextTab === settingsTab) {
+        if (navMode === 'drawer') setDrawerOpen(false);
+        return;
+      }
+      void canLeaveSettings().then((ok) => {
+        if (!ok) return;
+        setSettingsTab(nextTab);
+        if (navMode === 'drawer') setDrawerOpen(false);
+      });
+    },
+    [canLeaveSettings, navMode, settingsTab],
+  );
+
+  const handleReturnToChat = useCallback(() => {
+    void canLeaveSettings().then((ok) => {
+      if (!ok) return;
+      setShowSettings(false);
+      setDrawerOpen(false);
+      setSettingsLeaveBlocked(null);
+    });
+  }, [canLeaveSettings]);
+
+  const handleSettingsProviderDraftChange = useCallback((hasDraft: boolean) => {
+    setSettingsProviderDraft(hasDraft);
+    if (!hasDraft) {
+      setSettingsLeaveBlocked((current) => (current === 'providerDraft' ? null : current));
+    }
+  }, []);
+
+  // 保存成功后清掉「写入失败阻止离开」提示；错误仍由内容区与头部状态负责解释
+  useEffect(() => {
+    return settingsRegistry.subscribe(() => {
+      if (settingsRegistry.snapshot().state !== 'error') {
+        setSettingsLeaveBlocked((current) => (current === 'save' ? null : current));
+      }
+    });
+  }, [settingsRegistry]);
 
   const isHome = messages.length === 0 && !messagesLoading && agent.status === 'idle';
   const lastAssistantText = lastAssistantTextOf(messages);
   const lastAssistantSensitivity = lastAssistantSensitivityOf(messages);
   const activeTitle = conversations.list.find((c) => c.id === conversations.activeId)?.title;
+  const settingsCategoryTitle = t(`settings.tabs.${settingsTab}`);
 
   // ── 会话导出：顶栏菜单（Markdown / JSON）
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -645,6 +788,8 @@ function ChatLayout() {
     [conversations.activeId, activeTitle],
   );
 
+  const contextLimit = activeModel?.limit?.context ?? agentSettings.contextWindowTokens ?? 128000;
+
   // 查看的会话不是正在运行的会话时，禁止发送（防止消息跨会话/并发运行）
   const isOtherConversationRunning =
     agent.status !== 'idle' && conversations.activeId !== agent.runningConversationId;
@@ -663,6 +808,8 @@ function ChatLayout() {
     onSelectModel: handleSelectModel,
     reasoningEffort,
     onReasoningEffortChange: handleReasoningEffortChange,
+    tokenUsage,
+    contextWindowTokens: agentSettings.contextWindowTokens,
     asrSettings,
     readOnlyMode,
     onToggleReadOnlyMode: () => {
@@ -706,34 +853,50 @@ function ChatLayout() {
     <MotionConfig reducedMotion="user">
       <div className="h-full flex flex-col bg-canvas relative overflow-hidden">
         <div className="flex-1 min-h-0 flex relative">
-          <ConversationNav
-            conversations={conversations.list.map((conversation) => ({
-              ...conversation,
-              status: conversationStatuses[conversation.id],
-            }))}
-            activeId={conversations.activeId}
-            loading={conversations.loading}
-            error={conversations.error}
-            mode={navMode}
-            open={drawerOpen}
-            onClose={() => setDrawerOpen(false)}
-            onSelect={handleSelectConversation}
-            onNew={handleNewConversation}
-            onRename={conversations.rename}
-            onDelete={conversations.remove}
-            onOpenSettings={() => {
-              setDrawerOpen(false);
-              setOnboardingRequest(null);
-              setShowSettings(true);
-            }}
-          />
+          {showSettings ? (
+            <SettingsNav
+              mode={navMode}
+              open={navMode === 'persistent' || drawerOpen}
+              onClose={() => setDrawerOpen(false)}
+              activeTab={settingsTab}
+              onSelectTab={handleSelectSettingsTab}
+              onReturn={handleReturnToChat}
+            />
+          ) : (
+            <ConversationNav
+              conversations={conversations.list.map((conversation) => ({
+                ...conversation,
+                status: conversationStatuses[conversation.id],
+              }))}
+              activeId={conversations.activeId}
+              loading={conversations.loading}
+              error={conversations.error}
+              mode={navMode}
+              open={drawerOpen}
+              onClose={() => setDrawerOpen(false)}
+              onSelect={handleSelectConversation}
+              onNew={handleNewConversation}
+              onRename={conversations.rename}
+              onDelete={handleDeleteConversation}
+              onOpenSettings={handleOpenSettings}
+            />
+          )}
 
-          <div className="flex-1 flex flex-col min-w-0">
+          <div className="flex-1 flex flex-col min-w-0 min-h-0">
             {/* 主界面展开能力当前固定禁用（#440）；后续由可信扩展通信提供，
                 不从宿主页面可写的 host-info 消息推导。 */}
             <AppHeader
               isEmbedded={isEmbedded}
               onEmbeddedClose={handleEmbeddedClose}
+              mode={showSettings ? 'settings' : 'chat'}
+              settingsTitle={showSettings ? settingsCategoryTitle : null}
+              settingsActions={
+                showSettings ? (
+                  <div className="flex min-w-0 max-w-[62%] justify-end">
+                    <SettingsSaveIndicator registry={settingsRegistry} />
+                  </div>
+                ) : undefined
+              }
               embeddedTitle={activeTitle ?? null}
               embeddedHostname={embeddedHost.hostname || null}
               embeddedCanExpand={false}
@@ -763,34 +926,66 @@ function ChatLayout() {
               usage={{ used: tokenUsage.prompt, limit: contextLimit }}
             />
 
-            {splitView.noticeKey && (
-              <SplitViewNotice messageKey={splitView.noticeKey} onDismiss={splitView.dismiss} />
-            )}
+            {/*
+              聊天区保持挂载：进入设置只叠加内容，不卸载消息流、输入框与滚动容器，
+              因此草稿、阅读位置和正在运行的任务都不受切换影响。
+            */}
+            <div className="flex-1 min-h-0 relative flex flex-col">
+              {splitView.noticeKey && (
+                <SplitViewNotice messageKey={splitView.noticeKey} onDismiss={splitView.dismiss} />
+              )}
 
-            <HomeContent
-              onboardingRequest={onboardingRequest}
-              onOnboardingSave={handleOnboardingSave}
-              onCloseOnboarding={handleCloseOnboarding}
-              isHome={isHome}
-              inputProps={inputProps}
-              providersLoaded={providersLoaded}
-              completeProvidersCount={completeProviders.length}
-              onReopenWizard={handleReopenWizard}
-              activeProvider={activeProvider}
-              messagesLoading={messagesLoading}
-              messagesError={messagesError}
-              messages={messages}
-              conversationId={conversations.activeId}
-              readPosition={readPosition.position}
-              readPositionReady={readPosition.ready}
-              onReadPositionChange={readPosition.save}
-              onPlanChange={updatePlan}
-              workspace={workspace}
-              onCloseWorkspaceTabs={closeWorkspaceTabs}
-              onCollapseWorkspaceGroup={collapseWorkspaceGroup}
-              onOpenSource={openSource}
-              pageTargetProps={pageTargetBarProps}
-            />
+              <div
+                className="absolute inset-0 flex flex-col"
+                inert={showSettings ? true : undefined}
+                aria-hidden={showSettings ? true : undefined}
+              >
+                <HomeContent
+                  onboardingRequest={onboardingRequest}
+                  onOnboardingSave={handleOnboardingSave}
+                  onCloseOnboarding={handleCloseOnboarding}
+                  isHome={isHome}
+                  inputProps={inputProps}
+                  providersLoaded={providersLoaded}
+                  completeProvidersCount={completeProviders.length}
+                  onReopenWizard={handleReopenWizard}
+                  activeProvider={activeProvider}
+                  messagesLoading={messagesLoading}
+                  messagesError={messagesError}
+                  messages={messages}
+                  conversationId={conversations.activeId}
+                  readPosition={readPosition.position}
+                  readPositionReady={readPosition.ready}
+                  onReadPositionChange={readPosition.save}
+                  onPlanChange={updatePlan}
+                  workspace={workspace}
+                  onCloseWorkspaceTabs={closeWorkspaceTabs}
+                  onCollapseWorkspaceGroup={collapseWorkspaceGroup}
+                  onOpenSource={openSource}
+                  pageTargetProps={pageTargetBarProps}
+                />
+              </div>
+
+              {showSettings && (
+                <div className="absolute inset-0 z-10 flex flex-col bg-canvas">
+                  <SettingsPanel
+                    activeTab={settingsTab}
+                    providers={providers}
+                    agentSettings={agentSettings}
+                    expertMode={expertMode}
+                    onSaveProviders={handleSaveProviders}
+                    onSaveAgentSettings={handleSaveAgentSettings}
+                    onSaveExpertMode={handleSaveExpertMode}
+                    onTestConnection={handleTestConnection}
+                    registry={settingsRegistry}
+                    leaveBlocked={settingsLeaveBlocked}
+                    onProviderDraftChange={handleSettingsProviderDraftChange}
+                    readOnlyMode={readOnlyMode}
+                    onSaveReadOnlyMode={(next) => setReadOnlyMode(next)}
+                  />
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -801,20 +996,6 @@ function ChatLayout() {
           assistantText={lastAssistantText}
           assistantSensitivity={lastAssistantSensitivity}
           agentStatus={agent.status}
-        />
-
-        <SettingsPanel
-          open={showSettings}
-          providers={providers}
-          agentSettings={agentSettings}
-          expertMode={expertMode}
-          onSaveProviders={handleSaveProviders}
-          onSaveAgentSettings={handleSaveAgentSettings}
-          onSaveExpertMode={handleSaveExpertMode}
-          onTestConnection={handleTestConnection}
-          onClose={() => setShowSettings(false)}
-          readOnlyMode={readOnlyMode}
-          onSaveReadOnlyMode={(next) => setReadOnlyMode(next)}
         />
 
         <ConfirmDialog
@@ -845,10 +1026,17 @@ function ChatLayout() {
 }
 
 export default function App() {
+  // 内嵌浮窗按标签记录恢复会话；嵌入模式由查询参数切换，不重建页面
+  const isEmbedded = new URLSearchParams(location.search).get('embedded') === '1';
+  const widgetSession = useEmbeddedWidgetSession(isEmbedded);
   return (
     <ErrorBoundary>
-      <ChatProvider>
-        <ChatLayout />
+      <ChatProvider
+        // bfcache 恢复后重建聊天状态，避免冻结前的消息/草稿覆盖较新记录
+        key={widgetSession.restoreEpoch}
+        restoreActiveConversation={!isEmbedded}
+      >
+        <ChatLayout isEmbedded={isEmbedded} widgetSession={widgetSession} />
       </ChatProvider>
     </ErrorBoundary>
   );

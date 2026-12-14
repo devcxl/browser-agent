@@ -497,6 +497,29 @@ describe('ChatContext message loading', () => {
     expect(screen.getByTestId('conv-b-status').textContent).toBe('(none)');
   });
 
+  it('restoreActiveConversation=false 时不恢复全局当前会话（内嵌浮窗按标签记录决定）', async () => {
+    const now = Date.now();
+    mockConversationManager.list.mockResolvedValue([
+      { id: 'conv-saved', title: 'Saved', titleGenerated: true, updatedAt: now, createdAt: now, messages: [], sensitiveDataGranted: false },
+    ]);
+    mockConfigStore.get.mockImplementation(async (key: string) =>
+      key === 'activeConversationId' ? 'conv-saved' : undefined,
+    );
+
+    render(
+      <ChatProvider restoreActiveConversation={false}>
+        <ContextInspector />
+      </ChatProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('conv-loading').textContent).toBe('false');
+    }, { timeout: 5000 });
+
+    expect(screen.getByTestId('active-id').textContent).toBe('(none)');
+    expect(mockConfigStore.get).not.toHaveBeenCalledWith('activeConversationId');
+  });
+
   it('loads messages when activeId is set from restored ConfigStore', async () => {
     const now = Date.now();
     mockConversationManager.list.mockResolvedValue([

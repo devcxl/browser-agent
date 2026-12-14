@@ -99,4 +99,20 @@ describe('会话草稿持久化', () => {
       expect((await db.getConversation(legacy.id))?.draft).toBeUndefined();
     });
   });
+
+  it('页面被隐藏/离开时立即落盘未发送草稿，不等待去抖', async () => {
+    const conv = await createConversation('跨站草稿');
+
+    renderComposer(conv.id);
+    fireEvent.change(screen.getByTestId('message-input'), {
+      target: { value: '离开前最后的输入' },
+    });
+
+    // 跨站导航时 React 卸载不保证执行，pagehide 必须触发 flush
+    window.dispatchEvent(new Event('pagehide'));
+
+    await waitFor(async () => {
+      expect((await db.getConversation(conv.id))?.draft).toBe('离开前最后的输入');
+    });
+  });
 });

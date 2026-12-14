@@ -1,15 +1,26 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import type { ConversationSummary } from '../types';
-import type { ConversationSiteHint } from '@/shared/types';
 import { ConversationManager } from '@/conversation';
 import { Database } from '@/shared/db/database';
 import { ConfigStore } from '@/shared/storage';
+import type { ConversationSiteHint } from '@/shared/types';
 
 const db = Database.getInstance();
 const manager = new ConversationManager(db);
 const store = ConfigStore.getInstance();
 
-export function useConversations() {
+export interface UseConversationsOptions {
+  /**
+   * 是否在初始化时恢复全局 activeConversationId / 最近会话。
+   *
+   * 内嵌浮窗按标签记录恢复会话，不能继承其他标签写下的全局选择，
+   * 因此传 false，等 WidgetSession 明确给出会话（或无会话）后再决定。
+   */
+  restoreActive?: boolean;
+}
+
+export function useConversations(options: UseConversationsOptions = {}) {
+  const restoreActive = options.restoreActive ?? true;
   const [list, setList] = useState<ConversationSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -50,11 +61,21 @@ export function useConversations() {
   }, [refresh, setActiveIdAndPersist]);
 
   const select = useCallback(
-    (id: string) => {
+    (id: string | null) => {
       setActiveIdAndPersist(id);
     },
     [setActiveIdAndPersist],
   );
+
+  /** 会话是否仍存在（记录指向已删除会话时不按域名或最近会话猜测替代目标） */
+  const exists = useCallback(async (id: string): Promise<boolean> => {
+    try {
+      const state = await manager.getChatState(id);
+      return state !== undefined;
+    } catch {
+      return false;
+    }
+  }, []);
 
   const rename = useCallback(
     async (id: string, title: string) => {
@@ -72,6 +93,43 @@ export function useConversations() {
     },
     [refresh, activeId, setActiveIdAndPersist],
   );
+
+  // 初始化：先恢复持久化的 activeId，否则选最近会话
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (initialRestoredRef.current || loading) return;
+    initialRestoredRef.current = true;
+    // 内嵌浮窗按标签记录决定会话：既不恢复全局选择，也不回退到“最近会话”
+    if (!restoreActive) return;
+    let cancelled = false;
+
+    (async () => {
+      const savedId = await store.get<string | undefined>('activeConversationId');
+      if (cancelled) return;
+      if (savedId) {
+        const conv = await manager.get(savedId);
+        if (cancelled) return;
+        if (conv) {
+          setActiveId(savedId);
+          return;
+        }
+      }
+      // 降级：选最近更新的会话
+      const convs = await manager.list();
+      if (cancelled) return;
+      if (convs.length > 0) {
+        const sorted = [...convs].sort((a, b) => b.updatedAt - a.updatedAt);
+        setActiveId(sorted[0]!.id);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, restoreActive]);
 
   /**
    * 记录当前会话关联的站点线索（仅列表徽标）。
@@ -139,6 +197,7 @@ export function useConversations() {
     error,
     create,
     select,
+    exists,
     rename,
     remove,
     refresh,
