@@ -38,8 +38,14 @@ export function useReadOnlyMode(): [boolean, (next: boolean) => Promise<void>] {
   const setReadOnlyMode = useCallback(async (next: boolean) => {
     setReadOnlyModeState(next);
     const store = ConfigStore.getInstance();
-    const preferences = await store.get<UserPreferences>('preferences');
-    await store.set('preferences', { ...preferences, readOnlyMode: next });
+    try {
+      const preferences = await store.get<UserPreferences>('preferences');
+      await store.set('preferences', { ...preferences, readOnlyMode: next });
+    } catch (error) {
+      // 写入失败时回退到上次有效值，避免界面显示一个并未生效的开关
+      setReadOnlyModeState(!next);
+      throw error;
+    }
   }, []);
 
   return [readOnlyMode, setReadOnlyMode];

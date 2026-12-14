@@ -1,18 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AgentSettings } from '../../types';
 import { DEFAULT_SYSTEM_PROMPT } from '@/shared/types/storage';
 import { useI18n } from '../../i18n/useI18n';
 import { SettingsTextarea, SettingsSwitch } from '../SettingsControls';
+import { SettingsSaveStatus, useAutoSaveText, useSettingSave } from './auto-save';
 
 interface Props {
   resetToken: number;
   agentSettings: AgentSettings;
-  onSaveAgentSettings: (settings: AgentSettings) => void;
+  onSaveAgentSettings: (settings: AgentSettings) => Promise<void> | void;
   readOnlyMode: boolean;
-  onSaveReadOnlyMode: (next: boolean) => void;
+  onSaveReadOnlyMode: (next: boolean) => Promise<void> | void;
 }
 
-/** Agent tab：只读模式、系统提示词草稿与熔断说明。 */
+/** Agent tab：只读模式、系统提示词与熔断说明。系统提示词停止输入或失焦后自动保存。 */
 export function AgentSettingsSection({
   resetToken,
   agentSettings,
@@ -21,36 +22,42 @@ export function AgentSettingsSection({
   onSaveReadOnlyMode,
 }: Props) {
   const { t } = useI18n();
-  const [systemPromptInput, setSystemPromptInput] = useState(agentSettings.systemPrompt);
-  const [systemPromptSaveStatus, setSystemPromptSaveStatus] = useState<'saved' | null>(null);
+  const saver = useSettingSave();
+  const agentSettingsRef = useRef(agentSettings);
+  agentSettingsRef.current = agentSettings;
+  // 开关的乐观值：连续点击时基于最新意图取反，失败后回到 prop 中的上次有效值
+  const [readOnlyDraft, setReadOnlyDraft] = useState(readOnlyMode);
+  const readOnlyModeRef = useRef(readOnlyMode);
+  readOnlyModeRef.current = readOnlyMode;
+  useEffect(() => setReadOnlyDraft(readOnlyMode), [readOnlyMode]);
 
-  // 面板每次「打开」都从已保存的 agentSettings 重建草稿：
-  // SettingsPanel 常驻挂载、仅用 open 控制显隐，如果只在首次挂载初始化，
-  // 用户编辑后关掉再打开会看到未保存的旧草稿。
-  //
-  // resetToken 由父级在 open 的上升沿递增；不直接依赖 agentSettings.systemPrompt：
-  // 保存本身会更新 agentSettings，若把它放进依赖，保存后立刻重跑 effect 会把
-  // 刚设好的「已保存」提示清掉，用户永远看不到保存成功。
-  useEffect(() => {
-    setSystemPromptInput(agentSettings.systemPrompt);
-    setSystemPromptSaveStatus(null);
-    // agentSettings.systemPrompt 故意不进依赖，见上面的说明
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resetToken]);
+  const systemPrompt = useAutoSaveText({
+    value: agentSettings.systemPrompt,
+    resetKey: resetToken,
+    saver,
+    // 空串回退默认值，避免把空提示词写进运行配置
+    normalize: (raw) => raw.trim() || DEFAULT_SYSTEM_PROMPT,
+    commit: async (next) => {
+      await onSaveAgentSettings({ ...agentSettingsRef.current, systemPrompt: next });
+    },
+  });
 
-  /** 保存自定义系统提示词；空串回退为默认值 */
-  const handleSaveSystemPrompt = () => {
-    const prompt = systemPromptInput.trim() || DEFAULT_SYSTEM_PROMPT;
-    onSaveAgentSettings({ ...agentSettings, systemPrompt: prompt });
-    setSystemPromptInput(prompt);
-    setSystemPromptSaveStatus('saved');
+  const handleToggleReadOnly = () => {
+    const next = !readOnlyDraft;
+    setReadOnlyDraft(next);
+    void saver
+      .save(async () => {
+        await onSaveReadOnlyMode(next);
+      })
+      .then((ok) => {
+        if (!ok) setReadOnlyDraft(readOnlyModeRef.current);
+      });
   };
 
-  /** 恢复默认系统提示词 */
+  /** 恢复默认系统提示词并立即保存（即使当前已保存值恰好是默认值也明确写回一次） */
   const handleResetSystemPrompt = () => {
-    setSystemPromptInput(DEFAULT_SYSTEM_PROMPT);
-    onSaveAgentSettings({ ...agentSettings, systemPrompt: DEFAULT_SYSTEM_PROMPT });
-    setSystemPromptSaveStatus(null);
+    systemPrompt.setValue(DEFAULT_SYSTEM_PROMPT);
+    void systemPrompt.commit({ force: true });
   };
 
   return (
@@ -66,10 +73,10 @@ export function AgentSettingsSection({
           </p>
         </div>
         <SettingsSwitch
-          checked={readOnlyMode}
+          checked={readOnlyDraft}
           aria-label={t('settings.readOnly.toggle')}
           data-testid="read-only-mode-switch"
-          onClick={() => onSaveReadOnlyMode(!readOnlyMode)}
+          onClick={handleToggleReadOnly}
         />
       </div>
 
@@ -79,25 +86,13 @@ export function AgentSettingsSection({
           rows={4}
           aria-label={t('settings.agent.systemPrompt')}
           data-testid="agent-system-prompt-input"
-          value={systemPromptInput}
-          onChange={(event) => {
-            setSystemPromptInput(event.target.value);
-            setSystemPromptSaveStatus(null);
-          }}
           className="mt-1"
+          {...systemPrompt.inputProps}
         />
       </label>
       <p className="text-xs leading-relaxed text-mute">{t('settings.agent.systemPromptHint')}</p>
 
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={handleSaveSystemPrompt}
-          data-testid="agent-system-prompt-save"
-          className="rounded-md bg-primary px-3 py-1.5 text-sm text-on-primary hover:bg-primary-active"
-        >
-          {t('common_save')}
-        </button>
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={handleResetSystemPrompt}
@@ -106,15 +101,16 @@ export function AgentSettingsSection({
         >
           {t('settings.agent.systemPromptReset')}
         </button>
-        {systemPromptSaveStatus === 'saved' && (
-          <span
-            role="status"
-            data-testid="agent-system-prompt-saved"
-            className="text-xs text-success"
-          >
-            {t('settings.agent.systemPromptSaved')}
-          </span>
-        )}
+        <SettingsSaveStatus
+          state={saver.state}
+          error={saver.error}
+          onRetry={() => void systemPrompt.retry()}
+          onDiscard={() => {
+            systemPrompt.reset();
+            saver.discard();
+          }}
+          testId="agent-settings-save-status"
+        />
       </div>
 
       <div

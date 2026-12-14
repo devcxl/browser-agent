@@ -218,6 +218,30 @@
   "settings_title": {
     "message": "Settings"
   },
+  "settings_save_saving": {
+    "message": "Saving…"
+  },
+  "settings_save_saved": {
+    "message": "Saved"
+  },
+  "settings_save_failed": {
+    "message": "Couldn't save; this change isn't active yet"
+  },
+  "settings_save_retry": {
+    "message": "Retry"
+  },
+  "settings_save_discard": {
+    "message": "Discard unsaved change"
+  },
+  "settings_save_leaveBlocked": {
+    "message": "Unsaved changes remain, so you're still in this section"
+  },
+  "settings_save_invalid": {
+    "message": "This value can't be saved yet"
+  },
+  "settings_jev_apiKeyRequired": {
+    "message": "Enter an API key before saving"
+  },
   "settings_theme_label": {
     "message": "Theme"
   },
@@ -456,13 +480,10 @@
     "message": "System Prompt"
   },
   "settings_agent_systemPromptHint": {
-    "message": "Customize the assistant's role and behavior. Saved as the system prompt sent to the model. Saving empty restores the default."
+    "message": "Customize the assistant's role and behavior. Saves automatically after you stop typing or leave the field; saving an empty value restores the default."
   },
   "settings_agent_systemPromptReset": {
     "message": "Reset to Default"
-  },
-  "settings_agent_systemPromptSaved": {
-    "message": "Saved"
   },
   "settings_agent_circuitBreakerTitle": {
     "message": "Intelligent Task Protection"
@@ -509,8 +530,8 @@
   "settings_jev_apiKeyPlaceholder": {
     "message": "Enter your own TypeSafe API key"
   },
-  "settings_jev_saveApiKey": {
-    "message": "Save Jev API key"
+  "settings_jev_apiKeyHint": {
+    "message": "Saves automatically after you stop typing or leave the field; a blank field never clears a saved key."
   },
   "settings_jev_clearApiKey": {
     "message": "Clear Jev API key"
@@ -523,12 +544,6 @@
   },
   "settings_jev_storageDisclosure": {
     "message": "The API key is stored in local extension storage, which cannot protect it from access by someone on this device. Jev settings, including the API key and enabled state, are not included in data backups."
-  },
-  "settings_jev_saved": {
-    "message": "Jev API key saved."
-  },
-  "settings_jev_saveFailed": {
-    "message": "Could not save Jev settings. Please try again."
   },
   "settings_expert_subSwitchHint": {
     "message": "Enable specific API domains after turning on Expert Mode"

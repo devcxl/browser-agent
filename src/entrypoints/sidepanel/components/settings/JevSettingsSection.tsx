@@ -1,62 +1,64 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { JevSettings } from '@/shared/types';
 import { ConfigStore } from '@/shared/storage';
 import { useI18n } from '../../i18n/useI18n';
 import { SettingsInput, SettingsSwitch } from '../SettingsControls';
+import { SettingsSaveStatus, useAutoSaveText, useSettingSave } from './auto-save';
 
-/** Jev 可选决策层设置：本机 API Key、启停与数据披露。 */
+/** Jev 可选决策层设置：本机 API Key、启停与数据披露。密钥停止输入或失焦后自动保存。 */
 export function JevSettingsSection() {
   const { t } = useI18n();
+  const saver = useSettingSave();
   const [jevSettings, setJevSettings] = useState<JevSettings>({ enabled: false, apiKey: '' });
-  const [jevApiKeyInput, setJevApiKeyInput] = useState('');
-  const [jevSaveStatus, setJevSaveStatus] = useState<'saved' | 'error' | null>(null);
+  const jevSettingsRef = useRef(jevSettings);
+  jevSettingsRef.current = jevSettings;
+
+  /** 写入成功后同步本地状态；失败时抛给 saver 展示「未生效」 */
+  const persist = async (next: JevSettings) => {
+    await ConfigStore.getInstance().set('jevSettings', next);
+    jevSettingsRef.current = next;
+    setJevSettings(next);
+  };
 
   useEffect(() => {
     ConfigStore.getInstance()
       .get<JevSettings>('jevSettings')
       .then((settings) => {
+        jevSettingsRef.current = settings;
         setJevSettings(settings);
-        setJevApiKeyInput(settings.apiKey);
+      })
+      .catch(() => {
+        // 读取失败时保持空默认值；写入前会再次校验密钥
       });
   }, []);
 
-  const handleSaveApiKey = async () => {
-    const apiKey = jevApiKeyInput.trim();
-    if (!apiKey) return;
+  const apiKeyField = useAutoSaveText({
+    value: jevSettings.apiKey,
+    saver,
+    normalize: (raw) => raw.trim(),
+    // 空输入不能覆盖已保存的密钥；清空密钥必须走独立的「清除」动作
+    validate: (next) => (next ? null : t('settings.jev.apiKeyRequired')),
+    commit: async (next) => {
+      await persist({ ...jevSettingsRef.current, apiKey: next });
+    },
+  });
 
-    const nextSettings = { ...jevSettings, apiKey };
-    try {
-      await ConfigStore.getInstance().set('jevSettings', nextSettings);
-      setJevSettings(nextSettings);
-      setJevApiKeyInput(apiKey);
-      setJevSaveStatus('saved');
-    } catch {
-      setJevSaveStatus('error');
-    }
+  const handleClearApiKey = () => {
+    // 取消尚未提交的密钥草稿，避免清空后又被防抖写回
+    apiKeyField.setValue('');
+    void saver.save(async () => {
+      await persist({ enabled: false, apiKey: '' });
+    });
   };
 
-  const handleClearApiKey = async () => {
-    const nextSettings = { enabled: false, apiKey: '' };
-    try {
-      await ConfigStore.getInstance().set('jevSettings', nextSettings);
-      setJevSettings(nextSettings);
-      setJevApiKeyInput('');
-      setJevSaveStatus(null);
-    } catch {
-      setJevSaveStatus('error');
-    }
-  };
-
-  const handleToggle = async () => {
-    if (!jevSettings.apiKey) return;
-    const nextSettings = { ...jevSettings, enabled: !jevSettings.enabled };
-    try {
-      await ConfigStore.getInstance().set('jevSettings', nextSettings);
-      setJevSettings(nextSettings);
-      setJevSaveStatus(null);
-    } catch {
-      setJevSaveStatus('error');
-    }
+  const handleToggle = () => {
+    if (!jevSettingsRef.current.apiKey) return;
+    void saver.save(async () => {
+      await persist({
+        ...jevSettingsRef.current,
+        enabled: !jevSettingsRef.current.enabled,
+      });
+    });
   };
 
   return (
@@ -73,25 +75,14 @@ export function JevSettingsSection() {
           autoComplete="off"
           aria-label={t('settings.jev.apiKey')}
           data-testid="jev-api-key-input"
-          value={jevApiKeyInput}
-          onChange={(event) => {
-            setJevApiKeyInput(event.target.value);
-            setJevSaveStatus(null);
-          }}
           placeholder={t('settings.jev.apiKeyPlaceholder')}
           className="mt-1"
+          {...apiKeyField.inputProps}
         />
       </label>
+      <p className="text-xs leading-relaxed text-mute">{t('settings.jev.apiKeyHint')}</p>
 
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={handleSaveApiKey}
-          disabled={!jevApiKeyInput.trim()}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm text-on-primary hover:bg-primary-active disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {t('settings.jev.saveApiKey')}
-        </button>
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={handleClearApiKey}
@@ -116,14 +107,17 @@ export function JevSettingsSection() {
       <p className="rounded-lg bg-surface-soft px-3 py-2 text-xs leading-relaxed text-mute">
         {t('settings.jev.storageDisclosure')}
       </p>
-      {jevSaveStatus && (
-        <p
-          role="status"
-          className={jevSaveStatus === 'saved' ? 'text-xs text-success' : 'text-xs text-danger'}
-        >
-          {t(jevSaveStatus === 'saved' ? 'settings.jev.saved' : 'settings.jev.saveFailed')}
-        </p>
-      )}
+
+      <SettingsSaveStatus
+        state={saver.state}
+        error={saver.error}
+        onRetry={() => void apiKeyField.retry()}
+        onDiscard={() => {
+          apiKeyField.reset();
+          saver.discard();
+        }}
+        testId="jev-settings-save-status"
+      />
     </div>
   );
 }

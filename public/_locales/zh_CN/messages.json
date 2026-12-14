@@ -218,6 +218,30 @@
   "settings_title": {
     "message": "设置"
   },
+  "settings_save_saving": {
+    "message": "保存中…"
+  },
+  "settings_save_saved": {
+    "message": "已保存"
+  },
+  "settings_save_failed": {
+    "message": "保存失败，改动尚未生效"
+  },
+  "settings_save_retry": {
+    "message": "重试"
+  },
+  "settings_save_discard": {
+    "message": "放弃未保存改动"
+  },
+  "settings_save_leaveBlocked": {
+    "message": "仍有未保存的改动，已停留在当前分类"
+  },
+  "settings_save_invalid": {
+    "message": "当前输入无法保存，请检查后再试"
+  },
+  "settings_jev_apiKeyRequired": {
+    "message": "请输入 API key 后再保存"
+  },
   "settings_theme_label": {
     "message": "主题"
   },
@@ -456,13 +480,10 @@
     "message": "系统提示词"
   },
   "settings_agent_systemPromptHint": {
-    "message": "自定义 AI 的角色与行为说明，保存后作为系统提示发送给模型。留空保存将恢复默认。"
+    "message": "自定义 AI 的角色与行为说明，停止输入或离开输入框后自动保存；留空保存将恢复默认。"
   },
   "settings_agent_systemPromptReset": {
     "message": "恢复默认"
-  },
-  "settings_agent_systemPromptSaved": {
-    "message": "已保存"
   },
   "settings_agent_circuitBreakerTitle": {
     "message": "智能执行保护"
@@ -509,8 +530,8 @@
   "settings_jev_apiKeyPlaceholder": {
     "message": "输入你自己的 TypeSafe API key"
   },
-  "settings_jev_saveApiKey": {
-    "message": "保存 Jev API key"
+  "settings_jev_apiKeyHint": {
+    "message": "停止输入或离开输入框后自动保存；留空不会清除已保存的密钥。"
   },
   "settings_jev_clearApiKey": {
     "message": "清除 Jev API key"
@@ -523,12 +544,6 @@
   },
   "settings_jev_storageDisclosure": {
     "message": "API key 保存在扩展本地存储中；本地存储无法保护它免受本机访问者读取。Jev 设置（含 API key 与启用状态）不会写入数据备份。"
-  },
-  "settings_jev_saved": {
-    "message": "Jev API key 已保存。"
-  },
-  "settings_jev_saveFailed": {
-    "message": "保存 Jev 设置失败，请重试。"
   },
   "settings_expert_subSwitchHint": {
     "message": "开启 Expert Mode 后，逐个开启以下 API 域"

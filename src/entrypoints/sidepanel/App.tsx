@@ -154,19 +154,22 @@ function ChatLayout() {
   }, []);
 
   const queueProviderWrite = useCallback((next: ProviderConfig[]) => {
-    providerWriteQueueRef.current = providerWriteQueueRef.current
-      .then(() => store.set('providers', next))
-      .catch((error) => {
-        console.warn('[ChatLayout] 保存 Provider 配置失败', error);
-      });
-    return providerWriteQueueRef.current;
+    const write = providerWriteQueueRef.current.then(() => store.set('providers', next));
+    // 队列本身继续可写；失败通过返回的 Promise 交给调用方决定如何提示
+    providerWriteQueueRef.current = write.then(
+      () => undefined,
+      () => undefined,
+    );
+    return write;
   }, []);
 
   const persistProviderSelection = useCallback(
     (update: (current: ProviderConfig[]) => ProviderConfig[]) => {
       const next = update(providersRef.current);
       replaceProviders(next);
-      void queueProviderWrite(next);
+      void queueProviderWrite(next).catch((error) => {
+        console.warn('[ChatLayout] 保存 Provider 配置失败', error);
+      });
     },
     [queueProviderWrite, replaceProviders],
   );
@@ -242,6 +245,8 @@ function ChatLayout() {
 
   const handleSaveProviders = useCallback(
     async (p: ProviderConfig[]) => {
+      // 先落存储再更新界面：写入失败时设置页保留原配置与用户输入
+      await queueProviderWrite(p);
       replaceProviders(p);
       const nextProvider =
         p.find((provider) => provider.id === selectedProviderId) ??
@@ -252,7 +257,6 @@ function ChatLayout() {
       setSelectedProviderId(nextProvider?.id ?? '');
       setSelectedModelId(nextModelId);
       setReasoningEffort(nextProvider?.models?.[nextModelId]?.defaultReasoningEffort);
-      await queueProviderWrite(p);
     },
     [queueProviderWrite, replaceProviders, selectedProviderId],
   );
@@ -275,16 +279,16 @@ function ChatLayout() {
     [completeProviders, persistProviderSelection],
   );
   const handleSaveAgentSettings = useCallback(async (s: AgentSettings) => {
-    setAgentSettings(s);
     await store.set('agentSettings', {
       maxToolRounds: s.maxToolRounds,
       contextWindowTokens: s.contextWindowTokens,
       systemPrompt: s.systemPrompt,
     });
+    setAgentSettings(s);
   }, []);
   const handleSaveExpertMode = useCallback(async (e: ExpertModeSettings) => {
-    setExpertMode(e);
     await store.set('expertModeSettings', e);
+    setExpertMode(e);
   }, []);
 
   const activeModel = activeProvider?.models?.[selectedModelId] ?? null;
@@ -447,8 +451,13 @@ function ChatLayout() {
       const current = providersRef.current;
       const idx = current.findIndex((item) => item.id === p.id);
       const next = idx >= 0 ? current.map((item, i) => (i === idx ? p : item)) : [...current, p];
-      await handleSaveProviders(next);
-      setOnboardingRequest(null);
+      try {
+        await handleSaveProviders(next);
+        setOnboardingRequest(null);
+      } catch (error) {
+        // 引导流程没有独立错误位：保持向导打开，让用户重试，不吞掉控制台诊断
+        console.warn('[ChatLayout] 保存 Provider 配置失败', error);
+      }
     },
     [handleSaveProviders],
   );
@@ -601,9 +610,7 @@ function ChatLayout() {
           onTestConnection={handleTestConnection}
           onClose={() => setShowSettings(false)}
           readOnlyMode={readOnlyMode}
-          onSaveReadOnlyMode={(next) => {
-            void setReadOnlyMode(next);
-          }}
+          onSaveReadOnlyMode={(next) => setReadOnlyMode(next)}
         />
 
         <ConfirmDialog

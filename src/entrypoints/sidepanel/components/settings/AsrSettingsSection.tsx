@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AsrProviderConfig, AsrProviderType, AsrSettings } from '@/shared/types';
 import { ConfigStore } from '@/shared/storage';
 import {
@@ -17,6 +17,7 @@ import type {
 import { BrowserSpeechAdapter as SpeechAdapter } from '@/asr/adapters/browser-native';
 import { useI18n } from '../../i18n/useI18n';
 import { cn } from '../../utils';
+import { SettingsSaveStatus, useSettingSave } from './auto-save';
 
 type BrowserStatus = BrowserSpeechAvailability | 'unsupported';
 
@@ -98,8 +99,11 @@ export interface AsrSettingsSectionProps {
 /** 设置 → 语音识别：默认引擎、浏览器本机/在线选择与官方 Provider 列表。 */
 export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps = {}) {
   const { t } = useI18n();
+  const saver = useSettingSave();
   const [speech] = useState<BrowserSpeechAdapter>(() => browserAdapter ?? new SpeechAdapter());
   const [settings, setSettings] = useState<AsrSettings>(DEFAULT_ASR_SETTINGS);
+  // 连续操作以 ref 中的最新值为基准，避免用旧闭包覆盖刚提交的改动
+  const settingsRef = useRef<AsrSettings>(DEFAULT_ASR_SETTINGS);
   const [status, setStatus] = useState<BrowserStatus | null>(null);
   const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
@@ -111,16 +115,31 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
   const [draftIssues, setDraftIssues] = useState<AsrConfigIssue[]>([]);
   const [testResults, setTestResults] = useState<Record<string, AsrConfigIssue[]>>({});
 
-  const persist = useCallback(async (next: AsrSettings) => {
-    const normalized = normalizeAsrSettings(next);
-    setSettings(normalized);
-    setError(null);
-    try {
-      await ConfigStore.getInstance().set('asrSettings', normalized);
-    } catch (err) {
-      setError(errorText(err));
-    }
+  const replaceSettings = useCallback((next: AsrSettings) => {
+    settingsRef.current = next;
+    setSettings(next);
   }, []);
+
+  const persist = useCallback(
+    (next: AsrSettings): Promise<boolean> => {
+      const normalized = normalizeAsrSettings(next);
+      replaceSettings(normalized);
+      setError(null);
+      return saver.save(async () => {
+        await ConfigStore.getInstance().set('asrSettings', normalized);
+      });
+    },
+    [replaceSettings, saver],
+  );
+
+  /** 放弃未保存改动：回到存储中的上次有效值 */
+  const handleDiscard = useCallback(() => {
+    saver.discard();
+    void ConfigStore.getInstance()
+      .get<AsrSettings>('asrSettings')
+      .then((value) => replaceSettings(normalizeAsrSettings(value)))
+      .catch((err) => setError(errorText(err)));
+  }, [replaceSettings, saver]);
 
   const refreshAvailability = useCallback(async () => {
     if (!speech.supported) {
@@ -143,7 +162,7 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
     ConfigStore.getInstance()
       .get<AsrSettings>('asrSettings')
       .then((value) => {
-        if (!cancelled) setSettings(normalizeAsrSettings(value));
+        if (!cancelled) replaceSettings(normalizeAsrSettings(value));
       })
       .catch((err) => {
         if (!cancelled) setError(errorText(err));
@@ -151,7 +170,7 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [replaceSettings]);
 
   useEffect(() => {
     void refreshAvailability();
@@ -173,11 +192,11 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
   };
 
   const updateEngine = (engine: AsrSettings['defaultEngine']) => {
-    void persist({ ...settings, defaultEngine: engine });
+    void persist({ ...settingsRef.current, defaultEngine: engine });
   };
 
   const updateConsent = (checked: boolean) => {
-    void persist({ ...settings, browserOnlineConsent: checked });
+    void persist({ ...settingsRef.current, browserOnlineConsent: checked });
   };
 
   const startAdd = () => {
@@ -210,8 +229,9 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
     setDraftIssues([]);
   };
 
-  const saveDraft = () => {
-    const existing = settings.providers.find((provider) => provider.id === draft.id);
+  const saveDraft = async () => {
+    const current = settingsRef.current;
+    const existing = current.providers.find((provider) => provider.id === draft.id);
     const provider: AsrProviderConfig = {
       id: draft.id ?? newProviderId(),
       name: draft.name.trim(),
@@ -235,22 +255,24 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
     if (issues.length > 0) return;
 
     const providers = existing
-      ? settings.providers.map((item) => (item.id === provider.id ? provider : item))
-      : [...settings.providers, provider];
-    void persist({
-      ...settings,
+      ? current.providers.map((item) => (item.id === provider.id ? provider : item))
+      : [...current.providers, provider];
+    const saved = await persist({
+      ...current,
       providers,
-      providerId: settings.providerId ?? provider.id,
+      providerId: current.providerId ?? provider.id,
     });
-    setEditing(null);
+    // 写入失败时保留编辑表单和输入，便于重试或放弃
+    if (saved) setEditing(null);
   };
 
   const removeProvider = (id: string) => {
-    const providers = settings.providers.filter((provider) => provider.id !== id);
+    const current = settingsRef.current;
+    const providers = current.providers.filter((provider) => provider.id !== id);
     void persist({
-      ...settings,
+      ...current,
       providers,
-      ...(settings.providerId === id ? { providerId: providers[0]?.id } : {}),
+      ...(current.providerId === id ? { providerId: providers[0]?.id } : {}),
     });
   };
 
@@ -609,7 +631,7 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
               <button
                 type="button"
                 data-testid="asr-draft-save"
-                onClick={saveDraft}
+                onClick={() => void saveDraft()}
                 className="rounded-md bg-primary px-3 py-1.5 text-xs text-white hover:opacity-90"
               >
                 {t('asr.save')}
@@ -632,6 +654,13 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
           {error}
         </p>
       )}
+      <SettingsSaveStatus
+        state={saver.state}
+        error={saver.error}
+        onRetry={() => void saver.retry()}
+        onDiscard={handleDiscard}
+        testId="asr-settings-save-status"
+      />
       <p className={cn('text-[11px] leading-relaxed text-mute')}>{t('asr.footerHint')}</p>
     </div>
   );

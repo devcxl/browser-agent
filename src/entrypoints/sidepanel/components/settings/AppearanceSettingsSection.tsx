@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { applyTheme } from '../../theme';
 import { cn } from '../../utils';
 import { SettingsSelect } from '../SettingsControls';
+import { SettingsSaveStatus, useSettingSave } from './auto-save';
 
 /** 外观 tab 的预设色板（首项与默认主色保持一致） */
 const ACCENT_PRESETS = [
@@ -18,9 +19,10 @@ const ACCENT_PRESETS = [
   '#b45309',
 ] as const;
 
-/** 外观设置：主题与主色。状态自包含，避免 SettingsPanel 为每个 tab 保存草稿。 */
+/** 外观设置：主题与主色。状态自包含，切换即写入，不做统一保存。 */
 export function AppearanceSettingsSection() {
   const { t } = useI18n();
+  const saver = useSettingSave();
   const [theme, setTheme] = useState<UserPreferences['theme']>('system');
   const [accentColor, setAccentColor] = useState(DEFAULT_ACCENT_COLOR);
   const [detailLevel, setDetailLevel] = useState<ChatDetailLevel>(DEFAULT_CHAT_DETAIL_LEVEL);
@@ -33,32 +35,61 @@ export function AppearanceSettingsSection() {
         setTheme(prefs.theme ?? 'system');
         setAccentColor(normalizeAccentColor(prefs.accentColor));
         setDetailLevel(prefs.chatDetailLevel ?? DEFAULT_CHAT_DETAIL_LEVEL);
+      })
+      .catch(() => {
+        // 读取失败时保持默认值；后续写入会重新读取存储并合并
       });
   }, []);
 
-  /** 统一偏好写入：读-改-写集中一处，避免两个 handler 各自复制 */
-  const updatePreferences = useCallback(async (patch: Partial<UserPreferences>) => {
-    const configStore = ConfigStore.getInstance();
-    const preferences = await configStore.get<UserPreferences>('preferences');
-    await configStore.set('preferences', { ...preferences, ...patch });
-  }, []);
+  /**
+   * 统一偏好写入：排队执行读-改-写，避免两个 handler 各自复制或在慢写入时
+   * 用旧快照覆盖刚保存的另一项。写入失败保留界面上的最新选择，可重试或放弃。
+   */
+  const updatePreferences = useCallback(
+    (patch: Partial<UserPreferences>) => {
+      void saver.save(async () => {
+        const configStore = ConfigStore.getInstance();
+        const preferences = await configStore.get<UserPreferences>('preferences');
+        await configStore.set('preferences', { ...preferences, ...patch });
+      });
+    },
+    [saver],
+  );
 
-  const handleThemeChange = async (nextTheme: UserPreferences['theme']) => {
+  const handleThemeChange = (nextTheme: UserPreferences['theme']) => {
     setTheme(nextTheme);
     applyTheme(nextTheme, accentColor);
-    await updatePreferences({ theme: nextTheme });
+    updatePreferences({ theme: nextTheme });
   };
 
-  const handleAccentChange = async (nextColor: string) => {
+  const handleAccentChange = (nextColor: string) => {
     const normalized = normalizeAccentColor(nextColor);
     setAccentColor(normalized);
     applyTheme(theme, normalized);
-    await updatePreferences({ accentColor: normalized });
+    updatePreferences({ accentColor: normalized });
   };
 
-  const handleDetailLevelChange = async (nextLevel: ChatDetailLevel) => {
+  const handleDetailLevelChange = (nextLevel: ChatDetailLevel) => {
     setDetailLevel(nextLevel);
-    await updatePreferences({ chatDetailLevel: nextLevel });
+    updatePreferences({ chatDetailLevel: nextLevel });
+  };
+
+  /** 明确放弃未保存改动：回到存储中的上次有效值 */
+  const handleDiscard = () => {
+    saver.discard();
+    void ConfigStore.getInstance()
+      .get<UserPreferences>('preferences')
+      .then((prefs) => {
+        const nextTheme = prefs.theme ?? 'system';
+        const nextAccent = normalizeAccentColor(prefs.accentColor);
+        setTheme(nextTheme);
+        setAccentColor(nextAccent);
+        setDetailLevel(prefs.chatDetailLevel ?? DEFAULT_CHAT_DETAIL_LEVEL);
+        applyTheme(nextTheme, nextAccent);
+      })
+      .catch(() => {
+        // 读取也失败时保留当前显示，错误提示已说明改动未生效
+      });
   };
 
   const detailLevelIndex = CHAT_DETAIL_LEVELS.indexOf(detailLevel);
@@ -155,6 +186,14 @@ export function AppearanceSettingsSection() {
           ))}
         </div>
       </div>
+
+      <SettingsSaveStatus
+        state={saver.state}
+        error={saver.error}
+        onRetry={() => void saver.retry()}
+        onDiscard={handleDiscard}
+        testId="appearance-settings-save-status"
+      />
     </div>
   );
 }

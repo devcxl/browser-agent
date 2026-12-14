@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ExpertModeSettings } from '../../types';
 import type { ExpertApiDomain } from '@/shared/types';
 import { getSupportedExpertDomains } from '@/shared/capabilities';
@@ -6,16 +6,33 @@ import { getRequiredPermissions, requestPermissions } from '@/shared/permissions
 import { getAdapter } from '@/adapters';
 import { useI18n } from '../../i18n/useI18n';
 import { SettingsCheckbox } from '../SettingsControls';
+import { SettingsSaveStatus, useSettingSave } from './auto-save';
 
 interface Props {
   expertMode: ExpertModeSettings;
-  onSaveExpertMode: (settings: ExpertModeSettings) => void;
+  onSaveExpertMode: (settings: ExpertModeSettings) => Promise<void> | void;
 }
 
 /** Expert Mode：总开关 + 当前浏览器支持的 API 域；需要时请求可选权限。 */
 export function ExpertSettingsSection({ expertMode, onSaveExpertMode }: Props) {
   const { t } = useI18n();
+  const saver = useSettingSave();
   const [permissionError, setPermissionError] = useState<string | null>(null);
+  // 连续切换以最新意图为基准；父级成功回写后同步
+  const intentRef = useRef<ExpertModeSettings>(expertMode);
+  useEffect(() => {
+    intentRef.current = expertMode;
+  }, [expertMode]);
+
+  const persistExpertMode = useCallback(
+    (next: ExpertModeSettings) => {
+      intentRef.current = next;
+      void saver.save(async () => {
+        await onSaveExpertMode(next);
+      });
+    },
+    [onSaveExpertMode, saver],
+  );
 
   const handleToggleSwitch = useCallback(
     async (domain: ExpertApiDomain, enabled: boolean) => {
@@ -27,12 +44,13 @@ export function ExpertSettingsSection({ expertMode, onSaveExpertMode }: Props) {
         }
       }
       setPermissionError(null);
-      onSaveExpertMode({
-        ...expertMode,
-        switches: { ...expertMode.switches, [domain]: enabled },
+      const current = intentRef.current;
+      persistExpertMode({
+        ...current,
+        switches: { ...current.switches, [domain]: enabled },
       });
     },
-    [expertMode, onSaveExpertMode, t],
+    [persistExpertMode, t],
   );
 
   return (
@@ -40,7 +58,7 @@ export function ExpertSettingsSection({ expertMode, onSaveExpertMode }: Props) {
       <label className="flex cursor-pointer items-center gap-2">
         <SettingsCheckbox
           checked={expertMode.enabled}
-          onChange={(e) => onSaveExpertMode({ ...expertMode, enabled: e.target.checked })}
+          onChange={(e) => persistExpertMode({ ...intentRef.current, enabled: e.target.checked })}
         />
         <span className="text-sm font-medium text-ink">{t('settings.expert.title')}</span>
       </label>
@@ -71,6 +89,16 @@ export function ExpertSettingsSection({ expertMode, onSaveExpertMode }: Props) {
           )}
         </div>
       )}
+      <SettingsSaveStatus
+        state={saver.state}
+        error={saver.error}
+        onRetry={() => void saver.retry()}
+        onDiscard={() => {
+          saver.discard();
+          intentRef.current = expertMode;
+        }}
+        testId="expert-settings-save-status"
+      />
     </div>
   );
 }
