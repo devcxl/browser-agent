@@ -1,8 +1,9 @@
 import React from 'react';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import {
   createSettingsSaveRegistry,
+  SettingsSaveIndicator,
   SettingsSaveProvider,
   SettingsSaveStatus,
   useSettingSave,
@@ -306,5 +307,61 @@ describe('SettingsSaveStatus', () => {
   it('空闲时不渲染', () => {
     render(<SettingsSaveStatus state="idle" testId="probe-status" />);
     expect(screen.queryByTestId('probe-status')).toBeNull();
+  });
+});
+
+describe('SettingsSaveIndicator', () => {
+  /** 注册一个可手动切换状态的假控制器，验证汇总提示与重试/放弃接线 */
+  function setupIndicator(initialState: 'idle' | 'saving' | 'saved' | 'error') {
+    const registry = createSettingsSaveRegistry();
+    let state = initialState;
+    const retry = vi.fn(async () => {
+      state = 'saved';
+      registry.notify();
+      return true;
+    });
+    registry.register({
+      id: 'probe',
+      flush: async () => true,
+      getState: () => state,
+      getError: () => (state === 'error' ? '保存失败' : null),
+      retry,
+    });
+    render(<SettingsSaveIndicator registry={registry} />);
+    return {
+      registry,
+      retry,
+      setState(next: typeof initialState) {
+        state = next;
+        registry.notify();
+      },
+    };
+  }
+
+  it('保存中与已保存以固定状态展示，空闲不占位', () => {
+    setupIndicator('idle');
+    expect(screen.queryByTestId('settings-save-indicator')).toBeNull();
+
+    cleanup();
+    setupIndicator('saving');
+    expect(screen.getByTestId('settings-save-indicator')).toHaveAttribute('data-state', 'saving');
+  });
+
+  it('失败时提供重试，重试成功后更新为已保存', async () => {
+    const probe = setupIndicator('error');
+    const indicator = screen.getByTestId('settings-save-indicator');
+    expect(indicator).toHaveAttribute('role', 'alert');
+    expect(indicator.getAttribute('data-state')).toBe('error');
+
+    // 头部只提供重试；放弃仍在具体设置项上完成
+    expect(screen.queryByTestId('settings-save-indicator-discard')).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('settings-save-indicator-retry'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(probe.retry).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('settings-save-indicator')).toHaveAttribute('data-state', 'saved');
   });
 });

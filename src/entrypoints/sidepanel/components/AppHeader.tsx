@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from 'react';
+import type { Dispatch, SetStateAction, ReactNode } from 'react';
 import type { ComponentProps } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useI18n } from '../i18n/useI18n';
@@ -6,12 +6,19 @@ import { cn } from '../utils';
 import { EmbeddedHeader } from './EmbeddedHeader';
 import { ContextUsageRing } from './ContextUsageRing';
 import { PageTargetSummary } from './PageTargetSummary';
+import { SplitViewControl, type SplitViewControlProps } from './SplitViewControl';
 import type { PageTargetBar } from './PageTargetBar';
 import type { NavMode } from '../hooks/useNavMode';
 
 interface Props {
   isEmbedded: boolean;
   onEmbeddedClose: () => void;
+  /** chat：会话头部；settings：设置分类头部（只保留当前网页、定位与保存状态） */
+  mode?: 'chat' | 'settings';
+  /** 设置模式下的分类标题；缺省回退到「设置」 */
+  settingsTitle?: string | null;
+  /** 设置模式的固定保存状态（由保存协调器提供） */
+  settingsActions?: ReactNode;
   embeddedTitle?: string | null;
   embeddedHostname?: string | null;
   embeddedCanExpand?: boolean;
@@ -28,6 +35,8 @@ interface Props {
   onOpenVoiceMode?: () => void;
   /** 复用网页目标条的状态与能力，只展示当前页与定位入口 */
   pageTargetProps: ComponentProps<typeof PageTargetBar>;
+  /** 原生分屏入口；内嵌形态不展示，避免出现两个操作端。 */
+  splitViewProps?: SplitViewControlProps;
   /** 本轮上下文占用；额度口径与隐藏规则沿用 ContextUsageRing */
   usage: { used: number; limit: number };
 }
@@ -41,6 +50,9 @@ interface Props {
 export function AppHeader({
   isEmbedded,
   onEmbeddedClose,
+  mode = 'chat',
+  settingsTitle,
+  settingsActions,
   embeddedTitle,
   embeddedHostname,
   embeddedCanExpand,
@@ -56,16 +68,22 @@ export function AppHeader({
   onExport,
   onOpenVoiceMode,
   pageTargetProps,
+  splitViewProps,
   usage,
 }: Props) {
   const { t } = useI18n();
-  const displayTitle = isHome ? t('app.title') : (activeTitle ?? t('app.title'));
+  const isSettings = mode === 'settings';
+  const displayTitle = isSettings
+    ? (settingsTitle ?? t('settings.title'))
+    : isHome
+      ? t('app.title')
+      : (activeTitle ?? t('app.title'));
 
   return (
     <>
       {isEmbedded && (
         <EmbeddedHeader
-          title={embeddedTitle}
+          title={isSettings ? displayTitle : embeddedTitle}
           hostname={embeddedHostname}
           canExpand={embeddedCanExpand}
           onExpand={onEmbeddedExpand}
@@ -124,93 +142,101 @@ export function AppHeader({
         )}
 
         <div className="flex items-center gap-0.5 shrink-0">
-          <ContextUsageRing used={usage.used} limit={usage.limit} />
+          {isSettings ? (
+            settingsActions
+          ) : (
+            <>
+              {!isEmbedded && splitViewProps && <SplitViewControl {...splitViewProps} />}
 
-          {onOpenVoiceMode && (
-            <button
-              type="button"
-              data-testid="voice-mode-button"
-              onClick={onOpenVoiceMode}
-              className="w-7 h-7 flex items-center justify-center rounded-md text-mute hover:text-ink hover:bg-surface-soft transition-colors"
-              title={t('voice.mode.open')}
-              aria-label={t('voice.mode.open')}
-            >
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3zM19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"
-                />
-              </svg>
-            </button>
-          )}
+              <ContextUsageRing used={usage.used} limit={usage.limit} />
 
-          {hasActiveConversation && !isHome && (
-            <div className="relative">
-              <button
-                type="button"
-                data-testid="export-button"
-                onClick={() => setExportMenuOpen((value) => !value)}
-                className="w-7 h-7 flex items-center justify-center rounded-md text-mute hover:text-ink hover:bg-surface-soft transition-colors"
-                title={t('export_title')}
-              >
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
+              {onOpenVoiceMode && (
+                <button
+                  type="button"
+                  data-testid="voice-mode-button"
+                  onClick={onOpenVoiceMode}
+                  className="w-7 h-7 flex items-center justify-center rounded-md text-mute hover:text-ink hover:bg-surface-soft transition-colors"
+                  title={t('voice.mode.open')}
+                  aria-label={t('voice.mode.open')}
                 >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M12 10v6m0 0l-3-3m3 3l3-3M3 17v2a2 2 0 002 2h14a2 2 0 002-2v-2M3 7V5a2 2 0 012-2h14a2 2 0 012 2v2"
-                  />
-                </svg>
-              </button>
-              <AnimatePresence>
-                {exportMenuOpen && (
-                  <motion.div
-                    key="export-menu"
-                    data-testid="export-menu"
-                    className="absolute right-0 top-8 z-[70] w-40 rounded-lg border border-hairline bg-surface-card shadow-lg py-1"
-                    initial={{ opacity: 0, scale: 0.95, y: -6 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{
-                      opacity: 0,
-                      scale: 0.97,
-                      y: -4,
-                      transition: { duration: 0.12, ease: 'easeIn' },
-                    }}
-                    transition={{ type: 'spring', stiffness: 500, damping: 34 }}
-                    style={{ transformOrigin: 'top' }}
+                  <svg
+                    className="w-4 h-4"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
                   >
-                    <button
-                      type="button"
-                      data-testid="export-markdown"
-                      onClick={() => onExport('markdown')}
-                      className="w-full text-left px-3 py-1.5 text-xs text-ink hover:bg-surface-soft"
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3zM19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"
+                    />
+                  </svg>
+                </button>
+              )}
+
+              {hasActiveConversation && !isHome && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    data-testid="export-button"
+                    onClick={() => setExportMenuOpen((value) => !value)}
+                    className="w-7 h-7 flex items-center justify-center rounded-md text-mute hover:text-ink hover:bg-surface-soft transition-colors"
+                    title={t('export_title')}
+                  >
+                    <svg
+                      className="w-4 h-4"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={2}
                     >
-                      {t('export_markdown')}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="export-json"
-                      onClick={() => onExport('json')}
-                      className="w-full text-left px-3 py-1.5 text-xs text-ink hover:bg-surface-soft"
-                    >
-                      {t('export_json')}
-                    </button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M12 10v6m0 0l-3-3m3 3l3-3M3 17v2a2 2 0 002 2h14a2 2 0 002-2v-2M3 7V5a2 2 0 012-2h14a2 2 0 012 2v2"
+                      />
+                    </svg>
+                  </button>
+                  <AnimatePresence>
+                    {exportMenuOpen && (
+                      <motion.div
+                        key="export-menu"
+                        data-testid="export-menu"
+                        className="absolute right-0 top-8 z-[70] w-40 rounded-lg border border-hairline bg-surface-card shadow-lg py-1"
+                        initial={{ opacity: 0, scale: 0.95, y: -6 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{
+                          opacity: 0,
+                          scale: 0.97,
+                          y: -4,
+                          transition: { duration: 0.12, ease: 'easeIn' },
+                        }}
+                        transition={{ type: 'spring', stiffness: 500, damping: 34 }}
+                        style={{ transformOrigin: 'top' }}
+                      >
+                        <button
+                          type="button"
+                          data-testid="export-markdown"
+                          onClick={() => onExport('markdown')}
+                          className="w-full text-left px-3 py-1.5 text-xs text-ink hover:bg-surface-soft"
+                        >
+                          {t('export_markdown')}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="export-json"
+                          onClick={() => onExport('json')}
+                          className="w-full text-left px-3 py-1.5 text-xs text-ink hover:bg-surface-soft"
+                        >
+                          {t('export_json')}
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              )}
+            </>
           )}
         </div>
       </header>

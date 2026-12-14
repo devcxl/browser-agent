@@ -46,6 +46,13 @@ async function allowWindow(targets: PageTargets, windowId = 10) {
 }
 
 describe('PageTargets', () => {
+  it('保留发起标签与可信窗口供分屏复用', () => {
+    const targets = new PageTargets(createAdapter() as never, 10, 3);
+
+    expect(targets.getTrustedWindowId()).toBe(10);
+    expect(targets.getCallerTabId()).toBe(3);
+  });
+
   it('登记面板发起窗口后才允许选页，并只返回该窗口的可操作网页', async () => {
     const adapter = createAdapter();
     adapter.tabs.query.mockResolvedValue([

@@ -5,6 +5,8 @@ export interface Tab {
   index: number;
   windowId: number;
   groupId: number; // -1 表示未分组（chrome.tabGroups.TAB_GROUP_ID_NONE）
+  /** 原生分屏配对 ID；未分屏为 -1，浏览器不提供该字段时为 undefined。 */
+  splitViewId?: number;
   openerTabId?: number;
   title?: string;
   url?: string;

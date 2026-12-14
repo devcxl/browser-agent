@@ -1777,5 +1777,74 @@
   },
   "chat_message_resultUnknown": {
     "message": "执行结果未知，请先核对页面再继续"
+  },
+  "settings_returnToChat": {
+    "message": "返回会话"
+  },
+  "splitView_open": {
+    "message": "并排聊天"
+  },
+  "splitView_openHint": {
+    "message": "在浏览器原生分屏中与原网页并排"
+  },
+  "splitView_exit": {
+    "message": "退出分屏"
+  },
+  "splitView_exitHint": {
+    "message": "解除本次创建的原生分屏，不关闭网页"
+  },
+  "splitView_needTarget": {
+    "message": "请先选择要并排的网页"
+  },
+  "splitView_unsupportedHint": {
+    "message": "当前浏览器不支持自动分屏，可用悬浮聊天或工具栏标签页"
+  },
+  "splitView_dismiss": {
+    "message": "关闭提示"
+  },
+  "splitView_status_created": {
+    "message": "已在原生分屏中打开；原网页与表单保持不变，可用「定位」核对网页。"
+  },
+  "splitView_status_paired": {
+    "message": "已复用当前网页的原生分屏，未新建或拆分其他标签。"
+  },
+  "splitView_status_released": {
+    "message": "已解除本次创建的分屏；原网页未关闭。"
+  },
+  "splitView_status_occupied": {
+    "message": "当前网页已与其他标签并排，未改动你的分屏布局。可先解除该分屏再试。"
+  },
+  "splitView_status_unsupported": {
+    "message": "当前浏览器不支持自动分屏，请继续使用悬浮聊天或工具栏标签页。"
+  },
+  "splitView_status_missing": {
+    "message": "网页已关闭，无法并排；请重新选择网页。"
+  },
+  "splitView_status_moved": {
+    "message": "网页已移到其他窗口，不能跨窗口并排；请在本窗口重新选择。"
+  },
+  "splitView_status_navigated": {
+    "message": "网页已导航到其他站点，请重新选择网页后再并排。"
+  },
+  "splitView_status_restricted": {
+    "message": "当前页面不可操作（浏览器页或受限页），无法并排；请选择普通网页。"
+  },
+  "splitView_status_untrustedWindow": {
+    "message": "无法核实网页所属窗口，请在本窗口重新选择。"
+  },
+  "splitView_status_failed": {
+    "message": "创建原生分屏失败，原网页未改动；可稍后重试。"
+  },
+  "splitView_status_exitFailed": {
+    "message": "解除分屏失败，原网页仍保持打开；可稍后重试。"
+  },
+  "splitView_status_unproven": {
+    "message": "无法确认该分屏由本次操作创建，未解除并排，也未关闭网页。"
+  },
+  "splitView_error_open": {
+    "message": "并排请求失败，原网页未改动。"
+  },
+  "splitView_error_exit": {
+    "message": "解除分屏请求失败，原网页仍保持打开。"
   }
 }

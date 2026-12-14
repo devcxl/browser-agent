@@ -1,0 +1,320 @@
+import React from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { ProviderConfig } from '@/shared/types';
+import { Database } from '@/shared/db/database';
+import { ConversationManager } from '@/conversation';
+import { createI18nMock } from '@/test/i18n-mock';
+
+// 设置与聊天共处一个扩展视图：进入设置不得卸载聊天、重选会话、取消运行，
+// 返回后仍停在原会话、草稿与阅读位置所在的消息流。
+
+const holders = vi.hoisted(() => {
+  const store = { get: vi.fn(), set: vi.fn() };
+  return {
+    store,
+    chat: {
+      activeId: null as string | null,
+      select: vi.fn(),
+      list: [] as Array<{ id: string; title: string; updatedAt: number }>,
+    },
+    agent: {
+      status: 'idle' as 'idle' | 'running',
+      runningConversationId: null as string | null,
+      abort: vi.fn(),
+    },
+    messages: [] as Array<{ id: string; role: 'user' | 'assistant'; content: string }>,
+    browser: {
+      local: { get: vi.fn(), set: vi.fn(), remove: vi.fn(), clear: vi.fn() },
+      onChanged: { addListener: vi.fn(), removeListener: vi.fn() },
+      storage: {} as Record<string, unknown>,
+    },
+  };
+});
+
+vi.mock('@/shared/storage', () => ({
+  ConfigStore: {
+    getInstance: vi.fn(() => ({
+      get: holders.store.get,
+      set: holders.store.set,
+      onChange: vi.fn(() => () => {}),
+    })),
+    resetInstance: vi.fn(),
+  },
+  SkillStore: {
+    getInstance: vi.fn(() => ({
+      getAll: vi.fn().mockResolvedValue([]),
+      getEnabled: vi.fn().mockResolvedValue([]),
+      loadReady: vi.fn().mockResolvedValue([]),
+      getSubscriptions: vi.fn().mockResolvedValue([]),
+      onChange: vi.fn(() => () => {}),
+    })),
+    resetInstance: vi.fn(),
+  },
+  SkillSubscriptionStore: {
+    getInstance: vi.fn(() => ({
+      getAll: vi.fn().mockResolvedValue([]),
+      get: vi.fn().mockResolvedValue(undefined),
+      add: vi.fn().mockResolvedValue({}),
+      update: vi.fn().mockResolvedValue({}),
+      delete: vi.fn().mockResolvedValue(undefined),
+      onChange: vi.fn(() => () => {}),
+    })),
+    resetInstance: vi.fn(),
+  },
+}));
+
+vi.mock('@/provider/provider-catalog', () => ({
+  ProviderCatalog: {
+    getInstance: vi.fn(() => ({
+      migrateProviderConfig: vi.fn((p: ProviderConfig) => p),
+      getProviderList: vi.fn().mockResolvedValue([]),
+      getProvider: vi.fn().mockResolvedValue(null),
+    })),
+  },
+}));
+
+vi.mock('@/provider/language-model', () => ({
+  createLanguageModel: vi.fn().mockResolvedValue({}),
+}));
+
+vi.mock('../theme', () => ({ applyTheme: vi.fn() }));
+
+vi.mock('../ChatContext', async () => {
+  const actual = await vi.importActual<typeof import('../ChatContext')>('../ChatContext');
+  return {
+    ...actual,
+    useChat: vi.fn(() => ({
+      conversations: {
+        list: holders.chat.list,
+        activeId: holders.chat.activeId,
+        loading: false,
+        error: null,
+        create: vi.fn(),
+        select: holders.chat.select,
+        remove: vi.fn(),
+        rename: vi.fn(),
+        refresh: vi.fn(),
+      },
+      agent: {
+        status: holders.agent.status,
+        error: null,
+        run: vi.fn(),
+        abort: holders.agent.abort,
+        setCallbacks: vi.fn(),
+        resolveConfirm: vi.fn(),
+        resolveDataGrant: vi.fn(),
+        resolveHandover: vi.fn(),
+        focusHandoverTab: vi.fn().mockResolvedValue(true),
+        openSource: vi.fn().mockResolvedValue(true),
+        setApprovedPlan: vi.fn(),
+        closeWorkspaceTabs: vi.fn().mockResolvedValue(null),
+        collapseWorkspaceGroup: vi.fn().mockResolvedValue(null),
+        runningConversationId: holders.agent.runningConversationId,
+        lastRunOutcome: undefined,
+      },
+      messages: holders.messages,
+      messagesLoading: false,
+      messagesError: null,
+      tokenUsage: { prompt: 1200, completion: 300 },
+      confirmRequest: null,
+      dataGrantRequest: null,
+      handoverRequest: null,
+      workspace: null,
+      conversationStatuses: {},
+      addMessage: vi.fn(),
+      resolveConfirm: vi.fn(),
+      resolveDataGrant: vi.fn(),
+      resolveHandover: vi.fn(),
+      focusHandoverTab: vi.fn(),
+      closeWorkspaceTabs: vi.fn(),
+      collapseWorkspaceGroup: vi.fn(),
+      openSource: vi.fn(),
+      updatePlan: vi.fn(),
+      markPlanConsumed: vi.fn(),
+    })),
+  };
+});
+
+import App from '../App';
+
+function completeProvider(): ProviderConfig {
+  return {
+    id: 'p-complete',
+    name: 'Test Provider',
+    api: 'https://api.example.com/v1',
+    apiKey: 'sk-test',
+    npm: '@ai-sdk/openai-compatible',
+    isLocal: false,
+    models: {
+      m1: {
+        id: 'm1',
+        name: 'Model 1',
+        limit: { context: 32768, output: 8192 },
+        defaults: { maxOutputTokens: 4096 },
+        tool_call: true,
+        reasoning: false,
+      },
+    },
+    defaultModelId: 'm1',
+  };
+}
+
+const db = Database.getInstance();
+const manager = new ConversationManager(db);
+const createdIds: string[] = [];
+
+function inputValue(): string {
+  return (screen.getByTestId('message-input') as HTMLTextAreaElement).value;
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  Element.prototype.scrollIntoView = vi.fn();
+  holders.chat.select.mockClear();
+  holders.agent.abort.mockClear();
+  holders.agent.status = 'idle';
+  holders.agent.runningConversationId = null;
+
+  const conversation = await manager.create('挑选相机');
+  createdIds.push(conversation.id);
+  holders.chat.activeId = conversation.id;
+  holders.chat.list = [{ id: conversation.id, title: '挑选相机', updatedAt: Date.now() }];
+  holders.messages = [
+    { id: 'm1', role: 'user', content: '这两台相机怎么选？' },
+    { id: 'm2', role: 'assistant', content: '先看传感器尺寸和机身重量。' },
+  ];
+
+  holders.browser.storage = {
+    providers: [completeProvider()],
+    agentSettings: { maxToolRounds: 10, contextWindowTokens: 128000, systemPrompt: '' },
+    expertModeSettings: { enabled: false, switches: {} },
+    jevSettings: { enabled: false, apiKey: '' },
+    webmcpSettings: { enabled: false, allowedOrigins: [] },
+    sitePolicy: { version: 1, sites: {} },
+    preferences: { theme: 'system', language: 'zh-CN', readOnlyMode: false },
+  };
+  holders.store.get.mockImplementation(async (key: string) => holders.browser.storage[key]);
+  holders.store.set.mockImplementation(async (key: string, value: unknown) => {
+    holders.browser.storage[key] = value;
+  });
+  holders.browser.local.get.mockImplementation(
+    async (keys: string | string[] | Record<string, unknown> | null) => {
+      if (keys === null) return { ...holders.browser.storage };
+      const list = Array.isArray(keys) ? keys : [keys as string];
+      return Object.fromEntries(
+        list
+          .filter((key) => key in holders.browser.storage)
+          .map((key) => [key, holders.browser.storage[key]]),
+      );
+    },
+  );
+  holders.browser.local.set.mockImplementation(async (items: Record<string, unknown>) => {
+    Object.assign(holders.browser.storage, items);
+  });
+  vi.stubGlobal('browser', {
+    storage: { local: holders.browser.local, onChanged: holders.browser.onChanged },
+    i18n: createI18nMock(),
+  });
+});
+
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await Promise.all(createdIds.splice(0).map((id) => manager.delete(id)));
+});
+
+async function renderChatWithDraft() {
+  render(<App />);
+  const input = await screen.findByTestId('message-input');
+  await waitFor(() => expect(input).not.toBeDisabled());
+  await userEvent.type(input, '帮我比一下重量');
+  expect(inputValue()).toBe('帮我比一下重量');
+  return input;
+}
+
+async function openSettings() {
+  await userEvent.click(screen.getByTestId('settings-button'));
+  await screen.findByTestId('settings-panel');
+}
+
+describe('设置与聊天共用主界面', () => {
+  it('进入设置保留原会话、草稿与消息流，返回后仍可继续编辑', async () => {
+    await renderChatWithDraft();
+    const conversationId = holders.chat.activeId;
+
+    await openSettings();
+
+    // 左栏换成四组九项，底部返回会话；中栏为外观分类
+    expect(screen.getByTestId('settings-nav')).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^settings-.*-tab$/)).toHaveLength(9);
+    expect(screen.getByTestId('settings-return-button')).toHaveTextContent('返回会话');
+    expect(screen.getByTestId('chat-header-title')).toHaveTextContent('外观');
+
+    // 聊天区没有卸载：消息流、输入框与草稿仍在 DOM 中，仅被设置覆盖并 inert
+    expect(screen.getByTestId('chat-scroll-container')).toBeInTheDocument();
+    expect(screen.getByText('这两台相机怎么选？')).toBeInTheDocument();
+    expect(inputValue()).toBe('帮我比一下重量');
+
+    // 切换分类只换中栏内容，不改变会话
+    await userEvent.click(screen.getByTestId('settings-data-tab'));
+    await waitFor(() => expect(screen.getByTestId('export-all-button')).toBeInTheDocument());
+    expect(holders.chat.activeId).toBe(conversationId);
+    expect(holders.chat.select).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByTestId('settings-return-button'));
+    await waitFor(() => expect(screen.queryByTestId('settings-panel')).toBeNull());
+
+    expect(holders.chat.activeId).toBe(conversationId);
+    expect(holders.chat.select).not.toHaveBeenCalled();
+    expect(holders.agent.abort).not.toHaveBeenCalled();
+    expect(inputValue()).toBe('帮我比一下重量');
+    expect(screen.getByText('先看传感器尺寸和机身重量。')).toBeInTheDocument();
+  });
+
+  it('运行中进入设置不取消运行，也不占用审批入口', async () => {
+    holders.agent.status = 'running';
+    holders.agent.runningConversationId = holders.chat.activeId;
+    await renderChatWithDraft();
+
+    await openSettings();
+    expect(holders.agent.abort).not.toHaveBeenCalled();
+    // 审批弹窗由外层独立渲染，设置只覆盖聊天区，不接收或代替确认动作
+    expect(screen.getByTestId('settings-panel')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('settings-return-button'));
+    await waitFor(() => expect(screen.queryByTestId('settings-panel')).toBeNull());
+    expect(holders.agent.abort).not.toHaveBeenCalled();
+  });
+
+  it('抽屉布局下从抽屉进入设置分类，返回会话后聊天继续可用', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 420 });
+    try {
+      await renderChatWithDraft();
+
+      // 窄视图默认抽屉收起：先打开抽屉，再从底部进入设置
+      await userEvent.click(screen.getByTestId('drawer-toggle'));
+      await openSettings();
+      expect(screen.getByTestId('settings-nav-shell')).toHaveAttribute('data-mode', 'drawer');
+      expect(screen.getByTestId('settings-detail')).toBeInTheDocument();
+
+      // 选择分类后抽屉收起，中栏内容可见
+      await userEvent.click(screen.getByTestId('settings-agent-tab'));
+      await waitFor(() =>
+        expect(screen.getByTestId('agent-system-prompt-input')).toBeInTheDocument(),
+      );
+      expect(screen.getByTestId('settings-nav-shell')).toHaveAttribute('aria-hidden', 'true');
+
+      // 重新打开抽屉仍停在当前分类，底部可返回会话
+      await userEvent.click(screen.getByTestId('drawer-toggle'));
+      expect(screen.getByTestId('settings-agent-tab')).toHaveAttribute('aria-current', 'page');
+      await userEvent.click(screen.getByTestId('settings-return-button'));
+
+      await waitFor(() => expect(screen.queryByTestId('settings-panel')).toBeNull());
+      expect(inputValue()).toBe('帮我比一下重量');
+      expect(screen.getByTestId('conversation-item')).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+    }
+  });
+});
