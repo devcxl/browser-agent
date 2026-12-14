@@ -26,12 +26,28 @@ interface SettingsSaveRegistration {
   id: string;
   /** 提交待保存草稿并等待写入结束；返回是否已全部生效 */
   flush: () => Promise<boolean>;
+  /** 对外汇报最近一次写入状态（用于中栏固定保存提示） */
+  getState?: () => SettingsSaveState;
+  getError?: () => string | null;
+  retry?: () => Promise<boolean>;
+}
+
+export interface SettingsSaveSnapshot {
+  state: SettingsSaveState;
+  error: string | null;
 }
 
 export interface SettingsSaveRegistry {
   register: (registration: SettingsSaveRegistration) => () => void;
   /** 离开分类 / 关闭面板前调用；任一待保存项失败则返回 false */
   flushAll: () => Promise<boolean>;
+  /** 汇总当前分类内所有写入的状态：error > saving > saved > idle */
+  snapshot: () => SettingsSaveSnapshot;
+  /** 保存状态变化通知（订阅者自行读取 snapshot） */
+  subscribe: (listener: () => void) => () => void;
+  notify: () => void;
+  /** 重试当前分类中失败的写入；没有失败项时返回 true */
+  retryFailed: () => Promise<boolean>;
 }
 
 const SettingsSaveContext = createContext<SettingsSaveRegistry | null>(null);
@@ -46,16 +62,23 @@ export function useSettingsSaveRegistration(flush: () => Promise<boolean>): void
   }, [registry, id, flush]);
 }
 
-/** 创建一个设置页保存协调器（由 SettingsPanel 持有，跨分类切换调用 flushAll） */
+/** 创建一个设置页保存协调器（由设置内容持有，跨分类切换与返回会话时调用 flushAll） */
 export function createSettingsSaveRegistry(): SettingsSaveRegistry {
   const registrations = new Map<string, SettingsSaveRegistration>();
+  const listeners = new Set<() => void>();
   let inFlight: Promise<boolean> | null = null;
+
+  const notify = () => {
+    for (const listener of [...listeners]) listener();
+  };
 
   return {
     register(registration) {
       registrations.set(registration.id, registration);
+      notify();
       return () => {
         registrations.delete(registration.id);
+        notify();
       };
     },
     flushAll() {
@@ -69,6 +92,38 @@ export function createSettingsSaveRegistry(): SettingsSaveRegistry {
         inFlight = null;
       });
       return pending;
+    },
+    snapshot() {
+      let state: SettingsSaveState = 'idle';
+      let error: string | null = null;
+      for (const registration of registrations.values()) {
+        const current = registration.getState?.();
+        if (!current || current === 'idle') continue;
+        if (current === 'error') {
+          state = 'error';
+          error ??= registration.getError?.() ?? null;
+        } else if (current === 'saving') {
+          if (state !== 'error') state = 'saving';
+        } else if (state === 'idle') {
+          state = 'saved';
+        }
+      }
+      return { state, error };
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    notify,
+    async retryFailed() {
+      const failed = [...registrations.values()].filter(
+        (item) => item.getState?.() === 'error' && item.retry,
+      );
+      if (failed.length === 0) return true;
+      const results = await Promise.all(failed.map((item) => item.retry!().catch(() => false)));
+      return results.every(Boolean);
     },
   };
 }
@@ -145,6 +200,52 @@ export function SettingsSaveStatus({
   );
 }
 
+/** 订阅设置保存协调器的汇总状态；状态未变化时不触发重渲染。 */
+export function useSettingsSaveSnapshot(registry: SettingsSaveRegistry): SettingsSaveSnapshot {
+  const [snapshot, setSnapshot] = useState<SettingsSaveSnapshot>(() => registry.snapshot());
+
+  useEffect(() => {
+    const update = () => {
+      setSnapshot((previous) => {
+        const next = registry.snapshot();
+        return previous.state === next.state && previous.error === next.error ? previous : next;
+      });
+    };
+    update();
+    return registry.subscribe(update);
+  }, [registry]);
+
+  return snapshot;
+}
+
+/**
+ * 中栏固定保存提示：只显示当前分类的最新写入状态。
+ * 失败时可重试（先提交待保存草稿，再重试失败的写入）；
+ * 明确放弃仍在对应设置项上完成，避免头部一键丢弃用户正在编辑的文本。
+ */
+export function SettingsSaveIndicator({
+  registry,
+  testId = 'settings-save-indicator',
+}: {
+  registry: SettingsSaveRegistry;
+  testId?: string;
+}) {
+  const snapshot = useSettingsSaveSnapshot(registry);
+  return (
+    <SettingsSaveStatus
+      state={snapshot.state}
+      error={snapshot.error}
+      onRetry={() => {
+        void (async () => {
+          await registry.flushAll();
+          await registry.retryFailed();
+        })();
+      }}
+      testId={testId}
+    />
+  );
+}
+
 export interface SettingSaveController {
   state: SettingsSaveState;
   /** 安全错误文案（不包含底层报文、URL 或密钥） */
@@ -172,6 +273,7 @@ export function useSettingSave(): SettingSaveController {
   const [state, setState] = useState<SettingsSaveState>('idle');
   const [error, setError] = useState<string | null>(null);
   const stateRef = useRef<SettingsSaveState>('idle');
+  const errorRef = useRef<string | null>(null);
   const versionRef = useRef(0);
   /** 放弃时递增，取消尚未开始执行的排队写入 */
   const cancelRef = useRef(0);
@@ -180,6 +282,7 @@ export function useSettingSave(): SettingSaveController {
 
   const apply = useCallback((next: SettingsSaveState, message: string | null) => {
     stateRef.current = next;
+    errorRef.current = message;
     setState(next);
     setError(message);
   }, []);
@@ -251,8 +354,19 @@ export function useSettingSave(): SettingSaveController {
 
   useEffect(() => {
     if (!registry) return;
-    return registry.register({ id, flush });
-  }, [registry, id, flush]);
+    return registry.register({
+      id,
+      flush,
+      getState: () => stateRef.current,
+      getError: () => errorRef.current,
+      retry,
+    });
+  }, [registry, id, flush, retry]);
+
+  // 状态变化后通知汇总提示；订阅者只在快照真正变化时重渲染
+  useEffect(() => {
+    registry?.notify();
+  }, [registry, state, error]);
 
   return useMemo(
     () => ({ state, error, save, fail, markEditing, retry, discard, flush }),

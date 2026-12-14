@@ -146,4 +146,44 @@ describe('AppHeader', () => {
 
     expect(screen.getByTestId('chat-header-page')).toHaveTextContent('正在读取网页');
   });
+
+  it('设置模式展示分类标题、当前网页与定位入口，并让出会话专用工具', async () => {
+    const user = userEvent.setup();
+    const { props } = renderHeader({
+      mode: 'settings',
+      settingsTitle: '外观',
+      settingsActions: <span data-testid="settings-save-slot">已保存</span>,
+      pageTargetProps: pageTargetProps({
+        target,
+        verification: { status: 'valid', binding: target },
+        onLocate: vi.fn(),
+      }),
+    });
+
+    expect(screen.getByTestId('chat-header-title')).toHaveTextContent('外观');
+    expect(screen.getByTestId('chat-header-page')).toHaveTextContent('映像馆 / LUMA S1');
+    expect(screen.getByTestId('settings-save-slot')).toBeInTheDocument();
+
+    // 上下文用量、语音与导出属于会话操作，设置期间不展示
+    expect(screen.queryByTestId('context-usage-ring')).toBeNull();
+    expect(screen.queryByTestId('voice-mode-button')).toBeNull();
+    expect(screen.queryByTestId('export-button')).toBeNull();
+
+    await user.click(screen.getByTestId('chat-header-locate'));
+    expect(props.pageTargetProps.onLocate).toHaveBeenCalledOnce();
+  });
+
+  it('内嵌设置模式把分类标题交给可拖动标题栏，收起仍只关闭浮窗', async () => {
+    const user = userEvent.setup();
+    const { props } = renderHeader({
+      isEmbedded: true,
+      mode: 'settings',
+      settingsTitle: '数据',
+      embeddedTitle: '挑选相机',
+    });
+
+    expect(screen.getByTestId('embedded-title')).toHaveTextContent('数据');
+    await user.click(screen.getByTestId('embedded-collapse-button'));
+    expect(props.onEmbeddedClose).toHaveBeenCalledOnce();
+  });
 });

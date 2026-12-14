@@ -266,6 +266,9 @@
   "settings_title": {
     "message": "设置"
   },
+  "settings_returnToChat": {
+    "message": "返回会话"
+  },
   "settings_save_saving": {
     "message": "保存中…"
   },
@@ -1669,9 +1672,6 @@
   },
   "settings_groups_dataPrivacy": {
     "message": "数据与隐私"
-  },
-  "settings_back": {
-    "message": "返回设置"
   },
   "settings_provider_manage": {
     "message": "管理"
