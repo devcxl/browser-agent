@@ -17,7 +17,7 @@ import {
   type IConversationManager,
 } from '@/shared/types/conversation';
 import type { ProviderConfig, ProviderModelConfig } from '@/shared/types/llm';
-import type { SensitivityLevel, ToolResultSource } from '@/shared/types/tool';
+import type { SensitivityLevel, ToolResult, ToolResultSource } from '@/shared/types/tool';
 import type { SitePolicy } from '@/shared/types/site-policy';
 import type { AgentPlan } from '@/shared/types/plan';
 import type { RunSummary, RunSummaryOutcome, RunSummaryTarget } from '@/shared/types/run-summary';
@@ -81,6 +81,40 @@ import { convertToModelMessage as toModelMessage } from './message-conversion';
 import { recordStepToolCalls, persistStepMessages } from './step-persistence';
 import { buildRunSummary } from './run-summary';
 import { collectConversationSensitivity, DataEgressBlockedError } from './data-egress';
+import {
+  buildPermissionFingerprint,
+  createPageTaskPauseInfo,
+  evaluateRunContinuation,
+  normalizeNavigationUrl,
+  type ContinuationNextStep,
+  type ExpectedNavigation,
+  type PageTaskPauseInfo,
+  type RunContinuityCheckpoint,
+  type RunProgressStep,
+} from '@/shared/run-continuity';
+import { evaluateSitePolicy } from '@/shared/site-policy';
+
+/** 拼接只读续跑系统说明；只含低敏进度/目标与重新获取的页面状态，禁止重放旧步骤。 */
+function buildContinuationPrompt(
+  continuation: import('@/shared/types/agent').AgentRunContinuationInput,
+): string {
+  const previous = continuation.previous;
+  const last = previous.lastCompletedTool;
+  const expected = previous.expectedNavigation;
+  const lines = [
+    '## 任务只读续跑',
+    '上一次运行在预期导航后中断。请仅继续下一项尚未执行的只读步骤：',
+    '- 禁止重放导航、写入、破坏性操作或任何结果未知的提交；',
+    '- 必须基于下面重新获取的页面状态工作，禁止复用旧元素快照与快照 ref；',
+    '- 如果当前页面状态与预期不符、受限或无法确认进度，请停止并说明原因，不要猜测替代目标；',
+    `- 最后完成步骤：${last ? `${last.toolName}（${last.sideEffect}）` : '未知'}`,
+    `- 预期导航目标：${expected?.toUrl ?? '未知'}`,
+  ];
+  if (continuation.freshPageStateText) {
+    lines.push('', '### 重新获取的页面状态', continuation.freshPageStateText);
+  }
+  return lines.join('\n');
+}
 
 const RECENT_TURNS_TO_KEEP = 4;
 /** 单次运行的总耗时硬上限；与 maxToolRounds 一起兜住持续产生新步骤的长任务 */
@@ -142,6 +176,16 @@ export class ToolLoopAdapter implements IAgentRuntime {
   }> = [];
   /** 本运行由 Agent 新建的标签页；作为可证明的页面目标。 */
   private openedTabs = new Map<number, { windowId?: number; url: string; title?: string }>();
+  /** 任务自身发起、带明确目标的预期导航（#449）；用于核实跨站只读续跑 */
+  private expectedNavigation?: ExpectedNavigation;
+  /** 最近完成的一步工具调用（工具名与副作用分级） */
+  private lastCompletedTool?: RunProgressStep;
+  /** 已完整结束的工具调用数 */
+  private completedToolCalls = 0;
+  /** 发起预期导航时的权限指纹，用于续跑前核对权限是否变化 */
+  private permissionFingerprint?: string;
+  /** 跨站只读续跑：只装配 sideEffect=none 工具，禁止重放导航/写入/破坏性动作 */
+  private continuationOnlyReadOnly = false;
   /** 运行起点的低敏浏览器上下文；用于 tabId → URL 的站点解析 */
   private currentBrowserContext?: LowSensitivityContext;
   /** 缓存的 LanguageModel；provider 或模型变化时由调用方重建 adapter */
@@ -159,6 +203,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     suspiciousContentSeen: false,
     approvedPlan: null,
     handoverCancelled: false,
+    runReadOnly: false,
   };
 
   constructor(
@@ -205,7 +250,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
           riskLevel: tool.riskLevel,
         });
       },
-      onToolEnd: (tool) => {
+      onToolEnd: (tool, result, params) => {
+        this.recordToolCompleted(tool.name, tool.sideEffect, result, params ?? {});
         this.runCallbacks?.onToolEnd?.({
           toolName: tool.name,
           sideEffect: tool.sideEffect,
@@ -353,6 +399,240 @@ export class ToolLoopAdapter implements IAgentRuntime {
     return this.openedTabs.get(tabId);
   }
 
+  /** 计算当前运行权限指纹（低敏配置摘要；不含密钥/正文） */
+  private currentPermissionFingerprint(): string {
+    return buildPermissionFingerprint({
+      readOnlyMode: this.guardrailContext.readOnlyMode === true,
+      sitePolicy: this.guardrailContext.sitePolicy,
+      expertModeEnabled: this.guardrailContext.expertModeEnabled === true,
+      expertSwitches: this.guardrailContext.expertSwitches,
+      providerId: this.providerConfig.id,
+      providerIsLocal: this.providerConfig.isLocal === true,
+      model: this.modelId,
+    });
+  }
+
+  /** 组装当前进度检查点（供跨站续跑核验与后续持久化） */
+  private currentContinuityCheckpoint(
+    originTab?: RunContinuityCheckpoint['originTab'],
+  ): RunContinuityCheckpoint {
+    return {
+      completedToolCalls: this.completedToolCalls,
+      ...(this.lastCompletedTool ? { lastCompletedTool: { ...this.lastCompletedTool } } : {}),
+      ...(this.expectedNavigation ? { expectedNavigation: { ...this.expectedNavigation } } : {}),
+      ...(originTab ? { originTab } : {}),
+      ...(this.permissionFingerprint ? { permissionFingerprint: this.permissionFingerprint } : {}),
+      providerId: this.providerConfig.id,
+      model: this.modelId,
+    };
+  }
+
+  /** 工具完整结束后更新进度；成功导航记录预期目标，供后续跨站只读续跑核实 */
+  private recordToolCompleted(
+    toolName: string,
+    sideEffect: ToolDefinition['sideEffect'],
+    result: ToolResult | undefined,
+    params: Record<string, unknown>,
+  ): void {
+    if (!result) return;
+    this.completedToolCalls += 1;
+    this.lastCompletedTool = { toolName, sideEffect };
+    if (!result.success) return;
+
+    if (toolName === 'tab_open') {
+      const data = result.data as
+        { id?: unknown; windowId?: unknown; url?: unknown; title?: unknown } | undefined;
+      const tabId = data?.id;
+      if (typeof tabId !== 'number' || !Number.isFinite(tabId)) return;
+      const rawUrl =
+        typeof data?.url === 'string' ? data.url : typeof params.url === 'string' ? params.url : '';
+      this.openedTabs.set(tabId, {
+        ...(typeof data?.windowId === 'number' && Number.isFinite(data.windowId)
+          ? { windowId: data.windowId }
+          : {}),
+        url: rawUrl,
+        ...(typeof data?.title === 'string' ? { title: data.title } : {}),
+      });
+      const toUrl = normalizeNavigationUrl(rawUrl);
+      const windowId =
+        (typeof data?.windowId === 'number' && Number.isFinite(data.windowId)
+          ? data.windowId
+          : undefined) ??
+        this.pageTarget?.windowId ??
+        this.currentBrowserContext?.currentWindow?.id;
+      if (!toUrl || typeof windowId !== 'number') return;
+      this.permissionFingerprint = this.currentPermissionFingerprint();
+      this.expectedNavigation = {
+        tabId,
+        windowId,
+        fromUrl: '',
+        toUrl,
+        toolName,
+        requestedAt: Date.now(),
+      };
+      return;
+    }
+
+    if (toolName === 'tab_navigate') {
+      const data = result.data as
+        { id?: unknown; windowId?: unknown; url?: unknown; title?: unknown } | undefined;
+      const explicitTabId =
+        typeof params.tabId === 'number' && Number.isFinite(params.tabId)
+          ? params.tabId
+          : undefined;
+      // 优先使用工具结果中实际被导航的标签身份（缺省 tabId 时工具操作活动标签页）；
+      // 无法确认实际标签时宁可不归因为本任务预期导航。
+      const tabId =
+        typeof data?.id === 'number' && Number.isFinite(data.id) ? data.id : explicitTabId;
+      if (tabId === undefined) return;
+      const expected = this.expectedPageTab(tabId);
+      if (!expected) return;
+      const toUrl = normalizeNavigationUrl(params.url);
+      const windowId =
+        expected.windowId ??
+        (typeof data?.windowId === 'number' && Number.isFinite(data.windowId)
+          ? data.windowId
+          : undefined) ??
+        this.pageTarget?.windowId ??
+        this.currentBrowserContext?.currentWindow?.id;
+      if (!toUrl || typeof windowId !== 'number') return;
+      this.permissionFingerprint = this.currentPermissionFingerprint();
+      this.expectedNavigation = {
+        tabId,
+        windowId,
+        fromUrl: normalizeNavigationUrl(expected.url ?? '') ?? '',
+        toUrl,
+        toolName,
+        requestedAt: Date.now(),
+      };
+    }
+  }
+
+  /** 跨站核验成功后仅更新目标 URL/标题；不改变授权、站点策略或审批票据 */
+  private applyVerifiedPageNavigation(tabId: number, url: string, title: string | undefined): void {
+    if (this.pageTarget?.tabId === tabId) {
+      const updated: PageTargetBinding = {
+        ...this.pageTarget,
+        url,
+        ...(title ? { title } : {}),
+      };
+      this.pageTarget = updated;
+      this.boundTabId = updated.tabId;
+      this.runCallbacks?.onPageTargetUpdated?.(updated);
+    }
+    const selected = this.selectedTabs.find((tab) => tab.tabId === tabId);
+    if (selected) {
+      selected.url = url;
+      if (title) selected.title = title;
+    }
+    const opened = this.openedTabs.get(tabId);
+    if (opened) {
+      opened.url = url;
+      if (title) opened.title = title;
+    }
+  }
+
+  /**
+   * 跨站导航后的安全续跑判定：
+   * 仅当预期导航、原标签、进度与当前权限均可核实，且下一步为只读（none）时放行；
+   * 改道/受限/权限变化/非只读下一步都暂停，并回调引擎展示原因与最后进度。
+   */
+  private async verifyCrossSitePageContinuation(
+    tool: ToolDefinition,
+    params: Record<string, unknown>,
+    tabId: number,
+    livePage: { tabId: number; windowId: number; url: string; title?: string },
+  ): Promise<PageTargetToolCheck> {
+    const expectedTab = this.expectedPageTab(tabId);
+    if (!expectedTab) {
+      return { valid: false, reason: `标签页 ${tabId} 不在本轮可操作目标中` };
+    }
+    const originTab = {
+      tabId,
+      windowId: expectedTab.windowId ?? livePage.windowId,
+      url: expectedTab.url ?? this.expectedNavigation?.fromUrl ?? '',
+      ...(expectedTab.title ? { title: expectedTab.title } : {}),
+    };
+    const checkpoint = this.currentContinuityCheckpoint(originTab);
+
+    await this.refreshSitePolicy();
+    const site = resolveSiteFromUrl(livePage.url);
+    const policyDecision = site
+      ? evaluateSitePolicy({
+          policy: this.guardrailContext.sitePolicy,
+          site,
+          sideEffect: tool.sideEffect,
+        }).decision
+      : 'unknown';
+
+    const nextStep: ContinuationNextStep = {
+      index: this.completedToolCalls + 1,
+      toolName: tool.name,
+      sideEffect: tool.sideEffect,
+      usesSnapshotRef: typeof params.ref === 'string',
+    };
+
+    const decision = evaluateRunContinuation({
+      task: { conversationId: this.currentConversationId, runId: 'live-run' },
+      record: {
+        conversationId: this.currentConversationId,
+        runId: 'live-run',
+        status: 'interrupted',
+        continuity: checkpoint,
+      },
+      activeExecutor: null,
+      liveTab: {
+        exists: true,
+        tabId,
+        windowId: livePage.windowId,
+        url: livePage.url,
+        ...(livePage.title ? { title: livePage.title } : {}),
+        status: 'valid',
+      },
+      nextStep,
+      readOnlyMode: this.guardrailContext.readOnlyMode === true,
+      sitePolicyDecision: policyDecision,
+      permissionFingerprintNow: this.currentPermissionFingerprint(),
+    });
+
+    if (decision.action === 'resume') {
+      this.applyVerifiedPageNavigation(tabId, livePage.url, livePage.title);
+      return { valid: true };
+    }
+
+    this.runCallbacks?.onPageTaskPause?.(decision.pause);
+    return {
+      valid: false,
+      reason:
+        `目标已跳转到其他站点，但跨站续跑未通过核验（${decision.pause.reason}）：` +
+        '已暂停页面任务，请核对最后进度后重新验证或继续。',
+    };
+  }
+
+  /** 目标失效/受限时构造暂停信息并通知引擎，随后仍返回工具错误（fail closed） */
+  private pauseForInvalidPageTarget(
+    tabId: number,
+    reason: PageTaskPauseInfo['reason'],
+    canResume = false,
+  ): void {
+    const expectedTab = this.expectedPageTab(tabId);
+    const originTab = expectedTab
+      ? {
+          tabId,
+          windowId:
+            expectedTab.windowId ??
+            (this.pageTarget?.tabId === tabId
+              ? this.pageTarget.windowId
+              : (this.expectedNavigation?.windowId ?? 0)),
+          url: expectedTab.url ?? '',
+          ...(expectedTab.title ? { title: expectedTab.title } : {}),
+        }
+      : undefined;
+    this.runCallbacks?.onPageTaskPause?.(
+      createPageTaskPauseInfo(reason, this.currentContinuityCheckpoint(originTab), canResume),
+    );
+  }
+
   /**
    * 审批与执行前核验页面工具的真实目标：
    * tabId/tabIds 必须来自显式目标、用户选择或本运行新开的标签，且窗口/站点未漂移。
@@ -398,13 +678,24 @@ export class ToolLoopAdapter implements IAgentRuntime {
       if (this.pageTarget?.tabId === tabId) {
         try {
           const targetCheck = await runtime.verifyTarget(this.pageTarget);
-          if (targetCheck.status !== 'valid') {
+          // navigated 交由下方跨站核验统一判定预期导航/改道；其余失效直接暂停。
+          if (targetCheck.status !== 'valid' && targetCheck.status !== 'navigated') {
+            const pauseReason: PageTaskPauseInfo['reason'] =
+              targetCheck.status === 'missing'
+                ? 'target-missing'
+                : targetCheck.status === 'moved'
+                  ? 'target-moved'
+                  : targetCheck.status === 'restricted'
+                    ? 'restricted-page'
+                    : 'target-unverified';
+            this.pauseForInvalidPageTarget(tabId, pauseReason);
             return {
               valid: false,
               reason: `网页操作目标已失效（${describePageTargetIssue(targetCheck.status)}）`,
             };
           }
         } catch (err) {
+          this.pauseForInvalidPageTarget(tabId, 'target-unverified');
           return {
             valid: false,
             reason: `无法核验网页操作目标：${err instanceof Error ? err.message : '通信失败'}`,
@@ -417,24 +708,38 @@ export class ToolLoopAdapter implements IAgentRuntime {
         return { valid: false, reason: `标签页 ${tabId} 不在本轮核验结果中` };
       }
       if (item.status === 'missing') {
+        this.pauseForInvalidPageTarget(tabId, 'target-missing');
         return { valid: false, reason: `目标标签页 ${tabId} 已关闭` };
       }
       if (item.status === 'untrustedWindow') {
+        this.pauseForInvalidPageTarget(tabId, 'target-unverified');
         return { valid: false, reason: `标签页 ${tabId} 不属于当前发起窗口` };
       }
       if (item.status === 'restricted') {
+        this.pauseForInvalidPageTarget(tabId, 'restricted-page');
         return { valid: false, reason: `目标标签页 ${tabId} 页面不可操作` };
       }
       if (!item.page) {
+        this.pauseForInvalidPageTarget(tabId, 'target-missing');
         return { valid: false, reason: `目标标签页 ${tabId} 已关闭` };
       }
       if (expected.windowId !== undefined && item.page.windowId !== expected.windowId) {
+        this.pauseForInvalidPageTarget(tabId, 'target-moved');
         return { valid: false, reason: `标签页 ${tabId} 已移到其他窗口` };
       }
 
       const expectedSite = expected.url ? resolveSiteFromUrl(expected.url) : undefined;
       const currentSite = resolveSiteFromUrl(item.page.url);
       if (!expectedSite || !currentSite || expectedSite.key !== currentSite.key) {
+        if (expectedSite && currentSite && this.expectedNavigation?.tabId === tabId) {
+          const check = await this.verifyCrossSitePageContinuation(tool, params, tabId, item.page);
+          if (!check.valid) return check;
+          continue;
+        }
+        if (this.pageTarget?.tabId === tabId) {
+          // 没有可核实的预期导航：改道/异常重定向，暂停并保留最后进度。
+          this.pauseForInvalidPageTarget(tabId, 'unexpected-navigation', true);
+        }
         return { valid: false, reason: `标签页 ${tabId} 已跳转到其他站点` };
       }
     }
@@ -552,12 +857,21 @@ export class ToolLoopAdapter implements IAgentRuntime {
   }
 
   private get tools(): AdapterTools {
-    return {
+    const all: AdapterTools = {
       ...this.toolExecutor.getTools(),
       [DISCOVERY_TOOL_NAME]: this.createDiscoveryTool(),
       [TASK_PROPOSE_PLAN_TOOL_NAME]: createTaskProposePlanTool(),
       [TASK_REQUEST_HANDOVER_TOOL_NAME]: this.createHandoverTool(),
     };
+    if (!this.continuationOnlyReadOnly) return all;
+    // 只读续跑不把导航/写入/破坏性工具暴露给模型，降低误重放概率；
+    // 真正的执行闸门仍在 Guardrail 的 runReadOnly 上（fail closed）。
+    return Object.fromEntries(
+      Object.entries(all).filter(([name]) => {
+        const definition = this.toolRegistry.getTool(name);
+        return !definition || definition.sideEffect === 'none';
+      }),
+    );
   }
 
   /** 常驻元工具：模型按需请求额外工具类别；只由选择器在权限上限内合并。 */
@@ -664,6 +978,16 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.selectedTabs = input.selectedTabs ?? [];
     this.openedTabs.clear();
     this.currentBrowserContext = input.browserContext;
+    this.continuationOnlyReadOnly = input.continuation !== undefined;
+    const previousContinuity = input.continuation?.previous;
+    this.expectedNavigation = previousContinuity?.expectedNavigation
+      ? { ...previousContinuity.expectedNavigation }
+      : undefined;
+    this.lastCompletedTool = previousContinuity?.lastCompletedTool
+      ? { ...previousContinuity.lastCompletedTool }
+      : undefined;
+    this.completedToolCalls = previousContinuity?.completedToolCalls ?? 0;
+    this.permissionFingerprint = previousContinuity?.permissionFingerprint;
     // 运行摘要的计时/步数/工具耗时基线：每次 run 重置
     const runStartedAt = Date.now();
     let stepCount = 0;
@@ -704,11 +1028,14 @@ export class ToolLoopAdapter implements IAgentRuntime {
       let messages = await this.buildMessages(input, currentUserMessageId);
       const compacted = await this.compactConversationIfNeeded(input, messages);
 
-      await this.conversationManager.addMessage(input.conversationId, {
-        id: currentUserMessageId,
-        role: 'user',
-        content: input.userMessage,
-      });
+      // 续跑不新增用户消息：不重发/伪造原请求，也不产生重复聊天气泡。
+      if (!input.continuation) {
+        await this.conversationManager.addMessage(input.conversationId, {
+          id: currentUserMessageId,
+          role: 'user',
+          content: input.userMessage,
+        });
+      }
       if (compacted) {
         messages = await this.buildMessages(input, currentUserMessageId);
       }
@@ -875,6 +1202,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       suspiciousContentSeen: this.suspiciousContentSeen,
       approvedPlan: this.approvedPlan,
       handoverCancelled: this.handoverCancelled,
+      runReadOnly: this.continuationOnlyReadOnly,
     };
     const toolCalls: ToolCallRecord[] = [];
     this.abortController = new AbortController();
@@ -1078,11 +1406,18 @@ export class ToolLoopAdapter implements IAgentRuntime {
       messages.push(toModelMessage(msg, toolNames.get(msg.toolCallId ?? '')));
     }
 
-    // 4. 本轮输入始终追加且只追加一次
-    messages.push({
-      role: 'user',
-      content: input.userMessage,
-    });
+    // 4. 本轮输入始终追加且只追加一次；只读续跑改为系统说明 + 新获取的页面状态
+    if (input.continuation) {
+      messages.push({
+        role: 'system',
+        content: buildContinuationPrompt(input.continuation),
+      });
+    } else {
+      messages.push({
+        role: 'user',
+        content: input.userMessage,
+      });
+    }
 
     return messages;
   }
@@ -1143,7 +1478,9 @@ export class ToolLoopAdapter implements IAgentRuntime {
       ...(this.agentConfig.readOnlyMode ? [buildReadOnlyMessage()] : []),
       buildBrowserContextMessage(input.browserContext),
       buildPageTargetMessage(input.pageTarget),
-      { role: 'user', content: input.userMessage },
+      input.continuation
+        ? { role: 'system', content: buildContinuationPrompt(input.continuation) }
+        : { role: 'user', content: input.userMessage },
     ];
     const rawTargetTokens = Math.max(
       1,

@@ -66,6 +66,14 @@ _Avoid_: treating the sidepanel or floating iframe as the run owner, or assuming
 The single connected UI view allowed to send, stop, approve, resolve data grants or settle handovers for the active run. When it disconnects, a remaining view attached to the same conversation may take over; stale or duplicate commands from former controllers are rejected. Cross-view proactive handoff belongs to #448.
 _Avoid_: letting every connected view act independently, or treating view attachment as an approval.
 
+**页面任务暂停**:
+The state after an expected navigation or executor loss when any of task identity, single executor, original tab, expected navigation, progress or current permission cannot be verified, or the next step is not side-effect `none`. It carries a reason and last known progress, keeps the conversation and known streamed fragment, and waits for an explicit manual continue which re-verifies; it never replays navigation, writes, destructive actions, result-unknown submissions or stale snapshot refs.
+_Avoid_: treating login return as completed handover, reusing old approvals/snapshot refs, or retrying non-read-only steps automatically.
+
+**前台新标签跟随**:
+Moving the same conversation's floating display (conversation ID, draft via conversation scope, open/closed state) to a tab this task explicitly opened in the foreground and which is still frontmost, showable and verified when loading completes. The original tab keeps only the floating ball and can reattach by explicit click; background-opened or manually opened tabs, activating existing tabs, switching away early, or main-interface control never trigger migration. It changes display only, never page targets or authorization.
+_Avoid_: copying conversations, following by domain/focus, or opening a second panel for the same conversation.
+
 **运行草稿**:
 The low-sensitivity progress checkpoint of an in-flight assistant bubble stored on its own message row with optional `runId` / `runStatus`. It lets a reconnecting view show the same streaming message and lets a lost executor leave known fragments marked `interrupted` or `resultUnknown`; it is not a run summary and never carries credentials or tool arguments. Old messages without these fields remain normal completed messages.
 _Avoid_: persisting page bodies or tool inputs as a recovery summary, or replaying a step to reconstruct progress.

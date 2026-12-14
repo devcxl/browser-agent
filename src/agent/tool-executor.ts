@@ -58,8 +58,8 @@ interface Deps {
   onToolTiming?: (toolCallId: string, durationMs: number) => void;
   /** 工具开始真正执行（已通过审批/护栏）时通知运行层，用于记录未结算的副作用 */
   onToolStart?: (tool: ToolDefinition) => void;
-  /** 工具执行结束（成功/失败/中止）后清理副作用标记 */
-  onToolEnd?: (tool: ToolDefinition) => void;
+  /** 工具执行结束（成功/失败/中止）后清理副作用标记；附带结果/参数供进度与导航追踪 */
+  onToolEnd?: (tool: ToolDefinition, result?: ToolResult, params?: Record<string, unknown>) => void;
 }
 
 /** 把 ToolDefinition 转成 AI SDK 工具，并负责 guardrail → preflight → execute → 过滤/截断。 */
@@ -156,10 +156,12 @@ export class ToolExecutor {
     const startedTool = tool;
     this.deps.onToolStart?.(startedTool);
     let runOutcome: { result: ToolResult; failed: boolean };
+    let completedResult: ToolResult | undefined;
     try {
       runOutcome = await this.runTool(tool, effectiveParams);
+      completedResult = runOutcome.result;
     } finally {
-      this.deps.onToolEnd?.(startedTool);
+      this.deps.onToolEnd?.(startedTool, completedResult, effectiveParams);
     }
     const { result, failed } = runOutcome;
     // 本地启发式只针对页面/WebMCP 结果；命中后敏感级至少提升为 sensitive，并通知运行层。

@@ -31,7 +31,16 @@ import {
   getWidgetSessionStorage,
   handleWidgetTabSessionMessage,
 } from './widget-session';
-import { isWidgetTabSessionMessage } from '@/shared/widget-session';
+import {
+  WIDGET_TAB_SESSION_SYNC,
+  isWidgetTabSessionMessage,
+  type WidgetTabSessionSnapshot,
+  type WidgetTabSessionSyncMessage,
+} from '@/shared/widget-session';
+import { WidgetFollowController } from './widget-follow';
+import { ConfigStore } from '@/shared/storage/config-store';
+import type { FloatingButtonSettings } from '@/shared/types/storage';
+import { BrowserEvent } from '@/adapters/types';
 import { getAdapter } from '@/adapters';
 import { registerBuiltinSkills } from '@/shared/skills/builtin-skills';
 import { AGENT_RUN_PORT } from '@/shared/agent-run';
@@ -40,6 +49,7 @@ import { LocalRpcClient } from './local-rpc-client';
 import { ConversationManager } from '@/conversation';
 import { Database } from '@/shared/db/database';
 import { buildAgentDeps } from '@/agent/agent-run-engine';
+import { createBackgroundContinuationHooks } from './run-continuation';
 
 export function initBackground(): {
   router: JsonRpcRouter;
@@ -336,6 +346,38 @@ export function initBackground(): {
   // ── 浮窗标签会话（#444） ────────────────────────────
   // 只按 sender.tab / 标签令牌登记会话 ID 与开合状态，不涉及消息、草稿或页面内容。
   const widgetSessionStore = new WidgetTabSessionStore(getWidgetSessionStorage());
+  const notifyWidgetTabSession = (tabId: number, session: WidgetTabSessionSnapshot): void => {
+    try {
+      const tabsApi = browser.tabs as unknown as {
+        sendMessage?: (tabId: number, message: unknown) => Promise<unknown> | void;
+      };
+      if (typeof tabsApi.sendMessage !== 'function') return;
+      const message: WidgetTabSessionSyncMessage = {
+        type: WIDGET_TAB_SESSION_SYNC,
+        session,
+      };
+      const result = tabsApi.sendMessage(tabId, message);
+      if (result && typeof (result as Promise<unknown>).catch === 'function') {
+        void (result as Promise<unknown>).catch(() => undefined);
+      }
+    } catch {
+      // 标签尚未注入 content script 或已关闭：下次加载会自行读取会话
+    }
+  };
+  const widgetFollow = new WidgetFollowController({
+    store: widgetSessionStore,
+    tabs: { get: (tabId) => adapter.tabs.get(tabId) },
+    getSettings: async () => {
+      try {
+        const settings =
+          await ConfigStore.getInstance().get<FloatingButtonSettings>('floatingButtonSettings');
+        return settings ? { enabled: settings.enabled, blacklist: settings.blacklist } : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    notifyTab: notifyWidgetTabSession,
+  });
   const onWidgetSessionMessage = (
     message: unknown,
     sender: unknown,
@@ -347,6 +389,13 @@ export function initBackground(): {
       message,
       sender as { id?: string; tab?: { id?: number } },
       browser.runtime.id,
+      (closed) => {
+        notifyWidgetTabSession(closed.tabId, {
+          token: closed.token,
+          conversationId: closed.conversationId,
+          open: closed.open,
+        });
+      },
     )
       .then((result) => sendResponse(result))
       .catch(() => sendResponse({ error: '浮窗会话处理失败' }));
@@ -356,9 +405,19 @@ export function initBackground(): {
   browser.runtime.onMessage.addListener(onWidgetSessionMessage as any);
 
   const onWidgetTabRemoved = (tabId: number): void => {
+    widgetFollow.handleTabRemoved(tabId);
     void widgetSessionStore.remove(tabId);
   };
   browser.tabs.onRemoved.addListener(onWidgetTabRemoved);
+
+  // 前台新标签跟随：仅在任务新开标签加载完成且仍在前台时迁移展示；
+  // 后台开页、手动开页、激活旧标签与提前切走都不会触发。
+  const cleanupTabUpdated = adapter.addListener(BrowserEvent.TAB_UPDATED, (tabId, changeInfo) => {
+    void widgetFollow.handleTabUpdated(tabId as number, changeInfo as { status?: string });
+  });
+  const cleanupFollowTabRemoved = adapter.addListener(BrowserEvent.TAB_REMOVED, (tabId) => {
+    widgetFollow.handleTabRemoved(tabId as number);
+  });
 
   // ── Agent 运行宿主（#447） ──────────────────────────
   // 运行与界面生命周期分离：后台持有唯一执行者，界面重载通过端口重新附着。
@@ -382,6 +441,8 @@ export function initBackground(): {
     messageStore: runMessageStore,
     getDeps: () => (backgroundDeps ??= buildAgentDeps(localRpc)),
     createTargetSession: (windowId) => createTargetSession(windowId),
+    onOpenedTab: (info) => widgetFollow.handleOpenedTab(info),
+    continuation: createBackgroundContinuationHooks({ adapter }),
     onPlanConsumed: async (conversationId, plan) => {
       const conversation = await conversationManager.get(conversationId);
       const existing = conversation?.messages.find((message) => message.id === plan.id);
@@ -417,6 +478,8 @@ export function initBackground(): {
       browser.runtime.onConnect.removeListener(onAgentRunConnectHandler as any);
       browser.runtime.onMessage.removeListener(onWidgetSessionMessage as any);
       browser.tabs.onRemoved.removeListener(onWidgetTabRemoved);
+      cleanupTabUpdated();
+      cleanupFollowTabRemoved();
       agentRunHost?.dispose();
       connectedPorts.clear();
       rpcPolicy.clear();

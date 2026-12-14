@@ -58,6 +58,7 @@ interface HostHarness {
 function createHostHarness(
   runImpl: (harness: HostHarness) => Promise<void>,
   storage = createArea(),
+  extra: Partial<import('@/background/agent-run-host').AgentRunHostOptions> = {},
 ): HostHarness {
   let capturedHooks: AgentRunEngineHooks | undefined;
   const harness = {
@@ -96,6 +97,7 @@ function createHostHarness(
   harness.engine = engine;
   harness.host = new AgentRunHost({
     storage,
+    ...extra,
     createEngine: (hooks) => {
       capturedHooks = hooks;
       return engine;
@@ -321,5 +323,98 @@ describe('useAgent 后台运行连接（#447）', () => {
     expect(view.result.current.status).toBe('idle');
     expect(view.result.current.historyRevision).toBeGreaterThan(revisionBefore);
     expect(harness.engine.run).not.toHaveBeenCalled();
+  });
+
+  it('暂停记录附带给界面，手动继续经后台重新核验后才启动只读续跑', async () => {
+    const pause = {
+      reason: 'unexpected-navigation' as const,
+      canResume: true,
+      pausedAt: 10,
+      lastProgress: {
+        completedToolCalls: 2,
+        lastTool: { toolName: 'tab_navigate', sideEffect: 'navigation' as const },
+        expectedUrl: 'https://shop-b.test/item',
+        tabId: 7,
+        windowId: 1,
+      },
+    };
+    const storage = createArea();
+    storage.data['ba:agent-run:conv-1'] = {
+      version: 1,
+      runId: 'run-old',
+      conversationId: 'conv-1',
+      status: 'interrupted',
+      startedAt: 1,
+      updatedAt: 2,
+      continuity: {
+        completedToolCalls: 2,
+        lastCompletedTool: { toolName: 'tab_navigate', sideEffect: 'navigation' as const },
+        expectedNavigation: {
+          tabId: 7,
+          windowId: 1,
+          fromUrl: 'https://shop-a.test',
+          toUrl: 'https://shop-b.test/item',
+          toolName: 'tab_navigate',
+          requestedAt: 1,
+        },
+        originTab: { tabId: 7, windowId: 1, url: 'https://shop-a.test/' },
+        providerId: 'p',
+        model: 'm',
+      },
+      pause,
+    } satisfies AgentRunRecord;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const verify = vi.fn(async () => ({
+      action: 'resume' as const,
+      target: { tabId: 7, windowId: 1, url: 'https://shop-b.test/item', title: 'B' },
+      nextStep: { index: 3, toolName: 'page_read_markdown', sideEffect: 'none' as const },
+      requireFreshPageState: true as const,
+    }));
+    const harness = createHostHarness(
+      async () => {
+        await gate;
+      },
+      storage,
+      {
+        continuation: {
+          verify,
+          resolveProvider: async () => ({
+            providerConfig: PAYLOAD_PROVIDER,
+            model: 'm',
+            pageTarget: {
+              windowId: 1,
+              tabId: 7,
+              url: 'https://shop-b.test/item',
+              boundAt: 1,
+            },
+          }),
+        },
+      },
+    );
+    installRuntime(harness);
+    const view = renderHook(() => useAgent({ mode: 'background' }));
+    act(() => {
+      view.result.current.setCallbacks({});
+      view.result.current.attachConversation('conv-1');
+    });
+    await waitFor(() => expect(view.result.current.pause?.reason).toBe('unexpected-navigation'));
+    expect(view.result.current.pause?.lastProgress.completedToolCalls).toBe(2);
+    expect(harness.engine.run).not.toHaveBeenCalled();
+
+    let resumed = false;
+    await act(async () => {
+      resumed = await view.result.current.resumeTask();
+    });
+    expect(resumed).toBe(true);
+    expect(verify).toHaveBeenCalledWith(expect.objectContaining({ mode: 'manual' }));
+    expect(harness.engine.run).toHaveBeenCalledTimes(1);
+    expect(view.result.current.pause).toBeNull();
+    release();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
   });
 });

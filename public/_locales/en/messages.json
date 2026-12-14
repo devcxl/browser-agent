@@ -1846,5 +1846,68 @@
   },
   "splitView_error_exit": {
     "message": "The release request failed; the original page stays open."
+  },
+  "agent_pause_title": {
+    "message": "Page task paused"
+  },
+  "agent_pause_lastProgress": {
+    "message": "Last progress: {count} step(s) completed{detail}"
+  },
+  "agent_pause_lastTool": {
+    "message": " (latest: {tool})"
+  },
+  "agent_pause_expectedTarget": {
+    "message": "Expected target: {url}"
+  },
+  "agent_pause_continue": {
+    "message": "Re-verify and continue"
+  },
+  "agent_pause_resumeUnavailable": {
+    "message": "Re-select the page or verify the result before continuing; no automatic retry."
+  },
+  "agent_pause_reason_taskMismatch": {
+    "message": "Task identity does not match"
+  },
+  "agent_pause_reason_executorConflict": {
+    "message": "Another executor exists; a second run was not started"
+  },
+  "agent_pause_reason_handoverPending": {
+    "message": "Waiting for you to complete handover (sign-in/captcha); returning to the site is not completion"
+  },
+  "agent_pause_reason_resultUnknown": {
+    "message": "The action may have been submitted but the result is unknown; verify first"
+  },
+  "agent_pause_reason_targetMissing": {
+    "message": "The target page was closed"
+  },
+  "agent_pause_reason_targetMoved": {
+    "message": "The target page moved to another window"
+  },
+  "agent_pause_reason_restrictedPage": {
+    "message": "The current page is restricted"
+  },
+  "agent_pause_reason_targetUnverified": {
+    "message": "The target page identity could not be verified"
+  },
+  "agent_pause_reason_unexpectedNavigation": {
+    "message": "The page was redirected or navigated unexpectedly"
+  },
+  "agent_pause_reason_progressUnknown": {
+    "message": "The last completed step could not be verified"
+  },
+  "agent_pause_reason_sideEffectNotReadonly": {
+    "message": "The next step is not read-only and will not continue automatically"
+  },
+  "agent_pause_reason_staleSnapshotRef": {
+    "message": "The old page snapshot ref is stale; a fresh page state is required"
+  },
+  "agent_pause_reason_permissionChanged": {
+    "message": "Permissions changed and must be re-verified"
+  },
+  "agent_pause_reason_permissionRequired": {
+    "message": "The target site needs permission confirmation again"
+  },
+  "agent_pause_reason_providerUnavailable": {
+    "message": "The original model provider is unavailable"
   }
 }

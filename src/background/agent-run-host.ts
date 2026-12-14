@@ -33,6 +33,14 @@ import {
 } from '@/shared/agent-run';
 import type { StoredMessage } from '@/shared/types/conversation';
 import {
+  createPageTaskPauseInfo,
+  type ContinuationDecision,
+  type PageTaskPauseInfo,
+  type RunContinuityCheckpoint,
+  type RunTabIdentity,
+} from '@/shared/run-continuity';
+import type { AgentRunContinuationInput } from '@/shared/types/agent';
+import {
   AgentRunEngine,
   type AgentCallbacks,
   type AgentEngineState,
@@ -68,6 +76,7 @@ export interface AgentRunEngineLike {
     onPlanConsumed?: () => void,
     selectedTabs?: AgentRunStartPayload['selectedTabs'],
     pageTarget?: PageTargetBinding,
+    continuation?: AgentRunContinuationInput,
   ): Promise<void>;
   abort(): void;
   resolveConfirm(decision: ConfirmDecision): void;
@@ -87,8 +96,36 @@ export interface AgentRunEngineLike {
 export interface AgentRunEngineHooks {
   getCallbacks: () => AgentCallbacks;
   onState: (state: AgentEngineState) => void;
-  onRunProgress: (progress: { pendingSideEffect?: ToolSideEffect }) => void;
+  onRunProgress: (progress: {
+    pendingSideEffect?: ToolSideEffect;
+    continuity?: RunContinuityCheckpoint;
+    pause?: PageTaskPauseInfo;
+  }) => void;
   getDeps?: () => Promise<import('@/agent/agent-run-engine').AgentDeps>;
+}
+
+/** 恢复只读续跑所需的 Provider/目标信息（由后台从当前配置解析，不持久化凭据）。 */
+export interface AgentRunContinuationCandidate {
+  providerConfig: AgentRunStartPayload['providerConfig'];
+  model: string;
+  reasoningEffort?: AgentRunStartPayload['reasoningEffort'];
+  modelConfig?: AgentRunStartPayload['modelConfig'];
+  pageTarget: PageTargetBinding;
+}
+
+/**
+ * 续跑核验适配器：由后台结合实时标签、当前权限配置与持久化记录完成核验，
+ * 宿主只负责流程与单一执行者约束，不自行猜测条件。
+ */
+export interface AgentRunContinuationHooks {
+  verify: (args: {
+    record: AgentRunRecord;
+    mode: 'auto' | 'manual';
+  }) => Promise<ContinuationDecision>;
+  resolveProvider: (args: {
+    record: AgentRunRecord;
+    target: RunTabIdentity;
+  }) => Promise<AgentRunContinuationCandidate | null>;
 }
 
 export interface AgentRunHostPort {
@@ -98,7 +135,8 @@ export interface AgentRunHostPort {
 }
 
 export interface AgentRunHostSender {
-  tab?: { windowId?: number };
+  tab?: { id?: number; windowId?: number };
+  url?: string;
 }
 
 export interface AgentRunHostOptions {
@@ -112,6 +150,20 @@ export interface AgentRunHostOptions {
   createTargetSession?: (windowId?: number) => unknown;
   /** 运行结束时把已批准计划标记为已消费（写入既有消息记录） */
   onPlanConsumed?: (conversationId: string, plan: AgentPlan) => Promise<void>;
+  /** 本任务通过 tab_open 新开标签；由前台新标签跟随控制器按来源/前台/展示条件迁移 */
+  onOpenedTab?: (info: {
+    runId: string;
+    conversationId: string;
+    tabId: number;
+    windowId?: number;
+    url?: string;
+    title?: string;
+    active: boolean;
+    sourceTabId?: number;
+    sourceEmbedded: boolean;
+  }) => void;
+  /** 跨站只读续跑核验与 Provider 恢复（#449）；未提供时只标记中断/结果未知 */
+  continuation?: AgentRunContinuationHooks;
 }
 
 const KEY_PREFIX = 'ba:agent-run:';
@@ -161,6 +213,12 @@ interface ActiveRun {
   draftWorker: Promise<void> | null;
   persistChain: Promise<void>;
   finished: boolean;
+  /** 发起本次运行的界面来源：用于前台新标签跟随判定（不改变授权） */
+  controllerTabId?: number;
+  controllerEmbedded: boolean;
+  pause?: PageTaskPauseInfo;
+  /** 重启恢复出的运行正在核验/续跑，避免并发连接重复启动 */
+  recovery?: Promise<void>;
 }
 
 function toStoredDraft(runId: string, msg: UIMessage): StoredMessage {
@@ -291,6 +349,8 @@ export class AgentRunHost {
   private handleEngineState(next: AgentEngineState): void {
     const active = this.active;
     if (!active || active.finished) return;
+    const pause = next.pause ?? null;
+    if (pause) active.pause = pause;
     active.state = {
       status: next.status,
       runState: next.runState,
@@ -298,14 +358,17 @@ export class AgentRunHost {
       lastRunOutcome: next.lastRunOutcome,
       runningConversationId: next.runningConversationId,
       runPageTarget: next.runPageTarget,
+      pause,
     };
     active.record = {
       ...active.record,
       status: next.runState,
       ...(active.pendingSideEffect ? { pendingSideEffect: active.pendingSideEffect } : {}),
+      ...(pause ? { pause } : {}),
       updatedAt: this.now(),
     };
     if (!active.pendingSideEffect) delete active.record.pendingSideEffect;
+    if (!pause) delete active.record.pause;
     this.persistActiveRecord(active);
     this.broadcast({
       protocol: AGENT_RUN_PROTOCOL,
@@ -316,12 +379,26 @@ export class AgentRunHost {
     });
   }
 
-  private handleRunProgress(progress: { pendingSideEffect?: ToolSideEffect }): void {
+  private handleRunProgress(progress: {
+    pendingSideEffect?: ToolSideEffect;
+    continuity?: RunContinuityCheckpoint;
+    pause?: PageTaskPauseInfo;
+  }): void {
     const active = this.active;
     if (!active || active.finished) return;
-    active.pendingSideEffect = progress.pendingSideEffect;
-    if (progress.pendingSideEffect) active.record.pendingSideEffect = progress.pendingSideEffect;
-    else delete active.record.pendingSideEffect;
+    if (Object.prototype.hasOwnProperty.call(progress, 'pendingSideEffect')) {
+      active.pendingSideEffect = progress.pendingSideEffect;
+      if (progress.pendingSideEffect) active.record.pendingSideEffect = progress.pendingSideEffect;
+      else delete active.record.pendingSideEffect;
+    }
+    if (progress.continuity) {
+      active.record.continuity = { ...progress.continuity };
+    }
+    if (progress.pause) {
+      active.pause = progress.pause;
+      active.state.pause = progress.pause;
+      active.record.pause = progress.pause;
+    }
     active.record = { ...active.record, updatedAt: this.now() };
     this.persistActiveRecord(active);
   }
@@ -397,6 +474,16 @@ export class AgentRunHost {
           type: 'title',
           conversationId,
           title,
+        });
+      },
+      onOpenedTab: (info) => {
+        if (active.finished) return;
+        this.options.onOpenedTab?.({
+          runId: active.runId,
+          conversationId: active.conversationId,
+          ...info,
+          ...(active.controllerTabId !== undefined ? { sourceTabId: active.controllerTabId } : {}),
+          sourceEmbedded: active.controllerEmbedded,
         });
       },
     };
@@ -547,6 +634,10 @@ export class AgentRunHost {
         this.respond(client.port, cmd.requestId, true, result);
         return;
       }
+      case 'resumeTask': {
+        await this.handleResumeTask(client, cmd.requestId, cmd.conversationId, cmd.runId);
+        return;
+      }
     }
   }
 
@@ -626,6 +717,10 @@ export class AgentRunHost {
       draftWorker: null,
       persistChain: Promise.resolve(),
       finished: false,
+      ...(typeof client.sender.tab?.id === 'number' && Number.isFinite(client.sender.tab.id)
+        ? { controllerTabId: client.sender.tab.id }
+        : {}),
+      controllerEmbedded: isEmbeddedSenderUrl(client.sender.url),
     };
     active.callbacks = this.createCallbacks(active);
     this.active = active;
@@ -697,17 +792,42 @@ export class AgentRunHost {
   private async finishRun(active: ActiveRun): Promise<void> {
     if (active.finished) return;
     active.finished = true;
+    const pause = active.pause ?? active.state.pause ?? undefined;
     try {
       await active.persistChain;
       if (active.draftWorker) await active.draftWorker.catch(() => undefined);
       await this.flushDrafts(active);
-      await this.options.messageStore?.deleteRunMessages(active.conversationId, active.runId);
-      await this.removeRecord(active.conversationId);
+      if (pause) {
+        // 页面任务暂停：保留运行记录与暂停原因/最后进度，把已知流式片段标记中断，
+        // 不删除草稿行、不自动重试；等待用户主动「继续」并重新核验。
+        const pausedRecord: AgentRunRecord = {
+          ...active.record,
+          status: 'interrupted',
+          pause,
+          updatedAt: this.now(),
+        };
+        active.record = pausedRecord;
+        await this.writeRecord(pausedRecord);
+        try {
+          await this.options.messageStore?.markRunMessages(
+            active.conversationId,
+            active.runId,
+            'interrupted',
+          );
+        } catch (err) {
+          console.warn('[AgentRunHost] 标记暂停片段失败', err);
+        }
+      } else {
+        await this.options.messageStore?.deleteRunMessages(active.conversationId, active.runId);
+        await this.removeRecord(active.conversationId);
+      }
     } catch (err) {
       console.warn('[AgentRunHost] 清理运行记录失败', err);
     }
     if (this.active === active) this.active = null;
-    const finalState = active.state;
+    const finalState: AgentRunStateSnapshot = pause
+      ? { ...active.state, status: 'idle', runState: 'interrupted', pause }
+      : active.state;
     this.broadcast({
       protocol: AGENT_RUN_PROTOCOL,
       type: 'state',
@@ -753,14 +873,41 @@ export class AgentRunHost {
       if (record) {
         if (isActiveRunState(record.status)) {
           recovered = classifyLostRunOutcome(record);
-          await this.markLost(record, recovered);
-          snapshot = this.lostSnapshot(record.conversationId, record.runId, recovered, true);
+          const handoverPending = record.status === 'waitingHandover';
+          if (recovered === 'resultUnknown') {
+            const pause = this.options.continuation
+              ? createPageTaskPauseInfo('result-unknown', record.continuity, false)
+              : undefined;
+            await this.markLost(record, recovered, pause);
+            snapshot = this.lostSnapshot(
+              record.conversationId,
+              record.runId,
+              recovered,
+              true,
+              pause,
+            );
+          } else {
+            const outcome = await this.recoverInterruptedRecord(record, client, handoverPending);
+            if (outcome.active) {
+              snapshot = this.buildSnapshot(outcome.active, client.id);
+            } else {
+              await this.markLost(record, 'interrupted', outcome.pause);
+              snapshot = this.lostSnapshot(
+                record.conversationId,
+                record.runId,
+                'interrupted',
+                true,
+                outcome.pause,
+              );
+            }
+          }
         } else {
           const runState = record.status;
           snapshot = {
             ...this.emptySnapshot(record.conversationId, record.runId),
             runState,
             control: true,
+            ...(record.pause ? { pause: record.pause } : {}),
           };
         }
       }
@@ -777,13 +924,236 @@ export class AgentRunHost {
     });
   }
 
+  /**
+   * 执行者丢失后的核验/恢复：
+   * - 仅在条件全部核实且下一项为只读步骤时自动续跑（同任务、不重发消息、不复用旧快照）；
+   * - 否则返回暂停原因与最后进度，等待用户主动继续并重新核验。
+   */
+  private async recoverInterruptedRecord(
+    record: AgentRunRecord,
+    client: ClientConnection,
+    handoverPending: boolean,
+  ): Promise<{ active?: ActiveRun; pause?: PageTaskPauseInfo }> {
+    if (!this.options.continuation) return {};
+    if (this.active) {
+      return {
+        pause: createPageTaskPauseInfo('executor-conflict', record.continuity, false),
+      };
+    }
+    let decision: ContinuationDecision;
+    try {
+      decision = await this.options.continuation.verify({ record, mode: 'auto' });
+    } catch (err) {
+      console.warn('[AgentRunHost] 续跑核验失败，保持暂停', err);
+      return {
+        pause: createPageTaskPauseInfo('target-unverified', record.continuity, false),
+      };
+    }
+    if (decision.action !== 'resume') return { pause: decision.pause };
+    if (handoverPending) {
+      return { pause: createPageTaskPauseInfo('handover-pending', record.continuity, false) };
+    }
+    if (this.active) {
+      return { pause: createPageTaskPauseInfo('executor-conflict', record.continuity, false) };
+    }
+
+    let candidate: AgentRunContinuationCandidate | null = null;
+    try {
+      candidate = await this.options.continuation.resolveProvider({
+        record,
+        target: decision.target,
+      });
+    } catch (err) {
+      console.warn('[AgentRunHost] 解析续跑配置失败', err);
+    }
+    if (!candidate) {
+      return {
+        pause: createPageTaskPauseInfo('provider-unavailable', record.continuity, false),
+      };
+    }
+    if (this.active) {
+      return { pause: createPageTaskPauseInfo('executor-conflict', record.continuity, false) };
+    }
+    // 先把旧执行的已知流式片段标记中断，再以新 runId 启动同一任务的只读续跑。
+    await this.markLost(record, 'interrupted');
+    if (this.active) {
+      return { pause: createPageTaskPauseInfo('executor-conflict', record.continuity, false) };
+    }
+    const active = this.createContinuationActive(record, client, candidate);
+    return { active };
+  }
+
+  /** 创建只读续跑的活动运行（新 runId 表示新的唯一执行者，任务身份仍是同一会话）。 */
+  private createContinuationActive(
+    record: AgentRunRecord,
+    client: ClientConnection,
+    candidate: AgentRunContinuationCandidate,
+  ): ActiveRun {
+    const startedAt = this.now();
+    const runId = this.issueId();
+    const pageTarget = candidate.pageTarget;
+    const state: AgentRunStateSnapshot = {
+      status: 'running',
+      runState: 'running',
+      error: null,
+      lastRunOutcome: null,
+      runningConversationId: record.conversationId,
+      runPageTarget: pageTarget,
+      pause: null,
+    };
+    const nextRecord: AgentRunRecord = {
+      version: AGENT_RUN_RECORD_VERSION,
+      runId,
+      conversationId: record.conversationId,
+      status: 'running',
+      startedAt,
+      updatedAt: startedAt,
+      ...(record.continuity ? { continuity: record.continuity } : {}),
+    };
+    const active: ActiveRun = {
+      runId,
+      conversationId: record.conversationId,
+      startedAt,
+      controllerId: client.id,
+      record: nextRecord,
+      callbacks: {},
+      messages: new Map(),
+      confirmRequest: null,
+      dataGrantRequest: null,
+      handoverRequest: null,
+      tokenUsage: null,
+      workspace: null,
+      state,
+      draftPending: new Map(),
+      draftWorker: null,
+      persistChain: Promise.resolve(),
+      finished: false,
+      ...(typeof client.sender.tab?.id === 'number' && Number.isFinite(client.sender.tab.id)
+        ? { controllerTabId: client.sender.tab.id }
+        : {}),
+      controllerEmbedded: isEmbeddedSenderUrl(client.sender.url),
+    };
+    if (this.options.createTargetSession) {
+      active.pageTargetSession = this.options.createTargetSession(pageTarget.windowId);
+    }
+    active.callbacks = this.createCallbacks(active);
+    this.active = active;
+    this.broadcastControl(active, client.id);
+    void this.launchContinuationRun(
+      active,
+      record.continuity ?? { completedToolCalls: 0 },
+      candidate,
+    );
+    return active;
+  }
+
+  private async launchContinuationRun(
+    active: ActiveRun,
+    previous: RunContinuityCheckpoint,
+    candidate: AgentRunContinuationCandidate,
+  ): Promise<void> {
+    try {
+      await this.writeRecord(active.record);
+      if (this.active !== active) return;
+      await this.engine.run(
+        active.conversationId,
+        '',
+        candidate.providerConfig,
+        candidate.model,
+        candidate.reasoningEffort,
+        candidate.modelConfig,
+        undefined,
+        undefined,
+        undefined,
+        candidate.pageTarget,
+        { previous: { ...previous } },
+      );
+    } catch (err) {
+      console.warn('[AgentRunHost] 只读续跑失败', err);
+    } finally {
+      await this.finishRun(active);
+    }
+  }
+
+  private async handleResumeTask(
+    client: ClientConnection,
+    requestId: string,
+    conversationId: string,
+    runId: string,
+  ): Promise<void> {
+    if (this.active) {
+      this.respond(client.port, requestId, false, undefined, '已有活动运行');
+      return;
+    }
+    if (client.conversationId !== conversationId) {
+      this.respond(client.port, requestId, false, undefined, '当前界面未附着该会话');
+      return;
+    }
+    const record = await this.readRecord(conversationId);
+    if (!record || record.runId !== runId) {
+      this.respond(client.port, requestId, false, undefined, '运行不存在');
+      return;
+    }
+    const respondPause = async (pause: PageTaskPauseInfo): Promise<void> => {
+      await this.writeRecord({ ...record, pause, updatedAt: this.now() });
+      this.respond(client.port, requestId, true, { resumed: false, pause });
+    };
+    if (record.status === 'resultUnknown') {
+      await respondPause(
+        record.pause ?? createPageTaskPauseInfo('result-unknown', record.continuity, false),
+      );
+      return;
+    }
+    if (!this.options.continuation) {
+      await respondPause(
+        record.pause ?? createPageTaskPauseInfo('progress-unknown', record.continuity, false),
+      );
+      return;
+    }
+    let decision: ContinuationDecision;
+    try {
+      decision = await this.options.continuation.verify({ record, mode: 'manual' });
+    } catch (err) {
+      console.warn('[AgentRunHost] 手动继续核验失败', err);
+      await respondPause(createPageTaskPauseInfo('target-unverified', record.continuity, false));
+      return;
+    }
+    if (decision.action !== 'resume') {
+      await respondPause(decision.pause);
+      return;
+    }
+    let candidate: AgentRunContinuationCandidate | null = null;
+    try {
+      candidate = await this.options.continuation.resolveProvider({
+        record,
+        target: decision.target,
+      });
+    } catch (err) {
+      console.warn('[AgentRunHost] 解析续跑配置失败', err);
+    }
+    if (!candidate) {
+      await respondPause(createPageTaskPauseInfo('provider-unavailable', record.continuity, false));
+      return;
+    }
+    if (this.active) {
+      await respondPause(createPageTaskPauseInfo('executor-conflict', record.continuity, false));
+      return;
+    }
+    const recordWithoutPause: AgentRunRecord = { ...record };
+    delete recordWithoutPause.pause;
+    const active = this.createContinuationActive(recordWithoutPause, client, candidate);
+    this.respond(client.port, requestId, true, { resumed: true, runId: active.runId });
+  }
+
   private async markLost(
     record: AgentRunRecord,
     outcome: 'interrupted' | 'resultUnknown',
+    pause?: PageTaskPauseInfo,
   ): Promise<void> {
     const next: AgentRunRecord = {
       ...record,
       status: outcome,
+      ...(pause ? { pause } : {}),
       updatedAt: this.now(),
     };
     await this.writeRecord(next);
@@ -823,11 +1193,13 @@ export class AgentRunHost {
     runId: string,
     outcome: 'interrupted' | 'resultUnknown',
     control: boolean,
+    pause?: PageTaskPauseInfo,
   ): AgentRunSnapshot {
     return {
       ...this.emptySnapshot(conversationId, runId),
       runState: outcome,
       control,
+      ...(pause ? { pause } : {}),
     };
   }
 
@@ -847,6 +1219,9 @@ export class AgentRunHost {
       tokenUsage: active.tokenUsage,
       workspace: active.workspace,
       control: active.controllerId === clientId,
+      ...(active.pause || active.state.pause
+        ? { pause: active.pause ?? active.state.pause ?? null }
+        : {}),
     };
   }
 
@@ -981,6 +1356,11 @@ export class AgentRunHost {
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err ?? '未知错误');
+}
+
+/** 发送方是否为内嵌浮窗（sidepanel.html?embedded=1）；主界面控制不参与浮窗自动迁移。 */
+function isEmbeddedSenderUrl(url: string | undefined): boolean {
+  return typeof url === 'string' && /(?:[?&])embedded=1(?:&|$)/.test(url);
 }
 
 function isValidStartPayload(value: unknown): value is AgentRunStartPayload {

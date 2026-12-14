@@ -38,6 +38,13 @@ export interface WidgetSessionPatch {
   conversationId?: string | null;
 }
 
+/** 前台新标签跟随：把同一会话的展示位置从原标签迁到本任务新开标签。 */
+export interface WidgetSessionTransferResult {
+  migrated: boolean;
+  source: WidgetTabSessionRecord | null;
+  target: WidgetTabSessionRecord | null;
+}
+
 /** storage.session 的键前缀；每标签一条记录 */
 const KEY_PREFIX = 'ba:widget-tab-session:';
 
@@ -95,6 +102,9 @@ export class WidgetTabSessionStore {
   /** 同一标签的读改写串行化，避免开合与会话 ID 的并发更新互相覆盖 */
   private readonly locks = new Map<number, Promise<unknown>>();
 
+  /** 跨标签迁移/互斥关闭串行化，避免两个标签并发展开同一会话 */
+  private migrationChain: Promise<void> = Promise.resolve();
+
   constructor(
     private readonly storage: WidgetSessionArea | null,
     private readonly now: () => number = Date.now,
@@ -142,6 +152,81 @@ export class WidgetTabSessionStore {
       await this.save(next);
       return next;
     });
+  }
+
+  /**
+   * 把本任务会话的展示位置从原标签迁到新开的前台标签（#449）。
+   *
+   * 只移动展示：不复制会话、不改变授权；目标标签若已有其他会话或已被用户打开，
+   * 拒绝覆盖。原标签保留 conversationId 但收起，便于用户主动点球接回。
+   */
+  async transfer(params: {
+    fromTabId: number;
+    toTabId: number;
+    conversationId: string;
+    open?: boolean;
+  }): Promise<WidgetSessionTransferResult> {
+    if (params.fromTabId === params.toTabId) {
+      const record = await this.load(params.fromTabId);
+      return { migrated: false, source: record, target: record };
+    }
+    return this.withMigrationLock(async () => {
+      const source = await this.load(params.fromTabId);
+      const target = await this.load(params.toTabId);
+      if (!source || source.conversationId !== params.conversationId) {
+        return { migrated: false, source, target };
+      }
+      // 不覆盖其他会话，也不抢占用户已打开的面板/会话
+      if (
+        target &&
+        (target.open ||
+          (target.conversationId !== null && target.conversationId !== params.conversationId))
+      ) {
+        return { migrated: false, source, target };
+      }
+      const now = this.now();
+      const nextTarget: WidgetTabSessionRecord = {
+        ...(target ?? this.create(params.toTabId)),
+        conversationId: params.conversationId,
+        open: params.open ?? source.open,
+        updatedAt: now,
+      };
+      const nextSource: WidgetTabSessionRecord = {
+        ...source,
+        open: false,
+        updatedAt: now,
+      };
+      await this.save(nextSource);
+      await this.save(nextTarget);
+      return { migrated: true, source: nextSource, target: nextTarget };
+    });
+  }
+
+  /** 同一会话只允许一个浮窗展开：收起其他仍展开该会话的标签，返回被收起的记录 */
+  async closeOtherOpenTabs(
+    tabId: number,
+    conversationId: string,
+  ): Promise<WidgetTabSessionRecord[]> {
+    const all = await this.loadAll();
+    const closed: WidgetTabSessionRecord[] = [];
+    for (const record of all) {
+      if (record.tabId === tabId || record.conversationId !== conversationId || !record.open) {
+        continue;
+      }
+      const updated = await this.patch(record.tabId, { open: false });
+      closed.push(updated);
+    }
+    return closed;
+  }
+
+  private withMigrationLock<T>(task: () => Promise<T>): Promise<T> {
+    const previous = this.migrationChain;
+    const next = previous.then(task, task);
+    this.migrationChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   }
 
   /** 标签关闭时清理；不影响其他标签 */
@@ -256,6 +341,7 @@ export async function handleWidgetTabSessionMessage(
   message: unknown,
   sender: WidgetSessionSender,
   extensionId: string,
+  onOtherTabClosed?: (record: WidgetTabSessionRecord) => void,
 ): Promise<WidgetTabSessionResult | undefined> {
   if (!isRecord(message)) return undefined;
   if (message.type !== WIDGET_TAB_SESSION_GET && message.type !== WIDGET_TAB_SESSION_PATCH) {
@@ -280,6 +366,11 @@ export async function handleWidgetTabSessionMessage(
       open: message.open,
       conversationId: message.conversationId,
     });
+    // 同一会话只允许一个浮窗展开：用户在原页主动点球接回时，收起另一承载页。
+    if (updated.open && updated.conversationId) {
+      const closed = await store.closeOtherOpenTabs(updated.tabId, updated.conversationId);
+      for (const record of closed) onOtherTabClosed?.(record);
+    }
     return { session: toSnapshot(updated) };
   }
 

@@ -49,6 +49,17 @@ export class Guardrail implements IGuardrail {
       };
     }
 
+    // 跨站续跑只继续尚未执行的只读步骤：不自动重放导航/写入/破坏性动作。
+    if (context.runReadOnly === true && tool.sideEffect !== 'none') {
+      return {
+        allowed: false,
+        riskLevel: normalizeRiskLevel(tool.riskLevel),
+        requiresPreflight: false,
+        reason: `任务只读续跑只允许执行只读步骤，已拒绝 ${toolName}。`,
+        dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+      };
+    }
+
     // 计划只读执行是 run 级附加闸门：批准计划勾选只读后，变更类工具一律拒绝。
     if (
       isApprovedPlan(context.approvedPlan) &&

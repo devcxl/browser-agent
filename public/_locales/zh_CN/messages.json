@@ -1846,5 +1846,68 @@
   },
   "splitView_error_exit": {
     "message": "解除分屏请求失败，原网页仍保持打开。"
+  },
+  "agent_pause_title": {
+    "message": "页面任务已暂停"
+  },
+  "agent_pause_lastProgress": {
+    "message": "最后进度：已完成 {count} 步{detail}"
+  },
+  "agent_pause_lastTool": {
+    "message": "（最近：{tool}）"
+  },
+  "agent_pause_expectedTarget": {
+    "message": "预期目标：{url}"
+  },
+  "agent_pause_continue": {
+    "message": "重新核验并继续"
+  },
+  "agent_pause_resumeUnavailable": {
+    "message": "需要重新选择网页或核对结果后再继续，不会自动重试。"
+  },
+  "agent_pause_reason_taskMismatch": {
+    "message": "任务身份不匹配，无法确认属于同一任务"
+  },
+  "agent_pause_reason_executorConflict": {
+    "message": "已有其他执行者，不能启动第二份运行"
+  },
+  "agent_pause_reason_handoverPending": {
+    "message": "等待你完成接管（登录/验证码等），返回原站不等于已完成"
+  },
+  "agent_pause_reason_resultUnknown": {
+    "message": "操作可能已提交但结果未知，请先核对结果"
+  },
+  "agent_pause_reason_targetMissing": {
+    "message": "目标网页已关闭"
+  },
+  "agent_pause_reason_targetMoved": {
+    "message": "目标网页已移到其他窗口"
+  },
+  "agent_pause_reason_restrictedPage": {
+    "message": "当前页面受限，无法继续页面操作"
+  },
+  "agent_pause_reason_targetUnverified": {
+    "message": "无法核实目标网页身份"
+  },
+  "agent_pause_reason_unexpectedNavigation": {
+    "message": "页面改道或异常重定向，已暂停页面任务"
+  },
+  "agent_pause_reason_progressUnknown": {
+    "message": "无法核实最后进度，未自动继续"
+  },
+  "agent_pause_reason_sideEffectNotReadonly": {
+    "message": "下一步不是只读操作，不会自动续做"
+  },
+  "agent_pause_reason_staleSnapshotRef": {
+    "message": "旧页面快照引用已失效，需要重新获取页面状态"
+  },
+  "agent_pause_reason_permissionChanged": {
+    "message": "当前权限已变化，需要重新核验"
+  },
+  "agent_pause_reason_permissionRequired": {
+    "message": "目标站点需要重新确认权限"
+  },
+  "agent_pause_reason_providerUnavailable": {
+    "message": "原模型服务配置不可用，无法续跑"
   }
 }

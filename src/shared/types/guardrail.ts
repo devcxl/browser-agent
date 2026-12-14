@@ -41,6 +41,11 @@ export interface GuardrailContext {
    * 直到运行结束。接管完成不会置位，接管也从不构成操作批准。
    */
   handoverCancelled?: boolean;
+  /**
+   * 跨站只读续跑（#449）：恢复运行只允许执行尚未执行的只读步骤，
+   * 不影响用户的只读模式设置，也不能借续跑重放导航/写入/破坏性动作。
+   */
+  runReadOnly?: boolean;
 }
 
 // ==================== Guardrail Check Result ====================

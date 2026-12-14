@@ -25,9 +25,21 @@ import type {
 import type { RunSummary } from '@/shared/types/run-summary';
 import type { AgentPlan } from '@/shared/types/plan';
 import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
-import type { HandoverOutcome, HandoverRequest } from '@/shared/types/handover';
+import {
+  TASK_REQUEST_HANDOVER_TOOL_NAME,
+  type HandoverOutcome,
+  type HandoverRequest,
+} from '@/shared/types/handover';
 import type { ToolApprovalResponse } from '@/agent/tool-loop-adapter';
-import type { IAgentRuntime, AgentConfig } from '@/shared/types/agent';
+import type { IAgentRuntime, AgentConfig, AgentRunContinuationInput } from '@/shared/types/agent';
+import {
+  buildPermissionFingerprint,
+  createPageTaskPauseInfo,
+  normalizeNavigationUrl,
+  type PageTaskPauseInfo,
+  type RunContinuityCheckpoint,
+} from '@/shared/run-continuity';
+import { formatUntrustedToolResult } from '@/agent/untrusted-content';
 import type { IToolRegistry } from '@/registry/types';
 import type { IGuardrail } from '@/shared/types/guardrail';
 import type { IConversationManager } from '@/shared/types/conversation';
@@ -116,6 +128,16 @@ export interface AgentCallbacks {
   onConversationTitle?: (conversationId: string, title: string) => void;
   /** Agent 工作区更新：null 表示本轮运行开始时已清空上一轮记录 */
   onWorkspace?: (workspace: AgentWorkspaceRecord | null, conversationId: string) => void;
+  /** 本任务通过 tab_open 新开标签（含是否要求前台激活），供前台新标签跟随判定 */
+  onOpenedTab?: (info: {
+    tabId: number;
+    windowId?: number;
+    url?: string;
+    title?: string;
+    active: boolean;
+  }) => void;
+  /** 页面任务暂停（改道/受限/进度不明/非只读下一步等），供界面展示原因与进度 */
+  onPageTaskPause?: (info: PageTaskPauseInfo) => void;
 }
 
 export interface AgentDeps {
@@ -265,6 +287,8 @@ export interface AgentEngineState {
   lastRunOutcome: WidgetStatusReason | null;
   runningConversationId: string | null;
   runPageTarget: PageTargetBinding | null;
+  /** 页面任务暂停信息；null 表示无暂停 */
+  pause?: PageTaskPauseInfo | null;
 }
 
 export class AgentRunEngine {
@@ -276,6 +300,8 @@ export class AgentRunEngine {
   private runningConversationId: string | null = null;
   /** 本次运行启动时核验并绑定的网页目标；运行结束后清空，不代表用户当前选择。 */
   private runPageTarget: PageTargetBinding | null = null;
+  /** 页面任务暂停信息（改道/受限/进度不明/非只读下一步等），等待用户重新核验继续 */
+  private pagePause: PageTaskPauseInfo | null = null;
   private loop: IAgentRuntime | null = null;
   private runActive = false;
   private confirmResolve: ((value: ToolApprovalResponse) => void) | null = null;
@@ -297,6 +323,8 @@ export class AgentRunEngine {
       onState?: (state: AgentEngineState) => void;
       onRunProgress?: (progress: {
         pendingSideEffect?: import('@/shared/types/tool').ToolSideEffect;
+        continuity?: RunContinuityCheckpoint;
+        pause?: PageTaskPauseInfo;
       }) => void;
       getDeps?: () => Promise<AgentDeps>;
     },
@@ -310,6 +338,7 @@ export class AgentRunEngine {
       lastRunOutcome: this.lastRunOutcome,
       runningConversationId: this.runningConversationId,
       runPageTarget: this.runPageTarget,
+      pause: this.pagePause,
     };
   }
 
@@ -322,6 +351,7 @@ export class AgentRunEngine {
   }
 
   private deriveRunState(): AgentRunState {
+    if (this.pagePause) return 'interrupted';
     if (this.status === 'running' || this.status === 'streaming') return 'running';
     if (this.status === 'waitingConfirmation') return 'waitingConfirmation';
     if (this.status === 'waitingHandover') return 'waitingHandover';
@@ -391,26 +421,70 @@ export class AgentRunEngine {
     onPlanConsumed?: () => void,
     selectedTabs?: Array<{ id: number; windowId?: number; title?: string; url?: string }>,
     pageTarget?: PageTargetBinding,
+    continuation?: AgentRunContinuationInput,
   ): Promise<void> {
     this.runActive = true;
     this.runningConversationId = conversationId;
     this.runPageTarget = pageTarget ?? null;
+    this.pagePause = null;
     // 标题生成是运行结束后的异步补全：宿主在 run 返回后会清空活动运行回调，
     // 必须先持有本次运行的通知函数，避免延迟到达的标题事件被丢弃。
     const notifyConversationTitle = this.callbacks().onConversationTitle;
     this.error = null;
+
+    // 只读续跑前必须重新获取页面状态（禁止复用旧快照/ref）；失败则保持暂停，
+    // 不启动新的模型请求，也不产生新的用户消息或执行任何旧步骤。
+    let continuationFreshPageState: string | undefined;
+    if (continuation && pageTarget) {
+      try {
+        const { rpc } = await this.deps();
+        const snapshot = await rpc.request('content.execute', {
+          tabId: pageTarget.tabId,
+          method: 'page.snapshot',
+          params: {},
+        });
+        continuationFreshPageState = formatUntrustedToolResult(
+          {
+            success: true,
+            data: snapshot,
+            source: {
+              url: pageTarget.url,
+              ...(pageTarget.title ? { title: pageTarget.title } : {}),
+              tabId: pageTarget.tabId,
+              fetchedAt: Date.now(),
+            },
+          },
+          'page_snapshot',
+        );
+      } catch (err) {
+        console.warn('[RunContinuation] 重新获取页面状态失败，保持暂停', err);
+        this.pagePause = createPageTaskPauseInfo('restricted-page', continuation.previous, false);
+        this.runActive = false;
+        this.status = 'idle';
+        this.runState = 'interrupted';
+        this.runPageTarget = null;
+        this.emit();
+        this.options.onRunProgress?.({ pause: this.pagePause });
+        return;
+      }
+    }
+
     this.status = 'streaming';
     this.runState = 'running';
     this.emit();
 
-    const userMsg: UIMessage = {
-      id: uid(),
-      role: 'user',
-      content: userMessage,
-      timestamp: Date.now(),
-      status: 'complete',
-    };
-    this.callbacks().onMessage?.(userMsg, conversationId);
+    // 只读续跑不重发/伪造原用户消息，只创建接续的同一条助手气泡。
+    const userMessageId = uid();
+    if (!continuation) {
+      const userMsg: UIMessage = {
+        id: userMessageId,
+        role: 'user',
+        content: userMessage,
+        timestamp: Date.now(),
+        status: 'complete',
+      };
+      this.callbacks().onMessage?.(userMsg, conversationId);
+    }
 
     const assistantMsg: UIMessage = {
       id: uid(),
@@ -651,14 +725,186 @@ export class AgentRunEngine {
       const displayedToolCallIds = new Set<string>();
       const browserContext = await collectRunBrowserContext(rpc);
 
+      // 低敏续跑检查点：基础身份 + 当前权限指纹（不含密钥/正文/参数）。
+      const currentPermissionFingerprint = buildPermissionFingerprint({
+        readOnlyMode: agentConfig.readOnlyMode,
+        sitePolicy: savedSitePolicy,
+        expertModeEnabled: savedExpertModeSettings?.enabled ?? false,
+        expertSwitches: savedExpertModeSettings?.switches ?? {},
+        providerId: providerConfig.id,
+        providerIsLocal: providerConfig.isLocal === true,
+        model,
+      });
+      let continuityCheckpoint: RunContinuityCheckpoint = continuation
+        ? { ...continuation.previous }
+        : { completedToolCalls: 0 };
+      continuityCheckpoint = {
+        ...continuityCheckpoint,
+        permissionFingerprint: currentPermissionFingerprint,
+        providerId: providerConfig.id,
+        model,
+        ...(reasoningEffort ? { reasoningEffort } : {}),
+      };
+      if (!continuityCheckpoint.originTab) {
+        if (pageTarget) {
+          continuityCheckpoint.originTab = {
+            tabId: pageTarget.tabId,
+            windowId: pageTarget.windowId,
+            url: pageTarget.url,
+            ...(pageTarget.title ? { title: pageTarget.title } : {}),
+          };
+        } else if (
+          selectedTabs &&
+          selectedTabs.length === 1 &&
+          selectedTabs[0] &&
+          typeof selectedTabs[0].windowId === 'number' &&
+          typeof selectedTabs[0].url === 'string'
+        ) {
+          continuityCheckpoint.originTab = {
+            tabId: selectedTabs[0].id,
+            windowId: selectedTabs[0].windowId,
+            url: selectedTabs[0].url,
+            ...(selectedTabs[0].title ? { title: selectedTabs[0].title } : {}),
+          };
+        }
+      }
+      const openedTabInfo = new Map<number, { windowId?: number; url: string; title?: string }>();
+      const updateContinuityFromTool = (record: ToolCallRecord) => {
+        if (!record.result) return;
+        const definition = registry.getTool(record.toolName);
+        const sideEffect =
+          definition?.sideEffect ??
+          (record.toolName === TASK_PROPOSE_PLAN_TOOL_NAME ||
+          record.toolName === TASK_REQUEST_HANDOVER_TOOL_NAME
+            ? 'none'
+            : 'destructive');
+        continuityCheckpoint = {
+          ...continuityCheckpoint,
+          completedToolCalls: continuityCheckpoint.completedToolCalls + 1,
+          lastCompletedTool: { toolName: record.toolName, sideEffect },
+        };
+        if (record.result.success && record.toolName === 'tab_open') {
+          const data = record.result.data as
+            { id?: unknown; windowId?: unknown; url?: unknown; title?: unknown } | undefined;
+          if (typeof data?.id === 'number' && Number.isFinite(data.id)) {
+            const rawUrl =
+              typeof data.url === 'string'
+                ? data.url
+                : typeof record.params.url === 'string'
+                  ? record.params.url
+                  : '';
+            const windowId =
+              (typeof data.windowId === 'number' && Number.isFinite(data.windowId)
+                ? data.windowId
+                : undefined) ??
+              pageTarget?.windowId ??
+              browserContext.currentWindow?.id;
+            openedTabInfo.set(data.id, {
+              ...(typeof data.windowId === 'number' && Number.isFinite(data.windowId)
+                ? { windowId: data.windowId }
+                : {}),
+              url: rawUrl,
+              ...(typeof data.title === 'string' ? { title: data.title } : {}),
+            });
+            const toUrl = normalizeNavigationUrl(rawUrl);
+            if (toUrl && typeof windowId === 'number') {
+              continuityCheckpoint = {
+                ...continuityCheckpoint,
+                expectedNavigation: {
+                  tabId: data.id,
+                  windowId,
+                  fromUrl: '',
+                  toUrl,
+                  toolName: 'tab_open',
+                  requestedAt: record.timestamp,
+                },
+              };
+              if (record.params.active !== false) {
+                continuityCheckpoint = {
+                  ...continuityCheckpoint,
+                  originTab: { tabId: data.id, windowId, url: toUrl },
+                };
+              }
+            }
+          }
+        }
+        if (record.result.success && record.toolName === 'tab_navigate') {
+          const navData = record.result.data as
+            { id?: unknown; windowId?: unknown; url?: unknown; title?: unknown } | undefined;
+          const explicitTabId =
+            typeof record.params.tabId === 'number' && Number.isFinite(record.params.tabId)
+              ? record.params.tabId
+              : undefined;
+          const tabId =
+            typeof navData?.id === 'number' && Number.isFinite(navData.id)
+              ? navData.id
+              : explicitTabId;
+          if (tabId !== undefined) {
+            const identity =
+              pageTarget?.tabId === tabId
+                ? {
+                    windowId: pageTarget.windowId,
+                    url: pageTarget.url,
+                    title: pageTarget.title,
+                  }
+                : (() => {
+                    const selected = selectedTabs?.find((tab) => tab.id === tabId);
+                    if (selected) {
+                      return {
+                        windowId: selected.windowId,
+                        url: selected.url,
+                        title: selected.title,
+                      };
+                    }
+                    return openedTabInfo.get(tabId);
+                  })();
+            const toUrl = normalizeNavigationUrl(record.params.url);
+            const windowId =
+              identity?.windowId ?? pageTarget?.windowId ?? browserContext.currentWindow?.id;
+            if (identity && toUrl && typeof windowId === 'number') {
+              const fromUrl = normalizeNavigationUrl(identity.url ?? '') ?? '';
+              continuityCheckpoint = {
+                ...continuityCheckpoint,
+                expectedNavigation: {
+                  tabId,
+                  windowId,
+                  fromUrl,
+                  toUrl,
+                  toolName: 'tab_navigate',
+                  requestedAt: record.timestamp,
+                },
+                originTab: {
+                  tabId,
+                  windowId,
+                  url: toUrl,
+                  ...(identity.title ? { title: identity.title } : {}),
+                },
+              };
+            }
+          }
+        }
+        this.options.onRunProgress?.({ continuity: { ...continuityCheckpoint } });
+      };
+      this.options.onRunProgress?.({ continuity: { ...continuityCheckpoint } });
+
       const output = await adapter.run({
         conversationId,
         userMessage,
-        userMessageId: userMsg.id,
+        userMessageId,
         providerConfig,
         model,
         modelConfig,
         reasoningEffort,
+        ...(continuation
+          ? {
+              continuation: {
+                previous: { ...continuityCheckpoint },
+                ...(continuationFreshPageState
+                  ? { freshPageStateText: continuationFreshPageState }
+                  : {}),
+              },
+            }
+          : {}),
         expertModeSettings: savedExpertModeSettings ?? { enabled: false, switches: {} },
         grantedPermissions: await getGrantedPermissions(),
         browserContext,
@@ -683,6 +929,17 @@ export class AgentRunEngine {
           },
           onToolEnd: () => {
             this.options.onRunProgress?.({ pendingSideEffect: undefined });
+          },
+          onPageTaskPause: (info) => {
+            if (this.pagePause) return;
+            this.pagePause = info;
+            this.callbacks().onPageTaskPause?.(info);
+            this.options.onRunProgress?.({ pause: info });
+            this.emit();
+            this.loop?.abort();
+          },
+          onPageTargetUpdated: (binding) => {
+            this.setRunPageTarget(binding);
           },
           onRunSummary: (summary) => {
             runSummary = summary;
@@ -756,9 +1013,16 @@ export class AgentRunEngine {
             this.callbacks().onMessage?.({ ...assistantMsg }, conversationId);
           },
           onToolCall: (record: ToolCallRecord) => {
+            updateContinuityFromTool(record);
             // Agent 新建标签自动进入本运行工作区分组；失败静默降级为不分组。
             const openedTab = extractOpenedAgentTab(record);
-            if (openedTab) recordOpenedTab(openedTab);
+            if (openedTab) {
+              recordOpenedTab(openedTab);
+              this.callbacks().onOpenedTab?.({
+                ...openedTab,
+                active: record.params.active !== false,
+              });
+            }
             // 计划提交后进入 planReview，等待用户批准/拒绝；应用层不会暂停循环，
             // 后续变更动作会被 Guardrail 硬门槛拦截，批准后恢复执行
             const submittedPlan =
@@ -797,8 +1061,15 @@ export class AgentRunEngine {
       // 正常路径会在 onStepFinish 中实时展示；兼容不触发回调的 runtime/test adapter。
       for (const record of output.toolCalls) {
         if (record.toolCallId && displayedToolCallIds.has(record.toolCallId)) continue;
+        updateContinuityFromTool(record);
         const openedTab = extractOpenedAgentTab(record);
-        if (openedTab) recordOpenedTab(openedTab);
+        if (openedTab) {
+          recordOpenedTab(openedTab);
+          this.callbacks().onOpenedTab?.({
+            ...openedTab,
+            active: record.params.active !== false,
+          });
+        }
         const display = recordToDisplay(record);
         this.callbacks().onMessage?.(createToolMessage(record, display), conversationId);
       }
@@ -842,9 +1113,25 @@ export class AgentRunEngine {
       this.runActive = false;
       this.loop = null;
       this.setStatus('idle');
-      generateTitle();
+      if (!continuation) generateTitle();
     } catch (err) {
       if ((err as Error).name === 'AbortError') {
+        if (this.pagePause) {
+          // 页面任务暂停：保留已知片段并标记中断，不追加“操作已中止”，
+          // 由宿主持久化暂停原因与最后进度，等待用户重新核验继续。
+          if (assistantMsg.content || assistantMsg.reasoningContent) {
+            assistantMsg.status = 'complete';
+            assistantMsg.runStatus = 'interrupted';
+            if (runSummary) assistantMsg.runSummary = runSummary;
+            this.callbacks().onMessage?.({ ...assistantMsg }, conversationId);
+          }
+          this.setRunningConversationId(null);
+          this.setLastRunOutcome('abort');
+          this.runActive = false;
+          this.loop = null;
+          this.setStatus('idle');
+          return;
+        }
         assistantMsg.content += '\n\n*操作已中止*';
         if (runSummary) assistantMsg.runSummary = runSummary;
         assistantMsg.status = 'complete';

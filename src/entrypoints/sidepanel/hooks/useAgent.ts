@@ -19,10 +19,12 @@ import {
   type AgentRunClientCommand,
   type AgentRunClientCommandInput,
   type AgentRunHostMessage,
+  type AgentRunResumeResponse,
   type AgentRunSnapshot,
   type AgentRunStartPayload,
   type AgentRunStartResponse,
 } from '@/shared/agent-run';
+import type { PageTaskPauseInfo } from '@/shared/run-continuity';
 import {
   AgentRunEngine,
   type AgentCallbacks,
@@ -38,6 +40,7 @@ const INITIAL_STATE: AgentEngineState = {
   lastRunOutcome: null,
   runningConversationId: null,
   runPageTarget: null,
+  pause: null,
 };
 
 export interface UseAgentResult extends AgentEngineState {
@@ -73,6 +76,10 @@ export interface UseAgentResult extends AgentEngineState {
   historyRevision: number;
   /** 当前界面是否是该运行的操作端（发送/停止/审批） */
   hasControl: boolean;
+  /** 页面任务暂停原因与最后进度；null 表示无暂停 */
+  pause: PageTaskPauseInfo | null;
+  /** 用户手动「继续」：后台重新核验后才启动只读续跑，不直接执行旧步骤 */
+  resumeTask: () => Promise<boolean>;
 }
 
 function runtimeAvailable(): boolean {
@@ -157,9 +164,11 @@ function useAgentLocal(): UseAgentResult {
     [engine],
   );
   const attachConversation = useCallback((_conversationId: string | null) => {}, []);
+  const resumeTask = useCallback(async () => false, []);
 
   return {
     ...state,
+    pause: state.pause ?? null,
     run,
     abort,
     setCallbacks,
@@ -175,6 +184,7 @@ function useAgentLocal(): UseAgentResult {
     attachConversation,
     historyRevision: 0,
     hasControl: true,
+    resumeTask,
   };
 }
 
@@ -261,6 +271,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
       lastRunOutcome: run.lastRunOutcome,
       runningConversationId: run.runningConversationId,
       runPageTarget: run.runPageTarget,
+      pause: run.pause ?? null,
     });
   }, []);
 
@@ -294,6 +305,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
           lastRunOutcome: activeRun.lastRunOutcome,
           runningConversationId: activeRun.runningConversationId,
           runPageTarget: activeRun.runPageTarget,
+          pause: activeRun.pause ?? null,
         }));
         setHasControl(activeRun.control);
       } else {
@@ -690,8 +702,40 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
     [request],
   );
 
+  const resumeTask = useCallback(async (): Promise<boolean> => {
+    const ctx = runContextRef.current;
+    const conversationId = ctx?.conversationId ?? subscribedRef.current;
+    const runId = ctx?.runId;
+    if (!conversationId || !runId) return false;
+    try {
+      const response = (await request({
+        protocol: AGENT_RUN_PROTOCOL,
+        type: 'resumeTask',
+        conversationId,
+        runId,
+      } as AgentRunClientCommandInput)) as AgentRunResumeResponse | undefined;
+      if (!response) return false;
+      if (response.resumed) {
+        runContextRef.current = { conversationId, runId: response.runId };
+        setState((prev) => ({
+          ...prev,
+          status: 'running',
+          runState: 'running',
+          pause: null,
+        }));
+        return true;
+      }
+      setState((prev) => ({ ...prev, pause: response.pause }));
+      return false;
+    } catch (err) {
+      console.warn('[Agent] 继续页面任务失败', err);
+      return false;
+    }
+  }, [request]);
+
   return {
     ...state,
+    pause: state.pause ?? null,
     run,
     abort,
     setCallbacks,
@@ -707,6 +751,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
     attachConversation,
     historyRevision,
     hasControl,
+    resumeTask,
   };
 }
 
