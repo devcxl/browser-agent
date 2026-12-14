@@ -18,11 +18,13 @@ export function ExpertSettingsSection({ expertMode, onSaveExpertMode }: Props) {
   const { t } = useI18n();
   const saver = useSettingSave();
   const [permissionError, setPermissionError] = useState<string | null>(null);
-  // 连续切换以最新意图为基准；父级成功回写后同步
+  // 连续切换以最新意图为基准；父级回写仅在当前没有在途写入时同步，
+  // 避免 A 完成后用旧快照抹掉已排队的 B。
   const intentRef = useRef<ExpertModeSettings>(expertMode);
   useEffect(() => {
+    if (saver.state === 'saving') return;
     intentRef.current = expertMode;
-  }, [expertMode]);
+  }, [expertMode, saver.state]);
 
   const persistExpertMode = useCallback(
     (next: ExpertModeSettings) => {

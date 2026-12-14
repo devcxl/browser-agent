@@ -176,4 +176,32 @@ describe('AgentSettingsSection 系统提示词自动保存', () => {
       ),
     );
   });
+
+  it('只读开关失败不会因为提示词保存成功而被掩盖', async () => {
+    const onSaveReadOnlyMode = vi.fn().mockRejectedValue(new Error('readonly failed'));
+    const onSaveAgentSettings = vi.fn().mockResolvedValue(undefined);
+    render(
+      <AgentSettingsSection
+        resetToken={1}
+        agentSettings={AGENT_SETTINGS}
+        onSaveAgentSettings={onSaveAgentSettings}
+        readOnlyMode={false}
+        onSaveReadOnlyMode={onSaveReadOnlyMode}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('read-only-mode-switch'));
+    const status = await screen.findByTestId('agent-settings-save-status');
+    expect(status.getAttribute('role')).toBe('alert');
+
+    const input = screen.getByTestId('agent-system-prompt-input');
+    fireEvent.change(input, { target: { value: '新的提示词' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(onSaveAgentSettings).toHaveBeenCalled());
+
+    // 另一字段成功也必须保留未处理失败的可见性
+    const after = screen.getByTestId('agent-settings-save-status');
+    expect(after.getAttribute('role')).toBe('alert');
+    expect(after.textContent).toContain('保存失败');
+  });
 });

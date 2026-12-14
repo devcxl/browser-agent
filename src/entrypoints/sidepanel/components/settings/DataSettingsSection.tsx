@@ -120,10 +120,12 @@ export function DataSettingsSection() {
 
   const discardWebMcp = () => {
     webmcpSaver.discard();
-    void ConfigStore.getInstance()
-      .get<WebMcpSettings>('webmcpSettings')
-      .then((stored) => replaceWebMcp(stored))
-      .catch((err) => setWebmcpError(err instanceof Error ? err.message : String(err)));
+    void webmcpSaver.flush().then(() =>
+      ConfigStore.getInstance()
+        .get<WebMcpSettings>('webmcpSettings')
+        .then((stored) => replaceWebMcp(stored))
+        .catch((err) => setWebmcpError(err instanceof Error ? err.message : String(err))),
+    );
   };
 
   const addWebMcpOrigin = async () => {

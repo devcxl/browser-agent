@@ -42,6 +42,7 @@ function SaveProbe({ commits }: { commits: Array<() => Promise<void>> }) {
       />
       <button data-testid="retry" onClick={() => void saver.retry()} />
       <button data-testid="discard" onClick={() => saver.discard()} />
+      <button data-testid="editing" onClick={() => saver.markEditing()} />
     </div>
   );
 }
@@ -159,6 +160,45 @@ describe('useSettingSave', () => {
     fireEvent.click(screen.getByTestId('discard'));
     expect(screen.getByTestId('state').textContent).toBe('idle');
     expect(screen.getByTestId('error').textContent).toBe('');
+  });
+
+  it('编辑中的旧写入完成后不得把新草稿误报为已保存', async () => {
+    const pending = deferred();
+    render(<SaveProbe commits={[() => pending.promise, () => pending.promise]} />);
+
+    fireEvent.click(screen.getByTestId('save-0'));
+    expect(screen.getByTestId('state').textContent).toBe('saving');
+
+    // 用户继续输入：旧写入仍在途，但不能在完成时显示「已保存」
+    fireEvent.click(screen.getByTestId('editing'));
+    expect(screen.getByTestId('state').textContent).toBe('idle');
+
+    await act(async () => {
+      pending.resolve();
+      await pending.promise;
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('state').textContent).toBe('idle');
+  });
+
+  it('discard 会取消尚未开始执行的排队写入', async () => {
+    const first = deferred();
+    const second = vi.fn().mockResolvedValue(undefined);
+    render(<SaveProbe commits={[() => first.promise, second]} />);
+
+    fireEvent.click(screen.getByTestId('save-0'));
+    fireEvent.click(screen.getByTestId('save-1'));
+    fireEvent.click(screen.getByTestId('discard'));
+
+    await act(async () => {
+      first.resolve();
+      await first.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(second).not.toHaveBeenCalled();
+    expect(screen.getByTestId('state').textContent).toBe('idle');
   });
 });
 

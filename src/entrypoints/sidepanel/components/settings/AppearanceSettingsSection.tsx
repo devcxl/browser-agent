@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatDetailLevel, UserPreferences } from '@/shared/types';
 import { CHAT_DETAIL_LEVELS, DEFAULT_CHAT_DETAIL_LEVEL } from '@/shared/types';
 import { ConfigStore } from '@/shared/storage';
@@ -27,69 +27,79 @@ export function AppearanceSettingsSection() {
   const [accentColor, setAccentColor] = useState(DEFAULT_ACCENT_COLOR);
   const [detailLevel, setDetailLevel] = useState<ChatDetailLevel>(DEFAULT_CHAT_DETAIL_LEVEL);
   const [openSelectId, setOpenSelectId] = useState<string | null>(null);
+  // 以 ref 保存本次编辑的完整偏好快照：后续写入包含先前改动，慢请求不会只写回一部分
+  const preferencesRef = useRef<Partial<UserPreferences>>({});
+
+  const replacePreferences = useCallback((next: Partial<UserPreferences>) => {
+    preferencesRef.current = next;
+    setTheme(next.theme ?? 'system');
+    setAccentColor(normalizeAccentColor(next.accentColor));
+    setDetailLevel(next.chatDetailLevel ?? DEFAULT_CHAT_DETAIL_LEVEL);
+  }, []);
 
   useEffect(() => {
     ConfigStore.getInstance()
       .get<UserPreferences>('preferences')
       .then((prefs) => {
-        setTheme(prefs.theme ?? 'system');
-        setAccentColor(normalizeAccentColor(prefs.accentColor));
-        setDetailLevel(prefs.chatDetailLevel ?? DEFAULT_CHAT_DETAIL_LEVEL);
+        replacePreferences(prefs);
+        applyTheme(prefs.theme ?? 'system', normalizeAccentColor(prefs.accentColor));
       })
       .catch(() => {
         // 读取失败时保持默认值；后续写入会重新读取存储并合并
       });
-  }, []);
+  }, [replacePreferences]);
 
   /**
-   * 统一偏好写入：排队执行读-改-写，避免两个 handler 各自复制或在慢写入时
-   * 用旧快照覆盖刚保存的另一项。写入失败保留界面上的最新选择，可重试或放弃。
+   * 统一偏好写入：先把完整快照写入界面，再排队落盘；
+   * 写入时只覆盖本分类管理的三个字段，避免冲掉其他入口刚改的偏好。
    */
   const updatePreferences = useCallback(
     (patch: Partial<UserPreferences>) => {
+      const next = { ...preferencesRef.current, ...patch };
+      replacePreferences(next);
+      applyTheme(next.theme ?? 'system', normalizeAccentColor(next.accentColor));
       void saver.save(async () => {
         const configStore = ConfigStore.getInstance();
-        const preferences = await configStore.get<UserPreferences>('preferences');
-        await configStore.set('preferences', { ...preferences, ...patch });
+        const current = await configStore.get<UserPreferences>('preferences');
+        await configStore.set('preferences', {
+          ...current,
+          theme: next.theme ?? current.theme,
+          accentColor: next.accentColor
+            ? normalizeAccentColor(next.accentColor)
+            : current.accentColor,
+          chatDetailLevel: next.chatDetailLevel ?? current.chatDetailLevel,
+        });
       });
     },
-    [saver],
+    [replacePreferences, saver],
   );
 
   const handleThemeChange = (nextTheme: UserPreferences['theme']) => {
-    setTheme(nextTheme);
-    applyTheme(nextTheme, accentColor);
     updatePreferences({ theme: nextTheme });
   };
 
   const handleAccentChange = (nextColor: string) => {
-    const normalized = normalizeAccentColor(nextColor);
-    setAccentColor(normalized);
-    applyTheme(theme, normalized);
-    updatePreferences({ accentColor: normalized });
+    updatePreferences({ accentColor: normalizeAccentColor(nextColor) });
   };
 
   const handleDetailLevelChange = (nextLevel: ChatDetailLevel) => {
-    setDetailLevel(nextLevel);
     updatePreferences({ chatDetailLevel: nextLevel });
   };
 
-  /** 明确放弃未保存改动：回到存储中的上次有效值 */
+  /** 明确放弃未保存改动：等排队写入结束后回到存储中的上次有效值 */
   const handleDiscard = () => {
     saver.discard();
-    void ConfigStore.getInstance()
-      .get<UserPreferences>('preferences')
-      .then((prefs) => {
-        const nextTheme = prefs.theme ?? 'system';
-        const nextAccent = normalizeAccentColor(prefs.accentColor);
-        setTheme(nextTheme);
-        setAccentColor(nextAccent);
-        setDetailLevel(prefs.chatDetailLevel ?? DEFAULT_CHAT_DETAIL_LEVEL);
-        applyTheme(nextTheme, nextAccent);
-      })
-      .catch(() => {
-        // 读取也失败时保留当前显示，错误提示已说明改动未生效
-      });
+    void saver.flush().then(() =>
+      ConfigStore.getInstance()
+        .get<UserPreferences>('preferences')
+        .then((prefs) => {
+          replacePreferences(prefs);
+          applyTheme(prefs.theme ?? 'system', normalizeAccentColor(prefs.accentColor));
+        })
+        .catch(() => {
+          // 读取也失败时保留当前显示，错误提示已说明改动未生效
+        }),
+    );
   };
 
   const detailLevelIndex = CHAT_DETAIL_LEVELS.indexOf(detailLevel);

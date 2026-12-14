@@ -3,7 +3,12 @@ import type { AgentSettings } from '../../types';
 import { DEFAULT_SYSTEM_PROMPT } from '@/shared/types/storage';
 import { useI18n } from '../../i18n/useI18n';
 import { SettingsTextarea, SettingsSwitch } from '../SettingsControls';
-import { SettingsSaveStatus, useAutoSaveText, useSettingSave } from './auto-save';
+import {
+  SettingsSaveStatus,
+  useAutoSaveText,
+  useSettingSave,
+  type SettingsSaveState,
+} from './auto-save';
 
 interface Props {
   resetToken: number;
@@ -22,7 +27,8 @@ export function AgentSettingsSection({
   onSaveReadOnlyMode,
 }: Props) {
   const { t } = useI18n();
-  const saver = useSettingSave();
+  const promptSaver = useSettingSave();
+  const readOnlySaver = useSettingSave();
   const agentSettingsRef = useRef(agentSettings);
   agentSettingsRef.current = agentSettings;
   // 开关的乐观值：连续点击时基于最新意图取反，失败后回到 prop 中的上次有效值
@@ -34,7 +40,7 @@ export function AgentSettingsSection({
   const systemPrompt = useAutoSaveText({
     value: agentSettings.systemPrompt,
     resetKey: resetToken,
-    saver,
+    saver: promptSaver,
     // 空串回退默认值，避免把空提示词写进运行配置
     normalize: (raw) => raw.trim() || DEFAULT_SYSTEM_PROMPT,
     commit: async (next) => {
@@ -45,7 +51,7 @@ export function AgentSettingsSection({
   const handleToggleReadOnly = () => {
     const next = !readOnlyDraft;
     setReadOnlyDraft(next);
-    void saver
+    void readOnlySaver
       .save(async () => {
         await onSaveReadOnlyMode(next);
       })
@@ -53,6 +59,17 @@ export function AgentSettingsSection({
         if (!ok) setReadOnlyDraft(readOnlyModeRef.current);
       });
   };
+
+  /** 开关与提示词各自持有保存状态；任一失败都必须保持可见，不能被另一项成功掩盖 */
+  const saveState: SettingsSaveState =
+    promptSaver.state === 'error' || readOnlySaver.state === 'error'
+      ? 'error'
+      : promptSaver.state === 'saving' || readOnlySaver.state === 'saving'
+        ? 'saving'
+        : promptSaver.state === 'saved' || readOnlySaver.state === 'saved'
+          ? 'saved'
+          : 'idle';
+  const saveError = promptSaver.error ?? readOnlySaver.error;
 
   /** 恢复默认系统提示词并立即保存（即使当前已保存值恰好是默认值也明确写回一次） */
   const handleResetSystemPrompt = () => {
@@ -102,12 +119,17 @@ export function AgentSettingsSection({
           {t('settings.agent.systemPromptReset')}
         </button>
         <SettingsSaveStatus
-          state={saver.state}
-          error={saver.error}
-          onRetry={() => void systemPrompt.retry()}
+          state={saveState}
+          error={saveError}
+          onRetry={() => {
+            void systemPrompt.retry();
+            void readOnlySaver.retry();
+          }}
           onDiscard={() => {
             systemPrompt.reset();
-            saver.discard();
+            promptSaver.discard();
+            readOnlySaver.discard();
+            setReadOnlyDraft(readOnlyModeRef.current);
           }}
           testId="agent-settings-save-status"
         />

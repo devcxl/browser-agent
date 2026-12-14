@@ -17,7 +17,7 @@ import type {
 import { BrowserSpeechAdapter as SpeechAdapter } from '@/asr/adapters/browser-native';
 import { useI18n } from '../../i18n/useI18n';
 import { cn } from '../../utils';
-import { SettingsSaveStatus, useSettingSave } from './auto-save';
+import { SettingsSaveStatus, useSettingSave, useSettingsSaveRegistration } from './auto-save';
 
 type BrowserStatus = BrowserSpeechAvailability | 'unsupported';
 
@@ -113,7 +113,23 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
   const [draftPreset, setDraftPreset] = useState<AsrPreset | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [draftIssues, setDraftIssues] = useState<AsrConfigIssue[]>([]);
+  const [draftLeaveBlocked, setDraftLeaveBlocked] = useState(false);
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
   const [testResults, setTestResults] = useState<Record<string, AsrConfigIssue[]>>({});
+
+  /** 未保存的语音 Provider 草稿也纳入离开保护，避免切换分类静默丢失 */
+  const flushDraftGuard = useCallback(async () => {
+    // 任何打开中的 Provider 表单都视为未完成草稿，必须保存或取消后才能离开
+    const blocked = editingRef.current !== null;
+    setDraftLeaveBlocked(blocked);
+    return !blocked;
+  }, []);
+  useSettingsSaveRegistration(flushDraftGuard);
+
+  useEffect(() => {
+    if (editing === null) setDraftLeaveBlocked(false);
+  }, [editing]);
 
   const replaceSettings = useCallback((next: AsrSettings) => {
     settingsRef.current = next;
@@ -132,13 +148,15 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
     [replaceSettings, saver],
   );
 
-  /** 放弃未保存改动：回到存储中的上次有效值 */
+  /** 放弃未保存改动：等排队写入结束后回到存储中的上次有效值 */
   const handleDiscard = useCallback(() => {
     saver.discard();
-    void ConfigStore.getInstance()
-      .get<AsrSettings>('asrSettings')
-      .then((value) => replaceSettings(normalizeAsrSettings(value)))
-      .catch((err) => setError(errorText(err)));
+    void saver.flush().then(() =>
+      ConfigStore.getInstance()
+        .get<AsrSettings>('asrSettings')
+        .then((value) => replaceSettings(normalizeAsrSettings(value)))
+        .catch((err) => setError(errorText(err))),
+    );
   }, [replaceSettings, saver]);
 
   const refreshAvailability = useCallback(async () => {
@@ -197,6 +215,10 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
 
   const updateConsent = (checked: boolean) => {
     void persist({ ...settingsRef.current, browserOnlineConsent: checked });
+  };
+
+  const updateDraftField = (patch: Partial<Draft>) => {
+    setDraft((current) => ({ ...current, ...patch }));
   };
 
   const startAdd = () => {
@@ -263,7 +285,10 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
       providerId: current.providerId ?? provider.id,
     });
     // 写入失败时保留编辑表单和输入，便于重试或放弃
-    if (saved) setEditing(null);
+    if (saved) {
+      setEditing(null);
+      setDraftLeaveBlocked(false);
+    }
   };
 
   const removeProvider = (id: string) => {
@@ -501,7 +526,7 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
               aria-label={t('asr.field.name')}
               placeholder={t('asr.field.name')}
               value={draft.name}
-              onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+              onChange={(event) => updateDraftField({ name: event.target.value })}
               className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
             />
             <select
@@ -511,7 +536,7 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
               onChange={(event) => {
                 // 手动改类型后清空原预设的端点/模型，避免把不匹配的配置保存出去。
                 const type = event.target.value as AsrProviderType;
-                setDraft({ ...draft, type, endpoint: '', model: '' });
+                updateDraftField({ type, endpoint: '', model: '' });
                 setDraftPreset(null);
               }}
               className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
@@ -558,7 +583,7 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
               autoComplete="off"
               placeholder={draft.id ? t('asr.keyKeepPlaceholder') : t('asr.field.apiKey')}
               value={draft.apiKey}
-              onChange={(event) => setDraft({ ...draft, apiKey: event.target.value })}
+              onChange={(event) => updateDraftField({ apiKey: event.target.value })}
               className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
             />
             {draftPreset && draft.type !== 'openai-compatible' ? (
@@ -574,7 +599,7 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
                     aria-label={t('asr.field.endpoint')}
                     placeholder={t('asr.field.endpoint')}
                     value={draft.endpoint}
-                    onChange={(event) => setDraft({ ...draft, endpoint: event.target.value })}
+                    onChange={(event) => updateDraftField({ endpoint: event.target.value })}
                     className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
                   />
                   {!NO_MODEL_TYPES.has(draft.type) && (
@@ -583,7 +608,7 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
                       aria-label={t('asr.field.model')}
                       placeholder={t('asr.field.model')}
                       value={draft.model}
-                      onChange={(event) => setDraft({ ...draft, model: event.target.value })}
+                      onChange={(event) => updateDraftField({ model: event.target.value })}
                       className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
                     />
                   )}
@@ -596,7 +621,7 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
                   aria-label={t('asr.field.endpoint')}
                   placeholder={t('asr.field.endpoint')}
                   value={draft.endpoint}
-                  onChange={(event) => setDraft({ ...draft, endpoint: event.target.value })}
+                  onChange={(event) => updateDraftField({ endpoint: event.target.value })}
                   className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
                 />
                 {!NO_MODEL_TYPES.has(draft.type) && (
@@ -605,7 +630,7 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
                     aria-label={t('asr.field.model')}
                     placeholder={t('asr.field.model')}
                     value={draft.model}
-                    onChange={(event) => setDraft({ ...draft, model: event.target.value })}
+                    onChange={(event) => updateDraftField({ model: event.target.value })}
                     className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
                   />
                 )}
@@ -617,7 +642,7 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
                 aria-label={t('asr.field.language')}
                 placeholder={t('asr.field.language')}
                 value={draft.language}
-                onChange={(event) => setDraft({ ...draft, language: event.target.value })}
+                onChange={(event) => updateDraftField({ language: event.target.value })}
                 className="w-full rounded-md border border-hairline bg-surface-card px-2.5 py-1.5 text-sm text-ink outline-none focus:border-primary"
               />
             )}
@@ -639,12 +664,20 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
               <button
                 type="button"
                 data-testid="asr-draft-cancel"
-                onClick={() => setEditing(null)}
+                onClick={() => {
+                  setEditing(null);
+                  setDraftLeaveBlocked(false);
+                }}
                 className="rounded-md border border-hairline px-3 py-1.5 text-xs text-mute hover:bg-surface-soft"
               >
                 {t('common.cancel')}
               </button>
             </div>
+            {draftLeaveBlocked && (
+              <p role="alert" data-testid="asr-draft-unsaved" className="text-xs text-danger">
+                {t('asr.draftUnsaved')}
+              </p>
+            )}
           </div>
         )}
       </div>

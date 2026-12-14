@@ -236,12 +236,6 @@
   "settings_save_leaveBlocked": {
     "message": "仍有未保存的改动，已停留在当前分类"
   },
-  "settings_save_invalid": {
-    "message": "当前输入无法保存，请检查后再试"
-  },
-  "settings_jev_apiKeyRequired": {
-    "message": "请输入 API key 后再保存"
-  },
   "settings_theme_label": {
     "message": "主题"
   },
@@ -531,7 +525,7 @@
     "message": "输入你自己的 TypeSafe API key"
   },
   "settings_jev_apiKeyHint": {
-    "message": "停止输入或离开输入框后自动保存；留空不会清除已保存的密钥。"
+    "message": "离开输入框后自动保存；留空不会清除已保存的密钥。"
   },
   "settings_jev_clearApiKey": {
     "message": "清除 Jev API key"
@@ -613,6 +607,9 @@
   },
   "settings_skills_subscriptionExists": {
     "message": "该订阅已存在"
+  },
+  "settings_skills_actionFailed": {
+    "message": "更新技能失败，请重试。"
   },
   "settings_floatingButton_enabled": {
     "message": "启用浮动按钮"
@@ -1130,6 +1127,9 @@
   "asr_footerHint": {
     "message": "浏览器识别需要 Chrome 139+ / Firefox 160+，可能需要安装语言包；默认不保存原始音频。"
   },
+  "asr_draftUnsaved": {
+    "message": "有未保存的语音 Provider 配置，请保存或取消后再离开。"
+  },
   "asr_types_openaiCompatible": {
     "message": "OpenAI-compatible 文件转写"
   },
@@ -1318,6 +1318,15 @@
   },
   "settings_provider_quick_noModels": {
     "message": "尚未获取到模型。请先启动本地服务，或填写 API Key 后刷新模型。"
+  },
+  "settings_provider_validation_name": {
+    "message": "请填写 Provider 名称。"
+  },
+  "settings_provider_validation_endpoint": {
+    "message": "模型服务地址必须是有效的 HTTP(S) 端点，可使用 http://localhost 与自定义路径；不要在地址中写入用户名或密码。"
+  },
+  "settings_provider_draftUnsaved": {
+    "message": "有未完成的 Provider 配置，请先保存或关闭后再离开。"
   },
   "settings_provider_quick_save": {
     "message": "完成配置"

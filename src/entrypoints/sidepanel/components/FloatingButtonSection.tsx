@@ -67,15 +67,17 @@ export function FloatingButtonSection() {
     [configStore, replaceSettings, saver],
   );
 
-  /** 放弃未保存改动：回到存储中的上次有效值 */
+  /** 放弃未保存改动：等排队写入结束后回到存储中的上次有效值 */
   const handleDiscard = useCallback(() => {
     saver.discard();
-    void configStore
-      .get<FloatingButtonSettings>('floatingButtonSettings')
-      .then((stored) => replaceSettings(stored))
-      .catch(() => {
-        // 读取也失败时保留当前显示，错误提示已说明改动未生效
-      });
+    void saver.flush().then(() =>
+      configStore
+        .get<FloatingButtonSettings>('floatingButtonSettings')
+        .then((stored) => replaceSettings(stored))
+        .catch(() => {
+          // 读取也失败时保留当前显示，错误提示已说明改动未生效
+        }),
+    );
   }, [configStore, replaceSettings, saver]);
 
   const handleToggleEnabled = useCallback(() => {

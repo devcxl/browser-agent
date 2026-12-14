@@ -147,14 +147,22 @@ function ChatLayout() {
   });
   const providersRef = useRef<ProviderConfig[]>([]);
   const providerWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
+  /** 最后一次成功落盘的 Provider 列表，用于写入失败时回滚内存状态 */
+  const lastPersistedProvidersRef = useRef<ProviderConfig[]>([]);
+  const providerSaveSeqRef = useRef(0);
 
   const replaceProviders = useCallback((next: ProviderConfig[]) => {
     providersRef.current = next;
     setProviders(next);
   }, []);
 
-  const queueProviderWrite = useCallback((next: ProviderConfig[]) => {
-    const write = providerWriteQueueRef.current.then(() => store.set('providers', next));
+  const queueProviderWrite = useCallback((resolve: () => ProviderConfig[]) => {
+    const write = providerWriteQueueRef.current.then(async () => {
+      // 在队列执行时读取最新列表，避免早先排队的旧快照覆盖后来新增的 Provider
+      const next = resolve();
+      await store.set('providers', next);
+      lastPersistedProvidersRef.current = next;
+    });
     // 队列本身继续可写；失败通过返回的 Promise 交给调用方决定如何提示
     providerWriteQueueRef.current = write.then(
       () => undefined,
@@ -167,7 +175,8 @@ function ChatLayout() {
     (update: (current: ProviderConfig[]) => ProviderConfig[]) => {
       const next = update(providersRef.current);
       replaceProviders(next);
-      void queueProviderWrite(next).catch((error) => {
+      providerSaveSeqRef.current += 1;
+      void queueProviderWrite(() => providersRef.current).catch((error) => {
         console.warn('[ChatLayout] 保存 Provider 配置失败', error);
       });
     },
@@ -191,6 +200,7 @@ function ChatLayout() {
         const migratedAsrSettings = migrateLegacyAsrSettings(migratedProviders, savedAsrSettings);
         const cleanedProviders = migratedProviders.map(withoutLegacyVoiceFields);
         replaceProviders(cleanedProviders);
+        lastPersistedProvidersRef.current = cleanedProviders;
         setAsrSettings(normalizeAsrSettings(migratedAsrSettings));
 
         // 先落 asrSettings（迁移结果 + legacyMigrated），成功后再清理 Provider 旧字段：
@@ -245,8 +255,8 @@ function ChatLayout() {
 
   const handleSaveProviders = useCallback(
     async (p: ProviderConfig[]) => {
-      // 先落存储再更新界面：写入失败时设置页保留原配置与用户输入
-      await queueProviderWrite(p);
+      const seq = (providerSaveSeqRef.current += 1);
+      // 内存即时更新：保存期间设置页仍能基于最新列表继续操作；失败再回滚
       replaceProviders(p);
       const nextProvider =
         p.find((provider) => provider.id === selectedProviderId) ??
@@ -257,6 +267,16 @@ function ChatLayout() {
       setSelectedProviderId(nextProvider?.id ?? '');
       setSelectedModelId(nextModelId);
       setReasoningEffort(nextProvider?.models?.[nextModelId]?.defaultReasoningEffort);
+
+      try {
+        await queueProviderWrite(() => providersRef.current);
+      } catch (error) {
+        // 只有本次仍是最新保存尝试时才回滚，避免把随后排队的更新一起抹掉
+        if (seq === providerSaveSeqRef.current) {
+          replaceProviders(lastPersistedProvidersRef.current);
+        }
+        throw error;
+      }
     },
     [queueProviderWrite, replaceProviders, selectedProviderId],
   );
@@ -523,7 +543,10 @@ function ChatLayout() {
     asrSettings,
     readOnlyMode,
     onToggleReadOnlyMode: () => {
-      void setReadOnlyMode(!readOnlyMode);
+      void setReadOnlyMode(!readOnlyMode).catch((error) => {
+        // 快捷开关没有独立错误位：Hook 已回滚状态，这里避免未处理 rejection
+        console.warn('[ChatLayout] 切换只读模式失败', error);
+      });
     },
     availableTabs: mentionTabs.tabs,
     onMentionOpen: () => {

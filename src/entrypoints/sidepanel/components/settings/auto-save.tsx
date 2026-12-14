@@ -36,6 +36,16 @@ export interface SettingsSaveRegistry {
 
 const SettingsSaveContext = createContext<SettingsSaveRegistry | null>(null);
 
+/** 把一段自定义的待保存逻辑登记进当前设置面板的离开保护 */
+export function useSettingsSaveRegistration(flush: () => Promise<boolean>): void {
+  const registry = useContext(SettingsSaveContext);
+  const id = useId();
+  useEffect(() => {
+    if (!registry) return;
+    return registry.register({ id: `${id}:custom`, flush });
+  }, [registry, id, flush]);
+}
+
 /** 创建一个设置页保存协调器（由 SettingsPanel 持有，跨分类切换调用 flushAll） */
 export function createSettingsSaveRegistry(): SettingsSaveRegistry {
   const registrations = new Map<string, SettingsSaveRegistration>();
@@ -102,6 +112,7 @@ export function SettingsSaveStatus({
   return (
     <div
       data-testid={testId}
+      data-state={state}
       role={isError ? 'alert' : 'status'}
       aria-live={isError ? 'assertive' : 'polite'}
       className={cn(
@@ -162,6 +173,8 @@ export function useSettingSave(): SettingSaveController {
   const [error, setError] = useState<string | null>(null);
   const stateRef = useRef<SettingsSaveState>('idle');
   const versionRef = useRef(0);
+  /** 放弃时递增，取消尚未开始执行的排队写入 */
+  const cancelRef = useRef(0);
   const pendingRef = useRef<(() => Promise<void>) | null>(null);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
 
@@ -174,12 +187,17 @@ export function useSettingSave(): SettingSaveController {
   const save = useCallback(
     (commit: () => Promise<void>): Promise<boolean> => {
       const version = (versionRef.current += 1);
+      const generation = cancelRef.current;
       pendingRef.current = commit;
       apply('saving', null);
 
       const run = queueRef.current.then(async () => {
+        // 已被「放弃」取消的写入不再落盘
+        if (generation !== cancelRef.current) return false;
         try {
           await commit();
+          // 各设置写入都是完整快照而非增量 patch：更新版本的写入成功
+          // 可以安全取代旧版本的失败；旧版本自身的失败不再单独提示。
           if (version === versionRef.current) apply('saved', null);
           return true;
         } catch {
@@ -213,14 +231,17 @@ export function useSettingSave(): SettingSaveController {
   }, [save]);
 
   const discard = useCallback(() => {
+    cancelRef.current += 1;
     versionRef.current += 1;
     pendingRef.current = null;
     apply('idle', null);
   }, [apply]);
 
   const markEditing = useCallback(() => {
-    if (stateRef.current !== 'saved') return;
-    apply('idle', null);
+    // 草稿已变化：让在途写入不得再把旧值标成「已保存」；
+    // 已有的错误保持可见，直到新的写入或用户明确放弃。
+    versionRef.current += 1;
+    if (stateRef.current !== 'error') apply('idle', null);
   }, [apply]);
 
   const flush = useCallback(async () => {
@@ -252,6 +273,10 @@ export interface AutoSaveTextOptions {
   resetKey?: unknown;
   /** 与同分类的开关/选择共享状态与写入队列 */
   saver: SettingSaveController;
+  /** 空草稿视为「未改动」：不清除已保存值，也不阻塞离开 */
+  ignoreEmpty?: boolean;
+  /** 只在失焦/离开时提交（密钥类输入避免半截值落盘） */
+  blurOnly?: boolean;
 }
 
 export interface AutoSaveTextField {
@@ -280,9 +305,17 @@ export interface AutoSaveTextField {
  * - 提交失败保留草稿，可重试或放弃。
  */
 export function useAutoSaveText(options: AutoSaveTextOptions): AutoSaveTextField {
-  const { value, commit, normalize, validate, debounceMs = 400, resetKey, saver } = options;
-  const registry = useContext(SettingsSaveContext);
-  const id = useId();
+  const {
+    value,
+    commit,
+    normalize,
+    validate,
+    debounceMs = 400,
+    resetKey,
+    saver,
+    ignoreEmpty,
+    blurOnly,
+  } = options;
 
   const [draft, setDraft] = useState(value);
   const draftRef = useRef(value);
@@ -293,10 +326,14 @@ export function useAutoSaveText(options: AutoSaveTextOptions): AutoSaveTextField
   const commitRef = useRef(commit);
   const normalizeRef = useRef(normalize);
   const validateRef = useRef(validate);
+  const ignoreEmptyRef = useRef(ignoreEmpty);
+  const blurOnlyRef = useRef(blurOnly);
   valueRef.current = value;
   commitRef.current = commit;
   normalizeRef.current = normalize;
   validateRef.current = validate;
+  ignoreEmptyRef.current = ignoreEmpty;
+  blurOnlyRef.current = blurOnly;
 
   const cancelTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -315,6 +352,10 @@ export function useAutoSaveText(options: AutoSaveTextOptions): AutoSaveTextField
       if (!force && next === savedRef.current) {
         // 草稿已与上次保存值一致：没有待写内容。
         // 不清除 saver 的错误状态，避免把同分类里失败尚未处理的开关/选择悄悄丢弃。
+        return true;
+      }
+      if (ignoreEmptyRef.current && next === '' && savedRef.current !== '') {
+        // 空输入不覆盖已保存值（例如 Jev 密钥）；清空必须走显式的清除动作
         return true;
       }
 
@@ -389,6 +430,10 @@ export function useAutoSaveText(options: AutoSaveTextOptions): AutoSaveTextField
         cancelTimer();
         return;
       }
+      if (blurOnlyRef.current) {
+        cancelTimer();
+        return;
+      }
       schedule();
     },
     [cancelTimer, saver, schedule],
@@ -409,7 +454,7 @@ export function useAutoSaveText(options: AutoSaveTextOptions): AutoSaveTextField
       const next = event.currentTarget.value;
       draftRef.current = next;
       setDraft(next);
-      schedule();
+      if (!blurOnlyRef.current) schedule();
     },
     [schedule],
   );
@@ -435,14 +480,15 @@ export function useAutoSaveText(options: AutoSaveTextOptions): AutoSaveTextField
     if (composingRef.current) return false;
     const raw = draftRef.current;
     const next = normalizeRef.current ? normalizeRef.current(raw) : raw;
+    if (ignoreEmptyRef.current && next === '' && savedRef.current !== '') {
+      // 空草稿本身无待提交内容：重试同分类里真正失败的动作（如清除密钥）
+      return saver.retry();
+    }
     if (next !== savedRef.current) return commitDraft();
     return saver.retry();
   }, [commitDraft, saver]);
 
-  useEffect(() => {
-    if (!registry) return;
-    return registry.register({ id: `${id}:text`, flush });
-  }, [registry, id, flush]);
+  useSettingsSaveRegistration(flush);
 
   return {
     value: draft,
@@ -460,5 +506,130 @@ export function useAutoSaveText(options: AutoSaveTextOptions): AutoSaveTextField
       onCompositionStart: handleCompositionStart,
       onCompositionEnd: handleCompositionEnd,
     },
+  };
+}
+
+export interface AutoSaveDraftOptions<T> {
+  commit: (value: T) => Promise<void>;
+  /** 成组校验：返回展示文案，null 表示可以写入 */
+  validate: (value: T) => string | null;
+  debounceMs?: number;
+}
+
+export interface AutoSaveDraftController<T> {
+  state: SettingsSaveState;
+  error: string | null;
+  /** 草稿变化后延迟提交；同一时间只保留最新草稿 */
+  schedule: (value: T) => void;
+  /** 立即提交指定草稿（失焦 / 离开分类） */
+  commit: (value: T) => Promise<boolean>;
+  flush: () => Promise<boolean>;
+  retry: () => Promise<boolean>;
+  discard: () => void;
+}
+
+/**
+ * 对象型草稿的自动保存（Provider 表单）：
+ * - 停止编辑后延迟提交，失焦或离开分类时立即提交；
+ * - 成组校验不通过就不写存储，避免用半成品覆盖有效配置；
+ * - 与文本字段共享同一套状态机、重试与放弃语义。
+ */
+export function useAutoSaveDraft<T>({
+  commit,
+  validate,
+  debounceMs = 500,
+}: AutoSaveDraftOptions<T>): AutoSaveDraftController<T> {
+  const saver = useSettingSave();
+  const pendingRef = useRef<{ value: T } | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftVersionRef = useRef(0);
+  const commitRef = useRef(commit);
+  const validateRef = useRef(validate);
+  commitRef.current = commit;
+  validateRef.current = validate;
+
+  const cancelTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const commitPending = useCallback(async (): Promise<boolean> => {
+    cancelTimer();
+    const entry = pendingRef.current;
+    if (!entry) return true;
+
+    const problem = validateRef.current(entry.value);
+    if (problem) {
+      saver.fail(problem);
+      return false;
+    }
+
+    const version = draftVersionRef.current;
+    const ok = await saver.save(async () => {
+      await commitRef.current(entry.value);
+    });
+    if (ok && version === draftVersionRef.current) {
+      pendingRef.current = null;
+    }
+    return ok;
+  }, [cancelTimer, saver]);
+
+  const commitPendingRef = useRef(commitPending);
+  commitPendingRef.current = commitPending;
+
+  const schedule = useCallback(
+    (value: T) => {
+      draftVersionRef.current += 1;
+      pendingRef.current = { value };
+      saver.markEditing();
+      cancelTimer();
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        void commitPendingRef.current();
+      }, debounceMs);
+    },
+    [cancelTimer, debounceMs, saver],
+  );
+
+  const commitNow = useCallback(
+    (value: T): Promise<boolean> => {
+      draftVersionRef.current += 1;
+      pendingRef.current = { value };
+      return commitPending();
+    },
+    [commitPending],
+  );
+
+  const flush = useCallback(async () => {
+    const ok = await commitPending();
+    if (!ok) return false;
+    return saver.flush();
+  }, [commitPending, saver]);
+
+  const retry = useCallback(() => {
+    if (pendingRef.current) return commitPending();
+    return saver.retry();
+  }, [commitPending, saver]);
+
+  const discard = useCallback(() => {
+    cancelTimer();
+    draftVersionRef.current += 1;
+    pendingRef.current = null;
+    saver.discard();
+  }, [cancelTimer, saver]);
+
+  useEffect(() => cancelTimer, [cancelTimer]);
+  useSettingsSaveRegistration(flush);
+
+  return {
+    state: saver.state,
+    error: saver.error,
+    schedule,
+    commit: commitNow,
+    flush,
+    retry,
+    discard,
   };
 }

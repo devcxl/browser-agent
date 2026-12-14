@@ -13,11 +13,14 @@ export function JevSettingsSection() {
   const jevSettingsRef = useRef(jevSettings);
   jevSettingsRef.current = jevSettings;
 
-  /** 写入成功后同步本地状态；失败时抛给 saver 展示「未生效」 */
+  /**
+   * 乐观更新完整快照再写存储：若前一次写入失败，后续任一次成功都会把最新
+   * 密钥与启停状态一起写入；没有后续成功时错误状态保持可见。
+   */
   const persist = async (next: JevSettings) => {
-    await ConfigStore.getInstance().set('jevSettings', next);
     jevSettingsRef.current = next;
     setJevSettings(next);
+    await ConfigStore.getInstance().set('jevSettings', next);
   };
 
   useEffect(() => {
@@ -36,29 +39,48 @@ export function JevSettingsSection() {
     value: jevSettings.apiKey,
     saver,
     normalize: (raw) => raw.trim(),
-    // 空输入不能覆盖已保存的密钥；清空密钥必须走独立的「清除」动作
-    validate: (next) => (next ? null : t('settings.jev.apiKeyRequired')),
+    // 空草稿视为「未改动」：既不清除已保存密钥，也不阻塞离开
+    ignoreEmpty: true,
+    // 密钥只在失焦/离开时提交，避免半截密钥落盘
+    blurOnly: true,
     commit: async (next) => {
       await persist({ ...jevSettingsRef.current, apiKey: next });
     },
   });
 
   const handleClearApiKey = () => {
-    // 取消尚未提交的密钥草稿，避免清空后又被防抖写回
-    apiKeyField.setValue('');
+    const next = { enabled: false, apiKey: '' };
     void saver.save(async () => {
-      await persist({ enabled: false, apiKey: '' });
+      await persist(next);
     });
   };
 
   const handleToggle = () => {
     if (!jevSettingsRef.current.apiKey) return;
+    const next = {
+      ...jevSettingsRef.current,
+      enabled: !jevSettingsRef.current.enabled,
+    };
     void saver.save(async () => {
-      await persist({
-        ...jevSettingsRef.current,
-        enabled: !jevSettingsRef.current.enabled,
-      });
+      await persist(next);
     });
+  };
+
+  /** 放弃未保存改动：等写入队列结束后回到存储中的上次有效值 */
+  const handleDiscard = () => {
+    apiKeyField.reset();
+    saver.discard();
+    void saver.flush().then(() =>
+      ConfigStore.getInstance()
+        .get<JevSettings>('jevSettings')
+        .then((stored) => {
+          jevSettingsRef.current = stored;
+          setJevSettings(stored);
+        })
+        .catch(() => {
+          // 读取也失败时保留当前显示，错误提示已说明改动未生效
+        }),
+    );
   };
 
   return (
@@ -112,10 +134,7 @@ export function JevSettingsSection() {
         state={saver.state}
         error={saver.error}
         onRetry={() => void apiKeyField.retry()}
-        onDiscard={() => {
-          apiKeyField.reset();
-          saver.discard();
-        }}
+        onDiscard={handleDiscard}
         testId="jev-settings-save-status"
       />
     </div>

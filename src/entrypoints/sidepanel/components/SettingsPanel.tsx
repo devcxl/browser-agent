@@ -184,19 +184,15 @@ export function SettingsPanel({
   const wasOpenRef = useRef(open);
   /** 离开分类前的待保存协调器；写入失败则停留在当前分类 */
   const [saveRegistry] = useState(() => createSettingsSaveRegistry());
-  const [leaveBlocked, setLeaveBlocked] = useState(false);
-
-  const canLeave = async (): Promise<boolean> => {
-    const ok = await saveRegistry.flushAll();
-    setLeaveBlocked(!ok);
-    return ok;
-  };
+  const [leaveBlocked, setLeaveBlocked] = useState<'save' | 'providerDraft' | null>(null);
+  const providersRef = useRef(providers);
+  providersRef.current = providers;
 
   useEffect(() => {
     if (open && !wasOpenRef.current) {
       setOpenSession((session) => session + 1);
       setNarrowInDetail(false);
-      setLeaveBlocked(false);
+      setLeaveBlocked(null);
     }
     wasOpenRef.current = open;
   }, [open]);
@@ -205,6 +201,17 @@ export function SettingsPanel({
   const [editingProvider, setEditingProvider] = useState<ProviderConfig | null | undefined>(
     undefined,
   );
+
+  const canLeave = async (): Promise<boolean> => {
+    // 新建 Provider 向导仍是显式创建流程：先保存或关闭，避免静默丢失表单
+    if (tab === 'provider' && editingProvider === null) {
+      setLeaveBlocked('providerDraft');
+      return false;
+    }
+    const ok = await saveRegistry.flushAll();
+    setLeaveBlocked(ok ? null : 'save');
+    return ok;
+  };
   const [testingProviderId, setTestingProviderId] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, ConnectionTestResult>>({});
   const activeTestVersionsRef = useRef<Record<string, number>>({});
@@ -235,30 +242,34 @@ export function SettingsPanel({
 
   const [providerSaveError, setProviderSaveError] = useState<string | null>(null);
   const [savingProvider, setSavingProvider] = useState(false);
+  const [deletingProviderId, setDeletingProviderId] = useState<string | null>(null);
 
   const handleSaveProvider = async (provider: ProviderConfig) => {
-    activeTestVersionsRef.current[provider.id] =
-      (activeTestVersionsRef.current[provider.id] ?? 0) + 1;
-    setTestResults((prev) => {
-      if (!(provider.id in prev)) return prev;
-      const next = { ...prev };
-      delete next[provider.id];
-      return next;
-    });
-    if (testingProviderId === provider.id) {
-      setTestingProviderId(null);
-    }
-    const exists = providers.some((item) => item.id === provider.id);
+    if (savingProvider) return;
+    const current = providersRef.current;
+    const exists = current.some((item) => item.id === provider.id);
     const nextProviders = exists
-      ? providers.map((item) => (item.id === provider.id ? provider : item))
-      : [...providers, provider];
+      ? current.map((item) => (item.id === provider.id ? provider : item))
+      : [...current, provider];
 
     setProviderSaveError(null);
     setSavingProvider(true);
     try {
       await onSaveProviders(nextProviders);
-      // 写入成功后才离开编辑态，失败时保留用户输入
+      // 写入成功后才清掉本 provider 的旧测试结果并离开编辑态
+      activeTestVersionsRef.current[provider.id] =
+        (activeTestVersionsRef.current[provider.id] ?? 0) + 1;
+      setTestResults((prev) => {
+        if (!(provider.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[provider.id];
+        return next;
+      });
+      if (testingProviderId === provider.id) {
+        setTestingProviderId(null);
+      }
       setEditingProvider(undefined);
+      setLeaveBlocked(null);
     } catch {
       setProviderSaveError(t('settings.save.failed'));
     } finally {
@@ -266,22 +277,39 @@ export function SettingsPanel({
     }
   };
 
-  const handleDeleteProvider = async (id: string) => {
-    activeTestVersionsRef.current[id] = (activeTestVersionsRef.current[id] ?? 0) + 1;
-    setTestResults((prev) => {
-      if (!(id in prev)) return prev;
-      const next = { ...prev };
-      delete next[id];
-      return next;
-    });
-    if (testingProviderId === id) {
-      setTestingProviderId(null);
+  /** 已有 Provider 的普通配置自动保存：只更新同一 id，不关闭编辑态 */
+  const handleAutoSaveProvider = async (provider: ProviderConfig) => {
+    const current = providersRef.current;
+    if (!current.some((item) => item.id === provider.id)) {
+      throw new Error('provider no longer exists');
     }
+    const next = current.map((item) => (item.id === provider.id ? provider : item));
+    // 先更新本地基准，连续自动保存都以最新列表组装，避免旧快照覆盖
+    providersRef.current = next;
+    await onSaveProviders(next);
+  };
+
+  const handleDeleteProvider = async (id: string) => {
+    if (deletingProviderId) return;
     setProviderSaveError(null);
+    setDeletingProviderId(id);
     try {
-      await onSaveProviders(providers.filter((p) => p.id !== id));
+      await onSaveProviders(providersRef.current.filter((p) => p.id !== id));
+      // 只有删除真正落盘后才清理该 provider 的连接测试状态
+      activeTestVersionsRef.current[id] = (activeTestVersionsRef.current[id] ?? 0) + 1;
+      setTestResults((prev) => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      if (testingProviderId === id) {
+        setTestingProviderId(null);
+      }
     } catch {
       setProviderSaveError(t('settings.save.failed'));
+    } finally {
+      setDeletingProviderId(null);
     }
   };
 
@@ -394,7 +422,11 @@ export function SettingsPanel({
                 data-testid="settings-leave-blocked"
                 className="px-4 py-1.5 text-xs text-danger border-b border-hairline shrink-0"
               >
-                {t('settings.save.leaveBlocked')}
+                {t(
+                  leaveBlocked === 'providerDraft'
+                    ? 'settings.provider.draftUnsaved'
+                    : 'settings.save.leaveBlocked',
+                )}
               </p>
             )}
 
@@ -484,7 +516,11 @@ export function SettingsPanel({
                             key={editingProvider?.id ?? 'new'}
                             provider={editingProvider ?? undefined}
                             onSave={(provider) => void handleSaveProvider(provider)}
-                            onClose={() => setEditingProvider(undefined)}
+                            onAutoSave={editingProvider ? handleAutoSaveProvider : undefined}
+                            onClose={() => {
+                              setEditingProvider(undefined);
+                              setLeaveBlocked(null);
+                            }}
                           />
                           {savingProvider && (
                             <p role="status" className="text-xs text-mute">
@@ -562,7 +598,8 @@ export function SettingsPanel({
                                     <button
                                       type="button"
                                       onClick={() => void handleDeleteProvider(provider.id)}
-                                      className="px-2.5 py-1 text-xs font-medium rounded-lg bg-danger/10 text-danger hover:bg-danger/20 transition-colors"
+                                      disabled={deletingProviderId === provider.id}
+                                      className="px-2.5 py-1 text-xs font-medium rounded-lg bg-danger/10 text-danger hover:bg-danger/20 transition-colors disabled:opacity-50"
                                     >
                                       {t('settings.provider.delete')}
                                     </button>
