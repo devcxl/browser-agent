@@ -131,34 +131,51 @@ export function SkillsSettingsSection() {
       createdAt: now,
     };
 
-    await subStore.add(sub);
+    try {
+      await subStore.add(sub);
+    } catch {
+      setSyncStatus({ type: 'error', msg: t('settings.skills.actionFailed') });
+      return;
+    }
     setSubInput('');
     await handleSync(sub);
   }, [subInput, subscriptions, handleSync, subStore, t]);
 
   const handleRemoveSubscription = useCallback(
     async (sub: SkillSubscription) => {
-      const associated = skills.filter((s) => s.source === `github:${sub.source}`);
-      for (const skill of associated) {
-        await skillStore.remove(skill.id);
+      try {
+        const associated = skills.filter((s) => s.source === `github:${sub.source}`);
+        for (const skill of associated) {
+          await skillStore.remove(skill.id);
+        }
+        await subStore.remove(sub.id);
+      } catch {
+        setSyncStatus({ type: 'error', msg: t('settings.skills.actionFailed') });
       }
-      await subStore.remove(sub.id);
     },
-    [skills, skillStore, subStore],
+    [skills, skillStore, subStore, t],
   );
 
   const handleToggleSkill = useCallback(
     async (skill: Skill) => {
-      await skillStore.update(skill.id, { enabled: !skill.enabled });
+      try {
+        await skillStore.update(skill.id, { enabled: !skill.enabled });
+      } catch {
+        setSyncStatus({ type: 'error', msg: t('settings.skills.actionFailed') });
+      }
     },
-    [skillStore],
+    [skillStore, t],
   );
 
   const handleDeleteSkill = useCallback(
     async (skill: Skill) => {
-      await skillStore.remove(skill.id);
+      try {
+        await skillStore.remove(skill.id);
+      } catch {
+        setSyncStatus({ type: 'error', msg: t('settings.skills.actionFailed') });
+      }
     },
-    [skillStore],
+    [skillStore, t],
   );
 
   const skillsBySource = new Map<string, Skill[]>();

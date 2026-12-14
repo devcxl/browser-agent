@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { SettingsPanel } from '../components/SettingsPanel';
 import type { ProviderConfig } from '@/shared/types';
 import type { ConnectionTestResult } from '@/provider/connection-test';
-import { ConfigStore } from '@/shared/storage';
+import { ConfigStore, SkillStore } from '@/shared/storage';
 import { DEFAULT_SYSTEM_PROMPT } from '@/shared/types/storage';
 import { exportFullSnapshot, importFullSnapshot } from '@/shared/data-transfer';
 import { createI18nMock } from '@/test/i18n-mock';
@@ -307,17 +307,20 @@ describe('SettingsPanel', () => {
     expect(onSaveReadOnlyMode).toHaveBeenCalledWith(false);
   });
 
-  it('保存系统提示词会调用 onSaveAgentSettings（曾因漏解构 props 而抛 ReferenceError）', async () => {
+  it('系统提示词失焦后自动保存，不再渲染统一保存按钮', async () => {
     const props = makeProps();
     renderWithI18n(<SettingsPanel {...props} />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
 
+    expect(screen.queryByTestId('agent-system-prompt-save')).toBeNull();
     const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '自定义提示词' } });
-    await userEvent.click(screen.getByTestId('agent-system-prompt-save'));
+    fireEvent.blur(input);
 
-    expect(props.onSaveAgentSettings).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(props.onSaveAgentSettings).toHaveBeenCalledTimes(1);
+    });
     expect(props.onSaveAgentSettings).toHaveBeenCalledWith(
       expect.objectContaining({ systemPrompt: '自定义提示词' }),
     );
@@ -337,7 +340,9 @@ describe('SettingsPanel', () => {
     await userEvent.click(screen.getByTestId('agent-system-prompt-reset'));
 
     expect(input.value).toBe(DEFAULT_SYSTEM_PROMPT);
-    expect(props.onSaveAgentSettings).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(props.onSaveAgentSettings).toHaveBeenCalledTimes(1);
+    });
     expect(props.onSaveAgentSettings).toHaveBeenCalledWith(
       expect.objectContaining({ systemPrompt: DEFAULT_SYSTEM_PROMPT }),
     );
@@ -400,9 +405,11 @@ describe('SettingsPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
     const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '新的提示词' } });
-    await userEvent.click(screen.getByTestId('agent-system-prompt-save'));
+    fireEvent.blur(input);
 
-    expect(screen.getByTestId('agent-system-prompt-saved')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByTestId('agent-settings-save-status').textContent).toContain('已保存');
+    });
 
     // 父组件收到 onSaveAgentSettings 后回传新的 agentSettings（真实 App.tsx 的行为）
     rerender(
@@ -413,7 +420,7 @@ describe('SettingsPanel', () => {
     );
 
     // 提示仍在，草稿也不被回退
-    expect(screen.getByTestId('agent-system-prompt-saved')).toBeTruthy();
+    expect(screen.getByTestId('agent-settings-save-status').textContent).toContain('已保存');
     expect((screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement).value).toBe(
       '新的提示词',
     );
@@ -961,5 +968,297 @@ describe('SettingsPanel', () => {
     } finally {
       vi.stubGlobal('matchMedia', originalMatchMedia);
     }
+  });
+
+  describe('自动保存与离开分类', () => {
+    it('切换分类前提交防抖中的文本，成功直接离开', async () => {
+      const props = makeProps();
+      renderWithI18n(<SettingsPanel {...props} />);
+
+      await userEvent.click(screen.getByTestId('settings-agent-tab'));
+      const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
+      fireEvent.change(input, { target: { value: '切换前未失焦的草稿' } });
+
+      await userEvent.click(screen.getByTestId('settings-data-tab'));
+
+      await waitFor(() => {
+        expect(props.onSaveAgentSettings).toHaveBeenCalledWith(
+          expect.objectContaining({ systemPrompt: '切换前未失焦的草稿' }),
+        );
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId('settings-data-tab')).toHaveAttribute('aria-current', 'page');
+      });
+      expect(screen.getByTestId('export-all-button')).toBeTruthy();
+    });
+
+    it('保存失败时停留在当前分类，保留输入并可重试或放弃', async () => {
+      const onSaveAgentSettings = vi.fn().mockRejectedValue(new Error('storage down'));
+      const props = makeProps({ onSaveAgentSettings });
+      renderWithI18n(<SettingsPanel {...props} />);
+
+      await userEvent.click(screen.getByTestId('settings-agent-tab'));
+      const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
+      fireEvent.change(input, { target: { value: '无法保存的提示词' } });
+      fireEvent.blur(input);
+
+      await screen.findByTestId('agent-settings-save-status');
+      await userEvent.click(screen.getByTestId('settings-data-tab'));
+
+      // 未保存成功：不切换分类，草稿仍在，并解释停留原因
+      expect(screen.getByTestId('settings-agent-tab')).toHaveAttribute('aria-current', 'page');
+      expect(screen.queryByTestId('export-all-button')).toBeNull();
+      expect((screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement).value).toBe(
+        '无法保存的提示词',
+      );
+      expect(screen.getByTestId('settings-leave-blocked')).toBeTruthy();
+      expect(screen.getByTestId('agent-settings-save-status-retry')).toBeTruthy();
+      expect(screen.getByTestId('agent-settings-save-status-discard')).toBeTruthy();
+    });
+
+    it('自动保存不触发连接测试、导出或删除等独立操作', async () => {
+      const provider = makeProvider();
+      const onSaveProviders = vi.fn();
+      const onTestConnection = vi.fn().mockResolvedValue({ ok: true });
+      const props = makeProps({ providers: [provider], onSaveProviders, onTestConnection });
+      renderWithI18n(<SettingsPanel {...props} />);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
+      const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
+      fireEvent.change(input, { target: { value: '自动保存的提示词' } });
+      fireEvent.blur(input);
+      await waitFor(() => expect(props.onSaveAgentSettings).toHaveBeenCalled());
+
+      expect(onTestConnection).not.toHaveBeenCalled();
+      expect(onSaveProviders).not.toHaveBeenCalled();
+      expect(exportFullSnapshot).not.toHaveBeenCalled();
+      expect(importFullSnapshot).not.toHaveBeenCalled();
+    });
+
+    it('开关写入失败时不得被待提交文本的一键离开悄悄丢弃', async () => {
+      const onSaveReadOnlyMode = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('write failed'))
+        .mockResolvedValueOnce(undefined);
+      const props = makeProps({ onSaveReadOnlyMode });
+      renderWithI18n(<SettingsPanel {...props} />);
+
+      await userEvent.click(screen.getByTestId('settings-agent-tab'));
+      await userEvent.click(screen.getByTestId('read-only-mode-switch'));
+
+      const status = await screen.findByTestId('agent-settings-save-status');
+      expect(status.getAttribute('role')).toBe('alert');
+
+      // 分类切换会先刷新待保存项：开关仍失败时不得离开
+      await userEvent.click(screen.getByTestId('settings-data-tab'));
+      expect(screen.getByTestId('settings-agent-tab')).toHaveAttribute('aria-current', 'page');
+      expect(screen.getByTestId('settings-leave-blocked')).toBeTruthy();
+
+      // 明确重试成功后才允许离开
+      await userEvent.click(screen.getByTestId('agent-settings-save-status-retry'));
+      await waitFor(() =>
+        expect(screen.getByTestId('agent-settings-save-status').textContent).toContain('已保存'),
+      );
+      await userEvent.click(screen.getByTestId('settings-data-tab'));
+      await waitFor(() =>
+        expect(screen.getByTestId('settings-data-tab')).toHaveAttribute('aria-current', 'page'),
+      );
+    });
+
+    it('Provider 写入失败时保留编辑表单并提示错误', async () => {
+      const onSaveProviders = vi.fn().mockRejectedValue(new Error('quota'));
+      const props = makeProps({ onSaveProviders });
+      renderWithI18n(<SettingsPanel {...props} />);
+      await openProviderSettings();
+
+      await userEvent.click(screen.getByTestId('add-provider-button'));
+      await userEvent.click(screen.getByTestId('quick-custom'));
+      await userEvent.type(screen.getByTestId('provider-name-input'), 'My Gateway');
+      await userEvent.type(
+        screen.getByTestId('provider-api-input'),
+        'https://gateway.example.com/v1',
+      );
+      await userEvent.click(screen.getByTestId('provider-connection-next'));
+      await userEvent.click(screen.getByTestId('add-model-button'));
+      await userEvent.type(screen.getByPlaceholderText('Model ID'), 'qwen3-32b');
+      await userEvent.type(screen.getByPlaceholderText('显示名称'), 'Qwen3 32B');
+      await userEvent.click(screen.getByTestId('save-provider-button'));
+
+      const error = await screen.findByTestId('provider-save-status');
+      expect(error.getAttribute('role')).toBe('alert');
+      // 失败不丢失刚填写的配置
+      expect(screen.getByTestId('provider-wizard')).toBeTruthy();
+      expect(screen.queryByTestId('add-provider-button')).toBeNull();
+    });
+
+    it('新建 Provider 未保存时阻止离开，可关闭表单后显式放弃', async () => {
+      const props = makeProps();
+      renderWithI18n(<SettingsPanel {...props} />);
+      await openProviderSettings();
+
+      await userEvent.click(screen.getByTestId('add-provider-button'));
+      await userEvent.click(screen.getByTestId('quick-custom'));
+      await userEvent.type(screen.getByTestId('provider-name-input'), '未保存的 Provider');
+
+      await userEvent.click(screen.getByTestId('settings-data-tab'));
+
+      // 不静默丢弃表单：停留并说明原因
+      expect(screen.getByTestId('provider-wizard')).toBeTruthy();
+      expect(screen.getByTestId('settings-leave-blocked').textContent).toContain(
+        '未完成的 Provider 配置',
+      );
+
+      // 关闭表单 = 明确放弃
+      await userEvent.click(
+        within(screen.getByTestId('provider-wizard')).getByRole('button', { name: /返回/ }),
+      );
+      await userEvent.click(
+        within(screen.getByTestId('quick-setup')).getByRole('button', { name: '稍后配置' }),
+      );
+      await userEvent.click(screen.getByTestId('settings-data-tab'));
+      await waitFor(() =>
+        expect(screen.getByTestId('settings-data-tab')).toHaveAttribute('aria-current', 'page'),
+      );
+    });
+
+    it('已有 Provider 无效端点不保存且阻止离开，也不触发连接测试', async () => {
+      const provider = makeProvider();
+      const onSaveProviders = vi.fn();
+      const onTestConnection = vi.fn().mockResolvedValue({ ok: true });
+      const props = makeProps({ providers: [provider], onSaveProviders, onTestConnection });
+      renderWithI18n(<SettingsPanel {...props} />);
+      await openProviderSettings();
+
+      await userEvent.click(screen.getByRole('button', { name: '管理' }));
+      const apiInput = screen.getByTestId('provider-api-input');
+      await userEvent.clear(apiInput);
+      await userEvent.type(apiInput, 'ftp://invalid.example/v1');
+      fireEvent.blur(apiInput);
+
+      await screen.findByTestId('provider-endpoint-error');
+      await userEvent.click(screen.getByTestId('settings-data-tab'));
+
+      expect(screen.getByTestId('provider-wizard')).toBeTruthy();
+      expect(screen.getByTestId('settings-leave-blocked')).toBeTruthy();
+      expect(onSaveProviders).not.toHaveBeenCalled();
+      expect(onTestConnection).not.toHaveBeenCalled();
+    });
+
+    it('已有 Provider 有效端点自动保存，切换分类前完成写入并可直接离开', async () => {
+      const provider = makeProvider({
+        models: {
+          'gpt-test': {
+            id: 'gpt-test',
+            name: 'GPT Test',
+            limit: { context: 32768, output: 8192 },
+            defaults: { maxOutputTokens: 4096 },
+          },
+        },
+        defaultModelId: 'gpt-test',
+      });
+      const onSaveProviders = vi.fn().mockResolvedValue(undefined);
+      const onTestConnection = vi.fn().mockResolvedValue({ ok: true });
+      const props = makeProps({ providers: [provider], onSaveProviders, onTestConnection });
+      renderWithI18n(<SettingsPanel {...props} />);
+      await openProviderSettings();
+
+      await userEvent.click(screen.getByRole('button', { name: '管理' }));
+      const apiInput = screen.getByTestId('provider-api-input');
+      await userEvent.clear(apiInput);
+      await userEvent.type(apiInput, 'http://localhost:8000/v1/new');
+      fireEvent.blur(apiInput);
+
+      await waitFor(() => expect(onSaveProviders).toHaveBeenCalled());
+      const savedList = onSaveProviders.mock.calls.at(-1)?.[0] as ProviderConfig[];
+      expect(savedList[0]?.api).toBe('http://localhost:8000/v1/new');
+      expect(onTestConnection).not.toHaveBeenCalled();
+
+      await userEvent.click(screen.getByTestId('settings-data-tab'));
+      await waitFor(() =>
+        expect(screen.getByTestId('settings-data-tab')).toHaveAttribute('aria-current', 'page'),
+      );
+    });
+
+    it('已有 Provider 自动保存失败保留输入，放弃后恢复上次有效值', async () => {
+      const provider = makeProvider({
+        models: {
+          'gpt-test': {
+            id: 'gpt-test',
+            name: 'GPT Test',
+            limit: { context: 32768, output: 8192 },
+            defaults: { maxOutputTokens: 4096 },
+          },
+        },
+        defaultModelId: 'gpt-test',
+      });
+      const onSaveProviders = vi.fn().mockRejectedValue(new Error('storage denied'));
+      const props = makeProps({ providers: [provider], onSaveProviders });
+      renderWithI18n(<SettingsPanel {...props} />);
+      await openProviderSettings();
+
+      await userEvent.click(screen.getByRole('button', { name: '管理' }));
+      const apiInput = screen.getByTestId('provider-api-input') as HTMLInputElement;
+      await userEvent.clear(apiInput);
+      await userEvent.type(apiInput, 'https://api.changed.example/v1');
+      fireEvent.blur(apiInput);
+
+      const status = await screen.findByTestId('provider-wizard-save-status');
+      expect(status.getAttribute('role')).toBe('alert');
+      expect(apiInput.value).toBe('https://api.changed.example/v1');
+
+      fireEvent.click(screen.getByTestId('provider-wizard-save-status-discard'));
+      await waitFor(() => expect(apiInput.value).toBe('https://api.test.com/v1'));
+    });
+
+    it('未保存的语音 Provider 草稿阻止离开，取消后可继续', async () => {
+      renderWithI18n(<SettingsPanel {...makeProps()} />);
+
+      await userEvent.click(screen.getByTestId('settings-asr-tab'));
+      await userEvent.click(screen.getByTestId('asr-add-provider'));
+      await userEvent.click(screen.getByTestId('asr-preset-deepseek-file'));
+      await userEvent.type(screen.getByTestId('asr-draft-name'), ' 草稿');
+
+      await userEvent.click(screen.getByTestId('settings-appearance-tab'));
+
+      expect(screen.getByTestId('asr-engine')).toBeTruthy();
+      expect(screen.getByTestId('settings-leave-blocked')).toBeTruthy();
+      expect(screen.getByTestId('asr-draft-unsaved')).toBeTruthy();
+
+      await userEvent.click(screen.getByTestId('asr-draft-cancel'));
+      await userEvent.click(screen.getByTestId('settings-appearance-tab'));
+      await waitFor(() =>
+        expect(screen.getByTestId('settings-appearance-tab')).toHaveAttribute(
+          'aria-current',
+          'page',
+        ),
+      );
+    });
+
+    it('技能开关写入失败时显示错误，不产生未处理 rejection', async () => {
+      const skillStore = SkillStore.getInstance() as unknown as {
+        getAll: ReturnType<typeof vi.fn>;
+        update: ReturnType<typeof vi.fn>;
+      };
+      skillStore.getAll.mockResolvedValue([
+        {
+          id: 's1',
+          name: 'Fail Skill',
+          description: '',
+          prompt: '',
+          enabled: true,
+          createdAt: 0,
+          updatedAt: 0,
+        },
+      ]);
+      skillStore.update.mockRejectedValueOnce(new Error('idb failed'));
+
+      renderWithI18n(<SettingsPanel {...makeProps()} />);
+      await userEvent.click(screen.getByTestId('settings-skills-tab'));
+
+      const toggle = await screen.findByRole('switch', { name: 'Fail Skill' });
+      fireEvent.click(toggle);
+
+      await waitFor(() => expect(screen.getByText('更新技能失败，请重试。')).toBeTruthy());
+    });
   });
 });

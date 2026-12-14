@@ -10,8 +10,14 @@ import {
   mergeDiscoveredModels,
   type ProviderPreset,
 } from '@/provider/presets';
+import {
+  PROVIDER_DRAFT_ISSUE_KEY,
+  prepareProviderForSave,
+  validateProviderDraft,
+} from '../provider-draft';
 import { SettingsInput, SettingsSelect } from './SettingsControls';
 import { ProviderWizard } from './ProviderWizard';
+import { SettingsSaveStatus, useAutoSaveDraft } from './settings/auto-save';
 
 type Mode = 'preset' | 'connect' | 'advanced';
 
@@ -20,6 +26,8 @@ interface Props {
   provider?: ProviderConfig;
   onSave: (provider: ProviderConfig) => void;
   onClose: () => void;
+  /** 编辑已有 Provider 时自动保存普通配置；新建向导保持显式保存 */
+  onAutoSave?: (provider: ProviderConfig) => Promise<void> | void;
   /** 测试注入：返回 `/models` 的模型 id 列表 */
   fetchModelIds?: (provider: ProviderConfig) => Promise<string[]>;
 }
@@ -55,7 +63,13 @@ function customDraft(): ProviderConfig {
  * 端点、上下文窗口、输出上限与工具能力来自内置预设；模型列表可刷新。
  * 自定义端点、models.dev 全量目录与逐模型参数仍在「高级配置」里。
  */
-export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }: Props) {
+export function ProviderQuickSetup({
+  provider,
+  onSave,
+  onClose,
+  onAutoSave,
+  fetchModelIds,
+}: Props) {
   const { t } = useI18n();
   const initialPreset = provider ? findPresetForProvider(provider) : undefined;
   const [mode, setMode] = useState<Mode>(
@@ -65,6 +79,22 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
   const [draft, setDraft] = useState<ProviderConfig | null>(() =>
     provider ? cloneProvider(provider) : null,
   );
+  const draftRef = useRef<ProviderConfig | null>(draft);
+  draftRef.current = draft;
+  const autosaveEnabled = Boolean(provider && onAutoSave);
+  const onAutoSaveRef = useRef(onAutoSave);
+  onAutoSaveRef.current = onAutoSave;
+  const autosave = useAutoSaveDraft<ProviderConfig>({
+    commit: async (next) => {
+      const handler = onAutoSaveRef.current;
+      if (!handler) return;
+      await handler(prepareProviderForSave(next));
+    },
+    validate: (next) => {
+      const issue = validateProviderDraft(next);
+      return issue ? t(PROVIDER_DRAFT_ISSUE_KEY[issue]) : null;
+    },
+  });
   const [apiKey, setApiKey] = useState('');
   const [modelId, setModelId] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -88,6 +118,21 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
   const effectiveKey = apiKey.trim() || draft?.apiKey || '';
   const keyRequired = preset?.requiresKey ?? false;
   const canSave = Boolean(effectiveModelId) && (!keyRequired || Boolean(effectiveKey));
+
+  /** 编辑已有 Provider：把当前可见配置整体提交，避免半截密钥或模型被写成新配置 */
+  const commitAutosave = (overrides: Partial<ProviderConfig> = {}) => {
+    const current = draftRef.current;
+    if (!autosaveEnabled || !current) return;
+    const next = {
+      ...current,
+      apiKey: effectiveKey,
+      defaultModelId: effectiveModelId,
+      ...overrides,
+    };
+    draftRef.current = next;
+    setDraft(next);
+    void autosave.commit(next);
+  };
 
   const refreshModels = useCallback(
     async (target: ProviderConfig, quiet = false) => {
@@ -113,15 +158,19 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
             typeof id === 'string' && discovered.has(id) && Boolean(nextModels[id]),
         );
         const nextDefault = preferred ?? Object.values(nextModels)[0]?.id ?? '';
-        setDraft((current) =>
-          current
-            ? {
-                ...current,
-                models: nextModels,
-                ...(nextDefault ? { defaultModelId: nextDefault } : {}),
-              }
-            : current,
-        );
+        const current = draftRef.current;
+        if (current) {
+          const next = {
+            ...current,
+            models: nextModels,
+            ...(nextDefault ? { defaultModelId: nextDefault } : {}),
+          };
+          draftRef.current = next;
+          setDraft(next);
+          if (autosaveEnabled) {
+            void autosave.commit({ ...next, apiKey: effectiveKey });
+          }
+        }
         setModelId(nextDefault);
         setMessage({
           type: 'info',
@@ -140,7 +189,7 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
         if (seq === refreshSeqRef.current) setRefreshing(false);
       }
     },
-    [fetchModelIds, preset?.defaultModelId, t],
+    [autosave, autosaveEnabled, effectiveKey, fetchModelIds, preset?.defaultModelId, t],
   );
 
   const choosePreset = (next: ProviderPreset) => {
@@ -177,6 +226,7 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
       <ProviderWizard
         provider={advancedDraft}
         onSave={onSave}
+        onAutoSave={onAutoSave}
         onClose={() => (provider && !initialPreset ? onClose() : setMode(advancedReturn))}
       />
     );
@@ -281,6 +331,7 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
           type="password"
           value={apiKey}
           onChange={(event) => setApiKey(event.target.value)}
+          onBlur={() => commitAutosave()}
           placeholder={
             hasStoredKey
               ? t('settings.provider.quick.keyKeepPlaceholder')
@@ -335,7 +386,10 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
             label={t('settings.provider.quick.modelLabel')}
             value={effectiveModelId}
             options={modelOptions}
-            onChange={setModelId}
+            onChange={(value) => {
+              setModelId(value);
+              commitAutosave({ defaultModelId: value });
+            }}
             openSelectId={openSelectId}
             onOpenChange={setOpenSelectId}
           />
@@ -348,6 +402,23 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
         <p className={cn('text-xs', message.type === 'error' ? 'text-danger' : 'text-success')}>
           {message.text}
         </p>
+      )}
+
+      {autosaveEnabled && (
+        <SettingsSaveStatus
+          state={autosave.state}
+          error={autosave.error}
+          onRetry={() => void autosave.retry()}
+          onDiscard={() => {
+            autosave.discard();
+            if (provider) {
+              const next = cloneProvider(provider);
+              draftRef.current = next;
+              setDraft(next);
+            }
+          }}
+          testId="provider-quick-save-status"
+        />
       )}
 
       <div className="flex items-center justify-between gap-3 pt-2">
@@ -368,15 +439,17 @@ export function ProviderQuickSetup({ provider, onSave, onClose, fetchModelIds }:
           <button type="button" onClick={onClose} className="px-3 py-1.5 text-sm text-mute">
             {t('settings.provider.quick.close')}
           </button>
-          <button
-            type="button"
-            data-testid="quick-save"
-            onClick={handleSave}
-            disabled={!canSave}
-            className="px-4 py-1.5 text-sm rounded-lg bg-primary text-on-primary disabled:bg-hairline-soft disabled:text-mute"
-          >
-            {t('settings.provider.quick.save')}
-          </button>
+          {!autosaveEnabled && (
+            <button
+              type="button"
+              data-testid="quick-save"
+              onClick={handleSave}
+              disabled={!canSave}
+              className="px-4 py-1.5 text-sm rounded-lg bg-primary text-on-primary disabled:bg-hairline-soft disabled:text-mute"
+            >
+              {t('settings.provider.quick.save')}
+            </button>
+          )}
         </div>
       </div>
     </div>

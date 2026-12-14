@@ -12,6 +12,8 @@ interface Props {
   discoveryMessage: ReactNode;
   validationMessage: string | null;
   modelsValid: boolean;
+  /** 编辑已有 Provider：普通配置自动保存，不再渲染统一保存按钮 */
+  autosave?: boolean;
   onBack: () => void;
   onSave: () => void;
   onDiscoverModels: () => void;
@@ -29,6 +31,7 @@ export function ProviderModelsStep({
   discoveryMessage,
   validationMessage,
   modelsValid,
+  autosave = false,
   onBack,
   onSave,
   onDiscoverModels,
@@ -226,15 +229,17 @@ export function ProviderModelsStep({
         >
           {t('settings.provider.wizard.models.back')}
         </button>
-        <button
-          type="button"
-          data-testid="save-provider-button"
-          disabled={!modelsValid}
-          onClick={onSave}
-          className="px-4 py-2 text-sm rounded-lg bg-primary text-on-primary disabled:bg-hairline-soft disabled:text-mute"
-        >
-          {t('settings.provider.wizard.models.save')}
-        </button>
+        {!autosave && (
+          <button
+            type="button"
+            data-testid="save-provider-button"
+            disabled={!modelsValid}
+            onClick={onSave}
+            className="px-4 py-2 text-sm rounded-lg bg-primary text-on-primary disabled:bg-hairline-soft disabled:text-mute"
+          >
+            {t('settings.provider.wizard.models.save')}
+          </button>
+        )}
       </div>
     </div>
   );

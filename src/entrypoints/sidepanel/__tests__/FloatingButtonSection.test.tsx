@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, act, fireEvent } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FloatingButtonSection } from '../components/FloatingButtonSection';
@@ -41,10 +41,10 @@ function createMockBrowser() {
   };
 
   const onChanged = {
-    addListener: vi.fn((listener: typeof listeners[0]) => {
+    addListener: vi.fn((listener: (typeof listeners)[0]) => {
       listeners.push(listener);
     }),
-    removeListener: vi.fn((listener: typeof listeners[0]) => {
+    removeListener: vi.fn((listener: (typeof listeners)[0]) => {
       const idx = listeners.indexOf(listener);
       if (idx >= 0) listeners.splice(idx, 1);
     }),
@@ -230,5 +230,68 @@ describe('FloatingButtonSection', () => {
     const configStore = ConfigStore.getInstance();
     const saved = await configStore.get<FloatingButtonSettings>('floatingButtonSettings');
     expect(saved.panelWidth).toBe(320);
+  });
+
+  it('写入失败时显示安全错误，重试后保存最新选择', async () => {
+    await seedSettings({ enabled: true });
+    await act(async () => {
+      renderWithI18n(<FloatingButtonSection />);
+    });
+
+    mockBrowser.local.set.mockRejectedValueOnce(new Error('storage quota'));
+    await userEvent.click(screen.getByRole('switch', { name: '启用浮动按钮' }));
+
+    const status = await screen.findByTestId('floating-button-save-status');
+    expect(status.getAttribute('role')).toBe('alert');
+    expect(status.textContent).not.toContain('quota');
+
+    await userEvent.click(screen.getByTestId('floating-button-save-status-retry'));
+
+    await waitFor(async () => {
+      const saved =
+        await ConfigStore.getInstance().get<FloatingButtonSettings>('floatingButtonSettings');
+      expect(saved.enabled).toBe(false);
+    });
+    expect(screen.getByTestId('floating-button-save-status').textContent).toContain('已保存');
+  });
+
+  it('放弃未保存改动后回到存储中的上次有效值', async () => {
+    await seedSettings({ enabled: true });
+    await act(async () => {
+      renderWithI18n(<FloatingButtonSection />);
+    });
+
+    mockBrowser.local.set.mockRejectedValueOnce(new Error('storage quota'));
+    await userEvent.click(screen.getByRole('switch', { name: '启用浮动按钮' }));
+    await screen.findByTestId('floating-button-save-status');
+
+    await userEvent.click(screen.getByTestId('floating-button-save-status-discard'));
+
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: '启用浮动按钮' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
+    );
+    expect(screen.queryByTestId('floating-button-save-status')).toBeNull();
+  });
+
+  it('连续拖动宽度时最后一次值最终落盘', async () => {
+    await seedSettings({ panelWidth: 420 });
+    await act(async () => {
+      renderWithI18n(<FloatingButtonSection />);
+    });
+
+    const slider = screen.getByRole('slider', { name: '聊天面板宽度' });
+    await act(async () => {
+      fireEvent.change(slider, { target: { value: '500' } });
+      fireEvent.change(slider, { target: { value: '560' } });
+    });
+
+    await waitFor(async () => {
+      const saved =
+        await ConfigStore.getInstance().get<FloatingButtonSettings>('floatingButtonSettings');
+      expect(saved.panelWidth).toBe(560);
+    });
   });
 });

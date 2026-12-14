@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatDetailLevel, UserPreferences } from '@/shared/types';
 import { CHAT_DETAIL_LEVELS, DEFAULT_CHAT_DETAIL_LEVEL } from '@/shared/types';
 import { ConfigStore } from '@/shared/storage';
@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { applyTheme } from '../../theme';
 import { cn } from '../../utils';
 import { SettingsSelect } from '../SettingsControls';
+import { SettingsSaveStatus, useSettingSave } from './auto-save';
 
 /** 外观 tab 的预设色板（首项与默认主色保持一致） */
 const ACCENT_PRESETS = [
@@ -18,47 +19,87 @@ const ACCENT_PRESETS = [
   '#b45309',
 ] as const;
 
-/** 外观设置：主题与主色。状态自包含，避免 SettingsPanel 为每个 tab 保存草稿。 */
+/** 外观设置：主题与主色。状态自包含，切换即写入，不做统一保存。 */
 export function AppearanceSettingsSection() {
   const { t } = useI18n();
+  const saver = useSettingSave();
   const [theme, setTheme] = useState<UserPreferences['theme']>('system');
   const [accentColor, setAccentColor] = useState(DEFAULT_ACCENT_COLOR);
   const [detailLevel, setDetailLevel] = useState<ChatDetailLevel>(DEFAULT_CHAT_DETAIL_LEVEL);
   const [openSelectId, setOpenSelectId] = useState<string | null>(null);
+  // 以 ref 保存本次编辑的完整偏好快照：后续写入包含先前改动，慢请求不会只写回一部分
+  const preferencesRef = useRef<Partial<UserPreferences>>({});
+
+  const replacePreferences = useCallback((next: Partial<UserPreferences>) => {
+    preferencesRef.current = next;
+    setTheme(next.theme ?? 'system');
+    setAccentColor(normalizeAccentColor(next.accentColor));
+    setDetailLevel(next.chatDetailLevel ?? DEFAULT_CHAT_DETAIL_LEVEL);
+  }, []);
 
   useEffect(() => {
     ConfigStore.getInstance()
       .get<UserPreferences>('preferences')
       .then((prefs) => {
-        setTheme(prefs.theme ?? 'system');
-        setAccentColor(normalizeAccentColor(prefs.accentColor));
-        setDetailLevel(prefs.chatDetailLevel ?? DEFAULT_CHAT_DETAIL_LEVEL);
+        replacePreferences(prefs);
+        applyTheme(prefs.theme ?? 'system', normalizeAccentColor(prefs.accentColor));
+      })
+      .catch(() => {
+        // 读取失败时保持默认值；后续写入会重新读取存储并合并
       });
-  }, []);
+  }, [replacePreferences]);
 
-  /** 统一偏好写入：读-改-写集中一处，避免两个 handler 各自复制 */
-  const updatePreferences = useCallback(async (patch: Partial<UserPreferences>) => {
-    const configStore = ConfigStore.getInstance();
-    const preferences = await configStore.get<UserPreferences>('preferences');
-    await configStore.set('preferences', { ...preferences, ...patch });
-  }, []);
+  /**
+   * 统一偏好写入：先把完整快照写入界面，再排队落盘；
+   * 写入时只覆盖本分类管理的三个字段，避免冲掉其他入口刚改的偏好。
+   */
+  const updatePreferences = useCallback(
+    (patch: Partial<UserPreferences>) => {
+      const next = { ...preferencesRef.current, ...patch };
+      replacePreferences(next);
+      applyTheme(next.theme ?? 'system', normalizeAccentColor(next.accentColor));
+      void saver.save(async () => {
+        const configStore = ConfigStore.getInstance();
+        const current = await configStore.get<UserPreferences>('preferences');
+        await configStore.set('preferences', {
+          ...current,
+          theme: next.theme ?? current.theme,
+          accentColor: next.accentColor
+            ? normalizeAccentColor(next.accentColor)
+            : current.accentColor,
+          chatDetailLevel: next.chatDetailLevel ?? current.chatDetailLevel,
+        });
+      });
+    },
+    [replacePreferences, saver],
+  );
 
-  const handleThemeChange = async (nextTheme: UserPreferences['theme']) => {
-    setTheme(nextTheme);
-    applyTheme(nextTheme, accentColor);
-    await updatePreferences({ theme: nextTheme });
+  const handleThemeChange = (nextTheme: UserPreferences['theme']) => {
+    updatePreferences({ theme: nextTheme });
   };
 
-  const handleAccentChange = async (nextColor: string) => {
-    const normalized = normalizeAccentColor(nextColor);
-    setAccentColor(normalized);
-    applyTheme(theme, normalized);
-    await updatePreferences({ accentColor: normalized });
+  const handleAccentChange = (nextColor: string) => {
+    updatePreferences({ accentColor: normalizeAccentColor(nextColor) });
   };
 
-  const handleDetailLevelChange = async (nextLevel: ChatDetailLevel) => {
-    setDetailLevel(nextLevel);
-    await updatePreferences({ chatDetailLevel: nextLevel });
+  const handleDetailLevelChange = (nextLevel: ChatDetailLevel) => {
+    updatePreferences({ chatDetailLevel: nextLevel });
+  };
+
+  /** 明确放弃未保存改动：等排队写入结束后回到存储中的上次有效值 */
+  const handleDiscard = () => {
+    saver.discard();
+    void saver.flush().then(() =>
+      ConfigStore.getInstance()
+        .get<UserPreferences>('preferences')
+        .then((prefs) => {
+          replacePreferences(prefs);
+          applyTheme(prefs.theme ?? 'system', normalizeAccentColor(prefs.accentColor));
+        })
+        .catch(() => {
+          // 读取也失败时保留当前显示，错误提示已说明改动未生效
+        }),
+    );
   };
 
   const detailLevelIndex = CHAT_DETAIL_LEVELS.indexOf(detailLevel);
@@ -155,6 +196,14 @@ export function AppearanceSettingsSection() {
           ))}
         </div>
       </div>
+
+      <SettingsSaveStatus
+        state={saver.state}
+        error={saver.error}
+        onRetry={() => void saver.retry()}
+        onDiscard={handleDiscard}
+        testId="appearance-settings-save-status"
+      />
     </div>
   );
 }
