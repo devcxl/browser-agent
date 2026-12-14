@@ -8,6 +8,24 @@
   "widget_buttonAriaLabel": {
     "message": "打开聊天"
   },
+  "widget_collapseAriaLabel": {
+    "message": "收起聊天"
+  },
+  "widget_currentPage": {
+    "message": "当前网页：{host}"
+  },
+  "widget_dragHandle": {
+    "message": "拖动标题栏移动聊天框"
+  },
+  "widget_expand": {
+    "message": "展开到主界面"
+  },
+  "widget_expandUnavailable": {
+    "message": "主界面展开暂不可用"
+  },
+  "widget_expandUnavailableDetail": {
+    "message": "当前版本尚不支持把聊天展开到主界面，请继续在浮窗中对话。"
+  },
   "widget_hideOnThisSite": {
     "message": "在此站点隐藏"
   },

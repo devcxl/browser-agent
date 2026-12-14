@@ -21,24 +21,37 @@ const { toggleMock, ctorMock, destroyMock, setWidthMock } = vi.hoisted(() => ({
   setWidthMock: vi.fn(),
 }));
 
+let panelIsOpen = false;
+let panelCloseCallback: (() => void) | null = null;
+
 vi.mock('../panel', () => ({
   ChatPanel: class {
     constructor(
       container: HTMLElement,
       side: 'left' | 'right',
       _onStatus?: unknown,
-      _onClose?: unknown,
+      onClose?: () => void,
       width?: number,
     ) {
+      panelIsOpen = false;
+      panelCloseCallback = onClose ?? null;
       ctorMock(container, side, width);
+    }
+    get isOpen(): boolean {
+      return panelIsOpen;
+    }
+    setAnchor(): void {
+      /* no-op */
     }
     toggle(): void {
       toggleMock();
+      panelIsOpen = !panelIsOpen;
     }
     setWidth(width: number): void {
       setWidthMock(width);
     }
     destroy(): void {
+      panelIsOpen = false;
       destroyMock();
     }
   },
@@ -67,14 +80,14 @@ describe('FloatingWidget', () => {
     destroyMock.mockClear();
     setWidthMock.mockClear();
     widget = null;
+    panelIsOpen = false;
+    panelCloseCallback = null;
     currentBrowser = createBrowserStub();
     vi.stubGlobal('browser', currentBrowser.browser);
     ConfigStore.resetInstance();
     document.documentElement.innerHTML = '';
     document.body.innerHTML = '';
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
-      createCanvasContextStub(),
-    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(createCanvasContextStub());
   });
 
   afterEach(() => {
@@ -147,6 +160,17 @@ describe('FloatingWidget', () => {
       expect(btnRule).toMatch(/height:\s*60px/);
       expect(canvasRule).toMatch(/width:\s*60px/);
       expect(canvasRule).toMatch(/height:\s*60px/);
+    });
+
+    it('浮窗 CSS 尊重 prefers-reduced-motion，不强制播放缩放/位移过渡', () => {
+      const shadow = mountWithShadow();
+      const css = shadow.querySelector('style')?.textContent ?? '';
+      const reduceBlock =
+        /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+
+      expect(reduceBlock).toContain('.panel-container');
+      expect(reduceBlock).toContain('transition: none');
+      expect(reduceBlock).toContain('transform: none');
     });
 
     it('Canvas 2D 不可用时安全降级：按钮仍可点击', async () => {
@@ -336,6 +360,58 @@ describe('FloatingWidget', () => {
       await flush();
       expect(ctorMock).toHaveBeenCalledTimes(1); // 复用实例
       expect(toggleMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('打开后悬浮球变为收起入口，关闭后恢复打开入口', async () => {
+      const shadow = mountWithShadow();
+      const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
+      expect(btn.getAttribute('aria-label')).toBe('打开聊天');
+      expect(btn.classList.contains('is-open')).toBe(false);
+
+      firePointer(btn, 'pointerdown', 100, 100);
+      firePointer(btn, 'pointerup', 100, 100);
+      await flush();
+
+      expect(btn.getAttribute('aria-label')).toBe('收起聊天');
+      expect(btn.getAttribute('title')).toBe('收起聊天');
+      expect(btn.classList.contains('is-open')).toBe(true);
+
+      // iframe 侧 close-request 关闭 → onClose 回调恢复入口外观
+      panelCloseCallback?.();
+      expect(btn.getAttribute('aria-label')).toBe('打开聊天');
+      expect(btn.classList.contains('is-open')).toBe(false);
+    });
+
+    it('再次点击悬浮球只收起，不销毁面板（会话与草稿保留）', async () => {
+      const shadow = mountWithShadow();
+      const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
+
+      firePointer(btn, 'pointerdown', 100, 100);
+      firePointer(btn, 'pointerup', 100, 100);
+      await flush();
+      expect(btn.getAttribute('aria-label')).toBe('收起聊天');
+
+      firePointer(btn, 'pointerdown', 100, 100);
+      firePointer(btn, 'pointerup', 100, 100);
+      await flush();
+
+      expect(toggleMock).toHaveBeenCalledTimes(2);
+      expect(destroyMock).not.toHaveBeenCalled();
+      expect(btn.getAttribute('aria-label')).toBe('打开聊天');
+    });
+
+    it('按钮包含对读屏隐藏的收起符号', () => {
+      const shadow = mountWithShadow();
+      const glyph = shadow.querySelector('.float-btn-close') as HTMLSpanElement;
+      expect(glyph).not.toBeNull();
+      expect(glyph.textContent).toBe('×');
+      expect(glyph.getAttribute('aria-hidden')).toBe('true');
+    });
+
+    it('悬浮球通过 data-bot-state 暴露当前头像状态', () => {
+      const shadow = mountWithShadow();
+      const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
+      expect(btn.getAttribute('data-bot-state')).toBe('idle');
     });
 
     it('面板按当前吸附侧创建（左侧）', async () => {
@@ -588,7 +664,9 @@ describe('FloatingWidget', () => {
 
       const shadow = mountWithShadow();
       const item = shadow.querySelector('button.context-menu-item') as HTMLButtonElement;
-      item.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+      item.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }),
+      );
       await flush();
 
       expect(currentBrowser.local.set).toHaveBeenLastCalledWith({
@@ -624,7 +702,9 @@ describe('FloatingWidget', () => {
       expect(btn.style.background).toBe('rgb(194, 65, 12)');
 
       const calls = currentBrowser.browser.storage.onChanged.addListener.mock.calls;
-      const handler = calls[calls.length - 1]![0] as (changes: Record<string, { newValue?: unknown }>) => void;
+      const handler = calls[calls.length - 1]![0] as (
+        changes: Record<string, { newValue?: unknown }>,
+      ) => void;
       handler({ preferences: { newValue: { accentColor: '#2563eb' } } });
 
       expect(btn.style.background).toBe('rgb(37, 99, 235)');

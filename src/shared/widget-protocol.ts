@@ -25,4 +25,74 @@ export interface StatusMessage {
   reason?: WidgetStatusReason;
 }
 
-export type WidgetMessage = CloseRequestMessage | StatusMessage;
+/** 标题栏拖拽阶段 */
+export const PANEL_DRAG_PHASES = ['start', 'move', 'end'] as const;
+export type PanelDragPhase = (typeof PANEL_DRAG_PHASES)[number];
+
+/**
+ * iframe → 外层：拖动标题栏。
+ *
+ * 使用 screenX/screenY 而不是 iframe 内的 client 坐标：拖动时外层会移动
+ * iframe，元素自身坐标系随之变化，而屏幕坐标在拖动过程中保持稳定。
+ */
+export interface PanelDragMessage {
+  source: typeof WIDGET_MESSAGE_SOURCE;
+  type: 'panel-drag';
+  phase: PanelDragPhase;
+  screenX: number;
+  screenY: number;
+}
+
+/**
+ * 外层 → iframe：宿主页面信息。
+ *
+ * `hostname` 来自宿主页面，是不可信的展示数据：禁止用于权限、站点策略、
+ * 数据外发或展开能力判断。iframe 侧会与 `event.origin` 解析出的主机名比对，
+ * 只允许显示消息来源页面自己的主机名。
+ */
+export interface HostInfoMessage {
+  source: typeof WIDGET_MESSAGE_SOURCE;
+  type: 'host-info';
+  hostname: string;
+}
+
+/** iframe → 外层：请求宿主信息（iframe 挂载完成时发送，避免错过 load 时的首条消息） */
+export interface HostInfoRequestMessage {
+  source: typeof WIDGET_MESSAGE_SOURCE;
+  type: 'host-info-request';
+}
+
+/** iframe → 外层消息 */
+export type WidgetMessage =
+  CloseRequestMessage | StatusMessage | PanelDragMessage | HostInfoRequestMessage;
+
+/** 外层 → iframe 消息 */
+export type WidgetHostMessage = HostInfoMessage;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** 校验标题栏拖拽消息；未知阶段或非有限坐标一律拒绝 */
+export function isPanelDragMessage(data: unknown): data is PanelDragMessage {
+  if (!isRecord(data)) return false;
+  if (data.source !== WIDGET_MESSAGE_SOURCE || data.type !== 'panel-drag') return false;
+  if (!PANEL_DRAG_PHASES.includes(data.phase as PanelDragPhase)) return false;
+  return Number.isFinite(data.screenX) && Number.isFinite(data.screenY);
+}
+
+/** 校验宿主信息消息；主机名必须是字符串 */
+export function isHostInfoMessage(data: unknown): data is HostInfoMessage {
+  if (!isRecord(data)) return false;
+  return (
+    data.source === WIDGET_MESSAGE_SOURCE &&
+    data.type === 'host-info' &&
+    typeof data.hostname === 'string'
+  );
+}
+
+/** 校验宿主信息请求消息 */
+export function isHostInfoRequestMessage(data: unknown): data is HostInfoRequestMessage {
+  if (!isRecord(data)) return false;
+  return data.source === WIDGET_MESSAGE_SOURCE && data.type === 'host-info-request';
+}

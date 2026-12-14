@@ -1,29 +1,40 @@
 /**
- * ChatPanel — iframe 面板管理器。
+ * ChatPanel — 浮动聊天卡片与 iframe 管理器。
  *
- * 管理面板的打开/关闭生命周期：
+ * 管理卡片的打开/关闭生命周期：
  * - 首次 toggle() 时懒加载 iframe（src 指向 sidepanel.html?embedded=1）
- * - 滑入/滑出动画（transform translateX），250ms ease-out
- * - 监听 window.message 接收 sidepanel 的 close-request / status
+ * - 卡片浮在网页右下/左下角，不改变页面可用宽度
+ * - 监听 iframe 的 close-request / status / panel-drag 消息
+ * - 向 iframe 同步宿主页面信息与主界面展开能力
  * - iframe load 超时降级处理
  */
 
 import { translate } from '@/shared/i18n';
-import { extensionUrl } from '@/shared/extension-url';
+import { extensionOrigin, extensionUrl } from '@/shared/extension-url';
 import { PANEL_WIDTH_DEFAULT, clampPanelWidth } from '@/shared/panel-width';
 import type { WidgetStatusReason } from '@/shared/types';
-import { WIDGET_MESSAGE_SOURCE } from '@/shared/widget-protocol';
+import { BUTTON_SIZE } from './widget-geometry';
+import {
+  WIDGET_MESSAGE_SOURCE,
+  isHostInfoRequestMessage,
+  isPanelDragMessage,
+  type HostInfoMessage,
+  type PanelDragMessage,
+} from '@/shared/widget-protocol';
 
 /** iframe 加载超时时间（ms） */
 const LOAD_TIMEOUT = 5000;
 
-/** 滑入/滑出动画时长（ms），与 CSS transition 保持一致 */
-function effectiveTransitionMs(): number {
-  // jsdom/旧环境无 matchMedia 时按完整动画处理
-  if (typeof window.matchMedia !== 'function') return TRANSITION_MS;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : TRANSITION_MS;
-}
-const TRANSITION_MS = 250;
+/** 卡片与视口边缘的间距（px） */
+const VIEWPORT_MARGIN = 12;
+/** 卡片默认高度（px），窄视口下会按视口收敛 */
+const PANEL_HEIGHT = 548;
+/** 标题栏高度（px），用于避开悬浮球，避免遮住标题/操作按钮 */
+const HEADER_HEIGHT = 44;
+/** 为避开悬浮球而缩小卡片时仍保留的最小可用高度（px） */
+const MIN_AVOID_HEIGHT = 320;
+/** 关闭动画兜底时长（ms） */
+const CLOSE_ANIMATION_MS = 200;
 
 /** 协议允许的结束原因；其他值一律视为缺省（complete），保持向后兼容 */
 const STATUS_REASONS: ReadonlySet<string> = new Set(['complete', 'error', 'abort']);
@@ -34,10 +45,21 @@ function normalizeStatusReason(value: unknown): WidgetStatusReason | undefined {
     : undefined;
 }
 
+interface DragOrigin {
+  startLeft: number;
+  startTop: number;
+  screenX: number;
+  screenY: number;
+}
+
 export class ChatPanel {
   private containerEl: HTMLElement;
   private iframe: HTMLIFrameElement | null = null;
-  private side: 'left' | 'right';
+  /** sidepanel iframe 的扩展 origin（chrome-extension:// 或 moz-extension://） */
+  private iframeOrigin: string | null = null;
+  /** 悬浮球当前停靠侧与可视 top，用于避免浮窗标题栏被球遮挡 */
+  private ballSide: 'left' | 'right';
+  private ballTop: number;
   /** 嵌入页 agent 状态变化回调（由外层注入，用于驱动头像） */
   private onStatus?: (state: string, reason?: WidgetStatusReason) => void;
   /** 面板实际关闭后的回调（按钮关闭 / close-request），用于复位头像状态 */
@@ -46,12 +68,35 @@ export class ChatPanel {
   private loaded = false;
   /** 配置的面板宽度；渲染时经 clampPanelWidth + 视口上限收敛 */
   private width: number;
+  /** 用户手动拖动过卡片后，不再按悬浮球位置自动重排 */
+  private userPositioned = false;
   private loadTimer: ReturnType<typeof setTimeout> | null = null;
-  /** close() 的隐藏兑底定时器（transitionend 缺席时使用） */
+  /** close() 的隐藏兜底定时器（transitionend 缺席时使用） */
   private hideTimer: ReturnType<typeof setTimeout> | null = null;
+  /** close() 挂载的 transitionend 监听；快速重新打开时必须移除 */
+  private pendingHideListener: (() => void) | null = null;
+  /** 当前卡片左上角；拖动期间作为增量基准 */
+  private left = 0;
+  private top = 0;
+  /** 当前实际应用的高度（避让悬浮球时可能小于默认高度） */
+  private currentHeight = 0;
+  /** 是否已计算过初始位置；重新打开时沿用上次拖动结果 */
+  private positioned = false;
+  private dragOrigin: DragOrigin | null = null;
 
   /** 清理函数引用 */
   private cleanupFns: Array<() => void> = [];
+  private readonly handleResize = () => {
+    if (!this._isOpen) return;
+    if (!this.userPositioned) {
+      // 自动布局：视口变化后重新计算尺寸与避让位置
+      this.positioned = false;
+      this.positionContainer();
+      return;
+    }
+    this.applyGeometry();
+    this.setCardPosition(this.left, this.top);
+  };
 
   constructor(
     containerEl: HTMLElement,
@@ -59,24 +104,46 @@ export class ChatPanel {
     onStatus?: (state: string, reason?: WidgetStatusReason) => void,
     onClose?: () => void,
     width: number = PANEL_WIDTH_DEFAULT,
+    ballTop: number = 0,
   ) {
     this.containerEl = containerEl;
-    this.side = side;
+    this.ballSide = side;
+    this.ballTop = ballTop;
     this.onStatus = onStatus;
     this.onClose = onClose;
     this.width = clampPanelWidth(width);
+    window.addEventListener('resize', this.handleResize);
   }
 
   get isOpen(): boolean {
     return this._isOpen;
   }
 
-  /** 更新面板宽度：只改容器样式，不重建 iframe（已打开面板实时生效） */
+  /** 更新悬浮球位置；未手动拖动过卡片时，下次打开/尺寸变化会重新避让 */
+  setAnchor(side: 'left' | 'right', top: number): void {
+    if (side === this.ballSide && top === this.ballTop) return;
+    this.ballSide = side;
+    this.ballTop = top;
+    if (!this.userPositioned) {
+      this.positioned = false;
+      if (this._isOpen) this.positionContainer();
+    }
+  }
+
+  /** 更新面板宽度：只改卡片样式，不重建 iframe（已打开面板实时生效） */
   setWidth(width: number): void {
     this.width = clampPanelWidth(width);
-    // 面板尚未创建时仅记录，open() → positionContainer() 时统一应用
+    // 面板尚未创建时仅记录，open() → applyGeometry() 时统一应用
     if (this.iframe) {
-      this.applyWidth();
+      if (!this.userPositioned && this.positioned) {
+        // 自动布局下宽度变化可能改变避让结果，重新排版
+        this.positioned = false;
+        this.positionContainer();
+      } else {
+        this.applyGeometry();
+        // 加宽后左侧不变可能让右缘越出视口，需同步收敛位置
+        this.setCardPosition(this.left, this.top);
+      }
     }
   }
 
@@ -94,7 +161,7 @@ export class ChatPanel {
     if (this._isOpen) return;
     this._isOpen = true;
 
-    // 取消上轮 close() 可能尚未触发的隐藏兑底，避免刚打开又被隐藏
+    // 取消上轮 close() 可能尚未触发的隐藏兜底，避免刚打开又被隐藏
     this.clearHideTimer();
 
     // 首次打开 → 懒加载 iframe
@@ -102,42 +169,40 @@ export class ChatPanel {
       this.createIframe();
     }
 
-    // 设置容器定位
     this.positionContainer();
     this.containerEl.style.display = 'block';
+    // 强制一次样式计算，让 display 生效后再触发打开过渡
+    void this.containerEl.offsetWidth;
+    this.containerEl.classList.add('open');
 
-    // 触发滑入动画（下一帧执行，确保 display: block 生效）；
-    // opacity 与 transform 同步过渡，避免纯位移的生硬感
-    this.containerEl.style.opacity = '0';
-    requestAnimationFrame(() => {
-      const ms = effectiveTransitionMs();
-      this.containerEl.style.transition = `transform ${ms}ms ease-out, opacity ${ms}ms ease-out`;
-      this.containerEl.style.transform = 'translateX(0)';
-      this.containerEl.style.opacity = '1';
-    });
+    // 页面可能已在关闭期间导航/滚动，打开时重新同步宿主信息
+    this.postHostInfo();
   }
 
   /** 关闭面板 */
   close(): void {
     if (!this._isOpen) return;
 
-    // 滑出动画（位移 + 淡出）
-    const closeMs = effectiveTransitionMs() || TRANSITION_MS;
-    this.containerEl.style.transition = `transform ${closeMs}ms ease-out, opacity ${closeMs}ms ease-out`;
-    const translate = this.side === 'left' ? '-110%' : '110%';
-    this.containerEl.style.transform = `translateX(${translate})`;
-    this.containerEl.style.opacity = '0';
-    // 动画结束后隐藏；不能只依赖 transitionend：
-    // 元素不可见/无合成帧（如无头浏览器）时该事件不触发，面板会卡在 display: block。
-    const hide = () => {
+    this.containerEl.classList.remove('open');
+    this.dragOrigin = null;
+
+    if (this.prefersReducedMotion()) {
+      // 无动效偏好：立即隐藏，避免不可见但可点击的浮层残留到兜底定时器
       this.clearHideTimer();
-      this.containerEl.removeEventListener('transitionend', onTransitionEnd);
       this.containerEl.style.display = 'none';
-    };
-    const onTransitionEnd = () => hide();
-    this.containerEl.addEventListener('transitionend', onTransitionEnd, { once: true });
-    // 兜底：略长于动画时长，确保 transitionend 缺席时仍能隐藏
-    this.hideTimer = setTimeout(hide, closeMs + 100);
+    } else {
+      // 动画结束后隐藏；不能只依赖 transitionend：
+      // 元素不可见/无合成帧（如无头浏览器）时该事件不触发，面板会卡在 display: block。
+      const hide = () => {
+        this.clearHideTimer();
+        this.containerEl.style.display = 'none';
+      };
+      const onTransitionEnd = () => hide();
+      this.pendingHideListener = onTransitionEnd;
+      this.containerEl.addEventListener('transitionend', onTransitionEnd, { once: true });
+      // 兜底：略长于动画时长，确保 transitionend 缺席时仍能隐藏
+      this.hideTimer = setTimeout(hide, CLOSE_ANIMATION_MS + 100);
+    }
 
     this._isOpen = false;
     this.onClose?.();
@@ -147,6 +212,7 @@ export class ChatPanel {
   destroy(): void {
     this.clearLoadTimer();
     this.clearHideTimer();
+    window.removeEventListener('resize', this.handleResize);
 
     // 清理 message listener
     for (const fn of this.cleanupFns) {
@@ -160,13 +226,16 @@ export class ChatPanel {
     }
     this.loaded = false;
     this._isOpen = false;
+    this.dragOrigin = null;
   }
 
   // ── 内部方法 ───────────────────────────────────────────
 
   private createIframe(): void {
     const iframe = document.createElement('iframe');
-    iframe.src = extensionUrl('sidepanel.html') + '?embedded=1';
+    const src = extensionUrl('sidepanel.html') + '?embedded=1';
+    this.iframeOrigin = extensionOrigin(src);
+    iframe.src = src;
     iframe.setAttribute('title', translate('widget.panelTitle'));
     iframe.setAttribute(
       'allow',
@@ -181,7 +250,7 @@ export class ChatPanel {
     // 监听 iframe load 事件（带超时）
     this.setupLoadHandler(iframe);
 
-    // 监听 window.message（sidepanel 发送的 close-request / status）
+    // 监听 window.message（sidepanel 发送的 close-request / status / 拖动）
     this.setupMessageListener(iframe);
   }
 
@@ -191,6 +260,7 @@ export class ChatPanel {
     const onLoad = () => {
       this.clearLoadTimer();
       this.loaded = true;
+      this.postHostInfo();
     };
 
     iframe.addEventListener('load', onLoad, { once: true });
@@ -226,6 +296,9 @@ export class ChatPanel {
     const handler = (event: MessageEvent) => {
       // 安全校验：来源必须是我们的 iframe
       if (event.source !== iframe.contentWindow) return;
+      // 再校验 origin：frame 被导航到非扩展文档（外链/重定向）后，
+      // 页面脚本可以复用相同 source 字段伪造协议消息，但无法获得扩展 origin。
+      if (!this.iframeOrigin || event.origin !== this.iframeOrigin) return;
       if (!event.data || typeof event.data !== 'object') return;
 
       const data = event.data as Record<string, unknown>;
@@ -240,10 +313,20 @@ export class ChatPanel {
 
       if (data.type === 'status') {
         // 空串/非字符串对其他协议实现没有意义，外层据此切换视觉状态，
-        // 因此宁可不回调，避免把脏数据传给 T4 的头像渲染。
+        // 因此宁可不回调，避免把脏数据传给头像渲染。
         const state = data.state;
         if (typeof state !== 'string' || state.length === 0) return;
         this.onStatus?.(state, normalizeStatusReason(data.reason));
+        return;
+      }
+
+      if (isPanelDragMessage(data)) {
+        this.handlePanelDrag(data);
+        return;
+      }
+
+      if (isHostInfoRequestMessage(data)) {
+        this.postHostInfo();
       }
     };
 
@@ -251,30 +334,95 @@ export class ChatPanel {
     this.cleanupFns.push(() => window.removeEventListener('message', handler));
   }
 
+  private handlePanelDrag(message: PanelDragMessage): void {
+    if (message.phase === 'start') {
+      this.dragOrigin = {
+        startLeft: this.left,
+        startTop: this.top,
+        screenX: message.screenX,
+        screenY: message.screenY,
+      };
+      return;
+    }
+
+    if (!this.dragOrigin) return;
+
+    if (message.phase === 'move') {
+      this.userPositioned = true;
+      const nextLeft = this.dragOrigin.startLeft + (message.screenX - this.dragOrigin.screenX);
+      const nextTop = this.dragOrigin.startTop + (message.screenY - this.dragOrigin.screenY);
+      this.setCardPosition(nextLeft, nextTop);
+      return;
+    }
+
+    // end：以最后一次 move 的结果为准，再做一次边界收敛
+    this.dragOrigin = null;
+    this.setCardPosition(this.left, this.top);
+  }
+
+  private postHostInfo(): void {
+    const target = this.iframe?.contentWindow;
+    if (!target || !this.iframeOrigin) return;
+
+    const message: HostInfoMessage = {
+      source: WIDGET_MESSAGE_SOURCE,
+      type: 'host-info',
+      hostname: window.location.hostname,
+    };
+
+    try {
+      // 目标恒为扩展页面：使用精确 origin，避免 iframe 被导航到非扩展文档后
+      // 仍能接收宿主主机名。消息不含会话内容或凭据。
+      target.postMessage(message, this.iframeOrigin);
+    } catch {
+      // iframe 尚未建立 browsing context（如加载前）时忽略，load 后会重发
+    }
+  }
+
+  /** 计算并应用卡片尺寸；随视口收敛，避免窄窗口下溢出 */
+  private applyGeometry(): void {
+    const width = this.cardWidth();
+    const height = this.cardHeight();
+    this.currentHeight = height;
+    this.containerEl.style.width = `${width}px`;
+    this.containerEl.style.height = `${height}px`;
+    this.containerEl.style.maxWidth = `calc(100vw - ${VIEWPORT_MARGIN * 2}px)`;
+  }
+
+  private cardWidth(): number {
+    const available = window.innerWidth - VIEWPORT_MARGIN * 2;
+    if (available <= 0) return Math.max(0, window.innerWidth);
+    return Math.min(clampPanelWidth(this.width, available), available);
+  }
+
+  private cardHeight(): number {
+    const available = window.innerHeight - VIEWPORT_MARGIN * 2;
+    if (available <= 0) return Math.max(0, window.innerHeight);
+    return Math.min(PANEL_HEIGHT, available);
+  }
+
   private positionContainer(): void {
     const style = this.containerEl.style;
     style.position = 'fixed';
-    style.top = '0';
-    style.bottom = '0';
-    style.maxWidth = '100vw';
-    this.applyWidth();
-    // 必须低于 .float-btn（2147483647）：面板与按钮同侧且全高，若同级或更高
-    // 会覆盖按钮区域，使「再点按钮关闭面板」不可达（spec §7.3）。
+    style.right = 'auto';
+    style.bottom = 'auto';
+    // 必须低于 .float-btn（2147483647）：否则悬浮球无法作为收起入口。
     style.zIndex = '2147483646';
-    style.background = '#ffffff';
-    style.boxShadow = '0 0 40px rgba(0, 0, 0, 0.15)';
 
-    if (this.side === 'left') {
-      style.left = '0';
-      style.right = 'auto';
-      style.transform = 'translateX(-110%)';
-    } else {
-      style.right = '0';
-      style.left = 'auto';
-      style.transform = 'translateX(110%)';
+    this.applyGeometry();
+
+    if (!this.positioned) {
+      const placement = this.computePlacement(this.cardWidth(), this.cardHeight());
+      this.left = placement.left;
+      this.top = placement.top;
+      this.currentHeight = placement.height;
+      this.containerEl.style.height = `${placement.height}px`;
+      this.positioned = true;
     }
 
-    // 确保 iframe 填满容器
+    this.setCardPosition(this.left, this.top);
+
+    // 确保 iframe 填满卡片
     if (this.iframe) {
       this.iframe.style.width = '100%';
       this.iframe.style.height = '100%';
@@ -282,9 +430,62 @@ export class ChatPanel {
     }
   }
 
-  /** 应用有效宽度：配置值经钳制后再受视口上限约束 */
-  private applyWidth(): void {
-    this.containerEl.style.width = `${clampPanelWidth(this.width, window.innerWidth)}px`;
+  /**
+   * 计算卡片初始位置：默认贴当前悬浮球一侧的底部；若会压住悬浮球
+   * （尤其是标题栏与展开/收起按钮），优先移到球上方，其次移到球下方。
+   *
+   * 窄视口无法完整避让时，至少保证标题栏不与球重叠；球可以覆盖部分
+   * 消息区，但球本身始终位于更高层，仍可作为收起入口。
+   */
+  private computePlacement(
+    width: number,
+    preferredHeight: number,
+  ): { left: number; top: number; height: number } {
+    const margin = VIEWPORT_MARGIN;
+    const left = this.ballSide === 'left' ? margin : window.innerWidth - width - margin;
+    let top = window.innerHeight - preferredHeight - margin;
+    let height = preferredHeight;
+
+    const ballStart = this.ballSide === 'left' ? 0 : window.innerWidth - BUTTON_SIZE;
+    const ballEnd = ballStart + BUTTON_SIZE;
+    const ballBottom = this.ballTop + BUTTON_SIZE;
+
+    const horizontallyOverlaps = ballEnd + 4 > left && ballStart - 4 < left + width;
+    const intersects = (cardTop: number, cardHeight: number) =>
+      horizontallyOverlaps && ballBottom + 4 > cardTop && this.ballTop - 4 < cardTop + cardHeight;
+    const headerIntersectsBall = () =>
+      horizontallyOverlaps && ballBottom + 4 > top && this.ballTop - 4 < top + HEADER_HEIGHT;
+
+    if (intersects(top, height)) {
+      const aboveTop = this.ballTop - height - margin;
+      if (aboveTop >= margin) {
+        top = aboveTop;
+      } else {
+        const belowTop = ballBottom + margin;
+        const belowHeight = window.innerHeight - margin - belowTop;
+        // 整卡避让优先；若空间不足但标题栏会被遮挡，则宁可缩小也先保证操作可达。
+        if (belowHeight >= MIN_AVOID_HEIGHT || (headerIntersectsBall() && belowHeight > 0)) {
+          top = belowTop;
+          height = Math.min(height, Math.max(0, belowHeight));
+        }
+      }
+    }
+
+    return { left, top, height };
+  }
+
+  /** 应用卡片位置并做视口收敛；记录收敛后的坐标供拖动使用 */
+  private setCardPosition(left: number, top: number): void {
+    const width = this.cardWidth();
+    const height = this.currentHeight || this.cardHeight();
+    const maxLeft = Math.max(VIEWPORT_MARGIN, window.innerWidth - width - VIEWPORT_MARGIN);
+    const maxTop = Math.max(VIEWPORT_MARGIN, window.innerHeight - height - VIEWPORT_MARGIN);
+
+    this.left = Math.min(Math.max(VIEWPORT_MARGIN, left), maxLeft);
+    this.top = Math.min(Math.max(VIEWPORT_MARGIN, top), maxTop);
+
+    this.containerEl.style.left = `${this.left}px`;
+    this.containerEl.style.top = `${this.top}px`;
   }
 
   private clearLoadTimer(): void {
@@ -294,10 +495,22 @@ export class ChatPanel {
     }
   }
 
+  /** 尊重系统「减少动效」偏好：CSS 已去掉过渡，关闭时也立即隐藏 */
+  private prefersReducedMotion(): boolean {
+    return (
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  }
+
   private clearHideTimer(): void {
     if (this.hideTimer) {
       clearTimeout(this.hideTimer);
       this.hideTimer = null;
+    }
+    if (this.pendingHideListener) {
+      this.containerEl.removeEventListener('transitionend', this.pendingHideListener);
+      this.pendingHideListener = null;
     }
   }
 }

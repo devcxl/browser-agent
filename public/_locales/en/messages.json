@@ -8,6 +8,24 @@
   "widget_buttonAriaLabel": {
     "message": "Open chat"
   },
+  "widget_collapseAriaLabel": {
+    "message": "Collapse chat"
+  },
+  "widget_currentPage": {
+    "message": "Current page: {host}"
+  },
+  "widget_dragHandle": {
+    "message": "Drag the title bar to move this chat"
+  },
+  "widget_expand": {
+    "message": "Expand to main view"
+  },
+  "widget_expandUnavailable": {
+    "message": "Main view expansion is unavailable"
+  },
+  "widget_expandUnavailableDetail": {
+    "message": "This version cannot expand the chat into the main view yet. Keep chatting in the floating window."
+  },
   "widget_hideOnThisSite": {
     "message": "Hide on this site"
   },
