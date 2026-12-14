@@ -14,3 +14,17 @@ export function extensionUrl(path: string): string {
   const getURL = browser.runtime.getURL as unknown as (path: string) => string;
   return getURL(path);
 }
+
+/**
+ * 扩展资源 URL 的 origin，用于精确限定 `postMessage` 的目标与来源。
+ *
+ * `chrome-extension:` / `moz-extension:` 属于非特殊 scheme，Node/jsdom 的
+ * `new URL(...).origin` 会返回字符串 `"null"`，无法直接作为 targetOrigin；
+ * 浏览器中它们的 origin 形如 `chrome-extension://<id>` / `moz-extension://<uuid>`。
+ * 因此非特殊 scheme 手工拼装 scheme + host，普通 http(s) origin 原样返回。
+ */
+export function extensionOrigin(url: string): string {
+  const parsed = new URL(url);
+  if (parsed.origin !== 'null') return parsed.origin;
+  return `${parsed.protocol}//${parsed.host}`;
+}

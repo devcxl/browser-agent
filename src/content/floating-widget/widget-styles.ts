@@ -61,9 +61,41 @@ export const SHADOW_CSS = /* css */ `
   filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.32));
 }
 
+/* 展开态：球变为收起入口（×），头像暂时隐去 */
+.float-btn.is-open {
+  background: var(--ba-accent, ${DEFAULT_ACCENT_COLOR});
+}
+
+.float-btn.is-open canvas {
+  opacity: 0;
+}
+
+.float-btn-close {
+  display: none;
+  position: absolute;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  font-weight: 300;
+  line-height: 1;
+  color: #ffffff;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.float-btn.is-open .float-btn-close {
+  display: flex;
+}
+
 /* Canvas 不可用时的兜底：至少保留可见的圆形点击目标（与头像主体同色） */
 .float-btn.avatar-unavailable {
   background: ${DEFAULT_ACCENT_COLOR};
+}
+
+.float-btn.avatar-unavailable.is-open {
+  background: var(--ba-accent, ${DEFAULT_ACCENT_COLOR});
 }
 
 .context-menu {
@@ -106,23 +138,44 @@ export const SHADOW_CSS = /* css */ `
 
 .panel-container {
   position: fixed;
-  top: 0;
-  bottom: 0;
   width: ${PANEL_WIDTH_DEFAULT}px;
-  max-width: 100vw;
+  height: min(548px, calc(100vh - 24px));
+  height: min(548px, calc(100dvh - 24px));
+  max-width: calc(100vw - 24px);
   background: #ffffff;
-  box-shadow: 0 0 40px rgba(0, 0, 0, 0.15);
+  border-radius: 18px;
+  box-shadow:
+    0 12px 46px rgba(17, 49, 51, 0.18),
+    0 1px 6px rgba(20, 37, 38, 0.1);
+  overflow: hidden;
   pointer-events: auto;
   display: none;
+  opacity: 0;
+  transform: scale(0.98) translateY(6px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
   /* 必须低于 .float-btn（2147483647）：两者同侧时面板覆盖按钮区域，
      面板若同级或更高会使「再点按钮关闭面板」不可达（spec §7.3）。 */
   z-index: 2147483646;
+}
+
+.panel-container.open {
+  opacity: 1;
+  transform: none;
 }
 
 .panel-container iframe {
   width: 100%;
   height: 100%;
   border: none;
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-container,
+  .panel-container.open {
+    transition: none;
+    transform: none;
+  }
 }
 
 @keyframes menu-fade-in {

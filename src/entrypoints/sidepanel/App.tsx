@@ -9,6 +9,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { VoiceModePanel } from './components/VoiceModePanel';
 import { uid } from './utils';
 import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
+import { useEmbeddedHostBridge, type EmbeddedHostInfo } from './hooks/useEmbeddedHostBridge';
 import { useReadOnlyMode } from './hooks/useReadOnlyMode';
 import { usePageTarget } from './hooks/usePageTarget';
 import { useRunDispatch } from './hooks/useRunDispatch';
@@ -120,6 +121,9 @@ function ChatLayout() {
   // 嵌入 iframe 时把 agent 状态同步给外层悬浮球（T3 协议，T4 消费）
   // lastRunOutcome 仅在 idle 时随消息发送，让外层区分完成/出错/中止
   useEmbeddedStatusBridge(isEmbedded, agent.status, agent.lastRunOutcome ?? undefined);
+  // 外层同步宿主页面信息；仅用于内嵌标题栏展示，不作为能力/权限依据
+  const [embeddedHost, setEmbeddedHost] = useState<EmbeddedHostInfo>({ hostname: '' });
+  useEmbeddedHostBridge(isEmbedded, setEmbeddedHost);
   // 会话级阅读位置：按会话恢复聊天区滚动位置，不随站点或焦点变化
   const readPosition = useConversationReadPosition(conversations.activeId);
   // 消息队列：agent 运行期间发送的消息按序挂起，回合结束后依次发出
@@ -156,26 +160,38 @@ function ChatLayout() {
   });
   const providersRef = useRef<ProviderConfig[]>([]);
   const providerWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
+  /** 最后一次成功落盘的 Provider 列表，用于写入失败时回滚内存状态 */
+  const lastPersistedProvidersRef = useRef<ProviderConfig[]>([]);
+  const providerSaveSeqRef = useRef(0);
 
   const replaceProviders = useCallback((next: ProviderConfig[]) => {
     providersRef.current = next;
     setProviders(next);
   }, []);
 
-  const queueProviderWrite = useCallback((next: ProviderConfig[]) => {
-    providerWriteQueueRef.current = providerWriteQueueRef.current
-      .then(() => store.set('providers', next))
-      .catch((error) => {
-        console.warn('[ChatLayout] 保存 Provider 配置失败', error);
-      });
-    return providerWriteQueueRef.current;
+  const queueProviderWrite = useCallback((resolve: () => ProviderConfig[]) => {
+    const write = providerWriteQueueRef.current.then(async () => {
+      // 在队列执行时读取最新列表，避免早先排队的旧快照覆盖后来新增的 Provider
+      const next = resolve();
+      await store.set('providers', next);
+      lastPersistedProvidersRef.current = next;
+    });
+    // 队列本身继续可写；失败通过返回的 Promise 交给调用方决定如何提示
+    providerWriteQueueRef.current = write.then(
+      () => undefined,
+      () => undefined,
+    );
+    return write;
   }, []);
 
   const persistProviderSelection = useCallback(
     (update: (current: ProviderConfig[]) => ProviderConfig[]) => {
       const next = update(providersRef.current);
       replaceProviders(next);
-      void queueProviderWrite(next);
+      providerSaveSeqRef.current += 1;
+      void queueProviderWrite(() => providersRef.current).catch((error) => {
+        console.warn('[ChatLayout] 保存 Provider 配置失败', error);
+      });
     },
     [queueProviderWrite, replaceProviders],
   );
@@ -197,6 +213,7 @@ function ChatLayout() {
         const migratedAsrSettings = migrateLegacyAsrSettings(migratedProviders, savedAsrSettings);
         const cleanedProviders = migratedProviders.map(withoutLegacyVoiceFields);
         replaceProviders(cleanedProviders);
+        lastPersistedProvidersRef.current = cleanedProviders;
         setAsrSettings(normalizeAsrSettings(migratedAsrSettings));
 
         // 先落 asrSettings（迁移结果 + legacyMigrated），成功后再清理 Provider 旧字段：
@@ -251,6 +268,8 @@ function ChatLayout() {
 
   const handleSaveProviders = useCallback(
     async (p: ProviderConfig[]) => {
+      const seq = (providerSaveSeqRef.current += 1);
+      // 内存即时更新：保存期间设置页仍能基于最新列表继续操作；失败再回滚
       replaceProviders(p);
       const nextProvider =
         p.find((provider) => provider.id === selectedProviderId) ??
@@ -261,7 +280,16 @@ function ChatLayout() {
       setSelectedProviderId(nextProvider?.id ?? '');
       setSelectedModelId(nextModelId);
       setReasoningEffort(nextProvider?.models?.[nextModelId]?.defaultReasoningEffort);
-      await queueProviderWrite(p);
+
+      try {
+        await queueProviderWrite(() => providersRef.current);
+      } catch (error) {
+        // 只有本次仍是最新保存尝试时才回滚，避免把随后排队的更新一起抹掉
+        if (seq === providerSaveSeqRef.current) {
+          replaceProviders(lastPersistedProvidersRef.current);
+        }
+        throw error;
+      }
     },
     [queueProviderWrite, replaceProviders, selectedProviderId],
   );
@@ -284,16 +312,16 @@ function ChatLayout() {
     [completeProviders, persistProviderSelection],
   );
   const handleSaveAgentSettings = useCallback(async (s: AgentSettings) => {
-    setAgentSettings(s);
     await store.set('agentSettings', {
       maxToolRounds: s.maxToolRounds,
       contextWindowTokens: s.contextWindowTokens,
       systemPrompt: s.systemPrompt,
     });
+    setAgentSettings(s);
   }, []);
   const handleSaveExpertMode = useCallback(async (e: ExpertModeSettings) => {
-    setExpertMode(e);
     await store.set('expertModeSettings', e);
+    setExpertMode(e);
   }, []);
 
   const activeModel = activeProvider?.models?.[selectedModelId] ?? null;
@@ -520,8 +548,13 @@ function ChatLayout() {
       const current = providersRef.current;
       const idx = current.findIndex((item) => item.id === p.id);
       const next = idx >= 0 ? current.map((item, i) => (i === idx ? p : item)) : [...current, p];
-      await handleSaveProviders(next);
-      setOnboardingRequest(null);
+      try {
+        await handleSaveProviders(next);
+        setOnboardingRequest(null);
+      } catch (error) {
+        // 引导流程没有独立错误位：保持向导打开，让用户重试，不吞掉控制台诊断
+        console.warn('[ChatLayout] 保存 Provider 配置失败', error);
+      }
     },
     [handleSaveProviders],
   );
@@ -587,7 +620,10 @@ function ChatLayout() {
     asrSettings,
     readOnlyMode,
     onToggleReadOnlyMode: () => {
-      void setReadOnlyMode(!readOnlyMode);
+      void setReadOnlyMode(!readOnlyMode).catch((error) => {
+        // 快捷开关没有独立错误位：Hook 已回滚状态，这里避免未处理 rejection
+        console.warn('[ChatLayout] 切换只读模式失败', error);
+      });
     },
     availableTabs: mentionTabs.tabs,
     onMentionOpen: () => {
@@ -598,9 +634,14 @@ function ChatLayout() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="h-full flex flex-col bg-canvas relative overflow-hidden">
+        {/* 主界面展开能力当前固定禁用（#440）；后续由可信扩展通信提供，
+            不从宿主页面可写的 host-info 消息推导。 */}
         <AppHeader
           isEmbedded={isEmbedded}
           onEmbeddedClose={handleEmbeddedClose}
+          embeddedTitle={activeTitle ?? null}
+          embeddedHostname={embeddedHost.hostname || null}
+          embeddedCanExpand={false}
           isHome={isHome}
           activeTitle={activeTitle ?? null}
           hasActiveConversation={!!conversations.activeId}
@@ -701,9 +742,7 @@ function ChatLayout() {
           onTestConnection={handleTestConnection}
           onClose={() => setShowSettings(false)}
           readOnlyMode={readOnlyMode}
-          onSaveReadOnlyMode={(next) => {
-            void setReadOnlyMode(next);
-          }}
+          onSaveReadOnlyMode={(next) => setReadOnlyMode(next)}
         />
 
         <ConfirmDialog

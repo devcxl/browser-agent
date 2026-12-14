@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ChatPanel } from '../panel';
 import { createI18nMock } from '@/test/i18n-mock';
+import { extensionOrigin } from '@/shared/extension-url';
 
 // browser.runtime.getURL 需要在模块首次加载前准备好。
 // widget.ts 通过 vi.mock 隔离并自行 stub browser，panel.ts 直接使用真实全局 browser。
@@ -11,26 +12,30 @@ vi.stubGlobal('browser', {
   i18n: createI18nMock(),
 });
 
+const EXTENSION_ORIGIN = extensionOrigin('chrome-extension://test/sidepanel.html');
+
 /** 创建容器并实例化 ChatPanel（默认右侧） */
 function setupPanel(
   side: 'left' | 'right' = 'right',
   onStatus?: (state: string, reason?: 'complete' | 'error' | 'abort') => void,
   onClose?: () => void,
   width?: number,
+  ballTop?: number,
 ) {
   const container = document.createElement('div');
   document.body.appendChild(container);
-  const panel = new ChatPanel(container, side, onStatus, onClose, width);
+  const panel = new ChatPanel(container, side, onStatus, onClose, width, ballTop);
   return { container, panel };
 }
 
-/** 派发来自 iframe 的协议消息 */
+/** 派发来自 iframe 的协议消息（默认扩展 origin） */
 function dispatchFromIframe(
   iframe: HTMLIFrameElement,
   data: Record<string, unknown> | string,
   source: Window = iframe.contentWindow as unknown as Window,
+  origin: string = EXTENSION_ORIGIN,
 ) {
-  window.dispatchEvent(new MessageEvent('message', { data, source }));
+  window.dispatchEvent(new MessageEvent('message', { data, source, origin }));
 }
 
 describe('ChatPanel', () => {
@@ -48,7 +53,7 @@ describe('ChatPanel', () => {
       expect(panel.isOpen).toBe(false);
     });
 
-    it('open() 打开面板：isOpen=true、display=block、生成 iframe 并设置定位', () => {
+    it('open() 打开面板：isOpen=true、display=block、生成 iframe 并设置浮卡定位', () => {
       const { container, panel } = setupPanel();
       panel.open();
 
@@ -56,15 +61,18 @@ describe('ChatPanel', () => {
       expect(container.style.display).toBe('block');
       expect(container.querySelector('iframe')).not.toBeNull();
 
-      // positionContainer 设置的定位样式
+      // 浮卡：固定定位、圆角阴影由 CSS 提供，JS 只负责位置与尺寸
       expect(container.style.position).toBe('fixed');
-      // 必须低于 .float-btn（2147483647），否则面板覆盖按钮区域，
-      // 「再点按钮关闭面板」不可达（见 widget.ts 的 .float-btn / .panel-container）
+      // 必须低于 .float-btn（2147483647），否则悬浮球无法作为收起入口
       expect(container.style.zIndex).toBe('2147483646');
       expect(container.style.width).toBe('420px');
-      // 右侧：right=0（jsdom 序列化为 0px），初始 transform 为滑出状态
-      expect(container.style.right).toBe('0px');
-      expect(container.style.transform).toBe('translateX(110%)');
+      expect(container.style.height).toBe('548px');
+      // 默认右下角，与视口边缘留 12px
+      expect(container.style.left).toBe('592px');
+      expect(container.style.top).toBe('208px');
+      expect(container.style.right).toBe('auto');
+      expect(container.style.bottom).toBe('auto');
+      expect(container.classList.contains('open')).toBe(true);
     });
 
     it('open() 幂等：重复调用不会创建多个 iframe，也不会覆盖滑入动画状态', () => {
@@ -97,17 +105,14 @@ describe('ChatPanel', () => {
       expect(panel.isOpen).toBe(false);
     });
 
-    it('close() 触发滑出动画：transform 按 side 计算，动画结束后隐藏 display=none', () => {
+    it('close() 移除打开态，动画结束后隐藏 display=none', () => {
       const { container, panel } = setupPanel('left');
       panel.open();
-      // 模拟下一帧滑入动画
-      container.dispatchEvent(new Event('transitionend'));
+      expect(container.classList.contains('open')).toBe(true);
 
       panel.close();
       expect(panel.isOpen).toBe(false);
-      // 左侧面板向左滑出
-      expect(container.style.transform).toBe('translateX(-110%)');
-      expect(container.style.transition).toContain('250ms');
+      expect(container.classList.contains('open')).toBe(false);
       // 尚未触发 transitionend，面板仍可见
       expect(container.style.display).toBe('block');
 
@@ -119,16 +124,14 @@ describe('ChatPanel', () => {
     it('close() 关闭后 isOpen=false，重复 close 保持无副作用', () => {
       const { container, panel } = setupPanel('right');
       panel.open();
-      container.dispatchEvent(new Event('transitionend')); // 模拟滑入完成
 
       panel.close();
       expect(panel.isOpen).toBe(false);
-      // 右侧面板向右滑出
-      expect(container.style.transform).toBe('translateX(110%)');
+      expect(container.classList.contains('open')).toBe(false);
 
       // 重复 close 不再改变样式
       panel.close();
-      expect(container.style.transform).toBe('translateX(110%)');
+      expect(container.classList.contains('open')).toBe(false);
       expect(container.style.display).toBe('block');
     });
 
@@ -157,6 +160,52 @@ describe('ChatPanel', () => {
       vi.advanceTimersByTime(400);
       expect(container.style.display).toBe('block');
       expect(panel.isOpen).toBe(true);
+    });
+
+    it('close() 后紧接 open()，上一轮的 transitionend 不会隐藏新打开的面板', () => {
+      const { container, panel } = setupPanel();
+      panel.open();
+
+      panel.close();
+      panel.open();
+      // 上一轮 close 的 transitionend 监听必须已移除
+      container.dispatchEvent(new Event('transitionend'));
+
+      expect(container.style.display).toBe('block');
+      expect(panel.isOpen).toBe(true);
+    });
+
+    it('prefers-reduced-motion: reduce 时关闭立即隐藏，不等待过渡', () => {
+      const original = window.matchMedia;
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: vi.fn((query: string) => ({
+          matches: query.includes('prefers-reduced-motion: reduce'),
+          media: query,
+          onchange: null,
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          dispatchEvent: vi.fn(() => false),
+        })),
+      });
+
+      try {
+        const { container, panel } = setupPanel();
+        panel.open();
+        panel.close();
+
+        expect(panel.isOpen).toBe(false);
+        expect(container.style.display).toBe('none');
+      } finally {
+        if (original === undefined) {
+          Reflect.deleteProperty(window, 'matchMedia');
+        } else {
+          window.matchMedia = original;
+        }
+      }
     });
 
     it('destroy() 清理待触发的兑底定时器', () => {
@@ -201,11 +250,11 @@ describe('ChatPanel', () => {
       expect(stepped.container.style.width).toBe('420px');
     });
 
-    it('视口宽度小于配置宽度时取视口宽度', () => {
+    it('视口宽度小于配置宽度时收敛到视口减去两侧间距', () => {
       const spy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(400);
       const { container, panel } = setupPanel('right', undefined, undefined, 620);
       panel.open();
-      expect(container.style.width).toBe('400px');
+      expect(container.style.width).toBe('376px');
       spy.mockRestore();
     });
 
@@ -240,8 +289,97 @@ describe('ChatPanel', () => {
 
       const spy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(500);
       panel.setWidth(700);
-      expect(container.style.width).toBe('500px');
+      expect(container.style.width).toBe('476px');
       spy.mockRestore();
+    });
+  });
+
+  describe('避开悬浮球', () => {
+    it('右侧停靠且球在默认 top=200 时，卡片下移避免压住标题栏', () => {
+      const { container, panel } = setupPanel('right', undefined, undefined, undefined, 200);
+      panel.open();
+
+      // 1024×768：默认底部 top=208 会与球 200–260 重叠；移到球下方
+      expect(container.style.left).toBe('592px');
+      expect(container.style.top).toBe('272px');
+      expect(container.style.height).toBe('484px');
+    });
+
+    it('左侧停靠时同样避开标题栏', () => {
+      const { container, panel } = setupPanel('left', undefined, undefined, undefined, 200);
+      panel.open();
+
+      expect(container.style.left).toBe('12px');
+      expect(container.style.top).toBe('272px');
+      expect(container.style.height).toBe('484px');
+    });
+
+    it('窄屏且球靠近顶部时缩小卡片，但仍保留完整标题栏', () => {
+      const widthSpy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(360);
+      const heightSpy = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(480);
+      const { container, panel } = setupPanel('right', undefined, undefined, undefined, 20);
+      panel.open();
+
+      // 球 20–80；标题栏必须整体在球下方
+      expect(container.style.top).toBe('92px');
+      expect(container.style.height).toBe('376px');
+      expect(container.style.width).toBe('336px');
+
+      widthSpy.mockRestore();
+      heightSpy.mockRestore();
+    });
+
+    it('窄屏球在中部时保留完整高度，只让球覆盖消息区而非标题栏', () => {
+      const widthSpy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(360);
+      const heightSpy = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(480);
+      const { container, panel } = setupPanel('right', undefined, undefined, undefined, 200);
+      panel.open();
+
+      expect(container.style.top).toBe('12px');
+      expect(container.style.height).toBe('456px');
+
+      widthSpy.mockRestore();
+      heightSpy.mockRestore();
+    });
+
+    it('已打开时悬浮球换边并移到标题栏高度，卡片随即避让且不重建会话', () => {
+      const { container, panel } = setupPanel('right', undefined, undefined, undefined, 0);
+      panel.open();
+      const iframe = container.querySelector('iframe');
+      const top = parseFloat(container.style.top);
+      panel.setAnchor('left', top);
+      expect(container.style.left).toBe('12px');
+      expect(parseFloat(container.style.top)).toBeGreaterThanOrEqual(top + 60);
+      expect(container.querySelector('iframe')).toBe(iframe);
+    });
+
+    it('加宽后重新收敛卡片位置，避免右缘越出视口', () => {
+      const { container, panel } = setupPanel('right', undefined, undefined, undefined, 0);
+      panel.open();
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
+
+      // 模拟用户把卡片拖到最右侧
+      dispatchFromIframe(iframe, {
+        source: 'ba-floating-widget',
+        type: 'panel-drag',
+        phase: 'start',
+        screenX: 100,
+        screenY: 100,
+      });
+      dispatchFromIframe(iframe, {
+        source: 'ba-floating-widget',
+        type: 'panel-drag',
+        phase: 'move',
+        screenX: 1000,
+        screenY: 100,
+      });
+      expect(container.style.left).toBe('592px');
+
+      panel.setWidth(720);
+
+      // 1024 - 720 - 12 = 292
+      expect(container.style.width).toBe('720px');
+      expect(container.style.left).toBe('292px');
     });
   });
 
@@ -270,6 +408,222 @@ describe('ChatPanel', () => {
       expect(iframe.style.height).toBe('100%');
       // jsdom 无法按 shorthandle 序列化 border:none，回退断言 border-style
       expect(iframe.style.borderStyle).toBe('none');
+    });
+  });
+
+  describe('宿主信息同步', () => {
+    it('iframe load 后向 iframe 发送 host-info（仅主机名与能力位）', () => {
+      const { container, panel } = setupPanel();
+      panel.open();
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
+      const post = vi.spyOn(iframe.contentWindow!, 'postMessage');
+
+      iframe.dispatchEvent(new Event('load'));
+
+      expect(post).toHaveBeenCalledWith(
+        {
+          source: 'ba-floating-widget',
+          type: 'host-info',
+          hostname: window.location.hostname,
+        },
+        EXTENSION_ORIGIN,
+      );
+    });
+
+    it('打开已加载的面板时重新同步 host-info（页面可能在关闭期间导航）', () => {
+      const { container, panel } = setupPanel();
+      panel.open();
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
+      iframe.dispatchEvent(new Event('load'));
+      panel.close();
+      container.dispatchEvent(new Event('transitionend'));
+
+      const post = vi.spyOn(iframe.contentWindow!, 'postMessage');
+      panel.open();
+
+      expect(post).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'host-info' }),
+        EXTENSION_ORIGIN,
+      );
+    });
+
+    it('收到 host-info-request 时回复 host-info（避免 iframe 挂载晚于 load 消息）', () => {
+      const { container, panel } = setupPanel();
+      panel.open();
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
+      const post = vi.spyOn(iframe.contentWindow!, 'postMessage');
+
+      dispatchFromIframe(iframe, {
+        source: 'ba-floating-widget',
+        type: 'host-info-request',
+      });
+
+      expect(post).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'host-info',
+          hostname: window.location.hostname,
+        }),
+        EXTENSION_ORIGIN,
+      );
+    });
+
+    it('伪造 origin 的 host-info-request 不会收到宿主信息（frame 被导航后防护）', () => {
+      const { container, panel } = setupPanel();
+      panel.open();
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
+      const post = vi.spyOn(iframe.contentWindow!, 'postMessage');
+
+      dispatchFromIframe(
+        iframe,
+        { source: 'ba-floating-widget', type: 'host-info-request' },
+        iframe.contentWindow as unknown as Window,
+        'https://evil.example',
+      );
+
+      expect(post).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('标题栏拖动', () => {
+    it('start/move 按屏幕坐标移动卡片，end 只做收敛', () => {
+      const { container, panel } = setupPanel();
+      panel.open();
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
+
+      dispatchFromIframe(iframe, {
+        source: 'ba-floating-widget',
+        type: 'panel-drag',
+        phase: 'start',
+        screenX: 800,
+        screenY: 300,
+      });
+      dispatchFromIframe(iframe, {
+        source: 'ba-floating-widget',
+        type: 'panel-drag',
+        phase: 'move',
+        screenX: 700,
+        screenY: 250,
+      });
+
+      expect(container.style.left).toBe('492px');
+      expect(container.style.top).toBe('158px');
+
+      // end 只收敛，不使用坐标
+      dispatchFromIframe(iframe, {
+        source: 'ba-floating-widget',
+        type: 'panel-drag',
+        phase: 'end',
+        screenX: 0,
+        screenY: 0,
+      });
+      expect(container.style.left).toBe('492px');
+      expect(container.style.top).toBe('158px');
+    });
+
+    it('拖动被视口边界收敛，标题栏不会移出视口', () => {
+      const { container, panel } = setupPanel();
+      panel.open();
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
+
+      dispatchFromIframe(iframe, {
+        source: 'ba-floating-widget',
+        type: 'panel-drag',
+        phase: 'start',
+        screenX: 800,
+        screenY: 300,
+      });
+      dispatchFromIframe(iframe, {
+        source: 'ba-floating-widget',
+        type: 'panel-drag',
+        phase: 'move',
+        screenX: -5000,
+        screenY: -5000,
+      });
+      expect(container.style.left).toBe('12px');
+      expect(container.style.top).toBe('12px');
+
+      dispatchFromIframe(iframe, {
+        source: 'ba-floating-widget',
+        type: 'panel-drag',
+        phase: 'move',
+        screenX: 5000,
+        screenY: 5000,
+      });
+      // 1024 - 420 - 12 = 592；768 - 548 - 12 = 208
+      expect(container.style.left).toBe('592px');
+      expect(container.style.top).toBe('208px');
+    });
+
+    it('没有 start 的 move 被忽略', () => {
+      const { container, panel } = setupPanel();
+      panel.open();
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
+      const beforeLeft = container.style.left;
+
+      dispatchFromIframe(iframe, {
+        source: 'ba-floating-widget',
+        type: 'panel-drag',
+        phase: 'move',
+        screenX: 100,
+        screenY: 100,
+      });
+
+      expect(container.style.left).toBe(beforeLeft);
+    });
+
+    it('非有限坐标/未知阶段/伪造来源被忽略', () => {
+      const { container, panel } = setupPanel();
+      panel.open();
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
+      const before = { left: container.style.left, top: container.style.top };
+
+      dispatchFromIframe(iframe, {
+        source: 'ba-floating-widget',
+        type: 'panel-drag',
+        phase: 'start',
+        screenX: 1,
+        screenY: 1,
+      });
+      dispatchFromIframe(iframe, {
+        source: 'ba-floating-widget',
+        type: 'panel-drag',
+        phase: 'move',
+        screenX: Number.NaN,
+        screenY: 2,
+      });
+      dispatchFromIframe(iframe, {
+        source: 'ba-floating-widget',
+        type: 'panel-drag',
+        phase: 'explode',
+        screenX: 2,
+        screenY: 2,
+      });
+      dispatchFromIframe(
+        iframe,
+        { source: 'ba-floating-widget', type: 'panel-drag', phase: 'move', screenX: 2, screenY: 2 },
+        window as unknown as Window,
+      );
+
+      expect(container.style.left).toBe(before.left);
+      expect(container.style.top).toBe(before.top);
+    });
+
+    it('窗口缩小时 resize 重新收敛尺寸与位置', () => {
+      const { container, panel } = setupPanel('right', undefined, undefined, undefined, 200);
+      panel.open();
+      const widthSpy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(360);
+      const heightSpy = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(480);
+
+      window.dispatchEvent(new Event('resize'));
+
+      // 360 - 24 = 336；480 - 24 = 456
+      expect(container.style.width).toBe('336px');
+      expect(container.style.height).toBe('456px');
+      expect(container.style.left).toBe('12px');
+      expect(container.style.top).toBe('12px');
+
+      widthSpy.mockRestore();
+      heightSpy.mockRestore();
     });
   });
 
@@ -327,9 +681,45 @@ describe('ChatPanel', () => {
         new MessageEvent('message', {
           data: { source: 'ba-floating-widget', type: 'close-request' },
           source: cw as Window,
+          origin: EXTENSION_ORIGIN,
         }),
       );
       expect(panel.isOpen).toBe(false);
+    });
+
+    it('忽略伪造 origin 的协议消息（iframe 被导航到非扩展页面后防护）', () => {
+      const onStatus = vi.fn();
+      const { container, panel } = setupPanel('right', onStatus);
+      panel.open();
+      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
+      const cw = iframe.contentWindow as unknown;
+      const before = { left: container.style.left, top: container.style.top };
+
+      // 同一个 contentWindow，但文档 origin 已不是扩展页面
+      const dispatchForged = (data: Record<string, unknown>) =>
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data,
+            source: cw as Window,
+            origin: 'https://evil.example',
+          }),
+        );
+
+      dispatchForged({ source: 'ba-floating-widget', type: 'close-request' });
+      dispatchForged({ source: 'ba-floating-widget', type: 'status', state: 'running' });
+      dispatchForged({
+        source: 'ba-floating-widget',
+        type: 'panel-drag',
+        phase: 'start',
+        screenX: 10,
+        screenY: 10,
+      });
+      dispatchForged({ source: 'ba-floating-widget', type: 'host-info-request' });
+
+      expect(panel.isOpen).toBe(true);
+      expect(onStatus).not.toHaveBeenCalled();
+      expect(container.style.left).toBe(before.left);
+      expect(container.style.top).toBe(before.top);
     });
 
     it('收到合法 status 消息时用 state 调用 onStatus，且不关闭面板', () => {
@@ -338,7 +728,11 @@ describe('ChatPanel', () => {
       panel.open();
       const iframe = container.querySelector('iframe') as HTMLIFrameElement;
 
-      dispatchFromIframe(iframe, { source: 'ba-floating-widget', type: 'status', state: 'running' });
+      dispatchFromIframe(iframe, {
+        source: 'ba-floating-widget',
+        type: 'status',
+        state: 'running',
+      });
 
       expect(onStatus).toHaveBeenCalledOnce();
       expect(onStatus).toHaveBeenCalledWith('running', undefined);
@@ -467,9 +861,7 @@ describe('ChatPanel', () => {
       expect(panel.isOpen).toBe(true);
 
       // data 非对象 / source 字段不匹配
-      window.dispatchEvent(
-        new MessageEvent('message', { data: 'foo', source: cw as Window }),
-      );
+      window.dispatchEvent(new MessageEvent('message', { data: 'foo', source: cw as Window }));
       window.dispatchEvent(
         new MessageEvent('message', {
           data: { source: 'other-source', type: 'close-request' },

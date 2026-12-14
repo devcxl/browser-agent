@@ -47,7 +47,14 @@ function dispatchFromIframe(
   data: Record<string, unknown>,
   source: Window = iframe.contentWindow as unknown as Window,
 ): void {
-  window.dispatchEvent(new MessageEvent('message', { data, source }));
+  window.dispatchEvent(
+    new MessageEvent('message', {
+      data,
+      source,
+      // ChatPanel 只接受扩展 origin；测试桩 getURL 固定为 chrome-extension://test
+      origin: 'chrome-extension://test',
+    }),
+  );
 }
 
 /** 发一条 status 并推进去抖窗口 */
@@ -75,9 +82,7 @@ describe('FloatingWidget 状态接线', () => {
     ConfigStore.resetInstance();
     document.documentElement.innerHTML = '';
     document.body.innerHTML = '';
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
-      createCanvasContextStub(),
-    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(createCanvasContextStub());
   });
 
   afterEach(() => {

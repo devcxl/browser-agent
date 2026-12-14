@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ProviderWizard } from '../components/ProviderWizard';
@@ -367,6 +367,75 @@ describe('ProviderWizard', () => {
       renderWithI18n(<ProviderWizard {...props} />);
 
       expect(screen.getByTestId('save-provider-button')).toBeDisabled();
+    });
+  });
+
+  describe('编辑已有 Provider 的自动保存', () => {
+    it('无效端点只提示，不调用自动保存，也不泄露输入的地址', async () => {
+      const onAutoSave = vi.fn().mockResolvedValue(undefined);
+      const provider = makeProvider();
+      renderWithI18n(
+        <ProviderWizard provider={provider} onAutoSave={onAutoSave} {...makeProps()} />,
+      );
+
+      const apiInput = screen.getByTestId('provider-api-input');
+      await userEvent.clear(apiInput);
+      await userEvent.type(apiInput, 'ftp://secret-host.example/v1');
+      fireEvent.blur(apiInput);
+
+      const error = await screen.findByTestId('provider-endpoint-error');
+      expect(error.textContent).not.toContain('secret-host.example');
+      expect(onAutoSave).not.toHaveBeenCalled();
+      // 不因为失焦/自动保存触发连接测试一类的动作
+      expect(screen.queryByText(/发现|Discover/i)).toBeNull();
+    });
+
+    it('有效 localhost 自定义路径自动保存，无需再点统一保存按钮', async () => {
+      const onAutoSave = vi.fn().mockResolvedValue(undefined);
+      const provider = makeProvider();
+      renderWithI18n(
+        <ProviderWizard provider={provider} onAutoSave={onAutoSave} {...makeProps()} />,
+      );
+
+      const apiInput = screen.getByTestId('provider-api-input');
+      await userEvent.clear(apiInput);
+      await userEvent.type(apiInput, 'http://localhost:8000/v1/custom');
+      fireEvent.blur(apiInput);
+
+      await waitFor(() => expect(onAutoSave).toHaveBeenCalled());
+      const saved = onAutoSave.mock.calls.at(-1)?.[0] as ProviderConfig;
+      expect(saved.api).toBe('http://localhost:8000/v1/custom');
+      expect(saved.models).toHaveProperty('gpt-4o');
+      expect(saved.apiKey).toBe('sk-test');
+    });
+
+    it('写入失败保留输入并给出安全提示，放弃后回到上次有效值', async () => {
+      const onAutoSave = vi.fn().mockRejectedValue(new Error('storage failed sk-test'));
+      const provider = makeProvider();
+      renderWithI18n(
+        <ProviderWizard provider={provider} onAutoSave={onAutoSave} {...makeProps()} />,
+      );
+
+      const apiInput = screen.getByTestId('provider-api-input') as HTMLInputElement;
+      await userEvent.clear(apiInput);
+      await userEvent.type(apiInput, 'https://api.changed.example/v1');
+      fireEvent.blur(apiInput);
+
+      const status = await screen.findByTestId('provider-wizard-save-status');
+      expect(status.getAttribute('role')).toBe('alert');
+      expect(status.textContent).not.toContain('sk-test');
+      expect(status.textContent).not.toContain('storage failed');
+      // 失败时保留用户刚输入的地址
+      expect(apiInput.value).toBe('https://api.changed.example/v1');
+
+      fireEvent.click(screen.getByTestId('provider-wizard-save-status-discard'));
+
+      await waitFor(() =>
+        expect((screen.getByTestId('provider-api-input') as HTMLInputElement).value).toBe(
+          'https://api.test.com/v1',
+        ),
+      );
+      expect(screen.queryByTestId('provider-wizard-save-status')).toBeNull();
     });
   });
 });
