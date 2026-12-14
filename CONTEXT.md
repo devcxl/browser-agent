@@ -63,8 +63,8 @@ The background owner of a conversation's agent run: it holds the single active r
 _Avoid_: treating the sidepanel or floating iframe as the run owner, or assuming the background service worker never restarts.
 
 **运行控制器**:
-The single connected UI view allowed to send, stop, approve, resolve data grants or settle handovers for the active run. When it disconnects, a remaining view attached to the same conversation may take over; stale or duplicate commands from former controllers are rejected. Cross-view proactive handoff belongs to #448.
-_Avoid_: letting every connected view act independently, or treating view attachment as an approval.
+The single connected UI view allowed to send, stop, approve, resolve data grants or settle handovers for the active run. When it disconnects, a remaining view attached to the same conversation may take over; another attached view may also take over only through an explicit user-triggered request, with stale or duplicate commands from former controllers rejected. Handoff preserves still-valid pending requests without resetting their timeouts or authorizing them.
+_Avoid_: letting every connected view act independently, treating view attachment or focus as an approval, or auto-taking control when switching views.
 
 **运行草稿**:
 The low-sensitivity progress checkpoint of an in-flight assistant bubble stored on its own message row with optional `runId` / `runStatus`. It lets a reconnecting view show the same streaming message and lets a lost executor leave known fragments marked `interrupted` or `resultUnknown`; it is not a run summary and never carries credentials or tool arguments. Old messages without these fields remain normal completed messages.

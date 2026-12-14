@@ -1846,5 +1846,14 @@
   },
   "splitView_error_exit": {
     "message": "解除分屏请求失败，原网页仍保持打开。"
+  },
+  "control_takeControl": {
+    "message": "在此接管操作"
+  },
+  "control_takingControl": {
+    "message": "正在接管..."
+  },
+  "chat_input_controlPlaceholder": {
+    "message": "另一个界面正在操作本次运行，接管后可继续操作"
   }
 }

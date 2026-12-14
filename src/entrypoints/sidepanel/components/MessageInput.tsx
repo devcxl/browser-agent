@@ -34,6 +34,8 @@ interface Props {
   queuedCount?: number;
   /** 当前查看的不是正在运行的会话：输入禁用并提示稍后发送 */
   otherRunning?: boolean;
+  /** 当前界面是否为运行操作端；非操作端只能观察，需显式接管后才能发送/停止 */
+  canControl?: boolean;
   /** 独立 ASR 设置；缺省为空配置（浏览器识别） */
   asrSettings?: AsrSettings;
   /** 只读模式偏好；输入框徽标/开关 */
@@ -90,6 +92,7 @@ export function MessageInput({
   isRunning,
   queuedCount = 0,
   otherRunning = false,
+  canControl = true,
   providers,
   selectedProviderId = '',
   onSelectProvider = () => {},
@@ -194,7 +197,7 @@ export function MessageInput({
 
   const handleSend = () => {
     const trimmed = text.trim();
-    if (!trimmed || disabled || (activeProvider && !activeModel)) return;
+    if (!trimmed || disabled || !canControl || (activeProvider && !activeModel)) return;
     // 显式选择随本轮发送；发送后清空，不保留隐式上下文。
     const tabs = selectedTabs;
     const result = tabs.length > 0 ? onSend(trimmed, tabs) : onSend(trimmed);
@@ -411,7 +414,7 @@ export function MessageInput({
     }
   };
 
-  const canSend = !!text.trim() && !disabled && (!activeProvider || !!activeModel);
+  const canSend = !!text.trim() && !disabled && canControl && (!activeProvider || !!activeModel);
   const hasConfigRow = !!activeProvider;
   const reasoningEfforts = activeModel?.reasoning ? (activeModel.reasoningEfforts ?? []) : [];
   const isHome = variant === 'home';
@@ -586,15 +589,17 @@ export function MessageInput({
           value={text}
           onChange={handleTextChange}
           onKeyDown={handleKeyDown}
-          disabled={disabled}
+          disabled={disabled || !canControl}
           placeholder={
             otherRunning
               ? t('chat.input.otherRunningPlaceholder')
-              : disabled
-                ? t('chat.input.disabledPlaceholder')
-                : isRunning
-                  ? t('chat.input.queuedPlaceholder')
-                  : t('chat.input.placeholder')
+              : !canControl
+                ? t('chat.input.controlPlaceholder')
+                : disabled
+                  ? t('chat.input.disabledPlaceholder')
+                  : isRunning
+                    ? t('chat.input.queuedPlaceholder')
+                    : t('chat.input.placeholder')
           }
           rows={isHome ? 3 : 1}
           className={cn(
@@ -615,17 +620,18 @@ export function MessageInput({
             aria-label={t('chat.input.addContext')}
             title={t('chat.input.addContext')}
             onClick={() => {
+              if (!canControl) return;
               const next = !mentionOpen;
               if (next) onMentionOpen();
               setMentionOpen(next);
             }}
-            disabled={disabled}
+            disabled={disabled || !canControl}
             className={cn(
               'w-7 h-7 shrink-0 flex items-center justify-center rounded-full transition-colors',
               mentionOpen
                 ? 'bg-accent-soft text-primary'
                 : 'text-mute hover:text-ink hover:bg-surface-soft',
-              disabled && 'opacity-40 cursor-not-allowed',
+              (disabled || !canControl) && 'opacity-40 cursor-not-allowed',
             )}
           >
             <svg
@@ -741,8 +747,9 @@ export function MessageInput({
                   type="button"
                   data-testid="abort-button"
                   onClick={onAbort}
-                  className="w-[30px] h-[30px] rounded-full bg-danger text-on-primary flex items-center justify-center hover:bg-danger-hover transition-colors"
-                  title={t('chat.input.abort')}
+                  disabled={!canControl}
+                  className="w-[30px] h-[30px] rounded-full bg-danger text-on-primary flex items-center justify-center hover:bg-danger-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  title={canControl ? t('chat.input.abort') : t('chat.input.controlPlaceholder')}
                   initial={{ opacity: 0, scale: 0.7, rotate: -90 }}
                   animate={{ opacity: 1, scale: 1, rotate: 0 }}
                   exit={{ opacity: 0, scale: 0.7, rotate: 90 }}

@@ -18,6 +18,7 @@ import {
   isAgentRunHostMessage,
   type AgentRunClientCommand,
   type AgentRunClientCommandInput,
+  type AgentRunControlResponse,
   type AgentRunHostMessage,
   type AgentRunSnapshot,
   type AgentRunStartPayload,
@@ -73,6 +74,8 @@ export interface UseAgentResult extends AgentEngineState {
   historyRevision: number;
   /** 当前界面是否是该运行的操作端（发送/停止/审批） */
   hasControl: boolean;
+  /** 用户明确点击接管：请求后台把当前会话操作端切换到本视图；失败保持原控制端 */
+  takeControl: () => Promise<boolean>;
 }
 
 function runtimeAvailable(): boolean {
@@ -157,6 +160,7 @@ function useAgentLocal(): UseAgentResult {
     [engine],
   );
   const attachConversation = useCallback((_conversationId: string | null) => {}, []);
+  const takeControl = useCallback(async () => true, []);
 
   return {
     ...state,
@@ -175,6 +179,7 @@ function useAgentLocal(): UseAgentResult {
     attachConversation,
     historyRevision: 0,
     hasControl: true,
+    takeControl,
   };
 }
 
@@ -194,6 +199,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
   const [state, setState] = useState<AgentEngineState>(INITIAL_STATE);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [hasControl, setHasControl] = useState(true);
+  const controlEpochRef = useRef(0);
   const callbacksRef = useRef<AgentCallbacks>({});
   const portRef = useRef<ReturnType<typeof browser.runtime.connect> | null>(null);
   const pendingRef = useRef(new Map<string, PendingRequest>());
@@ -253,6 +259,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
     runContextRef.current = run.runId
       ? { conversationId: run.conversationId, runId: run.runId }
       : null;
+    controlEpochRef.current = run.controlEpoch ?? 0;
     setHasControl(run.control);
     setState({
       status: run.status,
@@ -296,7 +303,11 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
           runPageTarget: activeRun.runPageTarget,
         }));
         setHasControl(activeRun.control);
+        // 当前视图附着的是别的会话：不保留旧运行上下文，避免命令发到不可见的运行
+        runContextRef.current = null;
       } else {
+        runContextRef.current = null;
+        controlEpochRef.current = 0;
         setState(INITIAL_STATE);
         setHasControl(true);
         if (subscribedRef.current) resolveWaiters(subscribedRef.current);
@@ -332,11 +343,18 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
           }));
           return;
         }
-        case 'control':
-          if (!runContextRef.current || runContextRef.current.runId === msg.runId) {
+        case 'control': {
+          const matchesContext = runContextRef.current?.runId === msg.runId;
+          const matchesSubscription =
+            subscribedRef.current !== null && subscribedRef.current === msg.conversationId;
+          if (matchesContext || matchesSubscription) {
+            if (typeof msg.controlEpoch === 'number') {
+              controlEpochRef.current = msg.controlEpoch;
+            }
             setHasControl(msg.control);
           }
           return;
+        }
         case 'message':
           callbacksRef.current.onMessage?.(msg.message, msg.conversationId);
           return;
@@ -542,7 +560,29 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
       protocol: AGENT_RUN_PROTOCOL,
       type: 'abort',
       conversationId: ctx.conversationId,
+      runId: ctx.runId,
     }).catch((err) => console.warn('[Agent] 停止运行失败', err));
+  }, [request]);
+
+  const takeControl = useCallback(async (): Promise<boolean> => {
+    const ctx = runContextRef.current;
+    if (!ctx) return false;
+    try {
+      const result = (await request({
+        protocol: AGENT_RUN_PROTOCOL,
+        type: 'takeControl',
+        conversationId: ctx.conversationId,
+        runId: ctx.runId,
+        expectedEpoch: controlEpochRef.current,
+      } as AgentRunClientCommandInput)) as AgentRunControlResponse | undefined;
+      if (!result?.granted) return false;
+      controlEpochRef.current = result.controlEpoch;
+      setHasControl(true);
+      return true;
+    } catch (err) {
+      console.warn('[Agent] 接管操作端失败', err);
+      return false;
+    }
   }, [request]);
 
   const resolveConfirm = useCallback(
@@ -632,6 +672,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
         protocol: AGENT_RUN_PROTOCOL,
         type: 'setApprovedPlan',
         conversationId: ctx.conversationId,
+        runId: ctx.runId,
         plan,
       }).catch((err) => console.warn('[Plan] 同步计划状态失败', err));
     },
@@ -707,6 +748,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
     attachConversation,
     historyRevision,
     hasControl,
+    takeControl,
   };
 }
 

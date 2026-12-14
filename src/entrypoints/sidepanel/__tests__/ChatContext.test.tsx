@@ -58,10 +58,12 @@ const mockAgent = vi.hoisted(() => {
     setCallbacks: (cb: typeof callbacks) => {
       Object.assign(callbacks, cb);
     },
+    hasControl: true,
     run: vi.fn(),
     abort: vi.fn(),
     resolveConfirm: vi.fn(),
     resolveHandover: vi.fn(),
+    resolveDataGrant: vi.fn(),
     focusHandoverTab: vi.fn().mockResolvedValue(true),
     openSource: vi.fn().mockResolvedValue(true),
     setApprovedPlan: vi.fn(),
@@ -402,6 +404,11 @@ describe('ChatContext message loading', () => {
     mockAgent.collapseWorkspaceGroup.mockResolvedValue(null);
     mockAgent.restoreWorkspace.mockReset();
     mockAgent.restoreWorkspace.mockResolvedValue(null);
+    mockAgent.hasControl = true;
+    mockAgent.resolveConfirm.mockClear();
+    mockAgent.resolveDataGrant.mockClear();
+    mockAgent.resolveHandover.mockClear();
+    mockAgent.setApprovedPlan.mockClear();
   });
 
   it('exposes messagesLoading and messagesError fields', async () => {
@@ -1184,6 +1191,34 @@ describe('ChatContext message loading', () => {
       'plan-1',
       expect.objectContaining({ consumedAt: expect.any(Number) }),
     );
+  });
+
+  it('非操作端不能审批/批准计划/结算接管，状态保留到显式接管后', async () => {
+    mockAgent.runningConversationId = 'conv-A';
+    mockAgent.hasControl = false;
+    const user = userEvent.setup();
+    render(
+      <ChatProvider>
+        <HandoverInspector />
+        <PlanInspector />
+      </ChatProvider>,
+    );
+
+    await user.click(screen.getByTestId('open-handover'));
+    expect(screen.getByTestId('handover-reason').textContent).toBe('login');
+    await user.click(screen.getByTestId('complete-handover'));
+    expect(mockAgent.resolveHandover).not.toHaveBeenCalled();
+    expect(screen.getByTestId('handover-reason').textContent).toBe('login');
+
+    await user.click(screen.getByTestId('register-plan'));
+    await user.click(screen.getByTestId('approve-plan'));
+    expect(mockAgent.setApprovedPlan).not.toHaveBeenCalled();
+
+    // 交接完成后才能正常结算同一请求
+    mockAgent.hasControl = true;
+    await user.click(screen.getByTestId('complete-handover'));
+    expect(mockAgent.resolveHandover).toHaveBeenCalledWith('completed');
+    expect(screen.getByTestId('handover-reason').textContent).toBe('(none)');
   });
 
   it('执行者丢失后按 historyRevision 重载历史：中断片段覆盖旧的流式内存气泡', async () => {

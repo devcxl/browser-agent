@@ -298,6 +298,113 @@ describe('useAgent 后台运行连接（#447）', () => {
     expect(viewB.result.current.runState).toBe('idle');
   });
 
+  it('接管操作端必须由显式调用触发，焦点/视图切换不自动接管也不自动审批', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const harness = createHostHarness(async (h) => {
+      h.emitState();
+      h.hooks().getCallbacks().onConfirm?.({
+        toolName: 'tabs_close',
+        params: {},
+        affectedObjects: [],
+        warnings: [],
+      });
+      h.hooks().getCallbacks().onDataGrant?.({
+        providerId: 'p',
+        providerName: 'P',
+        sensitivity: 'sensitive',
+        reason: 'r',
+        purpose: 'chat',
+      });
+      await gate;
+    });
+    installRuntime(harness);
+
+    const viewA = renderHook(() => useAgent({ mode: 'background' }));
+    const viewB = renderHook(() => useAgent({ mode: 'background' }));
+    const viewBConfirm: unknown[] = [];
+    const viewBDataGrant: unknown[] = [];
+    act(() => {
+      viewA.result.current.setCallbacks({});
+      viewB.result.current.setCallbacks({
+        onConfirm: (req) => viewBConfirm.push(req),
+        onDataGrant: (req) => viewBDataGrant.push(req),
+      });
+      viewA.result.current.attachConversation('conv-1');
+      viewB.result.current.attachConversation('conv-1');
+    });
+    await waitFor(() => expect(viewB.result.current.runState).toBe('idle'));
+
+    let runA: Promise<void> = Promise.resolve();
+    act(() => {
+      runA = viewA.result.current.run('conv-1', 'q', PAYLOAD_PROVIDER, 'm');
+    });
+    await waitFor(() => expect(harness.engine.run).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(viewB.result.current.runState).toBe('running'));
+    expect(viewA.result.current.hasControl).toBe(true);
+    expect(viewB.result.current.hasControl).toBe(false);
+    expect(viewBConfirm).toHaveLength(1);
+    expect(viewBDataGrant).toHaveLength(1);
+
+    // 视图获得焦点/可见性变化不构成接管，也不构成审批或数据授权
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(viewB.result.current.hasControl).toBe(false);
+    expect(harness.engine.resolveConfirm).not.toHaveBeenCalled();
+    expect(harness.engine.resolveDataGrant).not.toHaveBeenCalled();
+
+    // 非操作端提交审批被后台拒绝
+    act(() => {
+      viewB.result.current.resolveConfirm('approve');
+    });
+    await waitFor(() => {
+      expect(harness.engine.resolveConfirm).not.toHaveBeenCalled();
+    });
+
+    // 用户显式点击接管后才获得控制权，原待确认请求仍保留
+    let taken = false;
+    await act(async () => {
+      taken = await viewB.result.current.takeControl();
+    });
+    expect(taken).toBe(true);
+    expect(viewB.result.current.hasControl).toBe(true);
+    expect(viewA.result.current.hasControl).toBe(false);
+    expect(viewBConfirm).toHaveLength(1);
+    expect(viewBDataGrant).toHaveLength(1);
+    expect(harness.engine.resolveConfirm).not.toHaveBeenCalled();
+    expect(harness.engine.resolveDataGrant).not.toHaveBeenCalled();
+
+    // 过期端 A 的审批被拒绝；新操作端 B 显式结算一次后请求清空
+    act(() => {
+      viewA.result.current.resolveConfirm('approve');
+      viewB.result.current.resolveConfirm('approve');
+    });
+    await waitFor(() => expect(harness.engine.resolveConfirm).toHaveBeenCalledTimes(1));
+    expect(harness.engine.resolveConfirm).toHaveBeenCalledWith('approve');
+
+    act(() => {
+      harness.emitState({
+        status: 'idle',
+        runState: 'idle',
+        lastRunOutcome: 'complete',
+        runningConversationId: null,
+      });
+      release();
+    });
+    await act(async () => {
+      await runA;
+    });
+    // 运行结束后不能再接管
+    await act(async () => {
+      expect(await viewB.result.current.takeControl()).toBe(false);
+    });
+  });
+
   it('后台执行者丢失后重新附着得到 interrupted 状态并触发历史重载，而非伪报运行中', async () => {
     const storage = createArea();
     const record: AgentRunRecord = {

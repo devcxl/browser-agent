@@ -178,6 +178,8 @@ export function ChatProvider({
 
   const resolveConfirm = useCallback(
     (decision: ConfirmDecision) => {
+      // 非操作端不能结算审批；等待后台广播或显式接管后再操作
+      if (agent.hasControl === false) return;
       agent.resolveConfirm(decision);
       setConfirmRequest(null);
     },
@@ -186,6 +188,7 @@ export function ChatProvider({
 
   const resolveDataGrant = useCallback(
     (scope: DataGrantScope) => {
+      if (agent.hasControl === false) return;
       agent.resolveDataGrant(scope);
       setDataGrantRequest(null);
     },
@@ -194,6 +197,7 @@ export function ChatProvider({
 
   const resolveHandover = useCallback(
     (outcome: HandoverOutcome) => {
+      if (agent.hasControl === false) return;
       agent.resolveHandover(outcome);
       setHandoverRequest(null);
     },
@@ -227,6 +231,8 @@ export function ChatProvider({
 
   const updatePlan = useCallback(
     (messageId: string, plan: AgentPlan) => {
+      // 非操作端不能批准/修订计划，避免与操作端并发改同一计划
+      if (agent.hasControl === false) return;
       const owner = messageState.entries.find((entry) => entry.msg.id === messageId)?.owner;
       setMessageState((prev) => ({
         ...prev,

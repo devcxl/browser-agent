@@ -205,6 +205,19 @@ function ChatLayout({
   const [settingsRegistry] = useState(() => createSettingsSaveRegistry());
   const settingsLeaveBusyRef = useRef(false);
   const [showVoiceMode, setShowVoiceMode] = useState(false);
+  const [takeControlPending, setTakeControlPending] = useState(false);
+  const hasControl = agent.hasControl !== false;
+  const handleTakeControl = useCallback(() => {
+    // 必须由用户显式点击触发；焦点/视图切换不会调用这里
+    if (!hasControl || takeControlPending) return;
+    setTakeControlPending(true);
+    void agent
+      .takeControl()
+      .catch((error) => {
+        console.warn('[Control] 接管操作端失败', error);
+      })
+      .finally(() => setTakeControlPending(false));
+  }, [agent, hasControl, takeControlPending]);
   const [readOnlyMode, setReadOnlyMode] = useReadOnlyMode();
   const pageTarget = usePageTarget(conversations.activeId);
   // 原生分屏入口：只在主界面（非内嵌）展示，创建/复用与退出都由后台核验。
@@ -548,6 +561,7 @@ function ChatLayout({
   const handleSend = useCallback(
     (text: string, tabs?: MentionableTab[]): boolean | Promise<boolean> => {
       if (!activeProvider || !activeModel) return false;
+      if (agent.hasControl === false) return false;
 
       // 首次发送：先创建会话再派发。返回 Promise 让输入框等到受理成功才清空草稿，
       // 创建失败时保留草稿与 @ 选择；派发只使用创建出的会话 id，不读“当前目标”。
@@ -799,6 +813,7 @@ function ChatLayout({
     onAbort: agent.abort,
     disabled: !activeProvider || isOtherConversationRunning,
     otherRunning: isOtherConversationRunning,
+    canControl: hasControl,
     queuedCount: conversations.activeId === agent.runningConversationId ? pendingQueue.length : 0,
     isRunning: agent.status !== 'idle',
     providers: completeProviders,
@@ -911,6 +926,14 @@ function ChatLayout({
               onExport={handleExport}
               onOpenVoiceMode={() => setShowVoiceMode((value) => !value)}
               pageTargetProps={pageTargetBarProps}
+              controlProps={{
+                canTakeControl:
+                  !hasControl &&
+                  agent.status !== 'idle' &&
+                  agent.runningConversationId === conversations.activeId,
+                pending: takeControlPending,
+                onTakeControl: handleTakeControl,
+              }}
               splitViewProps={{
                 capability: splitView.capability,
                 canOpen: splitView.canOpen,
@@ -957,7 +980,7 @@ function ChatLayout({
                   readPosition={readPosition.position}
                   readPositionReady={readPosition.ready}
                   onReadPositionChange={readPosition.save}
-                  onPlanChange={updatePlan}
+                  onPlanChange={hasControl ? updatePlan : undefined}
                   workspace={workspace}
                   onCloseWorkspaceTabs={closeWorkspaceTabs}
                   onCollapseWorkspaceGroup={collapseWorkspaceGroup}
@@ -998,22 +1021,23 @@ function ChatLayout({
           agentStatus={agent.status}
         />
 
+        {/* 待确认请求只对当前操作端展示可操作入口；非操作端显式接管后再结算 */}
         <ConfirmDialog
-          request={confirmRequest}
+          request={hasControl ? confirmRequest : null}
           onConfirm={() => resolveConfirm('approve')}
           onCancel={() => resolveConfirm('deny')}
           onSiteDecision={(decision) => resolveConfirm(decision)}
         />
 
         <DataGrantDialog
-          request={dataGrantRequest}
+          request={hasControl ? dataGrantRequest : null}
           onConfirm={(scope) => resolveDataGrant(scope)}
           onCancel={() => resolveDataGrant('deny')}
         />
 
         {/* 接管卡：侧栏与嵌入式面板共用，非模态，不遮挡浏览器页面 */}
         <HandoverCard
-          request={handoverRequest}
+          request={hasControl ? handoverRequest : null}
           onComplete={() => resolveHandover('completed')}
           onCancel={() => resolveHandover('cancelled')}
           onFocusTab={(request) => {

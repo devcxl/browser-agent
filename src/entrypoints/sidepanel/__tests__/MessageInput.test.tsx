@@ -114,6 +114,28 @@ describe('MessageInput', () => {
     expect(onToggleReadOnlyMode).toHaveBeenCalledTimes(1);
   });
 
+  it('非操作端禁用输入、上下文、发送与停止并提示先接管', async () => {
+    const onSend = vi.fn();
+    const onAbort = vi.fn();
+    renderInput({ canControl: false, isRunning: true, onSend, onAbort });
+    expect(screen.getByTestId('message-input')).toBeDisabled();
+    expect(screen.getByTestId('message-input')).toHaveAttribute(
+      'placeholder',
+      '另一个界面正在操作本次运行，接管后可继续操作',
+    );
+    expect(screen.getByTestId('add-context-button')).toBeDisabled();
+    expect(screen.getByTestId('abort-button')).toBeDisabled();
+    await userEvent.click(screen.getByTestId('abort-button'));
+    expect(onAbort).not.toHaveBeenCalled();
+
+    const utils = renderInput({ canControl: false, onSend });
+    fireEvent.change(screen.getAllByTestId('message-input').at(-1)!, {
+      target: { value: 'hi' },
+    });
+    expect(screen.getAllByTestId('send-button').at(-1)).toBeDisabled();
+    utils.unmount();
+  });
+
   it('运行中切换只读显示「下次运行生效」', () => {
     const utils = renderInput({ isRunning: true, readOnlyMode: false });
     expect(screen.queryByTestId('read-only-next-run')).toBeNull();

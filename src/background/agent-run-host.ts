@@ -24,6 +24,7 @@ import {
   isAgentRunClientCommand,
   normalizeAgentRunRecord,
   type AgentRunClientCommand,
+  type AgentRunControlResponse,
   type AgentRunHostMessage,
   type AgentRunRecord,
   type AgentRunSnapshot,
@@ -146,6 +147,8 @@ interface ActiveRun {
   conversationId: string;
   startedAt: number;
   controllerId: string | null;
+  /** 操作端代次：控制器每次变更（接管/断线转移/主动切换目标）递增 */
+  controlEpoch: number;
   record: AgentRunRecord;
   callbacks: AgentCallbacks;
   messages: Map<string, UIMessage>;
@@ -341,6 +344,7 @@ export class AgentRunHost {
         });
       },
       onConfirm: (request) => {
+        if (active.finished) return;
         active.confirmRequest = request;
         this.broadcast({
           protocol: AGENT_RUN_PROTOCOL,
@@ -351,6 +355,7 @@ export class AgentRunHost {
         });
       },
       onDataGrant: (request) => {
+        if (active.finished) return;
         active.dataGrantRequest = request;
         this.broadcast({
           protocol: AGENT_RUN_PROTOCOL,
@@ -361,6 +366,7 @@ export class AgentRunHost {
         });
       },
       onHandover: (request) => {
+        if (active.finished) return;
         active.handoverRequest = request;
         this.broadcast({
           protocol: AGENT_RUN_PROTOCOL,
@@ -414,7 +420,7 @@ export class AgentRunHost {
         this.handleStart(client, cmd.requestId, cmd.payload);
         return;
       case 'abort': {
-        const active = this.requireActiveForConversation(cmd.conversationId);
+        const active = this.requireActiveForConversation(cmd.conversationId, cmd.runId);
         if (!active) return this.respond(client.port, cmd.requestId, true);
         if (!this.requireController(client, active)) {
           return this.respond(client.port, cmd.requestId, false, undefined, '当前界面不是操作端');
@@ -424,6 +430,9 @@ export class AgentRunHost {
         this.respond(client.port, cmd.requestId, true);
         return;
       }
+      case 'takeControl':
+        this.handleTakeControl(client, cmd);
+        return;
       case 'resolveConfirm': {
         const active = this.requireActiveForConversation(cmd.conversationId, cmd.runId);
         if (!active)
@@ -518,6 +527,11 @@ export class AgentRunHost {
         ) {
           return this.respond(client.port, cmd.requestId, false, undefined, '当前界面不是操作端');
         }
+        if (active && active.conversationId === cmd.conversationId && cmd.runId !== undefined) {
+          if (active.runId !== cmd.runId || active.finished) {
+            return this.respond(client.port, cmd.requestId, false, undefined, '运行不存在');
+          }
+        }
         this.engine.setApprovedPlan(cmd.plan ?? null);
         this.respond(client.port, cmd.requestId, true);
         return;
@@ -565,9 +579,11 @@ export class AgentRunHost {
     const existing = this.active;
     if (existing) {
       if (existing.conversationId === payload.conversationId) {
+        client.conversationId = payload.conversationId;
         if (!existing.controllerId) {
           existing.controllerId = client.id;
-          this.broadcastControl(existing, client.id);
+          existing.controlEpoch += 1;
+          this.broadcastControl(existing);
         }
         if (existing.controllerId !== client.id) {
           this.respond(client.port, requestId, true, {
@@ -590,6 +606,7 @@ export class AgentRunHost {
       return;
     }
 
+    client.conversationId = payload.conversationId;
     const startedAt = this.now();
     const runId = this.issueId();
     const state: AgentRunStateSnapshot = {
@@ -613,6 +630,7 @@ export class AgentRunHost {
       conversationId: payload.conversationId,
       startedAt,
       controllerId: client.id,
+      controlEpoch: 1,
       record,
       callbacks: {},
       messages: new Map(),
@@ -629,7 +647,7 @@ export class AgentRunHost {
     };
     active.callbacks = this.createCallbacks(active);
     this.active = active;
-    this.broadcastControl(active, client.id);
+    this.broadcastControl(active);
     const trustedWindowId =
       client.sender.tab?.windowId ??
       payload.pageTarget?.windowId ??
@@ -697,6 +715,8 @@ export class AgentRunHost {
   private async finishRun(active: ActiveRun): Promise<void> {
     if (active.finished) return;
     active.finished = true;
+    // 运行结束后所有待确认请求都失效：收起各视图卡片，后续结算一律拒绝
+    this.clearPendingRequests(active);
     try {
       await active.persistChain;
       if (active.draftWorker) await active.draftWorker.catch(() => undefined);
@@ -737,9 +757,20 @@ export class AgentRunHost {
 
     if (this.active) {
       const active = this.active;
-      if (!active.controllerId && conversationId === active.conversationId) {
+      // 控制器切到其他会话（或清空视图目标）时主动释放控制权，
+      // 避免原运行被一个已不可见的视图占住；优先交给仍附着同会话的视图。
+      if (active.controllerId === client.id && conversationId !== active.conversationId) {
+        active.controllerId = null;
+        active.controlEpoch += 1;
+        const next = [...this.clients.values()].find(
+          (other) => other.id !== client.id && other.conversationId === active.conversationId,
+        );
+        if (next) active.controllerId = next.id;
+        if (active.controllerId) this.broadcastControl(active);
+      } else if (!active.controllerId && conversationId === active.conversationId) {
         active.controllerId = client.id;
-        this.broadcastControl(active, client.id);
+        active.controlEpoch += 1;
+        this.broadcastControl(active);
       }
       if (active.conversationId === conversationId) {
         snapshot = this.buildSnapshot(active, client.id);
@@ -847,6 +878,7 @@ export class AgentRunHost {
       tokenUsage: active.tokenUsage,
       workspace: active.workspace,
       control: active.controllerId === clientId,
+      controlEpoch: active.controlEpoch,
     };
   }
 
@@ -895,27 +927,74 @@ export class AgentRunHost {
     }
   }
 
+  /**
+   * 显式用户接管：原子切换控制器身份，失败时完全不改变原控制器与原状态。
+   * 只更新控制权，不重发/清空待确认请求，也不触碰引擎里的超时或授权。
+   */
+  private handleTakeControl(
+    client: ClientConnection,
+    cmd: Extract<AgentRunClientCommand, { type: 'takeControl' }>,
+  ): void {
+    const fail = (reason: Extract<AgentRunControlResponse, { granted: false }>['reason']) => {
+      this.respond(client.port, cmd.requestId, true, {
+        granted: false,
+        reason,
+      } satisfies AgentRunControlResponse);
+    };
+    const active = this.active;
+    if (!active || active.finished) return fail('no-active-run');
+    if (active.conversationId !== cmd.conversationId) return fail('conversation-mismatch');
+    if (cmd.runId !== undefined && active.runId !== cmd.runId) return fail('run-mismatch');
+    if (client.conversationId !== active.conversationId) return fail('not-attached');
+
+    // 重复点击/仍是操作端：幂等返回当前代次，不重复广播或重置任何状态。
+    if (active.controllerId === client.id) {
+      return this.respond(client.port, cmd.requestId, true, {
+        granted: true,
+        runId: active.runId,
+        control: true,
+        controlEpoch: active.controlEpoch,
+      } satisfies AgentRunControlResponse);
+    }
+    if (cmd.expectedEpoch !== undefined && cmd.expectedEpoch !== active.controlEpoch) {
+      // 发起方基于旧代次（旧端迟到的重复接管）：拒绝，不让过期端抢回控制权。
+      return fail('control-changed');
+    }
+
+    active.controllerId = client.id;
+    active.controlEpoch += 1;
+    this.broadcastControl(active);
+    this.respond(client.port, cmd.requestId, true, {
+      granted: true,
+      runId: active.runId,
+      control: true,
+      controlEpoch: active.controlEpoch,
+    } satisfies AgentRunControlResponse);
+  }
+
   private handleDisconnect(clientId: string): void {
     const active = this.active;
     if (!active || active.controllerId !== clientId) return;
     active.controllerId = null;
+    active.controlEpoch += 1;
     const next = [...this.clients.values()].find(
       (client) => client.conversationId === active.conversationId,
     );
     if (next) {
       active.controllerId = next.id;
-      this.broadcastControl(active, next.id);
+      this.broadcastControl(active);
     }
   }
 
-  private broadcastControl(active: ActiveRun, controllerId: string): void {
+  private broadcastControl(active: ActiveRun): void {
     for (const client of this.clients.values()) {
       this.send(client.port, {
         protocol: AGENT_RUN_PROTOCOL,
         type: 'control',
         conversationId: active.conversationId,
         runId: active.runId,
-        control: client.id === controllerId,
+        control: client.id === active.controllerId,
+        controlEpoch: active.controlEpoch,
       });
     }
   }
