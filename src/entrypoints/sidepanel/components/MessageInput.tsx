@@ -38,9 +38,6 @@ interface Props {
   canControl?: boolean;
   /** 独立 ASR 设置；缺省为空配置（浏览器识别） */
   asrSettings?: AsrSettings;
-  /** 只读模式偏好；输入框徽标/开关 */
-  readOnlyMode?: boolean;
-  onToggleReadOnlyMode?: () => void;
   /** 输入框 @ 可选择的当前窗口标签页 */
   availableTabs?: MentionableTab[];
   /** 打开 @ 选择器时刷新标签列表 */
@@ -102,8 +99,6 @@ export function MessageInput({
   onReasoningEffortChange = () => {},
   variant = 'chat',
   asrSettings = DEFAULT_ASR_SETTINGS,
-  readOnlyMode = false,
-  onToggleReadOnlyMode = () => {},
   availableTabs = [],
   onMentionOpen = () => {},
   maxMentionTabs = 5,
@@ -116,8 +111,6 @@ export function MessageInput({
   const isDraftControlled = draft !== undefined;
   const [selectedTabs, setSelectedTabs] = useState<MentionableTab[]>([]);
   const [mentionOpen, setMentionOpen] = useState(false);
-  const [readOnlyHint, setReadOnlyHint] = useState(false);
-  const prevReadOnlyRef = useRef(readOnlyMode);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // 会话级草稿：受控模式下文本以父组件为准。
@@ -153,17 +146,6 @@ export function MessageInput({
     },
     [onDraftChange],
   );
-
-  useEffect(() => {
-    if (isRunning && prevReadOnlyRef.current !== readOnlyMode) {
-      setReadOnlyHint(true);
-    }
-    prevReadOnlyRef.current = readOnlyMode;
-  }, [isRunning, readOnlyMode]);
-
-  useEffect(() => {
-    if (!isRunning) setReadOnlyHint(false);
-  }, [isRunning]);
 
   const activeProvider =
     providers.find((provider) => provider.id === selectedProviderId) ?? providers[0] ?? null;
@@ -648,44 +630,6 @@ export function MessageInput({
               <path d="M12 5v14M5 12h14" />
             </svg>
           </button>
-          <button
-            type="button"
-            data-testid="read-only-toggle"
-            aria-pressed={readOnlyMode}
-            aria-label={t('chat.readOnly.toggle')}
-            title={t('chat.readOnly.toggle')}
-            onClick={onToggleReadOnlyMode}
-            className={cn(
-              'flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors',
-              readOnlyMode
-                ? 'border-primary/30 bg-accent-soft text-primary'
-                : 'border-transparent bg-surface-soft text-mute hover:text-ink',
-            )}
-          >
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="4" y="11" width="16" height="10" rx="2" />
-              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-            </svg>
-            <span className="max-[520px]:hidden">
-              {readOnlyMode ? t('chat.readOnly.on') : t('chat.readOnly.off')}
-            </span>
-          </button>
-          {isRunning && readOnlyHint && (
-            <span data-testid="read-only-next-run" className="text-[11px] text-mute">
-              {t('chat.readOnly.nextRun')}
-            </span>
-          )}
-
           {hasConfigRow && (
             <>
               <ChatSelect

@@ -15,6 +15,10 @@ interface Props {
   onEmbeddedClose: () => void;
   /** chat：会话头部；settings：设置分类头部（只保留当前网页、定位与保存状态） */
   mode?: 'chat' | 'settings';
+  /** 当前只读模式状态：仅用于展示，开关位于设置页 */
+  readOnlyMode?: boolean;
+  /** 当前 YOLO 模式状态：仅用于展示，开关位于设置页 */
+  yoloMode?: boolean;
   /** 设置模式下的分类标题；缺省回退到「设置」 */
   settingsTitle?: string | null;
   /** 设置模式的固定保存状态（由保存协调器提供） */
@@ -50,6 +54,81 @@ interface Props {
   usage: { used: number; limit: number };
 }
 
+/** 插件当前运行模式状态：只读优先于 YOLO；两者都未开启时展示标准模式。 */
+function PluginModeStatus({
+  readOnlyMode,
+  yoloMode,
+}: {
+  readOnlyMode?: boolean;
+  yoloMode?: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <div
+      data-testid="plugin-mode-status"
+      className="flex shrink-0 items-center gap-1"
+      aria-live="polite"
+    >
+      {readOnlyMode && (
+        <span
+          data-testid="mode-status-read-only"
+          title={t('chat.mode.readOnlyTitle')}
+          className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-primary"
+        >
+          <svg
+            width="10"
+            height="10"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="4" y="11" width="16" height="10" rx="2" />
+            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+          </svg>
+          {t('chat.mode.readOnly')}
+        </span>
+      )}
+      {yoloMode && (
+        <span
+          data-testid="mode-status-yolo"
+          title={t('chat.mode.yoloTitle')}
+          className="inline-flex items-center gap-1 rounded-full border border-danger/30 bg-danger/10 px-2 py-0.5 text-[10.5px] font-medium text-danger"
+        >
+          <svg
+            width="10"
+            height="10"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 3 2.5 20h19L12 3Z" />
+            <path d="M12 9v5M12 17h.01" />
+          </svg>
+          {t('chat.mode.yolo')}
+        </span>
+      )}
+      {!readOnlyMode && !yoloMode && (
+        <span
+          data-testid="mode-status-standard"
+          title={t('chat.mode.standardTitle')}
+          className="inline-flex items-center gap-1 rounded-full border border-hairline bg-surface-soft px-2 py-0.5 text-[10.5px] text-mute"
+        >
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-mute" />
+          {t('chat.mode.standard')}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /**
  * 聊天头部：会话标题、当前网页与定位入口、上下文用量环、语音与导出。
  *
@@ -60,6 +139,8 @@ export function AppHeader({
   isEmbedded,
   onEmbeddedClose,
   mode = 'chat',
+  readOnlyMode = false,
+  yoloMode = false,
   settingsTitle,
   settingsActions,
   embeddedTitle,
@@ -131,16 +212,23 @@ export function AppHeader({
         )}
 
         {isEmbedded ? (
-          <div className="min-w-0 flex-1" />
+          <div className="min-w-0 flex-1 flex items-center">
+            {!isSettings && <PluginModeStatus readOnlyMode={readOnlyMode} yoloMode={yoloMode} />}
+          </div>
         ) : (
           <div className="min-w-0 flex-1 flex flex-col justify-center">
-            <span
-              data-testid="chat-header-title"
-              className="truncate text-[13px] font-semibold tracking-wide text-ink"
-              title={displayTitle}
-            >
-              {displayTitle}
-            </span>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span
+                data-testid="chat-header-title"
+                className="min-w-0 truncate text-[13px] font-semibold tracking-wide text-ink"
+                title={displayTitle}
+              >
+                {displayTitle}
+              </span>
+              {!isSettings && (
+                <PluginModeStatus readOnlyMode={readOnlyMode} yoloMode={yoloMode} />
+              )}
+            </div>
             <PageTargetSummary
               currentPage={pageTargetProps.currentPage}
               target={pageTargetProps.target}

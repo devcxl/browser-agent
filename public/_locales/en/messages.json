@@ -1948,5 +1948,23 @@
   },
   "settings_save_discardShort": {
     "message": "Discard"
+  },
+  "chat_mode_standard": {
+    "message": "Standard"
+  },
+  "chat_mode_standardTitle": {
+    "message": "Default mode: approvals and permission checks apply as configured"
+  },
+  "chat_mode_readOnly": {
+    "message": "Read-only"
+  },
+  "chat_mode_readOnlyTitle": {
+    "message": "Read-only mode: only read-only tools are allowed (takes precedence over YOLO)"
+  },
+  "chat_mode_yolo": {
+    "message": "YOLO mode"
+  },
+  "chat_mode_yoloTitle": {
+    "message": "High-risk YOLO mode: all permissions are auto-approved with no interception"
   }
 }

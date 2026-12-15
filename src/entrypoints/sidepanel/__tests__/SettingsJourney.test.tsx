@@ -272,6 +272,28 @@ describe('设置与聊天共用主界面', () => {
     expect(screen.getByText('先看传感器尺寸和机身重量。')).toBeInTheDocument();
   });
 
+  it('在设置中保存只读/YOLO 后，聊天头部明确显示当前插件状态', async () => {
+    await renderChatWithDraft();
+    expect(screen.getByTestId('mode-status-standard')).toHaveTextContent('标准模式');
+
+    await openSettings();
+    await userEvent.click(screen.getByTestId('settings-agent-tab'));
+    const readOnlySwitch = await screen.findByTestId('read-only-mode-switch');
+    await userEvent.click(readOnlySwitch);
+    await userEvent.click(screen.getByTestId('yolo-mode-switch'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-save-indicator').textContent).toContain('已保存'),
+    );
+
+    await userEvent.click(screen.getByTestId('settings-return-button'));
+    await waitFor(() => expect(screen.queryByTestId('settings-panel')).toBeNull());
+    expect(screen.getByTestId('mode-status-read-only')).toHaveTextContent('只读模式');
+    expect(screen.getByTestId('mode-status-yolo')).toHaveTextContent('YOLO 模式');
+    expect(screen.queryByTestId('mode-status-standard')).toBeNull();
+    expect(screen.queryByTestId('read-only-toggle')).toBeNull();
+  });
+
   it('运行中进入设置不取消运行，也不占用审批入口', async () => {
     holders.agent.status = 'running';
     holders.agent.runningConversationId = holders.chat.activeId;

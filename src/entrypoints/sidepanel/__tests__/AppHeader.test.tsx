@@ -98,6 +98,34 @@ describe('AppHeader', () => {
     expect(screen.getByTestId('chat-header-locate')).toBeDisabled();
   });
 
+  it('头部展示标准/只读/YOLO 当前模式状态', () => {
+    const standard = renderHeader();
+    expect(screen.getByTestId('mode-status-standard')).toHaveTextContent('标准模式');
+    expect(screen.queryByTestId('mode-status-read-only')).toBeNull();
+    expect(screen.queryByTestId('mode-status-yolo')).toBeNull();
+    standard.unmount();
+
+    const readOnly = renderHeader({ readOnlyMode: true });
+    expect(screen.getByTestId('mode-status-read-only')).toHaveTextContent('只读模式');
+    expect(screen.queryByTestId('mode-status-standard')).toBeNull();
+    readOnly.unmount();
+
+    const yolo = renderHeader({ yoloMode: true });
+    expect(screen.getByTestId('mode-status-yolo')).toHaveTextContent('YOLO 模式');
+    expect(screen.queryByTestId('mode-status-standard')).toBeNull();
+    yolo.unmount();
+
+    renderHeader({ readOnlyMode: true, yoloMode: true });
+    expect(screen.getByTestId('mode-status-read-only')).toBeInTheDocument();
+    expect(screen.getByTestId('mode-status-yolo')).toBeInTheDocument();
+    expect(screen.queryByTestId('mode-status-standard')).toBeNull();
+  });
+
+  it('内嵌浮窗头部同样展示当前模式状态', () => {
+    renderHeader({ isEmbedded: true, yoloMode: true });
+    expect(screen.getByTestId('mode-status-yolo')).toHaveTextContent('YOLO 模式');
+  });
+
   it('上下文用量环唯一展示在头部，并沿用上限与数字格式', () => {
     renderHeader();
 
