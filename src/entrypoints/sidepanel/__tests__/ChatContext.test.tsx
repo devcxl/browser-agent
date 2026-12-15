@@ -1328,9 +1328,13 @@ describe('ChatContext message loading', () => {
     const user = userEvent.setup();
     render(
       <ChatProvider>
+        <ContextInspector />
         <PlanInspector />
       </ChatProvider>,
     );
+    // 等历史载入完成后再注册计划，避免异步历史合并把刚加入的测试消息覆盖掉
+    await waitFor(() => expect(screen.getByTestId('active-id').textContent).toBe('conv-A'));
+    await waitFor(() => expect(screen.getByTestId('messages-loading').textContent).toBe('false'));
     await user.click(screen.getByTestId('register-plan'));
     await user.click(screen.getByTestId('approve-plan'));
     await waitFor(() =>
