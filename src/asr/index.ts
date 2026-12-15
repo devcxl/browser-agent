@@ -59,8 +59,6 @@ export type {
   BrowserSpeechSession,
   BrowserSpeechSessionHandlers,
 } from './adapters/browser-native';
-export { planVoiceInput } from './engine-selection';
-export type { ResolveVoiceInputOptions, VoiceInputPlan } from './engine-selection';
 export type {
   AsrAdapter,
   AsrAdapterFactory,

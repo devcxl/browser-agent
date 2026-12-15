@@ -8,18 +8,6 @@ export function getRequiredPermissions(category: string): string[] {
   return OPTIONAL_PERMISSION_MAP[category] ?? [];
 }
 
-export async function checkPermissions(perms: string[]): Promise<boolean> {
-  if (!perms.length) return true;
-  try {
-    // Firefox 的 chrome.* 是回调式 API；browser.* 才是 Promise 语义。
-    return await browser.permissions.contains({
-      permissions: perms as chrome.runtime.ManifestPermission[],
-    });
-  } catch {
-    return true;
-  }
-}
-
 export async function requestPermissions(perms: string[]): Promise<boolean> {
   if (!perms.length) return true;
   try {

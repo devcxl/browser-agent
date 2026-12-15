@@ -3,13 +3,11 @@ import type { WidgetStatusReason } from '@/shared/types';
 import { WIDGET_MESSAGE_SOURCE, type StatusMessage } from '@/shared/widget-protocol';
 import type { AgentStatus } from '../types';
 
-export type WidgetStatusMessage = StatusMessage;
-
 /** 构造 status 消息：独立纯函数，便于单测且保证消息形状只有一处定义 */
 export function createStatusMessage(
   state: AgentStatus,
   reason?: WidgetStatusReason,
-): WidgetStatusMessage {
+): StatusMessage {
   return reason
     ? { source: WIDGET_MESSAGE_SOURCE, type: 'status', state, reason }
     : { source: WIDGET_MESSAGE_SOURCE, type: 'status', state };

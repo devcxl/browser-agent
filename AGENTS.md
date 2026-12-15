@@ -12,14 +12,15 @@ npm run dev:chrome          # WXT 开发模式（启动浏览器 + HMR）
 npm run dev:firefox         # Firefox MV3
 npm run build:chrome        # -> dist/chrome-mv3/
 npm run build:firefox       # -> dist/firefox-mv3/
-npm run lint                # eslint src/（当前基线：0 error，48 条 no-console warning）
+npm run lint                # eslint src/（当前基线：0 error，131 条 no-console warning）
 npm run lint:fix
 npm run format              # prettier，仅 src/**/*.{ts,tsx,css,json}
 npm run typecheck           # 会自动先跑 pretypecheck = wxt prepare
-npm run test:run            # 全量 vitest，约 20s，128+ 文件 / 1760+ 用例
+npm run test:run            # 全量 vitest，约 1–2 分钟，252+ 文件 / 3480+ 用例
 npm run test:manifest       # verify-manifest.sh 的 shell 回归测试
 npm run test:firefox-smoke  # web-ext + headless Firefox 最小加载 smoke（需 Firefox）
 npm run test                # vitest watch
+npm run test:changed        # 仅跑受未提交改动影响的测试（小改动优先）
 npm run test:e2e            # playwright（需前置构建，见下）
 ```
 
@@ -30,6 +31,11 @@ npx vitest run src/tools/tabs
 npx vitest run src/agent/__tests__/circuit-breaker.test.ts
 npx vitest run -t "将点号 key 映射为下划线 message name"
 ```
+
+小改动测试策略（避免每次小改动都跑全量）：
+
+- 只改局部模块时，先跑相关路径的聚焦测试（例如 `npx vitest run src/entrypoints/sidepanel`）或 `npm run test:changed`（默认对比 `HEAD` 的未提交改动；分支上可跑 `npx vitest run --changed origin/master`）。聚焦测试**不要加** `--coverage`。
+- 只有改动跨模块契约、共享层/存储结构、设置与权限策略，或准备合并/发布前，才跑全量 `npm run test:run`、`npx vitest run --coverage` 以及对应构建/e2e/manifest。CI 仍会执行全量门禁。
 
 发布前本地等价门禁：`npm run pre-release`（= `test:run` → `test:manifest` → `build:all` → `check:size` → `verify:manifest`）。
 Node 版本要求 >= 22（WXT 0.21 的 engines）；CI 使用 Node 24。

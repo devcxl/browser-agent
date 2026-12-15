@@ -220,12 +220,3 @@ export async function fetchSkillsFromGitHubDetailed(
 
   return { skills: results, revision, warnings };
 }
-
-/** 兼容旧调用方：只返回技能列表；需要诊断/版本时使用 fetchSkillsFromGitHubDetailed。 */
-export async function fetchSkillsFromGitHub(
-  source: string,
-  token?: string,
-): Promise<ParsedSkill[]> {
-  const { skills } = await fetchSkillsFromGitHubDetailed(source, token);
-  return skills;
-}

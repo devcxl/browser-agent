@@ -62,10 +62,6 @@ export interface HostInfoRequestMessage {
   type: 'host-info-request';
 }
 
-/** iframe → 外层消息 */
-export type WidgetMessage =
-  CloseRequestMessage | StatusMessage | PanelDragMessage | HostInfoRequestMessage;
-
 /** 外层 → iframe 消息 */
 export type WidgetHostMessage = HostInfoMessage;
 
