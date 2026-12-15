@@ -1933,5 +1933,17 @@
   },
   "settings_save_unsaved": {
     "message": "Unsaved changes"
+  },
+  "settings_yolo_title": {
+    "message": "YOLO mode (high risk)"
+  },
+  "settings_yolo_description": {
+    "message": "When enabled, all operation approvals, site policies, plan gates, Expert limits, permission checks, and sensitive-data egress grants are auto-approved with no interception. Use only when you fully trust the current conversation and model. Read-only mode, cross-site read-only continuation, and page-target verification still apply."
+  },
+  "settings_yolo_warning": {
+    "message": "High risk: the model can directly perform deletions, submissions, sensitive-data egress, and other actions without asking for confirmation."
+  },
+  "settings_yolo_toggle": {
+    "message": "Enable YOLO mode"
   }
 }

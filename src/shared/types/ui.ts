@@ -72,6 +72,8 @@ export interface AgentSettings {
   contextWindowTokens: number;
   /** 自定义系统提示词；空串表示使用默认值 */
   systemPrompt: string;
+  /** 高风险 YOLO 模式：所有权限/审批/策略默认同意；缺省 false */
+  yoloMode?: boolean;
 }
 
 export interface ExpertModeSettings {

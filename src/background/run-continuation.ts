@@ -24,6 +24,7 @@ import { resolveSiteFromUrl } from '@/shared/site';
 import { isOperablePageUrl } from '@/shared/page-target';
 import { getGrantedPermissions } from '@/shared/permissions';
 import type {
+  AgentSettings,
   ExpertModeSettings,
   ProviderConfig,
   SitePolicy,
@@ -149,17 +150,25 @@ export function createBackgroundContinuationHooks(
     let preferences: UserPreferences | undefined;
     let rawSitePolicy: SitePolicy | undefined;
     let expertModeSettings: ExpertModeSettings | undefined;
+    let agentSettings: AgentSettings | undefined;
     let providers: ProviderConfig[] | undefined;
     let grantedPermissions: string[];
     try {
-      [preferences, rawSitePolicy, expertModeSettings, providers, grantedPermissions] =
-        await Promise.all([
-          configStore.get<UserPreferences>('preferences'),
-          configStore.get<SitePolicy>('sitePolicy'),
-          configStore.get<ExpertModeSettings>('expertModeSettings'),
-          configStore.get<ProviderConfig[]>('providers'),
-          readPermissions(),
-        ]);
+      [
+        preferences,
+        rawSitePolicy,
+        expertModeSettings,
+        agentSettings,
+        providers,
+        grantedPermissions,
+      ] = await Promise.all([
+        configStore.get<UserPreferences>('preferences'),
+        configStore.get<SitePolicy>('sitePolicy'),
+        configStore.get<ExpertModeSettings>('expertModeSettings'),
+        configStore.get<AgentSettings>('agentSettings'),
+        configStore.get<ProviderConfig[]>('providers'),
+        readPermissions(),
+      ]);
     } catch (err) {
       // 权限/站点策略/配置读取失败时无法确认当前边界，必须保守暂停。
       console.warn('[RunContinuation] 读取当前权限配置失败，保持暂停', err);
@@ -174,8 +183,10 @@ export function createBackgroundContinuationHooks(
       providers: Array.isArray(providers) ? providers : null,
       providerId: checkpoint?.providerId ?? '',
     });
+    const yoloMode = agentSettings?.yoloMode === true;
     const fingerprintNow = buildPermissionFingerprint({
       readOnlyMode: preferences?.readOnlyMode === true,
+      yoloMode,
       sitePolicy,
       expertModeEnabled: expertModeSettings?.enabled === true,
       expertSwitches: expertModeSettings?.switches ?? {},
@@ -187,8 +198,9 @@ export function createBackgroundContinuationHooks(
       model: checkpoint?.model ?? '',
     });
     const site = liveTab.url ? resolveSiteFromUrl(liveTab.url) : undefined;
-    const sitePolicyDecision =
-      liveTab.status === 'valid' && site
+    const sitePolicyDecision = yoloMode
+      ? 'allow'
+      : liveTab.status === 'valid' && site
         ? evaluateSitePolicy({ policy: sitePolicy, site, sideEffect: 'none' }).decision
         : 'unknown';
 

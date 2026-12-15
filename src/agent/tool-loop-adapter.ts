@@ -417,6 +417,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private currentPermissionFingerprint(): string {
     return buildPermissionFingerprint({
       readOnlyMode: this.guardrailContext.readOnlyMode === true,
+      yoloMode: this.guardrailContext.yoloMode === true,
       sitePolicy: this.guardrailContext.sitePolicy,
       expertModeEnabled: this.guardrailContext.expertModeEnabled === true,
       expertSwitches: this.guardrailContext.expertSwitches,
@@ -598,7 +599,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
     };
     const checkpoint = this.currentContinuityCheckpoint(originTab);
 
-    const policyRefreshed = await this.refreshSitePolicy();
+    const yoloMode = this.guardrailContext.yoloMode === true;
+    const policyRefreshed = yoloMode ? true : await this.refreshSitePolicy();
     if (!policyRefreshed) {
       const pause = createPageTaskPauseInfo('permission-required', checkpoint, true);
       this.notifyPageTaskPause(pause);
@@ -608,13 +610,15 @@ export class ToolLoopAdapter implements IAgentRuntime {
       };
     }
     const site = resolveSiteFromUrl(livePage.url);
-    const policyDecision = site
-      ? evaluateSitePolicy({
-          policy: this.guardrailContext.sitePolicy,
-          site,
-          sideEffect: tool.sideEffect,
-        }).decision
-      : 'unknown';
+    const policyDecision = yoloMode
+      ? 'allow'
+      : site
+        ? evaluateSitePolicy({
+            policy: this.guardrailContext.sitePolicy,
+            site,
+            sideEffect: tool.sideEffect,
+          }).decision
+        : 'unknown';
 
     const nextStep: ContinuationNextStep = {
       index: this.completedToolCalls + 1,
@@ -1104,6 +1108,11 @@ export class ToolLoopAdapter implements IAgentRuntime {
     console.debug('[ToolLoopAdapter] run() 开始', { conversationId: input.conversationId });
     this.abortController = new AbortController();
     this.currentConversationId = input.conversationId;
+    // buildMessages 在 ensureAgentCreated 之前就会读取数据外发策略，先同步 YOLO 开关。
+    this.guardrailContext = {
+      ...this.guardrailContext,
+      yoloMode: this.agentConfig.yoloMode === true,
+    };
     this.runCallbacks = input.callbacks;
     this.dataGrantCallback = input.callbacks?.onRequestDataGrant;
     this.handoverCallback = input.callbacks?.onRequestHandover;
@@ -1342,6 +1351,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       grantedPermissions: input.grantedPermissions ?? ([] as string[]),
       sensitiveDataGrants: conversation?.sensitiveDataGrants ?? {},
       readOnlyMode: this.agentConfig.readOnlyMode === true,
+      yoloMode: this.agentConfig.yoloMode === true,
       sitePolicy: this.agentConfig.sitePolicy,
       suspiciousContentSeen: this.suspiciousContentSeen,
       approvedPlan: this.approvedPlan,
@@ -1445,6 +1455,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     purpose: DataGrantRequest['purpose'],
     preview?: EgressPreview,
   ): Promise<'once' | 'session'> {
+    if (this.guardrailContext.yoloMode === true) return 'session';
     if (sensitivity === 'low') return 'session';
 
     const conversation = await this.conversationManager.get(this.currentConversationId);

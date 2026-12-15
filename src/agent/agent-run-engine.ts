@@ -542,6 +542,7 @@ export class AgentRunEngine {
         reasoningEffort,
         systemPrompt: savedAgentSettings?.systemPrompt,
         readOnlyMode: savedPreferences?.readOnlyMode === true,
+        yoloMode: savedAgentSettings?.yoloMode === true,
         sitePolicy: savedSitePolicy,
         approvedPlan,
       };
@@ -707,6 +708,7 @@ export class AgentRunEngine {
       // 低敏续跑检查点：基础身份 + 当前权限指纹（不含密钥/正文/参数）。
       const currentPermissionFingerprint = buildPermissionFingerprint({
         readOnlyMode: agentConfig.readOnlyMode,
+        yoloMode: agentConfig.yoloMode === true,
         sitePolicy: savedSitePolicy,
         expertModeEnabled: savedExpertModeSettings?.enabled ?? false,
         expertSwitches: savedExpertModeSettings?.switches ?? {},

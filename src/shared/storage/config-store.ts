@@ -25,6 +25,7 @@ const DEFAULTS: StorageSchema = {
     maxToolRounds: 99,
     contextWindowTokens: 128000,
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
+    yoloMode: false,
   },
   expertModeSettings: {
     enabled: false,

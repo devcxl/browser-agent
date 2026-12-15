@@ -202,6 +202,7 @@ export type ContinuationDecision =
 
 export interface PermissionFingerprintInput {
   readOnlyMode?: boolean;
+  yoloMode?: boolean;
   sitePolicy?: SitePolicy;
   expertModeEnabled?: boolean;
   expertSwitches?: Record<string, boolean>;
@@ -365,6 +366,7 @@ export function buildPermissionFingerprint(input: PermissionFingerprintInput): s
   const grantedPermissions = [...new Set(input.grantedPermissions ?? [])].sort();
   const payload = JSON.stringify({
     readOnlyMode: input.readOnlyMode === true,
+    yoloMode: input.yoloMode === true,
     sitePolicy: sites,
     expertModeEnabled: input.expertModeEnabled === true,
     expertSwitches: switches,

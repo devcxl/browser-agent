@@ -125,6 +125,7 @@ describe('run-continuity 续跑策略', () => {
     const first = buildPermissionFingerprint(base);
     expect(buildPermissionFingerprint({ ...base })).toBe(first);
     expect(buildPermissionFingerprint({ ...base, readOnlyMode: true })).not.toBe(first);
+    expect(buildPermissionFingerprint({ ...base, yoloMode: true })).not.toBe(first);
     expect(buildPermissionFingerprint({ ...base, model: 'm2' })).not.toBe(first);
     expect(
       buildPermissionFingerprint({ ...base, providerEndpoint: 'https://other.example.com/v1' }),

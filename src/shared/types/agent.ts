@@ -27,6 +27,8 @@ export interface AgentConfig {
   systemPrompt?: string;
   /** 只读模式：只暴露 sideEffect=none 的工具；run 起点快照 */
   readOnlyMode?: boolean;
+  /** 高风险 YOLO 模式：跳过权限/审批/站点策略/计划/Expert/数据外发拦截；缺省 false */
+  yoloMode?: boolean;
   /** 站点策略快照；run 起点加载，撤销后下一次运行生效 */
   sitePolicy?: SitePolicy;
   /** 运行起点携带的已批准计划（用于计划门槛后的续跑） */

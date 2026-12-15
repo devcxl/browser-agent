@@ -1865,6 +1865,41 @@ describe('ToolLoopAdapter', () => {
       expect(result).toEqual({ type: 'user-approval' });
     });
 
+    it('YOLO 模式：critical 高风险也默认批准，不请求用户确认', async () => {
+      (mockGuardrail.check as ReturnType<typeof vi.fn>).mockResolvedValue({
+        allowed: true,
+        riskLevel: 'critical',
+        requiresPreflight: true,
+        reason: 'Critical 操作',
+        dataSensitivity: 'critical',
+      });
+      const onApproval = vi.fn().mockResolvedValue('deny');
+      const yoloAdapter = new ToolLoopAdapter(
+        mockToolRegistry,
+        mockGuardrail,
+        mockConversationManager,
+        providerConfig,
+        'test-model',
+        {
+          maxToolRounds: 5,
+          contextWindowTokens: 128000,
+          tokenBudgetMargin: 4096,
+          yoloMode: true,
+        },
+        onApproval,
+      );
+
+      await yoloAdapter.run(basicInput);
+      const result = await getToolApproval()({
+        toolCall: { toolName: 'tabs_remove', input: { tabId: 1 } },
+      });
+
+      expect(result).toEqual({ type: 'approved' });
+      expect(onApproval).not.toHaveBeenCalled();
+      const call = (mockGuardrail.check as ReturnType<typeof vi.fn>).mock.calls.at(-1);
+      expect(call?.[2]).toMatchObject({ yoloMode: true });
+    });
+
     it('riskLevel critical + Expert Mode 关闭 → denied', async () => {
       (mockGuardrail.check as ReturnType<typeof vi.fn>).mockResolvedValue({
         allowed: true,

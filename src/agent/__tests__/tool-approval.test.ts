@@ -559,3 +559,36 @@ describe('审批前站点策略刷新失败保守拒绝', () => {
     }
   });
 });
+
+
+describe('createToolApprovalHandler YOLO 模式', () => {
+  it('直接批准而不触发确认弹窗或站点策略刷新', async () => {
+    const tool = makeTool();
+    const onRequestApproval = vi.fn().mockResolvedValue('deny');
+    const refreshContext = vi.fn().mockResolvedValue(false);
+    const handler = createToolApprovalHandler({
+      guardrail: makeGuardrail({ ...baseCheck, requiresPreflight: true }),
+      registry: makeRegistry(tool),
+      getGuardrailContext: () => ({
+        providerId: 'p',
+        isLocal: false,
+        expertModeEnabled: false,
+        expertSwitches: {},
+        grantedPermissions: [],
+        sensitiveDataGrants: {},
+        yoloMode: true,
+      }),
+      resolveSite: vi.fn().mockReturnValue(siteA),
+      onRequestApproval,
+      refreshContext,
+    } as never);
+
+    const decision = await handler({
+      toolCall: { toolName: 'page_read_many', input: {} },
+    });
+
+    expect(decision).toEqual({ type: 'approved' });
+    expect(onRequestApproval).not.toHaveBeenCalled();
+    expect(refreshContext).not.toHaveBeenCalled();
+  });
+});

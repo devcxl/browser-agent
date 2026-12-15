@@ -359,6 +359,7 @@ function ChatLayout({
     maxToolRounds: 99,
     contextWindowTokens: 128000,
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
+    yoloMode: false,
   });
   const [expertMode, setExpertMode] = useState<ExpertModeSettings>({
     enabled: false,
@@ -445,6 +446,7 @@ function ChatLayout({
           maxToolRounds: saved.maxToolRounds,
           contextWindowTokens: saved.contextWindowTokens ?? 128000,
           systemPrompt: saved.systemPrompt || DEFAULT_SYSTEM_PROMPT,
+          yoloMode: saved.yoloMode === true,
         });
         setExpertMode(await store.get<ExpertModeSettings>('expertModeSettings'));
         const prefs = await store.get<UserPreferences>('preferences');
@@ -522,8 +524,9 @@ function ChatLayout({
       maxToolRounds: s.maxToolRounds,
       contextWindowTokens: s.contextWindowTokens,
       systemPrompt: s.systemPrompt,
+      yoloMode: s.yoloMode === true,
     });
-    setAgentSettings(s);
+    setAgentSettings({ ...s, yoloMode: s.yoloMode === true });
   }, []);
   const handleSaveExpertMode = useCallback(async (e: ExpertModeSettings) => {
     await store.set('expertModeSettings', e);

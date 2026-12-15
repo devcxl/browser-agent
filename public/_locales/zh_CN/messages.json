@@ -1933,5 +1933,17 @@
   },
   "settings_save_unsaved": {
     "message": "有未保存的改动"
+  },
+  "settings_yolo_title": {
+    "message": "YOLO 模式（高风险）"
+  },
+  "settings_yolo_description": {
+    "message": "开启后所有操作审批、站点策略、执行计划门槛、Expert 限制、权限检查与敏感数据外发授权都会默认同意，不再拦截。请只在完全信任当前会话与模型时使用；只读模式、跨站只读续跑与页面目标核验仍然生效。"
+  },
+  "settings_yolo_warning": {
+    "message": "高风险：模型可直接执行删除、提交、外发敏感数据等操作，不再询问确认。"
+  },
+  "settings_yolo_toggle": {
+    "message": "启用 YOLO 模式"
   }
 }

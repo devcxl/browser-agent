@@ -22,6 +22,8 @@ export interface GuardrailContext {
   sensitiveDataGrants: SensitiveDataGrants;
   /** 只读模式：只允许 sideEffect=none 的工具；缺省按 false */
   readOnlyMode?: boolean;
+  /** 高风险 YOLO 模式：所有权限/审批/策略默认同意；缺省按 false */
+  yoloMode?: boolean;
   /** 本次调用的站点上下文；siteScoped 工具由执行层解析后注入 */
   site?: SiteContext;
   /**
