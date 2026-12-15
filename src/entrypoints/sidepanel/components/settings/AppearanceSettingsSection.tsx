@@ -7,7 +7,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { applyTheme } from '../../theme';
 import { cn } from '../../utils';
 import { SettingsSelect } from '../SettingsControls';
-import { SettingsItemSaveActions, useManualSetting } from './manual-save';
+import { useManualSetting } from './manual-save';
 
 /** 外观 tab 的预设色板（首项与默认主色保持一致） */
 const ACCENT_PRESETS = [
@@ -19,7 +19,7 @@ const ACCENT_PRESETS = [
   '#b45309',
 ] as const;
 
-/** 外观设置：主题、主色与对话详细度均为本地草稿，逐项点击保存后才写入。 */
+/** 外观设置：主题、主色与对话详细度均为本地草稿，由分类 header 统一保存。 */
 export function AppearanceSettingsSection() {
   const { t } = useI18n();
   const [preferences, setPreferences] = useState<Partial<UserPreferences>>({});
@@ -105,7 +105,6 @@ export function AppearanceSettingsSection() {
           onOpenChange={setOpenSelectId}
           className="mt-1"
         />
-        <SettingsItemSaveActions controller={theme} testId="appearance-theme" className="mt-2" />
       </div>
 
       <div className="border-t border-hairline pt-3">
@@ -151,7 +150,6 @@ export function AppearanceSettingsSection() {
             {accent.value}
           </code>
         </div>
-        <SettingsItemSaveActions controller={accent} testId="appearance-accent" className="mt-2" />
       </div>
 
       <div className="border-t border-hairline pt-3">
@@ -180,11 +178,6 @@ export function AppearanceSettingsSection() {
             </span>
           ))}
         </div>
-        <SettingsItemSaveActions
-          controller={detailLevel}
-          testId="appearance-detail-level"
-          className="mt-2"
-        />
       </div>
     </div>
   );

@@ -4,7 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { SettingsPanel } from '../components/SettingsPanel';
 import { SettingsNav } from '../components/SettingsNav';
-import { createSettingsSaveRegistry } from '../components/settings/manual-save';
+import {
+  createSettingsSaveRegistry,
+  SettingsSaveIndicator,
+} from '../components/settings/manual-save';
 import type { SettingsTabKey } from '../components/settings/categories';
 import type { ProviderConfig } from '@/shared/types';
 import type { ConnectionTestResult } from '@/provider/connection-test';
@@ -179,6 +182,9 @@ function SettingsHarness({
 
   return (
     <div>
+      <div data-testid="settings-header-slot">
+        <SettingsSaveIndicator registry={registry} />
+      </div>
       <SettingsNav
         mode={navMode}
         open={navMode === 'persistent' || drawerOpen}
@@ -350,7 +356,7 @@ describe('SettingsPanel', () => {
 
     await userEvent.click(readOnlySwitch);
     expect(onSaveReadOnlyMode).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByTestId('read-only-mode-save'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(() => expect(onSaveReadOnlyMode).toHaveBeenCalledWith(false));
   });
 
@@ -364,9 +370,9 @@ describe('SettingsPanel', () => {
     fireEvent.change(input, { target: { value: '自定义提示词' } });
     fireEvent.blur(input);
     expect(props.onSaveAgentSettings).not.toHaveBeenCalled();
-    expect(screen.getByTestId('agent-system-prompt-unsaved')).toBeTruthy();
+    expect(screen.getByTestId('settings-save-unsaved')).toBeTruthy();
 
-    await userEvent.click(screen.getByTestId('agent-system-prompt-save'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(() => {
       expect(props.onSaveAgentSettings).toHaveBeenCalledTimes(1);
     });
@@ -395,7 +401,7 @@ describe('SettingsPanel', () => {
 
     expect(input.value).toBe(DEFAULT_SYSTEM_PROMPT);
     expect(props.onSaveAgentSettings).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByTestId('agent-system-prompt-save'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(() => {
       expect(props.onSaveAgentSettings).toHaveBeenCalledTimes(1);
     });
@@ -461,10 +467,10 @@ describe('SettingsPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
     const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '新的提示词' } });
-    await userEvent.click(screen.getByTestId('agent-system-prompt-save'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
 
     await waitFor(() => {
-      expect(screen.getByTestId('agent-system-prompt-status').textContent).toContain('已保存');
+      expect(screen.getByTestId('settings-save-indicator').textContent).toContain('已保存');
     });
 
     // 父组件收到 onSaveAgentSettings 后回传新的 agentSettings（真实 App.tsx 的行为）
@@ -474,7 +480,7 @@ describe('SettingsPanel', () => {
     });
 
     // 提示仍在，草稿也不被回退
-    expect(screen.getByTestId('agent-system-prompt-status').textContent).toContain('已保存');
+    expect(screen.getByTestId('settings-save-indicator').textContent).toContain('已保存');
     expect((screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement).value).toBe(
       '新的提示词',
     );
@@ -667,7 +673,7 @@ describe('SettingsPanel', () => {
       preferences: expect.objectContaining({ accentColor: '#2563eb' }),
     });
 
-    await userEvent.click(screen.getByTestId('appearance-accent-save'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(() => {
       expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#2563eb');
     });
@@ -693,7 +699,7 @@ describe('SettingsPanel', () => {
       preferences: expect.objectContaining({ accentColor: '#7c3aed' }),
     });
 
-    await userEvent.click(screen.getByTestId('appearance-accent-save'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(() => {
       expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#7c3aed');
     });
@@ -709,14 +715,14 @@ describe('SettingsPanel', () => {
     await waitFor(() => expect(screen.getByTestId('accent-color-value')).toBeTruthy());
 
     await userEvent.click(screen.getByTestId('accent-preset-2563eb'));
-    await userEvent.click(screen.getByTestId('appearance-accent-save'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(() => {
       expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#2563eb');
     });
 
     await userEvent.click(screen.getByRole('combobox', { name: '主题' }));
     await userEvent.click(screen.getByRole('option', { name: '深色' }));
-    await userEvent.click(screen.getByTestId('appearance-theme-save'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
 
     await waitFor(() => {
       // 深色下主色被提亮，不再是浅色原值，但仍是同一色相来源
@@ -990,7 +996,7 @@ describe('SettingsPanel', () => {
       expect(screen.getByTestId('settings-leave-blocked')).toBeTruthy();
       expect(props.onSaveAgentSettings).not.toHaveBeenCalled();
 
-      await userEvent.click(screen.getByTestId('agent-system-prompt-save'));
+      await userEvent.click(screen.getByTestId('settings-save-button'));
       await waitFor(() =>
         expect(props.onSaveAgentSettings).toHaveBeenCalledWith(
           expect.objectContaining({ systemPrompt: '切换前未失焦的草稿' }),
@@ -1011,9 +1017,11 @@ describe('SettingsPanel', () => {
       await userEvent.click(screen.getByTestId('settings-agent-tab'));
       const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '无法保存的提示词' } });
-      await userEvent.click(screen.getByTestId('agent-system-prompt-save'));
+      await userEvent.click(screen.getByTestId('settings-save-button'));
 
-      await screen.findByTestId('agent-system-prompt-status');
+      await waitFor(() =>
+        expect(screen.getByTestId('settings-save-indicator')).toHaveAttribute('role', 'alert'),
+      );
       await userEvent.click(screen.getByTestId('settings-data-tab'));
 
       expect(screen.getByTestId('settings-agent-tab')).toHaveAttribute('aria-current', 'page');
@@ -1022,8 +1030,8 @@ describe('SettingsPanel', () => {
         '无法保存的提示词',
       );
       expect(screen.getByTestId('settings-leave-blocked')).toBeTruthy();
-      expect(screen.getByTestId('agent-system-prompt-status-retry')).toBeTruthy();
-      expect(screen.getByTestId('agent-system-prompt-status-discard')).toBeTruthy();
+      expect(screen.getByTestId('settings-save-button')).toBeTruthy();
+      expect(screen.getByTestId('settings-discard-button')).toBeTruthy();
     });
 
     it('手动保存不触发连接测试、导出或删除等独立操作', async () => {
@@ -1036,7 +1044,7 @@ describe('SettingsPanel', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Agent' }));
       const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '手动保存的提示词' } });
-      await userEvent.click(screen.getByTestId('agent-system-prompt-save'));
+      await userEvent.click(screen.getByTestId('settings-save-button'));
       await waitFor(() => expect(props.onSaveAgentSettings).toHaveBeenCalled());
 
       expect(onTestConnection).not.toHaveBeenCalled();
@@ -1055,18 +1063,19 @@ describe('SettingsPanel', () => {
 
       await userEvent.click(screen.getByTestId('settings-agent-tab'));
       await userEvent.click(screen.getByTestId('read-only-mode-switch'));
-      await userEvent.click(screen.getByTestId('read-only-mode-save'));
+      await userEvent.click(screen.getByTestId('settings-save-button'));
 
-      const status = await screen.findByTestId('read-only-mode-status');
-      expect(status.getAttribute('role')).toBe('alert');
+      await waitFor(() =>
+        expect(screen.getByTestId('settings-save-indicator')).toHaveAttribute('role', 'alert'),
+      );
 
       await userEvent.click(screen.getByTestId('settings-data-tab'));
       expect(screen.getByTestId('settings-agent-tab')).toHaveAttribute('aria-current', 'page');
       expect(screen.getByTestId('settings-leave-blocked')).toBeTruthy();
 
-      await userEvent.click(screen.getByTestId('read-only-mode-status-retry'));
+      await userEvent.click(screen.getByTestId('settings-save-button'));
       await waitFor(() =>
-        expect(screen.getByTestId('read-only-mode-status').textContent).toContain('已保存'),
+        expect(screen.getByTestId('settings-save-indicator').textContent).toContain('已保存'),
       );
       await userEvent.click(screen.getByTestId('settings-data-tab'));
       await waitFor(() =>

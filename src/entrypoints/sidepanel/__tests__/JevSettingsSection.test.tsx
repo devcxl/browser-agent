@@ -2,6 +2,11 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { JevSettingsSection } from '../components/settings/JevSettingsSection';
+import {
+  createSettingsSaveRegistry,
+  SettingsSaveIndicator,
+  SettingsSaveProvider,
+} from '../components/settings/manual-save';
 import { ConfigStore } from '@/shared/storage';
 import type { JevSettings } from '@/shared/types';
 import { mockBrowserStorage } from './test-utils';
@@ -25,9 +30,20 @@ async function waitForKey(value: string) {
   await waitFor(() => expect(keyInput().value).toBe(value));
 }
 
+function renderSection() {
+  const registry = createSettingsSaveRegistry();
+  render(
+    <SettingsSaveProvider registry={registry}>
+      <JevSettingsSection />
+      <SettingsSaveIndicator registry={registry} />
+    </SettingsSaveProvider>,
+  );
+  return registry;
+}
+
 describe('JevSettingsSection 手动保存', () => {
-  it('输入密钥不自动写入，点击保存后才落盘且状态不回显凭据', async () => {
-    render(<JevSettingsSection />);
+  it('输入密钥不自动写入，点击 header 保存后才落盘且状态不回显凭据', async () => {
+    renderSection();
     await waitForKey('sk-existing');
 
     const input = keyInput();
@@ -37,44 +53,52 @@ describe('JevSettingsSection 手动保存', () => {
     expect((await ConfigStore.getInstance().get<JevSettings>('jevSettings')).apiKey).toBe(
       'sk-existing',
     );
-    expect(screen.getByTestId('jev-api-key-unsaved')).toBeTruthy();
+    expect(screen.getByTestId('settings-save-unsaved')).toBeTruthy();
 
-    fireEvent.click(screen.getByTestId('jev-api-key-save'));
+    fireEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(async () => {
       const stored = await ConfigStore.getInstance().get<JevSettings>('jevSettings');
       expect(stored.apiKey).toBe('sk-new');
     });
-    const status = screen.getByTestId('jev-api-key-status');
-    expect(status.textContent).toContain('已保存');
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-save-indicator').textContent).toContain('已保存'),
+    );
+    const status = screen.getByTestId('settings-save-indicator');
     expect(status.textContent).not.toContain('sk-new');
   });
 
-  it('留空视为未改动：不清除密钥、不出现保存按钮', async () => {
-    render(<JevSettingsSection />);
+  it('留空视为未改动：不清除密钥、不出现可保存改动', async () => {
+    renderSection();
     await waitForKey('sk-existing');
 
     fireEvent.change(keyInput(), { target: { value: '   ' } });
-    expect(screen.getByTestId('jev-api-key-save')).toBeDisabled();
+    expect(screen.getByTestId('settings-save-button')).toBeDisabled();
     expect((await ConfigStore.getInstance().get<JevSettings>('jevSettings')).apiKey).toBe(
       'sk-existing',
     );
   });
 
   it('启用开关失败后可重试，并保留同一次保存的密钥', async () => {
-    render(<JevSettingsSection />);
+    renderSection();
     await waitForKey('sk-existing');
 
     mock.local.set.mockRejectedValueOnce(new Error('storage quota sk-existing'));
     fireEvent.click(screen.getByRole('switch', { name: '启用 Jev' }));
-    expect((await ConfigStore.getInstance().get<JevSettings>('jevSettings')).enabled).toBe(false);
+    await waitFor(async () =>
+      expect((await ConfigStore.getInstance().get<JevSettings>('jevSettings')).enabled).toBe(
+        false,
+      ),
+    );
 
-    fireEvent.click(screen.getByTestId('jev-enabled-save'));
-    const status = await screen.findByTestId('jev-enabled-status');
-    expect(status.getAttribute('role')).toBe('alert');
+    fireEvent.click(screen.getByTestId('settings-save-button'));
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-save-indicator')).toHaveAttribute('role', 'alert'),
+    );
+    const status = screen.getByTestId('settings-save-indicator');
     expect(status.textContent).not.toContain('sk-existing');
     expect(status.textContent).not.toContain('quota');
 
-    fireEvent.click(screen.getByTestId('jev-enabled-status-retry'));
+    fireEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(async () => {
       const stored = await ConfigStore.getInstance().get<JevSettings>('jevSettings');
       expect(stored.enabled).toBe(true);
@@ -82,7 +106,7 @@ describe('JevSettingsSection 手动保存', () => {
   });
 
   it('清除密钥失败后可重试，成功后持久化清空', async () => {
-    render(<JevSettingsSection />);
+    renderSection();
     await waitForKey('sk-existing');
 
     mock.local.set.mockRejectedValueOnce(new Error('storage denied'));

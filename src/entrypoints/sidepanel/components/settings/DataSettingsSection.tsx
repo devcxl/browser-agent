@@ -9,7 +9,7 @@ import type { SitePolicy, SitePolicyDecision } from '@/shared/types';
 import type { WebMcpSettings } from '@/shared/types';
 import { DEFAULT_WEBMCP_SETTINGS, normalizeWebMcpOrigin } from '@/shared/webmcp-settings';
 import { useI18n } from '../../i18n/useI18n';
-import { SettingsItemSaveActions, useManualSetting } from './manual-save';
+import { useManualSetting } from './manual-save';
 
 const SITE_POLICY_LABEL_KEYS: Record<SitePolicyDecision, string> = {
   allow: 'data.sitePolicyAllow',
@@ -411,7 +411,6 @@ export function DataSettingsSection() {
             {webmcpError}
           </p>
         )}
-        <SettingsItemSaveActions controller={webmcpField} testId="webmcp" />
         <p className="text-[11px] leading-relaxed text-mute">{t('data.webmcpHint')}</p>
       </div>
     </div>

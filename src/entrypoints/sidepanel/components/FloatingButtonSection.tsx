@@ -9,7 +9,7 @@ import {
   clampPanelWidth,
 } from '@/shared/panel-width';
 import { SettingsSwitch } from './SettingsControls';
-import { SettingsItemSaveActions, useManualSetting } from './settings/manual-save';
+import { useManualSetting } from './settings/manual-save';
 import { useI18n } from '../i18n/useI18n';
 
 const DEFAULTS: FloatingButtonSettings = {
@@ -115,7 +115,6 @@ export function FloatingButtonSection() {
             aria-label={t('settings.floatingButton.enabled')}
           />
         </div>
-        <SettingsItemSaveActions controller={enabled} testId="floating-enabled" />
       </div>
 
       {/* ── 面板宽度 ─────────────────────────────────── */}
@@ -140,7 +139,6 @@ export function FloatingButtonSection() {
           className="w-full accent-ink"
         />
         <p className="text-xs text-mute mt-1">{t('settings.floatingButton.panelWidthDesc')}</p>
-        <SettingsItemSaveActions controller={panelWidth} testId="floating-panel-width" />
       </div>
 
       {/* ── 黑名单管理 ───────────────────────────────── */}
@@ -168,7 +166,6 @@ export function FloatingButtonSection() {
             ))}
           </ul>
         )}
-        <SettingsItemSaveActions controller={blacklist} testId="floating-blacklist" />
       </div>
 
       {/* ── 位置重置 ─────────────────────────────────── */}

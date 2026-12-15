@@ -34,6 +34,22 @@ vi.mock('@/shared/storage', () => ({
 }));
 
 import { DataSettingsSection } from '../components/settings/DataSettingsSection';
+import {
+  createSettingsSaveRegistry,
+  SettingsSaveIndicator,
+  SettingsSaveProvider,
+} from '../components/settings/manual-save';
+
+function renderSection() {
+  const registry = createSettingsSaveRegistry();
+  return render(
+    <SettingsSaveProvider registry={registry}>
+      <DataSettingsSection />
+      <SettingsSaveIndicator registry={registry} />
+    </SettingsSaveProvider>,
+  );
+}
+
 
 function conversation(id: string, grants?: Record<string, { grantedAt: number }>): Conversation {
   return {
@@ -65,7 +81,7 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
       conversation('c3', { p2: { grantedAt: 2 } }),
     ]);
 
-    render(<DataSettingsSection />);
+    renderSection();
     await userEvent.click(screen.getByTestId('revoke-grants-button'));
 
     await waitFor(() => expect(hoisted.update).toHaveBeenCalledTimes(2));
@@ -77,7 +93,7 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
   it('没有授权时不更新并给出说明', async () => {
     hoisted.list.mockResolvedValue([conversation('c1')]);
 
-    render(<DataSettingsSection />);
+    renderSection();
     await userEvent.click(screen.getByTestId('revoke-grants-button'));
 
     await waitFor(() => expect(screen.getByTestId('revoke-grants-result')).toBeDefined());
@@ -86,12 +102,12 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
 
   it('开启 WebMCP 只改草稿，点击保存后持久化设置', async () => {
     hoisted.list.mockResolvedValue([]);
-    render(<DataSettingsSection />);
+    renderSection();
     const toggle = await screen.findByTestId('webmcp-enabled');
     await userEvent.click(toggle);
     expect(hoisted.configSet).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByTestId('webmcp-save'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(() =>
       expect(hoisted.configSet).toHaveBeenCalledWith('webmcpSettings', {
         enabled: true,
@@ -102,7 +118,7 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
 
   it('添加站点时归一化为 origin 并等待手动保存', async () => {
     hoisted.list.mockResolvedValue([]);
-    render(<DataSettingsSection />);
+    renderSection();
 
     await userEvent.type(
       await screen.findByTestId('webmcp-origin-input'),
@@ -110,9 +126,9 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
     );
     await userEvent.click(screen.getByTestId('webmcp-origin-add'));
     expect(hoisted.configSet).not.toHaveBeenCalled();
-    expect(screen.getByTestId('webmcp-unsaved')).toBeTruthy();
+    expect(screen.getByTestId('settings-save-unsaved')).toBeTruthy();
 
-    await userEvent.click(screen.getByTestId('webmcp-save'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(() =>
       expect(hoisted.configSet).toHaveBeenCalledWith('webmcpSettings', {
         enabled: false,
@@ -127,7 +143,7 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
       enabled: true,
       allowedOrigins: ['https://example.com'],
     });
-    render(<DataSettingsSection />);
+    renderSection();
 
     await userEvent.type(await screen.findByTestId('webmcp-origin-input'), 'https://example.com');
     await userEvent.click(screen.getByTestId('webmcp-origin-add'));
@@ -142,11 +158,11 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
       enabled: true,
       allowedOrigins: ['https://example.com'],
     });
-    render(<DataSettingsSection />);
+    renderSection();
 
     await userEvent.click(await screen.findByTestId('webmcp-remove-0'));
     expect(hoisted.configSet).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByTestId('webmcp-save'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
 
     await waitFor(() =>
       expect(hoisted.configSet).toHaveBeenCalledWith('webmcpSettings', {
@@ -158,7 +174,7 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
 
   it('非法 origin 给出错误且不写入', async () => {
     hoisted.list.mockResolvedValue([]);
-    render(<DataSettingsSection />);
+    renderSection();
 
     await userEvent.type(await screen.findByTestId('webmcp-origin-input'), 'not-a-url');
     await userEvent.click(screen.getByTestId('webmcp-origin-add'));
@@ -182,7 +198,7 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
     it('空列表给出说明并禁用清空按钮', async () => {
       hoisted.list.mockResolvedValue([]);
       mockSitePolicy({});
-      render(<DataSettingsSection />);
+      renderSection();
 
       expect(await screen.findByTestId('site-policy-empty')).toBeDefined();
       expect(screen.getByTestId('site-policy-sensitive-hint')).toBeDefined();
@@ -195,7 +211,7 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
         'example.com': { read: 'allow', act: 'ask', updatedAt: 1 },
         'bank.example': { read: 'ask', act: 'block', updatedAt: 2 },
       });
-      render(<DataSettingsSection />);
+      renderSection();
 
       const first = await screen.findByTestId('site-policy-item-0');
       expect(first.textContent).toContain('example.com');
@@ -215,7 +231,7 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
     it('清空全部站点权限', async () => {
       hoisted.list.mockResolvedValue([]);
       mockSitePolicy({ 'example.com': { read: 'allow', act: 'allow', updatedAt: 1 } });
-      render(<DataSettingsSection />);
+      renderSection();
 
       await screen.findByTestId('site-policy-item-0');
       await userEvent.click(screen.getByTestId('site-policy-clear'));
@@ -229,7 +245,7 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
       hoisted.list.mockResolvedValue([]);
       mockSitePolicy({ 'example.com': { read: 'allow', act: 'allow', updatedAt: 1 } });
       hoisted.configSet.mockRejectedValueOnce(new Error('磁盘已满'));
-      render(<DataSettingsSection />);
+      renderSection();
 
       await screen.findByTestId('site-policy-item-0');
       await userEvent.click(screen.getByTestId('site-policy-remove-0'));
@@ -253,7 +269,7 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
         if (key === 'sitePolicy') return { version: 1, sites: current };
         return null;
       });
-      render(<DataSettingsSection />);
+      renderSection();
 
       await screen.findByTestId('site-policy-item-0');
       // 确认弹窗在设置页打开期间又写入了 c.example

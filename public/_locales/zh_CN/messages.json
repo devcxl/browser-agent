@@ -1945,5 +1945,8 @@
   },
   "settings_yolo_toggle": {
     "message": "启用 YOLO 模式"
+  },
+  "settings_save_discardShort": {
+    "message": "放弃"
   }
 }

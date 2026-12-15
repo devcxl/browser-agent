@@ -3,6 +3,11 @@ import { render, screen, act, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FloatingButtonSection } from '../components/FloatingButtonSection';
+import {
+  createSettingsSaveRegistry,
+  SettingsSaveIndicator,
+  SettingsSaveProvider,
+} from '../components/settings/manual-save';
 import { ConfigStore } from '@/shared/storage';
 import type { FloatingButtonSettings } from '@/shared/types';
 import { createI18nMock } from '@/test/i18n-mock';
@@ -69,103 +74,114 @@ async function saved(): Promise<FloatingButtonSettings> {
   return ConfigStore.getInstance().get<FloatingButtonSettings>('floatingButtonSettings');
 }
 
+function renderSection() {
+  const registry = createSettingsSaveRegistry();
+  render(
+    <SettingsSaveProvider registry={registry}>
+      <FloatingButtonSection />
+      <SettingsSaveIndicator registry={registry} />
+    </SettingsSaveProvider>,
+  );
+  return registry;
+}
+
 describe('FloatingButtonSection 手动保存', () => {
   it('渲染时加载并显示默认设置', async () => {
     await seedSettings({ enabled: true, blacklist: [] });
     await act(async () => {
-      render(<FloatingButtonSection />);
+      renderSection();
     });
     const toggle = screen.getByRole('switch', { name: '启用浮动按钮' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText('暂无隐藏站点')).toBeTruthy();
   });
 
-  it('关闭总开关只改草稿，点击保存才写入', async () => {
-    await seedSettings({ enabled: true });
+  it('关闭总开关/拖动宽度只改草稿，点击 header 保存一次写入全部', async () => {
+    await seedSettings({ enabled: true, panelWidth: 420 });
     await act(async () => {
-      render(<FloatingButtonSection />);
+      renderSection();
     });
 
     const toggle = screen.getByRole('switch', { name: '启用浮动按钮' });
     await userEvent.click(toggle);
     expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect((await saved()).enabled).toBe(true);
-
-    await userEvent.click(screen.getByTestId('floating-enabled-save'));
-    await waitFor(async () => expect((await saved()).enabled).toBe(false));
-  });
-
-  it('删除黑名单条目只改草稿，点击保存后写入', async () => {
-    await seedSettings({ blacklist: ['example.com', 'test.org'] });
-    await act(async () => {
-      render(<FloatingButtonSection />);
-    });
-
-    await userEvent.click(screen.getAllByText('移除')[0]!);
-    expect((await saved()).blacklist).toEqual(['example.com', 'test.org']);
-    expect(screen.getByTestId('floating-blacklist-unsaved')).toBeTruthy();
-
-    await userEvent.click(screen.getByTestId('floating-blacklist-save'));
-    await waitFor(async () => expect((await saved()).blacklist).toEqual(['test.org']));
-  });
-
-  it('重置位置按钮将 position 设为 null', async () => {
-    await seedSettings({ position: { side: 'right', top: 300 } });
-    await act(async () => {
-      render(<FloatingButtonSection />);
-    });
-
-    await userEvent.click(screen.getByRole('button', { name: '重置按钮位置' }));
-    await waitFor(async () => expect((await saved()).position).toBeNull());
-  });
-
-  it('拖动宽度滑杆只改草稿，保存后写入并钳制', async () => {
-    await seedSettings({ panelWidth: 420 });
-    await act(async () => {
-      render(<FloatingButtonSection />);
-    });
 
     const slider = screen.getByRole('slider', { name: '聊天面板宽度' });
     await act(async () => {
       fireEvent.change(slider, { target: { value: '600' } });
     });
     expect(screen.getByTestId('panel-width-value').textContent).toBe('600 px');
+    expect((await saved()).enabled).toBe(true);
     expect((await saved()).panelWidth).toBe(420);
+    expect(screen.getByTestId('settings-save-unsaved')).toBeTruthy();
 
-    await userEvent.click(screen.getByTestId('floating-panel-width-save'));
-    await waitFor(async () => expect((await saved()).panelWidth).toBe(600));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
+    await waitFor(async () => {
+      const stored = await saved();
+      expect(stored.enabled).toBe(false);
+      expect(stored.panelWidth).toBe(600);
+    });
+  });
+
+  it('删除黑名单条目只改草稿，点击 header 保存后写入', async () => {
+    await seedSettings({ blacklist: ['example.com', 'test.org'] });
+    await act(async () => {
+      renderSection();
+    });
+
+    await userEvent.click(screen.getAllByText('移除')[0]!);
+    expect((await saved()).blacklist).toEqual(['example.com', 'test.org']);
+
+    await userEvent.click(screen.getByTestId('settings-save-button'));
+    await waitFor(async () => expect((await saved()).blacklist).toEqual(['test.org']));
+  });
+
+  it('重置位置按钮将 position 设为 null', async () => {
+    await seedSettings({ position: { side: 'right', top: 300 } });
+    await act(async () => {
+      renderSection();
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '重置按钮位置' }));
+    await waitFor(async () => expect((await saved()).position).toBeNull());
   });
 
   it('写入失败时显示安全错误，重试后保存最新选择；放弃恢复上次有效值', async () => {
     await seedSettings({ enabled: true });
     await act(async () => {
-      render(<FloatingButtonSection />);
+      renderSection();
     });
 
     mockBrowser.local.set.mockRejectedValueOnce(new Error('storage quota'));
     await userEvent.click(screen.getByRole('switch', { name: '启用浮动按钮' }));
-    await userEvent.click(screen.getByTestId('floating-enabled-save'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
 
-    const status = await screen.findByTestId('floating-enabled-status');
-    expect(status.getAttribute('role')).toBe('alert');
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-save-indicator')).toHaveAttribute('role', 'alert'),
+    );
+    const status = screen.getByTestId('settings-save-indicator');
     expect(status.textContent).not.toContain('quota');
 
-    await userEvent.click(screen.getByTestId('floating-enabled-status-retry'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(async () => expect((await saved()).enabled).toBe(false));
-    expect(screen.getByTestId('floating-enabled-status').textContent).toContain('已保存');
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-save-indicator').textContent).toContain('已保存'),
+    );
   });
 
   it('放弃未保存改动后回到存储中的上次有效值', async () => {
     await seedSettings({ enabled: true });
     await act(async () => {
-      render(<FloatingButtonSection />);
+      renderSection();
     });
 
     mockBrowser.local.set.mockRejectedValueOnce(new Error('storage quota'));
     await userEvent.click(screen.getByRole('switch', { name: '启用浮动按钮' }));
-    await userEvent.click(screen.getByTestId('floating-enabled-save'));
-    await screen.findByTestId('floating-enabled-status');
-    await userEvent.click(screen.getByTestId('floating-enabled-status-discard'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-save-indicator')).toHaveAttribute('role', 'alert'),
+    );
+    await userEvent.click(screen.getByTestId('settings-discard-button'));
 
     await waitFor(() =>
       expect(screen.getByRole('switch', { name: '启用浮动按钮' })).toHaveAttribute(
@@ -173,6 +189,6 @@ describe('FloatingButtonSection 手动保存', () => {
         'true',
       ),
     );
-    expect(screen.queryByTestId('floating-enabled-status')).toBeNull();
+    expect(screen.queryByTestId('settings-save-indicator')).toBeNull();
   });
 });

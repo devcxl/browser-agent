@@ -22,6 +22,12 @@ vi.mock('@/shared/storage', () => ({
 }));
 
 import { AsrSettingsSection } from '../components/settings/AsrSettingsSection';
+import {
+  createSettingsSaveRegistry,
+  SettingsSaveIndicator,
+  SettingsSaveProvider,
+} from '../components/settings/manual-save';
+
 
 function settings(overrides: Partial<AsrSettings> = {}): AsrSettings {
   return {
@@ -41,7 +47,13 @@ function fakeAdapter(overrides: Partial<BrowserSpeechAdapter> = {}) {
 }
 
 function renderSection(adapter = fakeAdapter()) {
-  return render(<AsrSettingsSection browserAdapter={adapter} />);
+  const registry = createSettingsSaveRegistry();
+  return render(
+    <SettingsSaveProvider registry={registry}>
+      <AsrSettingsSection browserAdapter={adapter} />
+      <SettingsSaveIndicator registry={registry} />
+    </SettingsSaveProvider>,
+  );
 }
 
 describe('AsrSettingsSection', () => {
@@ -102,7 +114,7 @@ describe('AsrSettingsSection', () => {
 
     await userEvent.selectOptions(await screen.findByTestId('asr-engine'), 'provider');
     expect(hoisted.set).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByTestId('asr-engine-setting-save'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(() =>
       expect(hoisted.set).toHaveBeenCalledWith(
         'asrSettings',
@@ -113,7 +125,7 @@ describe('AsrSettingsSection', () => {
     hoisted.set.mockClear();
     await userEvent.click(screen.getByTestId('asr-online-consent'));
     expect(hoisted.set).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByTestId('asr-online-consent-setting-save'));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(() =>
       expect(hoisted.set).toHaveBeenCalledWith(
         'asrSettings',

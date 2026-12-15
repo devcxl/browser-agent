@@ -50,17 +50,29 @@ interface SettingsSaveRegistration {
   getState?: () => SettingsSaveState;
   getError?: () => string | null;
   retry?: () => Promise<boolean>;
+  /** 统一保存：提交该设置项的待保存草稿 */
+  save?: () => Promise<boolean>;
+  /** 统一保存：放弃该设置项的未保存改动 */
+  discard?: () => void;
+  /** 当前是否存在未保存草稿 */
+  isDirty?: () => boolean;
 }
 
 export interface SettingsSaveSnapshot {
   state: SettingsSaveState;
   error: string | null;
+  /** 当前分类是否仍有未保存草稿 */
+  dirty: boolean;
 }
 
 export interface SettingsSaveRegistry {
   register: (registration: SettingsSaveRegistration) => () => void;
   /** 离开分类 / 关闭面板前调用；存在未保存草稿或失败项则返回 false */
   flushAll: () => Promise<boolean>;
+  /** 统一保存当前分类内全部设置项（按注册顺序串行写入） */
+  saveAll: () => Promise<boolean>;
+  /** 放弃当前分类内全部设置项的未保存草稿 */
+  discardAll: () => void;
   /** 汇总当前分类内所有写入的状态：error > saving > saved > idle */
   snapshot: () => SettingsSaveSnapshot;
   /** 保存状态变化通知（订阅者自行读取 snapshot） */
@@ -87,6 +99,7 @@ export function createSettingsSaveRegistry(): SettingsSaveRegistry {
   const registrations = new Map<string, SettingsSaveRegistration>();
   const listeners = new Set<() => void>();
   let inFlight: Promise<boolean> | null = null;
+  let saveInFlight: Promise<boolean> | null = null;
 
   const notify = () => {
     for (const listener of [...listeners]) listener();
@@ -113,10 +126,38 @@ export function createSettingsSaveRegistry(): SettingsSaveRegistry {
       });
       return pending;
     },
+    saveAll() {
+      if (saveInFlight) return saveInFlight;
+      const pending = (async () => {
+        let allOk = true;
+        // 串行写入：同分类内多个设置项可能共享同一份存储快照（如浮动按钮/Expert），
+        // 并发提交会互相覆盖，必须按注册顺序逐项保存。
+        for (const item of [...registrations.values()]) {
+          if (!item.save) continue;
+          const shouldSave =
+            item.isDirty?.() === true || item.getState?.() === 'error';
+          if (!shouldSave) continue;
+          const ok = await item.save().catch(() => false);
+          if (!ok) allOk = false;
+        }
+        return allOk;
+      })();
+      saveInFlight = pending;
+      void pending.then(() => {
+        saveInFlight = null;
+      });
+      return pending;
+    },
+    discardAll() {
+      for (const item of [...registrations.values()]) item.discard?.();
+      notify();
+    },
     snapshot() {
       let state: SettingsSaveState = 'idle';
       let error: string | null = null;
+      let dirty = false;
       for (const registration of registrations.values()) {
+        if (registration.isDirty?.() === true) dirty = true;
         const current = registration.getState?.();
         if (!current || current === 'idle') continue;
         if (current === 'error') {
@@ -128,7 +169,7 @@ export function createSettingsSaveRegistry(): SettingsSaveRegistry {
           state = 'saved';
         }
       }
-      return { state, error };
+      return { state, error, dirty };
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -228,7 +269,11 @@ export function useSettingsSaveSnapshot(registry: SettingsSaveRegistry): Setting
     const update = () => {
       setSnapshot((previous) => {
         const next = registry.snapshot();
-        return previous.state === next.state && previous.error === next.error ? previous : next;
+        return previous.state === next.state &&
+          previous.error === next.error &&
+          previous.dirty === next.dirty
+          ? previous
+          : next;
       });
     };
     update();
@@ -239,8 +284,8 @@ export function useSettingsSaveSnapshot(registry: SettingsSaveRegistry): Setting
 }
 
 /**
- * 中栏固定保存提示：只显示当前分类的最新写入状态。
- * 失败时可重试；明确放弃仍在对应设置项上完成，避免头部一键丢弃用户正在编辑的内容。
+ * 设置分类 header 上的统一保存操作：显示当前分类的未保存/保存状态，
+ * 通过一个按钮串行保存该分类内的全部设置项；失败时可统一放弃。
  */
 export function SettingsSaveIndicator({
   registry,
@@ -249,16 +294,61 @@ export function SettingsSaveIndicator({
   registry: SettingsSaveRegistry;
   testId?: string;
 }) {
+  const { t } = useI18n();
   const snapshot = useSettingsSaveSnapshot(registry);
+  const isSaving = snapshot.state === 'saving';
+  const isError = snapshot.state === 'error';
+  const isUnsaved = !isSaving && !isError && snapshot.dirty;
+  const message = isError
+    ? (snapshot.error ?? t('settings.save.failed'))
+    : isSaving
+      ? t('settings.save.saving')
+      : isUnsaved
+        ? t('settings.save.unsaved')
+        : snapshot.state === 'saved'
+          ? t('settings.save.saved')
+          : null;
+
   return (
-    <SettingsSaveStatus
-      state={snapshot.state}
-      error={snapshot.error}
-      onRetry={() => {
-        void registry.retryFailed();
-      }}
-      testId={testId}
-    />
+    <div
+      data-testid="settings-header-actions"
+      className="flex min-w-0 items-center justify-end gap-2"
+    >
+      {message && (
+        <span
+          data-testid={isUnsaved ? 'settings-save-unsaved' : testId}
+          data-state={snapshot.state}
+          data-dirty={String(snapshot.dirty)}
+          role={isError ? 'alert' : 'status'}
+          aria-live={isError ? 'assertive' : 'polite'}
+          className={cn(
+            'truncate text-xs',
+            isError ? 'text-danger' : 'text-mute',
+          )}
+        >
+          {message}
+        </span>
+      )}
+      {snapshot.dirty && !isSaving && (
+        <button
+          type="button"
+          data-testid="settings-discard-button"
+          onClick={() => registry.discardAll()}
+          className="shrink-0 rounded-md px-2 py-1 text-[11px] text-mute hover:bg-surface-soft"
+        >
+          {t('settings.save.discardShort')}
+        </button>
+      )}
+      <button
+        type="button"
+        data-testid="settings-save-button"
+        onClick={() => void registry.saveAll()}
+        disabled={!snapshot.dirty || isSaving}
+        className="shrink-0 rounded-md bg-primary px-3 py-1 text-xs font-medium text-on-primary hover:bg-primary-active disabled:cursor-not-allowed disabled:bg-hairline-soft disabled:text-mute"
+      >
+        {isSaving ? t('settings.save.saving') : t('common.save')}
+      </button>
+    </div>
   );
 }
 
@@ -386,6 +476,7 @@ export function useManualSetting<T>(options: ManualSettingOptions<T>): ManualSet
 
   const save = useCallback(async (): Promise<boolean> => {
     if (inflightRef.current) return inflightRef.current;
+    if (!dirtyRef.current && stateRef.current !== 'error') return true;
     const next = normalizeValue(draftRef.current);
     const currentBase = baseRef.current;
     if (
@@ -450,8 +541,11 @@ export function useManualSetting<T>(options: ManualSettingOptions<T>): ManualSet
       getState: () => stateRef.current,
       getError: () => errorRef.current,
       retry,
+      save,
+      discard,
+      isDirty: () => dirtyRef.current,
     });
-  }, [registry, id, retry]);
+  }, [registry, id, retry, save, discard]);
 
   useEffect(() => {
     registry?.notify();
@@ -460,48 +554,5 @@ export function useManualSetting<T>(options: ManualSettingOptions<T>): ManualSet
   return useMemo(
     () => ({ value: draft, dirty, state, error, setValue, save, retry, discard }),
     [draft, dirty, state, error, setValue, save, retry, discard],
-  );
-}
-
-export interface SettingsItemSaveActionsProps {
-  controller: Pick<
-    ManualSettingController<unknown>,
-    'dirty' | 'state' | 'error' | 'save' | 'retry' | 'discard'
-  >;
-  testId: string;
-  className?: string;
-}
-
-/** 设置项的手动保存按钮与状态提示（未保存 / 保存中 / 已保存 / 失败重试与放弃）。 */
-export function SettingsItemSaveActions({
-  controller,
-  testId,
-  className,
-}: SettingsItemSaveActionsProps) {
-  const { t } = useI18n();
-  return (
-    <div className={cn('flex flex-wrap items-center gap-2', className)}>
-      {controller.dirty && controller.state === 'idle' && (
-        <span data-testid={`${testId}-unsaved`} className="text-xs text-mute">
-          {t('settings.save.unsaved')}
-        </span>
-      )}
-      <button
-        type="button"
-        data-testid={`${testId}-save`}
-        onClick={() => void controller.save()}
-        disabled={!controller.dirty || controller.state === 'saving'}
-        className="rounded-md bg-primary px-3 py-1 text-xs font-medium text-on-primary hover:bg-primary-active disabled:cursor-not-allowed disabled:bg-hairline-soft disabled:text-mute"
-      >
-        {controller.state === 'saving' ? t('settings.save.saving') : t('common.save')}
-      </button>
-      <SettingsSaveStatus
-        state={controller.state}
-        error={controller.error}
-        onRetry={() => void controller.retry()}
-        onDiscard={() => controller.discard()}
-        testId={`${testId}-status`}
-      />
-    </div>
   );
 }

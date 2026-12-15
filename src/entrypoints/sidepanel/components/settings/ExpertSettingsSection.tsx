@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import type { ExpertModeSettings } from '../../types';
 import type { ExpertApiDomain } from '@/shared/types';
 import { getSupportedExpertDomains } from '@/shared/capabilities';
@@ -6,7 +6,7 @@ import { getRequiredPermissions, requestPermissions } from '@/shared/permissions
 import { getAdapter } from '@/adapters';
 import { useI18n } from '../../i18n/useI18n';
 import { SettingsCheckbox } from '../SettingsControls';
-import { SettingsItemSaveActions, useManualSetting } from './manual-save';
+import { useManualSetting } from './manual-save';
 
 interface Props {
   expertMode: ExpertModeSettings;
@@ -31,24 +31,14 @@ function ExpertDomainRow({
   const controller = useManualSetting<boolean>({
     value: expertMode.switches[domain] ?? false,
     commit: async (enabled) => {
-      await onSaveExpertMode({
+      const next = {
         ...expertModeRef.current,
         switches: { ...expertModeRef.current.switches, [domain]: enabled },
-      });
+      };
+      await onSaveExpertMode(next);
+      expertModeRef.current = next;
     },
   });
-
-  const handleSave = useCallback(async (): Promise<boolean> => {
-    if (controller.value) {
-      const required = getRequiredPermissions(domain);
-      if (required.length > 0 && !(await requestPermissions(required))) {
-        setPermissionError(permissionDeniedMessage);
-        return false;
-      }
-    }
-    setPermissionError(null);
-    return controller.save();
-  }, [controller, domain, permissionDeniedMessage]);
 
   return (
     <div className="border-l-2 border-hairline-strong pl-3 py-1 space-y-1">
@@ -56,8 +46,24 @@ function ExpertDomainRow({
         <SettingsCheckbox
           checked={controller.value}
           onChange={(event) => {
+            const enabled = event.target.checked;
             setPermissionError(null);
-            controller.setValue(event.target.checked);
+            if (!enabled) {
+              controller.setValue(false);
+              return;
+            }
+            const required = getRequiredPermissions(domain);
+            if (required.length > 0) {
+              void requestPermissions(required).then((ok) => {
+                if (!ok) {
+                  setPermissionError(permissionDeniedMessage);
+                  return;
+                }
+                controller.setValue(true);
+              });
+              return;
+            }
+            controller.setValue(true);
           }}
           className="mt-0.5"
         />
@@ -68,10 +74,6 @@ function ExpertDomainRow({
           </span>
         </span>
       </label>
-      <SettingsItemSaveActions
-        controller={{ ...controller, save: handleSave }}
-        testId={`expert-domain-${domain}`}
-      />
       {permissionError && (
         <p role="alert" className="text-xs text-danger">
           {permissionError}
@@ -81,7 +83,7 @@ function ExpertDomainRow({
   );
 }
 
-/** Expert Mode：总开关 + 当前浏览器支持的 API 域；各项手动保存，需要时请求可选权限。 */
+/** Expert Mode：总开关 + 当前浏览器支持的 API 域；由分类 header 统一保存，需要时请求可选权限。 */
 export function ExpertSettingsSection({ expertMode, onSaveExpertMode }: Props) {
   const { t } = useI18n();
   const expertModeRef = useRef(expertMode);
@@ -90,7 +92,9 @@ export function ExpertSettingsSection({ expertMode, onSaveExpertMode }: Props) {
   const master = useManualSetting<boolean>({
     value: expertMode.enabled,
     commit: async (next) => {
-      await onSaveExpertMode({ ...expertModeRef.current, enabled: next });
+      const nextSettings = { ...expertModeRef.current, enabled: next };
+      await onSaveExpertMode(nextSettings);
+      expertModeRef.current = nextSettings;
     },
   });
 
@@ -104,7 +108,6 @@ export function ExpertSettingsSection({ expertMode, onSaveExpertMode }: Props) {
           />
           <span className="text-sm font-medium text-ink">{t('settings.expert.title')}</span>
         </label>
-        <SettingsItemSaveActions controller={master} testId="expert-enabled" />
       </div>
       {expertMode.enabled && (
         <div className="ml-5 space-y-2">
