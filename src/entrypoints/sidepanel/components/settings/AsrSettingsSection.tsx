@@ -17,10 +17,7 @@ import type {
 import { BrowserSpeechAdapter as SpeechAdapter } from '@/asr/adapters/browser-native';
 import { useI18n } from '../../i18n/useI18n';
 import { cn } from '../../utils';
-import {
-  useManualSetting,
-  useSettingsSaveRegistration,
-} from './manual-save';
+import { useManualSetting, useSettingsSaveRegistration } from './manual-save';
 
 type BrowserStatus = BrowserSpeechAvailability | 'unsupported';
 
@@ -441,7 +438,7 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
                         type="button"
                         data-testid={`asr-remove-${provider.id}`}
                         onClick={() => removeProvider(provider.id)}
-                        className="rounded-md border border-danger/30 px-2 py-1 text-[11px] text-danger hover:bg-red-50"
+                        className="rounded-md border border-danger/30 px-2 py-1 text-[11px] text-danger hover:bg-danger-soft"
                       >
                         {t('asr.remove')}
                       </button>

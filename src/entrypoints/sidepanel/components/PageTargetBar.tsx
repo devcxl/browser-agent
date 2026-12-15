@@ -5,6 +5,7 @@ import type {
   PageTargetVerification,
 } from '@/shared/types/page-target';
 import { useI18n } from '../i18n/useI18n';
+import { cn } from '../utils';
 
 interface Props {
   currentPage: PageTargetPageInfo | null;
@@ -72,32 +73,37 @@ export function PageTargetBar({
 
   const targetLabel = target?.title || target?.url || '';
   const currentLabel = currentPage?.title || currentPage?.url || '';
+  const actionBtn =
+    'rounded px-1.5 py-0.5 text-[11px] transition-colors hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-40';
 
   return (
-    <div
-      data-testid="page-target-bar"
-      className="mx-4 mt-2 rounded-lg border border-hairline bg-surface-card px-3 py-2 text-xs shadow-sm"
-    >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+    <div data-testid="page-target-bar" className="text-[11px] text-mute">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-[11px] font-medium text-mute">{t('pageTarget.title')}</span>
-        <span data-testid="page-target-label" className="min-w-0 truncate font-medium text-ink">
+        <span
+          data-testid="page-target-label"
+          className="min-w-0 truncate text-[11.5px] font-medium text-ink"
+        >
           {hasTarget ? targetLabel : t('pageTarget.none')}
         </span>
 
         {status && (
-          <span data-testid="page-target-status" className={invalid ? 'text-danger' : 'text-mute'}>
+          <span
+            data-testid="page-target-status"
+            className={invalid ? 'text-[11px] text-danger-ink' : 'text-[11px] text-mute'}
+          >
             {t(`pageTarget.status.${status}`)}
           </span>
         )}
 
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto flex items-center gap-0.5">
           {!hasTarget && (
             <button
               type="button"
               data-testid="page-target-use-current"
               onClick={onUseCurrentPage}
               disabled={!canUseCurrent}
-              className="rounded-md border border-hairline px-2 py-0.5 text-[11px] text-ink hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-50"
+              className={cn(actionBtn, 'font-medium text-primary')}
             >
               {t('pageTarget.useCurrent')}
             </button>
@@ -107,7 +113,7 @@ export function PageTargetBar({
             data-testid="page-target-choose"
             onClick={togglePicker}
             aria-expanded={pickerOpen}
-            className="rounded-md border border-hairline px-2 py-0.5 text-[11px] text-ink hover:bg-surface-soft"
+            className={cn(actionBtn, 'text-body hover:text-ink')}
           >
             {hasTarget ? t('pageTarget.change') : t('pageTarget.choose')}
           </button>
@@ -119,7 +125,7 @@ export function PageTargetBar({
                   data-testid="page-target-locate"
                   onClick={onLocate}
                   disabled={invalid}
-                  className="rounded-md border border-hairline px-2 py-0.5 text-[11px] text-ink hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-50"
+                  className={cn(actionBtn, 'text-body hover:text-ink')}
                 >
                   {t('pageTarget.locate')}
                 </button>
@@ -128,7 +134,7 @@ export function PageTargetBar({
                 type="button"
                 data-testid="page-target-clear"
                 onClick={onClear}
-                className="rounded-md px-2 py-0.5 text-[11px] text-mute hover:bg-surface-soft hover:text-ink"
+                className={cn(actionBtn, 'text-mute hover:text-ink')}
               >
                 {t('pageTarget.clear')}
               </button>
@@ -147,11 +153,11 @@ export function PageTargetBar({
                 : t('pageTarget.noCurrentPage')}
           </span>
           {currentPage !== null && !currentPage.operable && (
-            <span className="text-danger">{t('pageTarget.activeUnavailable')}</span>
+            <span className="text-danger-ink">{t('pageTarget.activeUnavailable')}</span>
           )}
           {!hasTarget && <span>{t('pageTarget.currentPageHint')}</span>}
           {isRunning && (
-            <span data-testid="page-target-run-binding" className="text-ink">
+            <span data-testid="page-target-run-binding" className="text-body">
               {runTarget
                 ? t('pageTarget.runBound', { title: runTarget.title || runTarget.url })
                 : t('pageTarget.runNone')}
@@ -160,7 +166,7 @@ export function PageTargetBar({
         </div>
       )}
       {!showCurrentPage && isRunning && (
-        <div className="mt-1 text-[11px] text-ink">
+        <div className="mt-1 text-[11px] text-body">
           <span data-testid="page-target-run-binding">
             {runTarget
               ? t('pageTarget.runBound', { title: runTarget.title || runTarget.url })
@@ -169,9 +175,16 @@ export function PageTargetBar({
         </div>
       )}
 
-      {invalid && <p className="mt-1 text-[11px] text-danger">{t('pageTarget.issueHint')}</p>}
+      {invalid && (
+        <p className="mt-1 border-l-2 border-danger pl-2 text-[11px] text-body">
+          {t('pageTarget.issueHint')}
+        </p>
+      )}
       {errorKey && (
-        <p data-testid="page-target-error" className="mt-1 text-[11px] text-danger">
+        <p
+          data-testid="page-target-error"
+          className="mt-1 border-l-2 border-danger pl-2 text-[11px] text-body"
+        >
           {t(errorKey)}
         </p>
       )}

@@ -194,6 +194,15 @@
   "chat_input_voiceTranscribingWith": {
     "message": "Transcribing… ({provider} / {model})"
   },
+  "chat_input_voiceOptions": {
+    "message": "Voice options"
+  },
+  "chat_input_voiceConversation": {
+    "message": "Voice conversation"
+  },
+  "chat_input_voiceConversationDesc": {
+    "message": "Talk in real time; replies are read aloud"
+  },
   "chat_contextUsage_tooltip": {
     "message": "Context usage: {used} / {limit}"
   },
@@ -230,29 +239,29 @@
   "agent_suspiciousSummary": {
     "message": "Detected {count} suspicious page result(s) in this run. They are treated as untrusted data; subsequent changes need confirmation."
   },
-  "chat_readOnly_on": {
-    "message": "Read-only"
-  },
-  "chat_readOnly_off": {
-    "message": "Read-only off"
-  },
-  "chat_readOnly_toggle": {
-    "message": "Toggle read-only mode"
-  },
-  "chat_readOnly_nextRun": {
-    "message": "Applies to next run"
-  },
-  "chat_configuration_provider": {
-    "message": "Provider"
-  },
-  "chat_configuration_model": {
-    "message": "Model"
-  },
   "chat_configuration_reasoning": {
-    "message": "Reasoning"
+    "message": "Reasoning effort"
   },
   "chat_configuration_reasoningOff": {
     "message": "Off"
+  },
+  "chat_configuration_selectModel": {
+    "message": "Select model and reasoning"
+  },
+  "chat_configuration_noModels": {
+    "message": "No models configured"
+  },
+  "chat_reasoning_low": {
+    "message": "Low"
+  },
+  "chat_reasoning_medium": {
+    "message": "Medium"
+  },
+  "chat_reasoning_high": {
+    "message": "High"
+  },
+  "chat_reasoning_max": {
+    "message": "Max"
   },
   "chat_onboarding_noProviderDescription": {
     "message": "Pick a provider and paste your API key. Endpoint and model settings are configured automatically."
@@ -1259,11 +1268,8 @@
   "asr_errors_unknown": {
     "message": "Speech recognition failed."
   },
-  "voice_mode_open": {
-    "message": "Voice mode"
-  },
   "voice_mode_title": {
-    "message": "Voice mode"
+    "message": "Voice conversation"
   },
   "voice_mode_idle": {
     "message": "Idle — start to listen"
@@ -1281,7 +1287,7 @@
     "message": "Speaking…"
   },
   "voice_mode_error": {
-    "message": "Voice mode error"
+    "message": "Voice conversation error"
   },
   "voice_mode_muted": {
     "message": "muted"

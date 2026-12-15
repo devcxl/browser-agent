@@ -57,7 +57,6 @@ function renderHeader(overrides: Partial<React.ComponentProps<typeof AppHeader>>
     exportMenuOpen: false,
     setExportMenuOpen: vi.fn(),
     onExport: vi.fn(),
-    onOpenVoiceMode: vi.fn(),
     pageTargetProps: pageTargetProps(),
     usage: { used: 45200, limit: 128000 },
     ...overrides,
@@ -82,6 +81,8 @@ describe('AppHeader', () => {
 
     expect(screen.getByTestId('chat-header-title')).toHaveTextContent('挑选相机');
     expect(screen.getByTestId('chat-header-page')).toHaveTextContent('映像馆 / LUMA S1');
+    // 语音入口已合并到输入区，头部不再提供麦克风按钮
+    expect(screen.queryByTestId('voice-mode-button')).toBeNull();
 
     await user.click(screen.getByTestId('chat-header-locate'));
     expect(props.pageTargetProps.onLocate).toHaveBeenCalledOnce();
@@ -235,7 +236,7 @@ describe('AppHeader', () => {
     expect(screen.getByTestId('chat-header-page')).toHaveTextContent('映像馆 / LUMA S1');
     expect(screen.getByTestId('settings-save-slot')).toBeInTheDocument();
 
-    // 上下文用量、语音与导出属于会话操作，设置期间不展示
+    // 上下文用量与导出属于会话操作，设置期间不展示
     expect(screen.queryByTestId('context-usage-ring')).toBeNull();
     expect(screen.queryByTestId('voice-mode-button')).toBeNull();
     expect(screen.queryByTestId('export-button')).toBeNull();

@@ -105,7 +105,7 @@ export function WorkspaceCard({ workspace, onCloseTabs, onCollapseGroup }: Props
               onClick={() => {
                 void runAction(onCloseTabs);
               }}
-              className="rounded-lg bg-danger px-2.5 py-1 text-[11px] text-on-primary hover:bg-danger-hover disabled:opacity-50"
+              className="rounded-lg bg-danger-solid px-2.5 py-1 text-[11px] text-on-danger hover:bg-danger-solid-hover disabled:opacity-50"
             >
               {t('workspace.confirmClose')}
             </button>

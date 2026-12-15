@@ -289,7 +289,7 @@ export function SkillsSettingsSection() {
                 <button
                   type="button"
                   onClick={() => handleRemoveSubscription(sub)}
-                  className="px-2 py-1 text-xs rounded-md border border-danger/30 text-danger hover:bg-red-50"
+                  className="px-2 py-1 text-xs rounded-md border border-danger/30 text-danger hover:bg-danger-soft"
                 >
                   {t('settings.skills.delete')}
                 </button>
@@ -361,7 +361,7 @@ export function SkillsSettingsSection() {
                   <button
                     type="button"
                     onClick={() => handleDeleteSkill(skill)}
-                    className="px-2 py-1 text-xs rounded-full border border-danger/30 text-danger hover:bg-red-50"
+                    className="px-2 py-1 text-xs rounded-full border border-danger/30 text-danger hover:bg-danger-soft"
                   >
                     {t('settings.skills.delete')}
                   </button>

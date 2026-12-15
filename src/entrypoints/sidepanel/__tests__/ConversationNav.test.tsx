@@ -103,7 +103,9 @@ describe('ConversationNav', () => {
     const { props } = renderNav();
 
     const items = screen.getAllByTestId('conversation-item');
-    expect(items[0]?.className).toContain('bg-accent-soft');
+    expect(items[0]?.className).toContain('shadow-[inset_2px_0_0_var(--accent)]');
+    expect(items[1]?.className).not.toContain('shadow-[inset_2px_0_0_var(--accent)]');
+    expect(screen.getByTestId('brand-mark')).toBeInTheDocument();
 
     await user.click(screen.getByTestId('settings-button'));
     expect(props.onOpenSettings).toHaveBeenCalledOnce();

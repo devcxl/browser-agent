@@ -1,11 +1,9 @@
 import type { ComponentProps } from 'react';
-import { motion } from 'motion/react';
 import type { AgentPlan, ChatReadPosition, CitationSource, ProviderConfig } from '@/shared/types';
 import type { UIMessage } from '../types';
 import type { ProviderWizardStep } from '../provider-readiness';
 import { useI18n } from '../i18n/useI18n';
-import { riseIn, staggerContainer } from '../motion';
-import { ChatContentContainer } from './ChatContentContainer';
+import { BrandMark } from './BrandMark';
 import { ChatView } from './ChatView';
 import { MessageInput, type MessageInputProps } from './MessageInput';
 import { PageTargetBar } from './PageTargetBar';
@@ -123,85 +121,100 @@ export function HomeContent({
           </div>
         </div>
       ) : isHome ? (
-        <ChatContentContainer className="flex-1 flex flex-col justify-center pb-16 gap-5 overflow-y-auto">
-          <div className="text-center">
-            <div className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-primary mb-3">
-              <svg
-                className="w-6 h-6 text-on-primary"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <rect x="3" y="4" width="18" height="14" rx="2" />
-                <path d="M3 8h18M7 6h.01M10 6h.01" />
-              </svg>
+        <section className="flex-1 min-h-0 flex flex-col">
+          <div className="flex-1 min-h-0 overflow-y-auto flex">
+            <div className="w-full max-w-[720px] mx-auto px-4 sm:px-7 py-5 sm:py-7 flex flex-col gap-4 sm:gap-5">
+              <div className="flex items-start gap-3">
+                <BrandMark className="w-[34px] h-[34px] rounded-[10px]" iconSize={17} />
+                <div className="min-w-0">
+                  <h1 className="text-[20px] sm:text-[22px] font-semibold tracking-tight text-ink leading-tight">
+                    {t('home.title')}
+                  </h1>
+                  <p className="mt-1 text-[11.5px] leading-relaxed text-mute">
+                    {t('home.subtitle')}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col border-t border-hairline">
+                {SUGGESTIONS.map((s) => (
+                  <button
+                    key={s.titleKey}
+                    type="button"
+                    data-testid="suggestion-card"
+                    onClick={() => {
+                      const prompt = t(s.promptKey);
+                      // 发送未被接受（例如其他会话正在运行）时把提示词落到草稿，避免点击后毫无反馈
+                      const result = inputProps.onSend(prompt);
+                      if (result === false) {
+                        setDraft(prompt);
+                      } else if (
+                        result &&
+                        typeof (result as Promise<boolean | void>).then === 'function'
+                      ) {
+                        const promise = result as Promise<boolean | void>;
+                        void promise
+                          .then((accepted) => {
+                            if (accepted === false) setDraft(prompt);
+                          })
+                          .catch(() => setDraft(prompt));
+                      }
+                    }}
+                    disabled={!activeProvider}
+                    className="group flex w-full items-center justify-between gap-3 border-b border-hairline px-0.5 py-2.5 text-left transition-colors disabled:opacity-50 sm:py-3"
+                  >
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="text-[12.5px] font-medium text-ink transition-colors group-hover:text-primary">
+                        {t(s.titleKey)}
+                      </span>
+                      <span className="text-[11px] leading-relaxed text-mute">{t(s.descKey)}</span>
+                    </span>
+                    <svg
+                      className="h-3.5 w-3.5 shrink-0 text-mute transition-all group-hover:translate-x-0.5 group-hover:text-primary"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m9 6 6 6-6 6" />
+                    </svg>
+                  </button>
+                ))}
+              </div>
+
+              {providersLoaded && completeProvidersCount === 0 && (
+                <div className="flex flex-col items-center gap-2 pt-2">
+                  <p className="text-xs text-mute text-center">
+                    {t('chat.onboarding.noProviderDescription')}
+                  </p>
+                  <button
+                    type="button"
+                    data-testid="onboarding-cta"
+                    onClick={onReopenWizard}
+                    className="px-4 py-1.5 text-xs font-medium rounded-lg bg-primary text-on-primary hover:bg-primary-active transition-colors"
+                  >
+                    {t('chat.onboarding.configureCta')}
+                  </button>
+                </div>
+              )}
             </div>
-            <h1 className="text-xl font-semibold text-ink tracking-tight">{t('home.title')}</h1>
-            <p className="text-xs text-mute mt-1">{t('home.subtitle')}</p>
           </div>
 
-          <PageTargetBar {...pageTargetProps} />
-
-          <MessageInput {...inputProps} {...draftProps} variant="home" />
-
-          <motion.div
-            className="grid grid-cols-2 gap-2.5"
-            variants={staggerContainer}
-            initial="hidden"
-            animate="visible"
+          <div
+            data-testid="composer-dock"
+            className="shrink-0 border-t border-hairline bg-surface-card px-3 pt-2 pb-3 transition-colors focus-within:border-t-primary sm:px-6"
           >
-            {SUGGESTIONS.map((s) => (
-              <motion.button
-                key={s.titleKey}
-                type="button"
-                data-testid="suggestion-card"
-                onClick={() => {
-                  const prompt = t(s.promptKey);
-                  // 发送未被接受（例如其他会话正在运行）时把提示词落到草稿，避免点击后毫无反馈
-                  const result = inputProps.onSend(prompt);
-                  if (result === false) {
-                    setDraft(prompt);
-                  } else if (
-                    result &&
-                    typeof (result as Promise<boolean | void>).then === 'function'
-                  ) {
-                    const promise = result as Promise<boolean | void>;
-                    void promise
-                      .then((accepted) => {
-                        if (accepted === false) setDraft(prompt);
-                      })
-                      .catch(() => setDraft(prompt));
-                  }
-                }}
-                disabled={!activeProvider}
-                variants={riseIn}
-                className="text-left bg-surface-card border border-hairline rounded-xl p-3 shadow-sm hover:-translate-y-0.5 hover:shadow-lg transition-all duration-150 disabled:opacity-50 disabled:hover:translate-y-0"
-              >
-                <div className="text-[12.5px] font-medium text-ink">{t(s.titleKey)}</div>
-                <div className="text-[11px] text-mute mt-0.5 leading-relaxed">{t(s.descKey)}</div>
-              </motion.button>
-            ))}
-          </motion.div>
-
-          {providersLoaded && completeProvidersCount === 0 && (
-            <div className="flex flex-col items-center gap-2 pt-2">
-              <p className="text-xs text-mute text-center">
-                {t('chat.onboarding.noProviderDescription')}
-              </p>
-              <button
-                type="button"
-                data-testid="onboarding-cta"
-                onClick={onReopenWizard}
-                className="px-4 py-1.5 text-xs font-medium rounded-full bg-primary text-on-primary hover:bg-primary/90 transition-colors"
-              >
-                {t('chat.onboarding.configureCta')}
-              </button>
+            <div className="w-full max-w-[720px] mx-auto">
+              <PageTargetBar {...pageTargetProps} />
+              <MessageInput {...inputProps} {...draftProps} variant="home" />
             </div>
-          )}
-        </ChatContentContainer>
+          </div>
+        </section>
       ) : (
-        <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <section className="flex-1 min-h-0 min-w-0 flex flex-col">
           {messagesLoading && (
             <div className="flex items-center justify-center py-2 text-sm text-mute">
               <svg
@@ -228,12 +241,30 @@ export function HomeContent({
             </div>
           )}
           {messagesError && (
-            <div className="mx-4 mt-2 px-3 py-2 text-sm text-danger bg-danger/10 border border-danger/20 rounded-lg">
-              {t('app.loadFailed')}: {messagesError}
+            <div
+              role="alert"
+              className="mx-3 mt-2 flex items-start gap-2 rounded-[10px] border border-danger-line bg-danger-soft px-3 py-2 sm:mx-6"
+            >
+              <svg
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 4 3.5 19a1 1 0 0 0 .87 1.5h15.26a1 1 0 0 0 .87-1.5L12 4Z" />
+                <path d="M12 10v4M12 17h.01" />
+              </svg>
+              <p className="min-w-0 text-xs text-body">
+                <span className="font-semibold text-ink">{t('app.loadFailed')}</span>:{' '}
+                {messagesError}
+              </p>
             </div>
           )}
-          <ChatContentContainer className="flex-1 flex flex-col min-w-0 overflow-hidden">
-            <PageTargetBar {...pageTargetProps} />
+          <div className="flex-1 min-h-0 min-w-0 flex flex-col">
             <ChatView
               messages={messages}
               conversationId={conversationId}
@@ -244,14 +275,25 @@ export function HomeContent({
               onPlanChange={onPlanChange}
               onOpenSource={onOpenSource}
             />
-            <WorkspaceCard
-              workspace={workspace}
-              onCloseTabs={onCloseWorkspaceTabs}
-              onCollapseGroup={onCollapseWorkspaceGroup}
-            />
-            <MessageInput {...inputProps} {...draftProps} variant="chat" />
-          </ChatContentContainer>
-        </div>
+            <div className="w-full max-w-[720px] mx-auto px-4 sm:px-7">
+              <WorkspaceCard
+                workspace={workspace}
+                onCloseTabs={onCloseWorkspaceTabs}
+                onCollapseGroup={onCollapseWorkspaceGroup}
+              />
+            </div>
+          </div>
+
+          <div
+            data-testid="composer-dock"
+            className="shrink-0 border-t border-hairline bg-surface-card px-3 pt-2 pb-3 transition-colors focus-within:border-t-primary sm:px-6"
+          >
+            <div className="w-full max-w-[720px] mx-auto">
+              <PageTargetBar {...pageTargetProps} />
+              <MessageInput {...inputProps} {...draftProps} variant="chat" />
+            </div>
+          </div>
+        </section>
       )}
     </>
   );

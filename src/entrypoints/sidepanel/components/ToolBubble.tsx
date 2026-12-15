@@ -45,7 +45,7 @@ export function RiskBadge({ level }: { level: ToolCallDisplay['riskLevel'] }) {
       );
     case 'critical':
       return (
-        <span className="text-[10px] font-semibold uppercase tracking-wide rounded px-1.5 py-0.5 bg-danger text-on-primary">
+        <span className="text-[10px] font-semibold uppercase tracking-wide rounded px-1.5 py-0.5 bg-danger-solid text-on-danger">
           critical
         </span>
       );

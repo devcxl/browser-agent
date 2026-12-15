@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { cn } from '../utils';
 import type { ProviderConfig, ReasoningEffort } from '@/shared/types';
 import type { AsrSettings } from '@/shared/types/asr';
@@ -9,7 +10,7 @@ import { useI18n } from '../i18n/useI18n';
 import { AnimatePresence, motion } from 'motion/react';
 import { heightCollapse } from '../motion';
 import type { MentionableTab } from '../types';
-import { ChatSelect } from './ChatSelect';
+import { ModelPickerPopover } from './ModelPickerPopover';
 
 interface Props {
   /**
@@ -26,8 +27,14 @@ interface Props {
   onSelectProvider?: (providerId: string) => void;
   selectedModelId?: string;
   onSelectModel?: (modelId: string) => void;
+  /** 原子切换厂商与模型（来自模型选择弹层） */
+  onSelectProviderModel?: (providerId: string, modelId: string) => void;
   reasoningEffort?: ReasoningEffort;
   onReasoningEffortChange?: (effort: ReasoningEffort | undefined) => void;
+  /** 打开实时「语音对话」面板；未提供表示当前环境不可用 */
+  onOpenVoiceConversation?: () => void;
+  /** 开始新的语音输入听写前调用（用于关闭语音对话面板） */
+  onVoiceInputStart?: () => void;
   /** home: 居中大输入框；chat: 底部紧凑输入框 */
   variant?: 'home' | 'chat';
   /** 排队中的消息数（agent 运行期间发送的消息；>0 时显示排队提示） */
@@ -95,8 +102,11 @@ export function MessageInput({
   onSelectProvider = () => {},
   selectedModelId = '',
   onSelectModel = () => {},
+  onSelectProviderModel,
   reasoningEffort,
   onReasoningEffortChange = () => {},
+  onOpenVoiceConversation,
+  onVoiceInputStart,
   variant = 'chat',
   asrSettings = DEFAULT_ASR_SETTINGS,
   availableTabs = [],
@@ -149,7 +159,6 @@ export function MessageInput({
 
   const activeProvider =
     providers.find((provider) => provider.id === selectedProviderId) ?? providers[0] ?? null;
-  const models = Object.values(activeProvider?.models ?? {});
   const activeModel = activeProvider?.models?.[selectedModelId] ?? null;
 
   const handleTranscribed = useCallback(
@@ -176,6 +185,89 @@ export function MessageInput({
     onTranscribed: handleTranscribed,
     t,
   });
+
+  const [voiceMenuOpen, setVoiceMenuOpen] = useState(false);
+  const voiceMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const voiceMenuRef = useRef<HTMLDivElement>(null);
+  const [voiceMenuStyle, setVoiceMenuStyle] = useState<React.CSSProperties>({});
+
+  const updateVoiceMenuPosition = useCallback(() => {
+    if (!voiceMenuTriggerRef.current) return;
+    const rect = voiceMenuTriggerRef.current.getBoundingClientRect();
+    const viewportWidth = window.innerWidth || 1024;
+    const viewportHeight = window.innerHeight || 768;
+    const width = Math.min(232, Math.max(200, viewportWidth - 24));
+    const margin = 12;
+    const estimatedHeight = voiceMenuRef.current?.offsetHeight || 72;
+    const spaceAbove = rect.top;
+    const spaceBelow = viewportHeight - rect.bottom;
+    const openAbove = spaceAbove >= estimatedHeight + margin || spaceAbove >= spaceBelow;
+    const left = Math.min(
+      Math.max(margin, rect.right - width),
+      Math.max(margin, viewportWidth - width - margin),
+    );
+    setVoiceMenuStyle({
+      position: 'fixed',
+      left,
+      width,
+      ...(openAbove
+        ? { bottom: Math.max(margin, viewportHeight - rect.top + 6) }
+        : { top: rect.bottom + 6 }),
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!voiceMenuOpen) return;
+    updateVoiceMenuPosition();
+    window.addEventListener('resize', updateVoiceMenuPosition);
+    return () => window.removeEventListener('resize', updateVoiceMenuPosition);
+  }, [voiceMenuOpen, updateVoiceMenuPosition]);
+
+  useEffect(() => {
+    if (!voiceMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (voiceMenuRef.current?.contains(target)) return;
+      if (voiceMenuTriggerRef.current?.contains(target)) return;
+      setVoiceMenuOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setVoiceMenuOpen(false);
+      voiceMenuTriggerRef.current?.focus();
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [voiceMenuOpen]);
+
+  const voiceEntryDisabled = disabled || !canControl;
+
+  useEffect(() => {
+    if (voiceEntryDisabled) setVoiceMenuOpen(false);
+  }, [voiceEntryDisabled]);
+
+  const handleStartDictation = () => {
+    if (voiceEntryDisabled) return;
+    onVoiceInputStart?.();
+    void startRecording();
+  };
+
+  const handleOpenVoiceConversation = () => {
+    setVoiceMenuOpen(false);
+    if (
+      voiceState === 'requesting' ||
+      voiceState === 'recording' ||
+      voiceState === 'transcribing'
+    ) {
+      cancelRecording();
+    }
+    onOpenVoiceConversation?.();
+  };
 
   const handleSend = () => {
     const trimmed = text.trim();
@@ -259,7 +351,7 @@ export function MessageInput({
   }, [text]);
 
   const baseMicClass =
-    'shrink-0 w-7 h-7 flex items-center justify-center rounded-full transition-colors';
+    'shrink-0 w-7 h-7 flex items-center justify-center rounded-lg transition-colors';
 
   const voiceProviderLabel = transcriptionProvider
     ? t('chat.input.voiceUsing', {
@@ -294,12 +386,12 @@ export function MessageInput({
           <button
             type="button"
             data-testid="mic-button"
-            onClick={() => startRecording()}
-            disabled={disabled}
+            onClick={handleStartDictation}
+            disabled={voiceEntryDisabled}
             className={cn(
               baseMicClass,
               'text-mute hover:text-ink hover:bg-surface-soft',
-              disabled && 'opacity-40 cursor-not-allowed',
+              voiceEntryDisabled && 'opacity-40 cursor-not-allowed',
             )}
             title={
               voiceProviderLabel
@@ -372,7 +464,7 @@ export function MessageInput({
             type="button"
             data-testid="mic-button"
             onClick={() => clearError()}
-            className={cn(baseMicClass, 'text-warning hover:text-orange-600')}
+            className={cn(baseMicClass, 'text-warning hover:bg-surface-soft')}
             title={errorMessage ?? t('chat.input.voiceError')}
           >
             <svg
@@ -397,23 +489,150 @@ export function MessageInput({
   };
 
   const canSend = !!text.trim() && !disabled && canControl && (!activeProvider || !!activeModel);
-  const hasConfigRow = !!activeProvider;
-  const reasoningEfforts = activeModel?.reasoning ? (activeModel.reasoningEfforts ?? []) : [];
   const isHome = variant === 'home';
-
-  const [openSelectId, setOpenSelectId] = useState<string | null>(null);
-
+  const hasVoiceConversation = !!onOpenVoiceConversation;
   const micButton = renderMicButton();
+  const voiceMenuButton = hasVoiceConversation ? (
+    <button
+      ref={voiceMenuTriggerRef}
+      type="button"
+      data-testid="voice-menu-button"
+      aria-haspopup="menu"
+      aria-expanded={voiceMenuOpen}
+      aria-label={t('chat.input.voiceOptions')}
+      title={t('chat.input.voiceConversation')}
+      onClick={() => setVoiceMenuOpen((prev) => !prev)}
+      disabled={voiceEntryDisabled}
+      className={cn(
+        'shrink-0 w-4 h-7 flex items-center justify-center rounded-lg text-mute transition-colors hover:bg-surface-soft hover:text-ink',
+        voiceEntryDisabled && 'opacity-40 cursor-not-allowed',
+      )}
+    >
+      <svg
+        width="10"
+        height="10"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+    </button>
+  ) : null;
+  const renderVoiceControl = () => {
+    if (!voiceAvailable && !hasVoiceConversation) return null;
+    if (!voiceAvailable) {
+      return (
+        <button
+          ref={voiceMenuTriggerRef}
+          type="button"
+          data-testid="voice-conversation-trigger"
+          aria-haspopup="menu"
+          aria-expanded={voiceMenuOpen}
+          aria-label={t('chat.input.voiceConversation')}
+          title={t('chat.input.voiceConversation')}
+          onClick={() => setVoiceMenuOpen((prev) => !prev)}
+          disabled={voiceEntryDisabled}
+          className={cn(
+            'inline-flex h-7 shrink-0 items-center justify-center gap-0 rounded-lg px-1 text-mute transition-colors hover:bg-surface-soft hover:text-ink',
+            voiceEntryDisabled && 'opacity-40 cursor-not-allowed',
+          )}
+        >
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" />
+            <path d="M19 11a7 7 0 0 1-14 0" />
+            <path d="M12 18v3" />
+          </svg>
+          <svg
+            width="10"
+            height="10"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </button>
+      );
+    }
+    return (
+      <span className="inline-flex shrink-0 items-center">
+        {micButton}
+        {voiceMenuButton}
+      </span>
+    );
+  };
 
-  const providerOptions = providers.map((p) => ({ value: p.id, label: p.name }));
-  const modelOptions = models.map((m) => ({ value: m.id, label: m.name || m.id }));
-  const reasoningOptions: { value: string; label: string }[] = [
-    { value: '', label: t('chat.configuration.reasoningOff') },
-    ...reasoningEfforts.map((e) => ({ value: e, label: e })),
-  ];
+  const voiceMenu = voiceMenuOpen
+    ? createPortal(
+        <div
+          ref={voiceMenuRef}
+          data-testid="voice-menu"
+          role="menu"
+          aria-label={t('chat.input.voiceOptions')}
+          style={voiceMenuStyle}
+          className="z-[80] rounded-xl border border-hairline-strong bg-surface-card p-1.5 shadow-xl"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="voice-conversation-option"
+            onClick={handleOpenVoiceConversation}
+            className="flex w-full items-start gap-2.5 rounded-lg p-2 text-left transition-colors hover:bg-surface-soft"
+          >
+            <span
+              aria-hidden="true"
+              className="mt-0.5 inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg bg-accent-soft text-primary"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 1 1 18 0Z" />
+                <path d="M8 11h.01M12 11h.01M16 11h.01" />
+              </svg>
+            </span>
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-[11.5px] font-medium text-ink">
+                {t('chat.input.voiceConversation')}
+              </span>
+              <span className="text-[10.5px] leading-snug text-mute">
+                {t('chat.input.voiceConversationDesc')}
+              </span>
+            </span>
+          </button>
+        </div>,
+        document.body,
+      )
+    : null;
 
   return (
-    <div className={cn(!isHome && 'border-t border-hairline bg-canvas px-3 pt-2 pb-3')}>
+    <div className="min-w-0">
       {/* 语音状态：明确展示当前转写服务，并允许在权限等待/识别阶段取消 */}
       {voiceStatusText && (
         <div
@@ -436,7 +655,7 @@ export function MessageInput({
         <div
           role="alert"
           data-testid="voice-error"
-          className="mb-1.5 flex items-center gap-1.5 rounded-md bg-danger/10 px-2 py-1 text-xs text-danger overflow-hidden"
+          className="mb-1.5 flex items-center gap-1.5 rounded-[10px] border border-danger-line bg-danger-soft px-2.5 py-1.5 text-xs text-body overflow-hidden"
         >
           <span className="truncate">{errorMessage}</span>
           {micPermissionRequired && (
@@ -487,16 +706,10 @@ export function MessageInput({
           </motion.div>
         )}
       </AnimatePresence>
-      {/* Composer 容器 */}
-      <div
-        className={cn(
-          'bg-surface-card border border-hairline rounded-2xl shadow-sm',
-          'transition-[border-color,box-shadow] duration-150',
-          'focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--accent-soft)]',
-        )}
-      >
+      {/* Composer：位于贴底 dock 内，不再叠加卡片边框与阴影 */}
+      <div className="min-w-0">
         {(selectedTabs.length > 0 || mentionOpen) && (
-          <div className="px-3 pt-2">
+          <div className="pb-1">
             {selectedTabs.length > 0 && (
               <div data-testid="mention-chips" className="flex flex-wrap gap-1.5 pb-1">
                 {selectedTabs.map((tab) => (
@@ -583,18 +796,16 @@ export function MessageInput({
                     ? t('chat.input.queuedPlaceholder')
                     : t('chat.input.placeholder')
           }
-          rows={isHome ? 3 : 1}
+          rows={isHome ? 2 : 1}
           className={cn(
-            'w-full resize-none bg-transparent text-ink text-[13.5px] leading-relaxed',
-            'px-4 pt-3.5 pb-2',
-            'placeholder:text-mute',
-            'focus:outline-none',
-            'disabled:text-mute',
+            'block w-full resize-none bg-transparent text-ink text-[13px] leading-relaxed',
+            'px-1.5 pt-1 pb-0.5 placeholder:text-mute',
+            'focus:outline-none disabled:text-mute',
           )}
         />
 
-        {/* 底部工具行 */}
-        <div className="flex items-center gap-2 px-2.5 pb-2.5">
+        {/* 底部工具行：添加｜模型菜单｜语音分体入口｜发送 */}
+        <div className="flex min-w-0 items-center gap-1 px-0 pb-0.5">
           <button
             type="button"
             data-testid="add-context-button"
@@ -609,7 +820,7 @@ export function MessageInput({
             }}
             disabled={disabled || !canControl}
             className={cn(
-              'w-7 h-7 shrink-0 flex items-center justify-center rounded-full transition-colors',
+              'w-7 h-7 shrink-0 flex items-center justify-center rounded-lg transition-colors',
               mentionOpen
                 ? 'bg-accent-soft text-primary'
                 : 'text-mute hover:text-ink hover:bg-surface-soft',
@@ -630,60 +841,20 @@ export function MessageInput({
               <path d="M12 5v14M5 12h14" />
             </svg>
           </button>
-          {hasConfigRow && (
-            <>
-              <ChatSelect
-                id="provider-select"
-                label={t('chat.configuration.provider')}
-                value={activeProvider?.id ?? ''}
-                options={providerOptions}
-                onChange={onSelectProvider}
-                openSelectId={openSelectId}
-                onOpenChange={setOpenSelectId}
-              />
 
-              {models.length > 0 ? (
-                <ChatSelect
-                  id="model-select"
-                  label={t('chat.configuration.model')}
-                  value={selectedModelId}
-                  options={modelOptions}
-                  onChange={onSelectModel}
-                  disabled={!selectedProviderId}
-                  openSelectId={openSelectId}
-                  onOpenChange={setOpenSelectId}
-                />
-              ) : (
-                <span className="text-xs text-mute">No models configured</span>
-              )}
+          <ModelPickerPopover
+            providers={providers}
+            selectedProviderId={activeProvider?.id ?? ''}
+            selectedModelId={selectedModelId}
+            reasoningEffort={reasoningEffort}
+            onSelectProvider={onSelectProvider}
+            onSelectModel={onSelectModel}
+            onSelectProviderModel={onSelectProviderModel}
+            onReasoningEffortChange={onReasoningEffortChange}
+          />
 
-              {reasoningEfforts.length > 0 ? (
-                <ChatSelect
-                  id="reasoning-select"
-                  label={t('chat.configuration.reasoning')}
-                  value={reasoningEffort ?? ''}
-                  options={reasoningOptions}
-                  onChange={(v) =>
-                    onReasoningEffortChange?.(v ? (v as ReasoningEffort) : undefined)
-                  }
-                  disabled={reasoningEfforts.length === 0}
-                  openSelectId={openSelectId}
-                  onOpenChange={setOpenSelectId}
-                />
-              ) : (
-                <span
-                  data-testid="reasoning-unsupported"
-                  className="max-[520px]:hidden px-2.5 py-1 text-xs text-mute rounded-full bg-surface-soft"
-                >
-                  Think: Unsupported
-                </span>
-              )}
-            </>
-          )}
-
-          {micButton}
-
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {renderVoiceControl()}
             <AnimatePresence initial={false} mode="popLayout">
               {isRunning ? (
                 <motion.button
@@ -692,7 +863,7 @@ export function MessageInput({
                   data-testid="abort-button"
                   onClick={onAbort}
                   disabled={!canControl}
-                  className="w-[30px] h-[30px] rounded-full bg-danger text-on-primary flex items-center justify-center hover:bg-danger-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-[30px] h-[30px] rounded-[10px] bg-danger-solid text-on-danger flex items-center justify-center hover:bg-danger-solid-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   title={canControl ? t('chat.input.abort') : t('chat.input.controlPlaceholder')}
                   initial={{ opacity: 0, scale: 0.7, rotate: -90 }}
                   animate={{ opacity: 1, scale: 1, rotate: 0 }}
@@ -715,7 +886,7 @@ export function MessageInput({
                   disabled={!canSend}
                   aria-label={t('chat.input.send')}
                   className={cn(
-                    'w-[30px] h-[30px] rounded-full flex items-center justify-center transition-all',
+                    'w-[30px] h-[30px] rounded-[10px] flex items-center justify-center transition-all',
                     canSend
                       ? 'bg-primary text-on-primary hover:bg-primary-active active:scale-95'
                       : 'bg-surface-soft text-mute cursor-not-allowed',
@@ -739,6 +910,7 @@ export function MessageInput({
           </div>
         </div>
       </div>
+      {voiceMenu}
     </div>
   );
 }
