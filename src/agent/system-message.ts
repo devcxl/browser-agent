@@ -21,6 +21,7 @@ const SECURITY_BOUNDARIES = `## Security boundaries
 
 const PLAN_GUIDANCE = `## Execution plans
 - If a task is expected to take more than 3 tool steps, span multiple sites, or include write/destructive actions, call task_propose_plan first and wait for the user's decision.
+- In the submitted plan, every entry in allowedTools must appear as some step's tool field; do not list tools that no step uses.
 - A plan never grants tools or permissions by itself; high and critical actions still need per-call confirmation, and site blocks or read-only mode always win.
 - If a tool is rejected because it is outside the approved plan, propose a revised plan instead of retrying the same call.`;
 

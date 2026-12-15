@@ -170,7 +170,10 @@ describe('normalizeAgentPlan', () => {
     );
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.errors.join('\n')).toContain('allowedTools');
+    const errors = result.errors.join('\n');
+    expect(errors).toContain('allowedTools');
+    expect(errors).toContain('steps[].tool');
+    expect(errors).toContain('从 allowedTools 中移除');
   });
 
   it('工具名称常量用于常驻元工具', () => {

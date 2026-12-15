@@ -40,6 +40,27 @@ describe('createTaskProposePlanTool', () => {
     expect(result.data?.errors).toEqual(expect.arrayContaining([expect.stringContaining('goal')]));
   });
 
+  it('工具说明明确 allowedTools 必须来自步骤 tool 字段', () => {
+    const tool = createTaskProposePlanTool() as unknown as { description: string };
+    expect(tool.description).toContain(
+      'allowedTools 中的每一项都必须至少出现在某个 steps[].tool 中',
+    );
+  });
+
+  it('allowedTools 未出现在步骤 tool 时返回可操作的中文修正提示', async () => {
+    const tool = createTaskProposePlanTool() as unknown as {
+      execute: (input: unknown) => Promise<{ success: boolean; error?: string }>;
+    };
+    const result = await tool.execute({
+      ...validInput,
+      allowedTools: ['page_read_content'],
+      steps: [{ description: '读取页面', sideEffect: 'none' }],
+    });
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('page_read_content');
+    expect(result.error).toContain('补充 tool 字段');
+  });
+
   it('工具名固定为 task_propose_plan', () => {
     expect(TASK_PROPOSE_PLAN_TOOL_NAME).toBe('task_propose_plan');
   });

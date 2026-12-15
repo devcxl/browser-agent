@@ -86,6 +86,11 @@ describe('引用要求', () => {
     expect(content).toContain('Source references');
     expect(content).toContain('run');
   });
+
+  it('执行计划指引要求 allowedTools 的每项都出现在步骤 tool 字段中', () => {
+    const content = buildSystemMessageContent('persona');
+    expect(content).toContain('every entry in allowedTools must appear as some step');
+  });
 });
 
 describe('buildSourceReferencesMessage', () => {

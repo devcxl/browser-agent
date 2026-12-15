@@ -25,7 +25,7 @@ export const PLAN_LIMITS = {
 export interface AgentPlanStep {
   /** 人类可读步骤说明（纯文本） */
   description: string;
-  /** 计划使用的工具名（可选） */
+  /** 该步骤使用的工具名；allowedTools 中的每一项必须出现在至少一个步骤中 */
   tool?: string;
   /** 该步骤的最高副作用级别 */
   sideEffect: ToolSideEffect;
@@ -217,7 +217,9 @@ export function normalizeAgentPlan(
   );
   const unknownTools = allowedTools.filter((tool) => !stepTools.has(tool));
   if (unknownTools.length > 0) {
-    errors.push(`allowedTools 必须来自 steps[].tool: ${unknownTools.join(', ')}`);
+    errors.push(
+      `allowedTools 中的工具未出现在任何 steps[].tool 中: ${unknownTools.join(', ')}；请为对应步骤补充 tool 字段，或从 allowedTools 中移除这些工具`,
+    );
   }
   if (errors.length > 0) return { ok: false, errors };
 
