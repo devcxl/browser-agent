@@ -1948,5 +1948,23 @@
   },
   "settings_save_discardShort": {
     "message": "放弃"
+  },
+  "chat_mode_standard": {
+    "message": "标准模式"
+  },
+  "chat_mode_standardTitle": {
+    "message": "默认模式：按设置逐项执行审批与权限拦截"
+  },
+  "chat_mode_readOnly": {
+    "message": "只读模式"
+  },
+  "chat_mode_readOnlyTitle": {
+    "message": "只读模式：仅允许读取类工具（与 YOLO 同时开启时只读优先）"
+  },
+  "chat_mode_yolo": {
+    "message": "YOLO 模式"
+  },
+  "chat_mode_yoloTitle": {
+    "message": "高风险 YOLO 模式：所有权限默认同意，不再拦截"
   }
 }

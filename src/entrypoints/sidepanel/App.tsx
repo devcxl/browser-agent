@@ -987,13 +987,6 @@ function ChatLayout({
     tokenUsage,
     contextWindowTokens: agentSettings.contextWindowTokens,
     asrSettings,
-    readOnlyMode,
-    onToggleReadOnlyMode: () => {
-      void setReadOnlyMode(!readOnlyMode).catch((error) => {
-        // 快捷开关没有独立错误位：Hook 已回滚状态，这里避免未处理 rejection
-        console.warn('[ChatLayout] 切换只读模式失败', error);
-      });
-    },
     availableTabs: mentionTabs.tabs,
     onMentionOpen: () => {
       void mentionTabs.refresh();
@@ -1087,6 +1080,8 @@ function ChatLayout({
               isEmbedded={isEmbedded}
               onEmbeddedClose={handleEmbeddedClose}
               mode={showSettings ? 'settings' : 'chat'}
+              readOnlyMode={readOnlyMode}
+              yoloMode={agentSettings.yoloMode === true}
               settingsTitle={showSettings ? settingsCategoryTitle : null}
               settingsActions={
                 showSettings ? (
