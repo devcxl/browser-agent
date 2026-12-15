@@ -1,6 +1,6 @@
 # 简化审计（2026-12-11）
 
-状态：候选清单，未实施。
+状态：候选清单，部分实施（2026-12-15 已清理 P3 的未接线 VAD / planVoiceInput / checkHealth，以及 P10 中的 checkPermissions / fetchSkillsFromGitHub / WidgetMessage / WidgetStatusMessage / shared/db/index；其余仍待处理）。
 基线：`6d3ed51`（豆包/Qwen 官方 ASR 直连合并后）。
 方法：并行扫描 ASR/语音、Provider/LLM、设置 UI 与共享层；对每个强候选用 `rg` 复核生产消费者、测试消费者与动态引用。本文只记录有证据的候选，不把“代码看起来复杂”当作理由。
 

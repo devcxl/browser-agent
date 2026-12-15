@@ -1,24 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import {
-  getRequiredPermissions,
-  checkPermissions,
-  requestPermissions,
-  getGrantedPermissions,
-} from '../permissions';
+import { getRequiredPermissions, requestPermissions, getGrantedPermissions } from '../permissions';
 
 describe('permissions', () => {
-  let containsMock: ReturnType<typeof vi.fn>;
   let requestMock: ReturnType<typeof vi.fn>;
   let getAllMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    containsMock = vi.fn();
     requestMock = vi.fn();
     getAllMock = vi.fn();
     // Firefox 使用 browser.* 的 Promise 语义；Chrome 由 WXT 提供 browser 别名
     vi.stubGlobal('browser', {
       permissions: {
-        contains: containsMock,
         request: requestMock,
         getAll: getAllMock,
       },
@@ -40,40 +32,12 @@ describe('permissions', () => {
   });
 
   it('clipboard → 返回 clipboardRead + clipboardWrite', () => {
-    expect(getRequiredPermissions('clipboard')).toEqual([
-      'clipboardRead',
-      'clipboardWrite',
-    ]);
+    expect(getRequiredPermissions('clipboard')).toEqual(['clipboardRead', 'clipboardWrite']);
   });
 
   it('未知分类 → 返回空数组', () => {
     expect(getRequiredPermissions('tabs')).toEqual([]);
     expect(getRequiredPermissions('')).toEqual([]);
-  });
-
-  // ── checkPermissions ────────────────────────────────
-
-  it('空列表直接返回 true（不调用 API）', async () => {
-    await expect(checkPermissions([])).resolves.toBe(true);
-    expect(containsMock).not.toHaveBeenCalled();
-  });
-
-  it('contains 返回 true 时透传 true', async () => {
-    containsMock.mockResolvedValue(true);
-    await expect(checkPermissions(['management'])).resolves.toBe(true);
-    expect(containsMock).toHaveBeenCalledWith({
-      permissions: ['management'],
-    });
-  });
-
-  it('contains 返回 false 时透传 false', async () => {
-    containsMock.mockResolvedValue(false);
-    await expect(checkPermissions(['debugger'])).resolves.toBe(false);
-  });
-
-  it('contains 抛异常时兜底返回 true', async () => {
-    containsMock.mockRejectedValue(new Error('chrome api unavailable'));
-    await expect(checkPermissions(['management'])).resolves.toBe(true);
   });
 
   // ── requestPermissions ──────────────────────────────
@@ -109,11 +73,7 @@ describe('permissions', () => {
       origins: ['<all_urls>'],
     });
 
-    await expect(getGrantedPermissions()).resolves.toEqual([
-      'management',
-      'tabs',
-      '<all_urls>',
-    ]);
+    await expect(getGrantedPermissions()).resolves.toEqual(['management', 'tabs', '<all_urls>']);
   });
 
   it('getAll 失败时返回空数组，不阻塞工具执行', async () => {

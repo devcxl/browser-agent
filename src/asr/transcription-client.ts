@@ -70,23 +70,4 @@ export class AsrTranscriptionClient {
       clear();
     }
   }
-
-  async checkHealth(): Promise<boolean> {
-    try {
-      const base = (this.config.endpoint ?? '').replace(/\/+$/, '');
-      // endpoint 约定：base 已包含 /v1 之类的版本前缀，只追加资源路径。
-      if (!base) return false;
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10_000);
-      const response = await fetch(`${base}/models`, {
-        method: 'GET',
-        headers: this.config.apiKey ? { Authorization: `Bearer ${this.config.apiKey}` } : {},
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-      return response.ok;
-    } catch {
-      return false;
-    }
-  }
 }

@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchSkillsFromGitHub, fetchSkillsFromGitHubDetailed } from '../github-skill-fetcher';
+import { fetchSkillsFromGitHubDetailed } from '../github-skill-fetcher';
+
+async function fetchSkillsFromGitHub(source: string, token?: string) {
+  const { skills } = await fetchSkillsFromGitHubDetailed(source, token);
+  return skills;
+}
 
 // ---------------------------------------------------------------------------
 // Mock 工具

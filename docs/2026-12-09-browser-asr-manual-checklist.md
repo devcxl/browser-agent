@@ -8,7 +8,7 @@
 
 1. 在版本低于要求的浏览器（Chrome <139、Firefox <160）打开侧边栏语音入口。
 2. `BrowserSpeechAdapter.supported` 应为 false；UI 不应崩溃。
-3. 保留手动 ASR Provider 路径；`planVoiceInput` 返回 `unsupported` 或 `provider`。
+3. 保留手动 ASR Provider 路径；浏览器识别不可用时仍可手动选择已配置的 Provider。
 
 ## 2. 麦克风权限
 
@@ -25,8 +25,8 @@
 2. `checkAvailability()` 返回 `downloadable`；`start()` 不直接开麦，应提示安装语言包。
 3. 点击安装后 `installLanguagePack()` 成功；再次检测为 `available`。
 4. 安装被拒（`NotAllowedError`）时提示权限问题；安装返回 false 时提示失败。
-5. 不静默切换到在线识别：未记录 `browserOnlineConsent` 时 `planVoiceInput` 返回
-   `choice`，只有用户明确同意后才返回 `browser-online`。
+5. 不静默切换到在线识别：未记录 `browserOnlineConsent` 时不启动在线识别，
+   只有用户明确同意后才回退在线模式。
 
 ## 4. 识别事件
 
@@ -48,7 +48,7 @@
 | 场景                                                                            | 测试                                                                                                                           |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | available/downloadable/downloading/unavailable、安装、临时/最终、错误映射、取消 | `src/asr/__tests__/browser-native-adapter.test.ts`                                                                             |
-| 默认本机、在线降级需同意、Provider 优先级                                       | `src/asr/__tests__/engine-selection.test.ts`                                                                                   |
+| 默认本机、在线降级需同意、未同意不静默降级                                      | `src/entrypoints/sidepanel/hooks/__tests__/useVoiceInput.test.ts`                                                              |
 | 权限页打开                                                                      | `src/shared/__tests__/mic-permission.test.ts`                                                                                  |
 | sidepanel 权限失败与引导入口                                                    | `src/entrypoints/sidepanel/hooks/__tests__/useVoiceInput.test.ts`、`src/entrypoints/sidepanel/__tests__/MessageInput.test.tsx` |
 | iframe `allow`                                                                  | `src/content/floating-widget/__tests__/panel.test.ts`                                                                          |

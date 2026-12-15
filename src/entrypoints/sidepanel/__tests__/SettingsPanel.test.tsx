@@ -70,9 +70,7 @@ afterEach(() => {
 });
 
 // Mock stores used internally by SettingsPanel (skills tab)
-vi.mock('@/shared/github-skill-fetcher', () => ({
-  fetchSkillsFromGitHub: vi.fn().mockResolvedValue([]),
-}));
+vi.mock('@/shared/github-skill-fetcher', () => ({}));
 // 数据导入导出走真实实现会碰 IndexedDB / 下载链接，这里只验证调用接线
 vi.mock('@/shared/data-transfer', () => ({
   exportFullSnapshot: vi.fn().mockResolvedValue(undefined),
