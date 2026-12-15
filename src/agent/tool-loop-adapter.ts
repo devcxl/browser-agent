@@ -197,8 +197,10 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private pagePauseNotified = false;
   /** 运行起点的低敏浏览器上下文；用于 tabId → URL 的站点解析 */
   private currentBrowserContext?: LowSensitivityContext;
-  /** 缓存的 LanguageModel；provider 或模型变化时由调用方重建 adapter */
+  /** 缓存的 LanguageModel；provider、模型或会话变化时重建 */
   private _model: Promise<LanguageModelV4> | null = null;
+  /** 当前缓存的 LanguageModel 绑定的会话 ID（x-session-id） */
+  private _modelSessionId = '';
   private readonly modelConfig: ProviderModelConfig | undefined;
   /** 缓存的 guardrail 上下文，由 run() 入口构建，executeTool/filterResult 复用 */
   private guardrailContext: GuardrailContext = {
@@ -1684,12 +1686,15 @@ export class ToolLoopAdapter implements IAgentRuntime {
     }
   }
 
-  /** 创建 LanguageModel */
+  /** 创建 LanguageModel：每个会话的 provider 请求都携带 x-session-id */
   private createModel(): Promise<LanguageModelV4> {
-    if (!this._model) {
-      this._model = createLanguageModel(
-        this.providerConfig,
-        this.modelId,
+    const sessionId = this.currentConversationId;
+    if (!this._model || this._modelSessionId !== sessionId) {
+      this._modelSessionId = sessionId;
+      this._model = (
+        sessionId
+          ? createLanguageModel(this.providerConfig, this.modelId, { sessionId })
+          : createLanguageModel(this.providerConfig, this.modelId)
       ) as Promise<LanguageModelV4>;
     }
     return this._model;

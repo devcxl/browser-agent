@@ -1006,6 +1006,18 @@ describe('ToolLoopAdapter', () => {
     );
   });
 
+  it('provider 请求携带当前会话的 x-session-id 请求头', async () => {
+    await adapter.run(basicInput);
+
+    const createOpenAICompatible = vi.mocked(
+      (await import('@ai-sdk/openai-compatible')).createOpenAICompatible,
+    );
+    const options = createOpenAICompatible.mock.calls.at(-1)?.[0] as {
+      headers: Record<string, string>;
+    };
+    expect(options.headers['x-session-id']).toBe('conv-1');
+  });
+
   it('tokenUsage 取最后一步单步 usage 而非多步累计值（上下文占用语义）', async () => {
     // result.usage 为所有 step 累计（多步工具调用反复发送完整上下文，可达百万级）；
     // finalStep.usage 才是最近一次请求的真实上下文占用

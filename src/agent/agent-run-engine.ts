@@ -548,7 +548,11 @@ export class AgentRunEngine {
       const generateTitle = () => {
         console.debug('[Title] fire-and-forget 启动', { conversationId, model });
         void convManager
-          .generateTitle(conversationId, new LlmClient(providerConfig, model), model)
+          .generateTitle(
+            conversationId,
+            new LlmClient(providerConfig, model, conversationId),
+            model,
+          )
           .then((title) => {
             if (title) {
               console.debug('[Title] 生成成功, 通知 UI', { conversationId, title });

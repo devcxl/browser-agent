@@ -759,8 +759,9 @@ function ChatLayout({
       testProviderConnection(
         provider,
         pickConnectionTestModelId(provider, activeProvider?.id, selectedModelId),
+        { sessionId: conversations.activeId ?? undefined },
       ),
-    [activeProvider?.id, selectedModelId],
+    [activeProvider?.id, selectedModelId, conversations.activeId],
   );
 
   const handleCloseOnboarding = useCallback(() => {

@@ -17,13 +17,17 @@ export class LlmClient implements ILlmClient {
   constructor(
     private config: ProviderConfig,
     private modelId: string,
+    private sessionId?: string,
   ) {}
 
   async chat(
     request: ChatCompletionRequest,
     externalSignal?: AbortSignal,
   ): Promise<ChatCompletionResponse> {
-    const model = await createLanguageModel(this.config, request.model || this.modelId);
+    const targetModelId = request.model || this.modelId;
+    const model = this.sessionId
+      ? await createLanguageModel(this.config, targetModelId, { sessionId: this.sessionId })
+      : await createLanguageModel(this.config, targetModelId);
 
     const result = await generateText({
       model,

@@ -1,5 +1,6 @@
 import { isLocalEndpoint } from '@/shared/policy';
 import type { ProviderConfig, ProviderModelConfig } from '@/shared/types/llm';
+import { buildProviderRequestHeaders, createRequestSessionId } from './request-headers';
 
 /**
  * 内置供应商预设。
@@ -264,16 +265,18 @@ const MODEL_FETCH_TIMEOUT_MS = 15_000;
 export async function discoverModelIds(
   provider: Partial<Pick<ProviderConfig, 'api' | 'endpoint' | 'apiKey' | 'extraHeaders'>>,
   fetchImpl: typeof fetch = fetch,
+  sessionId?: string,
 ): Promise<string[]> {
   const api = (provider.api ?? provider.endpoint ?? '').trim().replace(/\/+$/, '');
   if (!api) throw new Error('missing endpoint');
+  const requestSessionId = sessionId?.trim() || createRequestSessionId();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), MODEL_FETCH_TIMEOUT_MS);
   try {
     const response = await fetchImpl(`${api}/models`, {
       headers: {
         ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}),
-        ...provider.extraHeaders,
+        ...buildProviderRequestHeaders(provider.extraHeaders, requestSessionId),
       },
       signal: controller.signal,
     });

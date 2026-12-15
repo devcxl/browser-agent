@@ -1,6 +1,7 @@
 import type { ProviderConfig } from '@/shared/types';
 import type { LanguageModel } from 'ai';
 import { ProviderCatalog } from './provider-catalog';
+import { buildProviderRequestHeaders, type ProviderRequestOptions } from './request-headers';
 
 /** models.dev 的 npm 包名 → 本扩展实际加载的 AI SDK provider 模块 */
 const NPM_TO_MODULE: Record<string, string> = {
@@ -57,12 +58,13 @@ async function resolveModuleName(config: ProviderConfig): Promise<string> {
 export async function createLanguageModel(
   config: ProviderConfig,
   modelId: string,
+  options: ProviderRequestOptions = {},
 ): Promise<LanguageModel> {
   const moduleName = await resolveModuleName(config);
   const baseUrl = (config.api ?? config.endpoint ?? '').replace(/\/+$/, '') || undefined;
   const headers: Record<string, string> = {
     ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
-    ...config.extraHeaders,
+    ...buildProviderRequestHeaders(config.extraHeaders, options.sessionId),
   };
 
   switch (moduleName) {

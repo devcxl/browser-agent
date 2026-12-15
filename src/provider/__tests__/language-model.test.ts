@@ -130,9 +130,40 @@ describe('createLanguageModel', () => {
     );
   });
 
+  it('injects x-session-id and ignores caller-supplied case variants', async () => {
+    await createLanguageModel(
+      makeConfig({
+        npm: '@ai-sdk/openai-compatible',
+        extraHeaders: { 'X-Session-Id': 'spoofed', 'X-Custom': 'v' },
+      }),
+      'model-x',
+      { sessionId: 'conv-123' },
+    );
+
+    const arg = h.createOpenAICompatible.mock.calls[0]![0] as {
+      headers: Record<string, string>;
+    };
+    expect(arg.headers['x-session-id']).toBe('conv-123');
+    expect(arg.headers['X-Custom']).toBe('v');
+    expect(Object.keys(arg.headers).filter((k) => k.toLowerCase() === 'x-session-id')).toEqual([
+      'x-session-id',
+    ]);
+  });
+
+  it('omits x-session-id when no session id is provided', async () => {
+    await createLanguageModel(makeConfig({ npm: '@ai-sdk/anthropic' }), 'claude-3');
+
+    const arg = h.createAnthropic.mock.calls[0]![0] as { headers: Record<string, string> };
+    expect(Object.keys(arg.headers).filter((k) => k.toLowerCase() === 'x-session-id')).toEqual([]);
+  });
+
   it('prefers api over endpoint as baseURL', async () => {
     await createLanguageModel(
-      makeConfig({ npm: '@ai-sdk/google', api: 'https://api.example.com', endpoint: 'https://old.example.com' }),
+      makeConfig({
+        npm: '@ai-sdk/google',
+        api: 'https://api.example.com',
+        endpoint: 'https://old.example.com',
+      }),
       'gemini-2',
     );
 
