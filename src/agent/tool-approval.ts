@@ -52,7 +52,8 @@ export function createToolApprovalHandler({
   }: {
     toolCall: { toolName: string; input: unknown };
   }): Promise<ToolApprovalDecision> => {
-    if (refreshContext) {
+    const initialContext = getGuardrailContext();
+    if (!initialContext.yoloMode && refreshContext) {
       let refreshed = false;
       try {
         refreshed = await refreshContext();
@@ -116,6 +117,9 @@ export function createToolApprovalHandler({
       if (check.requiresPlan || check.planDrift) onPlanRequired?.();
       return { type: 'denied', reason: check.reason };
     }
+
+    // YOLO 模式：所有权限/风险/站点/可疑内容确认都默认同意，不再触发确认弹窗或票据。
+    if (guardrailCtx.yoloMode === true) return { type: 'approved' };
 
     // 索引契约：per-site 判定必须与目标数量一一对应，否则会静默把站点 A 的决定贴到站点 B。
     // 多目标工具出现数量不一致时 fail closed，而不是继续拼装 request.sites。

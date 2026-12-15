@@ -144,6 +144,8 @@ export class ToolSelector {
       const plan = ctx.approvedPlan;
       const planReadOnly = isApprovedPlan(plan) && plan.readOnly === true;
       if ((ctx.readOnlyMode || planReadOnly) && t.sideEffect !== 'none') return false;
+      // YOLO 模式跳过 Expert 与权限过滤，暴露全部工具（只读/计划只读仍优先）。
+      if (ctx.yoloMode === true) return true;
       if ((t.expertOnly || t.category === 'expert') && !ctx.expertModeEnabled) return false;
       return getRequiredPermissions(t.category).every((permission) => granted.has(permission));
     });

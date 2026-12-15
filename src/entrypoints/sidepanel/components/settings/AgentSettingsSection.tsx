@@ -41,6 +41,13 @@ export function AgentSettingsSection({
     },
   });
 
+  const yolo = useManualSetting<boolean>({
+    value: agentSettings.yoloMode === true,
+    commit: async (next) => {
+      await onSaveAgentSettings({ ...agentSettingsRef.current, yoloMode: next });
+    },
+  });
+
   /** 恢复默认提示词只更新草稿，由用户点击保存后才写入 */
   const handleResetSystemPrompt = () => {
     systemPrompt.setValue(DEFAULT_SYSTEM_PROMPT);
@@ -67,6 +74,28 @@ export function AgentSettingsSection({
           />
         </div>
         <SettingsItemSaveActions controller={readOnly} testId="read-only-mode" />
+      </div>
+
+      <div
+        data-testid="yolo-mode-card"
+        className="rounded-xl border border-danger/40 bg-danger/5 p-3 space-y-2"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-medium text-danger">{t('settings.yolo.title')}</h3>
+            <p className="mt-1 text-xs leading-relaxed text-mute">
+              {t('settings.yolo.description')}
+            </p>
+          </div>
+          <SettingsSwitch
+            checked={yolo.value}
+            aria-label={t('settings.yolo.toggle')}
+            data-testid="yolo-mode-switch"
+            onClick={() => yolo.setValue((value) => !value)}
+          />
+        </div>
+        <p className="text-xs leading-relaxed text-danger">{t('settings.yolo.warning')}</p>
+        <SettingsItemSaveActions controller={yolo} testId="yolo-mode" />
       </div>
 
       <label className="block">

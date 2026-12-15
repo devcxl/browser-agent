@@ -270,3 +270,28 @@ describe('ToolSelector', () => {
     expect(result.data.addedTools).not.toContain('bookmark_add');
   });
 });
+
+
+describe('ToolSelector YOLO 模式', () => {
+  it('暴露无权限与 Expert 工具，但只读模式仍过滤变更类工具', () => {
+    const tools = [
+      makeTool('tab_search', 'tabs'),
+      makeTool('tab_close', 'tabs', { sideEffect: 'write' }),
+      makeTool('management_list', 'management'),
+      makeTool('privacy_clear', 'privacy', { expertOnly: true }),
+    ];
+    const yolo = setup({ tools, context: { yoloMode: true } });
+    const names = yolo.selector.getBaseTools().map((tool) => tool.name);
+    expect(names).toEqual(
+      expect.arrayContaining(['tab_search', 'tab_close', 'management_list', 'privacy_clear']),
+    );
+
+    const readonly = setup({
+      tools,
+      context: { yoloMode: true, readOnlyMode: true },
+    });
+    const readonlyNames = readonly.selector.getBaseTools().map((tool) => tool.name);
+    expect(readonlyNames).toContain('management_list');
+    expect(readonlyNames).not.toContain('tab_close');
+  });
+});

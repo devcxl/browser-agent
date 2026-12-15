@@ -87,6 +87,18 @@ export class Guardrail implements IGuardrail {
       };
     }
 
+    // 高风险 YOLO 模式：不做权限/审批/站点策略/计划/Expert/权限拦截。
+    // 只读模式、只读续跑、计划只读与接管取消仍保持更高优先级。
+    if (context.yoloMode === true) {
+      return {
+        allowed: true,
+        riskLevel: normalizeRiskLevel(tool.riskLevel),
+        requiresPreflight: false,
+        reason: 'YOLO 模式：已跳过权限与策略拦截',
+        dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+      };
+    }
+
     // 站点策略是独立第四维：block 直接拒绝；ask 交由审批层询问，allow 只放行站点层。
     // 多目标工具（page_read_many）逐站点判定后合并：任一 block 拒绝，任一 ask 合并为一次确认。
     const multiSites = context.sites;
@@ -322,6 +334,8 @@ export class Guardrail implements IGuardrail {
     context: GuardrailContext,
   ): ToolResult {
     if (!result.success || !result.data) return result;
+    // YOLO 模式不做敏感数据外发拦截，也不剥离 critical 字段。
+    if (context.yoloMode === true) return result;
 
     const sensitivity = normalizeSensitivity(tool.resultSensitivity);
     const decision = evaluateDataEgress({

@@ -45,6 +45,26 @@ describe('AgentSettingsSection 手动保存', () => {
     await waitFor(() => expect(onSaveReadOnlyMode).toHaveBeenCalledWith(true));
   });
 
+  it('YOLO 模式默认关闭，开启后需手动保存并回传 yoloMode=true', async () => {
+    const onSaveAgentSettings = vi.fn().mockResolvedValue(undefined);
+    renderSection({ onSaveAgentSettings });
+
+    const toggle = screen.getByTestId('yolo-mode-switch');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByTestId('yolo-mode-card').textContent).toContain('高风险');
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(onSaveAgentSettings).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('yolo-mode-save'));
+    await waitFor(() =>
+      expect(onSaveAgentSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ yoloMode: true }),
+      ),
+    );
+  });
+
   it('系统提示词输入不自动保存，点击保存后才提交', async () => {
     const onSaveAgentSettings = vi.fn().mockResolvedValue(undefined);
     renderSection({ onSaveAgentSettings });

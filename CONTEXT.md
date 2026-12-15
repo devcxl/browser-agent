@@ -115,6 +115,10 @@ _Avoid_: safe mode, when implying a complete security guarantee.
 The per-registrable-domain read/act decision (`allow`, `ask`, `block`) that gates site-scoped tools independently of operation approval, data egress authorization, and read-only mode. An allow only removes the site-layer prompt; it never lowers risk-based confirmation.
 _Avoid_: treating a site allow as blanket permission for critical actions.
 
+**YOLO 模式**:
+An explicit high-risk opt-in setting (default off, manually saved as `agentSettings.yoloMode`) that makes a run auto-approve operation approvals, site policies, plan/Expert/permission gates, and sensitive-data egress without confirmation. Read-only mode, cross-site read-only continuation, plan read-only, cancelled-handover mutation bans, page-target verification, unknown-tool rejection, user handovers, and actual browser permissions still take precedence.
+_Avoid_: enabling it by default, letting it override read-only/target verification, or treating it as bypassing login/2FA handovers.
+
 **站点权限撤销**:
 Removing a site policy entry in Settings → Data; the next tool approval re-reads the policy and therefore asks first. Revocation never edits existing conversation history.
 _Avoid_: silent policy rewrite during an active run.

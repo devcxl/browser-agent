@@ -1124,3 +1124,72 @@ describe('Guardrail', () => {
     });
   });
 });
+
+
+describe('Guardrail YOLO 模式', () => {
+  it('跳过 Expert、权限、计划与站点拦截并放行 high/critical', async () => {
+    const tool = makeTool({
+      name: 'page_click',
+      category: 'page',
+      riskLevel: 'critical',
+      sideEffect: 'write',
+      siteScoped: true,
+      expertOnly: true,
+      expertSwitch: 'debugger',
+      resultSensitivity: 'critical',
+    });
+    const registry = createMockRegistry(() => tool);
+    const guardrail = new Guardrail(registry);
+    const site = { key: 'bank.example', host: 'bank.example', origin: 'https://bank.example', scheme: 'https' };
+    const context = makeContext({
+      yoloMode: true,
+      site,
+      sitePolicy: {
+        version: 1,
+        sites: { 'bank.example': { read: 'block', act: 'block', updatedAt: 1 } },
+      },
+      expertModeEnabled: false,
+      grantedPermissions: [],
+      approvedPlan: null,
+    });
+
+    const result = await guardrail.check('page_click', {}, context);
+
+    expect(result.allowed).toBe(true);
+    expect(result.requiresPreflight).toBe(false);
+    expect(result.requiresConfirmation).toBeUndefined();
+    expect(result.reason).toContain('YOLO');
+  });
+
+  it('只读模式仍然优先阻止变更类工具', async () => {
+    const tool = makeTool({ sideEffect: 'write' });
+    const guardrail = new Guardrail(createMockRegistry(() => tool));
+
+    const result = await guardrail.check(
+      'test_tool',
+      {},
+      makeContext({ yoloMode: true, readOnlyMode: true }),
+    );
+
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toContain('只读模式');
+  });
+
+  it('filterResultForRemote 跳过外发拦截并保留 critical 字段', async () => {
+    const tool = makeTool({ resultSensitivity: 'critical' });
+    const guardrail = new Guardrail(createMockRegistry(() => tool));
+    const result: ToolResult = {
+      success: true,
+      data: { secret: 'abc123' },
+      sensitivityMap: { secret: 'critical' },
+    };
+
+    const filtered = guardrail.filterResultForRemote(
+      tool,
+      result,
+      makeContext({ yoloMode: true, isLocal: false }),
+    );
+
+    expect(filtered).toEqual(result);
+  });
+});
