@@ -110,6 +110,16 @@ describe('LlmClient', () => {
     expect(h.createLanguageModel).toHaveBeenCalledWith(makeConfig(), 'claude-3.5-sonnet');
   });
 
+  it('should pass conversation session id to language model factory', async () => {
+    const client = new LlmClient(makeConfig(), 'gpt-4', 'conv-session-1');
+
+    await client.chat(makeRequest());
+
+    expect(h.createLanguageModel).toHaveBeenCalledWith(makeConfig(), 'gpt-4', {
+      sessionId: 'conv-session-1',
+    });
+  });
+
   it('should prefer the request model over the configured modelId', async () => {
     const client = new LlmClient(makeConfig(), 'gpt-4');
 

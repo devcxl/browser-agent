@@ -161,6 +161,26 @@ describe('discoverModelIds', () => {
     );
   });
 
+  it('请求 /models 时携带 x-session-id 并拒绝覆盖变体', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ data: [] }), { status: 200 }));
+
+    await discoverModelIds(
+      {
+        api: 'https://api.test/v1',
+        extraHeaders: { 'X-Session-Id': 'spoofed', 'X-Custom': '1' },
+      },
+      fetchImpl as unknown as typeof fetch,
+      'conv-discovery-1',
+    );
+
+    const headers = (fetchImpl.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
+    expect(headers['x-session-id']).toBe('conv-discovery-1');
+    expect(headers['X-Custom']).toBe('1');
+    expect(Object.keys(headers).filter((k) => k.toLowerCase() === 'x-session-id')).toHaveLength(1);
+  });
+
   it('没有 api 时回退到 endpoint 字段', async () => {
     const fetchImpl = vi
       .fn()

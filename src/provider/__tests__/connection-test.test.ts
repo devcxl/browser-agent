@@ -107,6 +107,22 @@ describe('testProviderConnection', () => {
     expect(body.max_tokens as number).toBeLessThanOrEqual(256);
   });
 
+  it('sends x-session-id header for the probe request', async () => {
+    const calls = installFetch(async () => sseResponse(sseLines('OK')));
+
+    await testProviderConnection(
+      makeConfig({ extraHeaders: { 'X-Session-Id': 'spoofed' } }),
+      'test-model',
+      { sessionId: 'conv-probe-1' },
+    );
+
+    const headers = new Headers(calls[0]!.init?.headers);
+    expect(headers.get('x-session-id')).toBe('conv-probe-1');
+    expect(
+      [...headers.keys()].filter((key) => key.toLowerCase() === 'x-session-id'),
+    ).toHaveLength(1);
+  });
+
   it('does not invent a /v1 segment for a bare base URL', async () => {
     const calls = installFetch(async (url) => {
       if (url === 'https://host/chat/completions') return htmlResponse(200);

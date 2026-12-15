@@ -1,6 +1,7 @@
 import type { ProviderConfig } from '@/shared/types';
 import { APICallError, streamText } from 'ai';
 import { createLanguageModel } from './language-model';
+import { createRequestSessionId } from './request-headers';
 
 /** 连通性测试失败原因：只给粗粒度分类，绝不透出上游报文、headers 或密钥 */
 export type ConnectionTestFailureReason =
@@ -30,6 +31,8 @@ const PROBE_MAX_OUTPUT_TOKENS = 256;
 export interface ConnectionTestOptions {
   /** 覆盖默认探测超时（主要给测试用） */
   timeoutMs?: number;
+  /** 会话 ID 请求头；缺省生成临时会话标识 */
+  sessionId?: string;
 }
 
 /** 把上游失败折叠成少量可展示的分类；原始 error 不外传 */
@@ -67,7 +70,8 @@ export async function testProviderConnection(
   }, options.timeoutMs ?? CONNECTION_TEST_TIMEOUT_MS);
 
   try {
-    const model = await createLanguageModel(config, trimmedModelId);
+    const sessionId = options.sessionId?.trim() || createRequestSessionId();
+    const model = await createLanguageModel(config, trimmedModelId, { sessionId });
     const result = streamText({
       model,
       prompt: PROBE_PROMPT,
