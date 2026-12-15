@@ -19,7 +19,7 @@ interface Props {
  * 设置分类导航：与会话导航共用常驻 / 抽屉外壳。
  *
  * 只负责分类切换与返回入口，不渲染具体配置；离开动作由上层统一执行
- * 自动保存与失败恢复，避免导航自行绕过校验。
+ * 手动保存校验（未保存时阻止离开），避免导航自行绕过校验。
  */
 export function SettingsNav({ mode, open, onClose, activeTab, onSelectTab, onReturn }: Props) {
   const { t } = useI18n();

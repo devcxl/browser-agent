@@ -9,7 +9,7 @@ import type { SitePolicy, SitePolicyDecision } from '@/shared/types';
 import type { WebMcpSettings } from '@/shared/types';
 import { DEFAULT_WEBMCP_SETTINGS, normalizeWebMcpOrigin } from '@/shared/webmcp-settings';
 import { useI18n } from '../../i18n/useI18n';
-import { SettingsSaveStatus, useSettingSave } from './auto-save';
+import { SettingsItemSaveActions, useManualSetting } from './manual-save';
 
 const SITE_POLICY_LABEL_KEYS: Record<SitePolicyDecision, string> = {
   allow: 'data.sitePolicyAllow',
@@ -20,7 +20,6 @@ const SITE_POLICY_LABEL_KEYS: Record<SitePolicyDecision, string> = {
 /** 数据 tab：全量导出与导入（含冲突/部分失败反馈）。 */
 export function DataSettingsSection() {
   const { t } = useI18n();
-  const webmcpSaver = useSettingSave();
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   // 导出与导入各自一份错误：复用同一个状态会让导出失败被渲染成「导入失败」
@@ -30,16 +29,22 @@ export function DataSettingsSection() {
   const [revokedCount, setRevokedCount] = useState<number | null>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
   const [webmcp, setWebmcp] = useState<WebMcpSettings>(DEFAULT_WEBMCP_SETTINGS);
-  const webmcpRef = useRef(webmcp);
   const [webmcpOrigin, setWebmcpOrigin] = useState('');
   const [webmcpError, setWebmcpError] = useState<string | null>(null);
   const [sitePolicy, setSitePolicy] = useState<SitePolicy>(DEFAULT_SITE_POLICY);
   const [sitePolicyError, setSitePolicyError] = useState<string | null>(null);
 
   const replaceWebMcp = (next: WebMcpSettings) => {
-    webmcpRef.current = next;
     setWebmcp(next);
   };
+
+  const webmcpField = useManualSetting<WebMcpSettings>({
+    value: webmcp,
+    commit: async (next) => {
+      await ConfigStore.getInstance().set('webmcpSettings', next);
+      replaceWebMcp(next);
+    },
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -47,7 +52,6 @@ export function DataSettingsSection() {
       .get<WebMcpSettings>('webmcpSettings')
       .then((settings) => {
         if (!cancelled) {
-          webmcpRef.current = settings;
           setWebmcp(settings);
         }
       })
@@ -110,46 +114,28 @@ export function DataSettingsSection() {
     void mutateSitePolicy(() => ({ version: 1, sites: {} }));
   };
 
-  const saveWebMcp = (next: WebMcpSettings): Promise<boolean> => {
-    replaceWebMcp(next);
-    setWebmcpError(null);
-    return webmcpSaver.save(async () => {
-      await ConfigStore.getInstance().set('webmcpSettings', next);
-    });
-  };
-
-  const discardWebMcp = () => {
-    webmcpSaver.discard();
-    void webmcpSaver.flush().then(() =>
-      ConfigStore.getInstance()
-        .get<WebMcpSettings>('webmcpSettings')
-        .then((stored) => replaceWebMcp(stored))
-        .catch((err) => setWebmcpError(err instanceof Error ? err.message : String(err))),
-    );
-  };
-
-  const addWebMcpOrigin = async () => {
+  const addWebMcpOrigin = () => {
     const origin = normalizeWebMcpOrigin(webmcpOrigin);
     if (!origin) {
       setWebmcpError(t('data.webmcpInvalidOrigin'));
       return;
     }
-    if (webmcpRef.current.allowedOrigins.includes(origin)) {
+    if (webmcpField.value.allowedOrigins.includes(origin)) {
       setWebmcpError(t('data.webmcpDuplicate'));
       return;
     }
-    const saved = await saveWebMcp({
-      ...webmcpRef.current,
-      allowedOrigins: [...webmcpRef.current.allowedOrigins, origin],
+    setWebmcpError(null);
+    webmcpField.setValue({
+      ...webmcpField.value,
+      allowedOrigins: [...webmcpField.value.allowedOrigins, origin],
     });
-    // 写入失败时保留输入，便于重试或放弃
-    if (saved) setWebmcpOrigin('');
+    setWebmcpOrigin('');
   };
 
   const removeWebMcpOrigin = (origin: string) => {
-    void saveWebMcp({
-      ...webmcpRef.current,
-      allowedOrigins: webmcpRef.current.allowedOrigins.filter((item) => item !== origin),
+    webmcpField.setValue({
+      ...webmcpField.value,
+      allowedOrigins: webmcpField.value.allowedOrigins.filter((item) => item !== origin),
     });
   };
 
@@ -365,11 +351,11 @@ export function DataSettingsSection() {
           <input
             type="checkbox"
             data-testid="webmcp-enabled"
-            checked={webmcp.enabled}
-            onChange={() =>
-              void saveWebMcp({
-                ...webmcpRef.current,
-                enabled: !webmcpRef.current.enabled,
+            checked={webmcpField.value.enabled}
+            onChange={(event) =>
+              webmcpField.setValue({
+                ...webmcpField.value,
+                enabled: event.target.checked,
               })
             }
             className="accent-primary"
@@ -389,19 +375,19 @@ export function DataSettingsSection() {
             <button
               type="button"
               data-testid="webmcp-origin-add"
-              onClick={() => void addWebMcpOrigin()}
+              onClick={addWebMcpOrigin}
               className="rounded-md border border-hairline px-3 py-1.5 text-xs text-mute hover:bg-surface-soft"
             >
               {t('data.webmcpAdd')}
             </button>
           </div>
-          {webmcp.allowedOrigins.length === 0 ? (
+          {webmcpField.value.allowedOrigins.length === 0 ? (
             <p data-testid="webmcp-empty" className="text-xs text-mute">
               {t('data.webmcpEmpty')}
             </p>
           ) : (
             <ul className="space-y-1">
-              {webmcp.allowedOrigins.map((origin, index) => (
+              {webmcpField.value.allowedOrigins.map((origin, index) => (
                 <li
                   key={origin}
                   className="flex items-center justify-between gap-2 rounded-md border border-hairline px-2.5 py-1.5"
@@ -425,13 +411,7 @@ export function DataSettingsSection() {
             {webmcpError}
           </p>
         )}
-        <SettingsSaveStatus
-          state={webmcpSaver.state}
-          error={webmcpSaver.error}
-          onRetry={() => void webmcpSaver.retry()}
-          onDiscard={discardWebMcp}
-          testId="webmcp-save-status"
-        />
+        <SettingsItemSaveActions controller={webmcpField} testId="webmcp" />
         <p className="text-[11px] leading-relaxed text-mute">{t('data.webmcpHint')}</p>
       </div>
     </div>

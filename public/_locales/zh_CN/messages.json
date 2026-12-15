@@ -522,7 +522,7 @@
     "message": "系统提示词"
   },
   "settings_agent_systemPromptHint": {
-    "message": "自定义 AI 的角色与行为说明，停止输入或离开输入框后自动保存；留空保存将恢复默认。"
+    "message": "自定义 AI 的角色与行为说明；点击保存后生效，留空保存将恢复默认。"
   },
   "settings_agent_systemPromptReset": {
     "message": "恢复默认"
@@ -573,7 +573,7 @@
     "message": "输入你自己的 TypeSafe API key"
   },
   "settings_jev_apiKeyHint": {
-    "message": "离开输入框后自动保存；留空不会清除已保存的密钥。"
+    "message": "填写后点击保存；留空不会清除已保存的密钥。"
   },
   "settings_jev_clearApiKey": {
     "message": "清除 Jev API key"
@@ -1377,7 +1377,7 @@
     "message": "有未完成的 Provider 配置，请先保存或关闭后再离开。"
   },
   "settings_provider_quick_save": {
-    "message": "完成配置"
+    "message": "保存"
   },
   "settings_provider_quick_advanced": {
     "message": "高级配置"
@@ -1930,5 +1930,8 @@
   },
   "chat_input_controlPlaceholder": {
     "message": "另一个界面正在操作本次运行，接管后可继续操作"
+  },
+  "settings_save_unsaved": {
+    "message": "有未保存的改动"
   }
 }

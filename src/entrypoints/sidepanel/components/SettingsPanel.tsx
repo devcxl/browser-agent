@@ -13,7 +13,7 @@ import { JevSettingsSection } from './settings/JevSettingsSection';
 import { SkillsSettingsSection } from './settings/SkillsSettingsSection';
 import { DataSettingsSection } from './settings/DataSettingsSection';
 import { AsrSettingsSection } from './settings/AsrSettingsSection';
-import { SettingsSaveProvider, type SettingsSaveRegistry } from './settings/auto-save';
+import { SettingsSaveProvider, type SettingsSaveRegistry } from './settings/manual-save';
 import type { SettingsTabKey } from './settings/categories';
 
 /** 离开设置被阻止的原因：普通写入失败 / 未完成的 Provider 新建表单 */
@@ -79,7 +79,7 @@ interface Props {
  * 设置内容区（4 组 9 项共用的中栏）：
  * - 分类标题、当前网页与定位入口由外层头部固定展示；
  * - 只渲染当前分类，内容独立滚动；
- * - 普通配置沿用自动保存与失败恢复，不提供统一保存按钮。
+ * - 普通配置逐项手动保存，未保存的改动会阻止离开当前分类。
  */
 export function SettingsPanel({
   activeTab,
@@ -104,8 +104,10 @@ export function SettingsPanel({
   const [editingProvider, setEditingProvider] = useState<ProviderConfig | null | undefined>(
     undefined,
   );
-  /** 新建 Provider 是显式创建流程：未保存表单不允许静默离开 */
-  const hasProviderDraft = activeTab === 'provider' && editingProvider === null;
+  /** 新建或编辑 Provider 的未保存表单不允许静默离开 */
+  const [providerEditDirty, setProviderEditDirty] = useState(false);
+  const hasProviderDraft =
+    activeTab === 'provider' && (editingProvider === null || providerEditDirty);
   useEffect(() => {
     onProviderDraftChange(hasProviderDraft);
   }, [hasProviderDraft, onProviderDraftChange]);
@@ -166,6 +168,7 @@ export function SettingsPanel({
       if (testingProviderId === provider.id) {
         setTestingProviderId(null);
       }
+      setProviderEditDirty(false);
       setEditingProvider(undefined);
     } catch {
       setProviderSaveError(t('settings.save.failed'));
@@ -174,16 +177,9 @@ export function SettingsPanel({
     }
   };
 
-  /** 已有 Provider 的普通配置自动保存：只更新同一 id，不关闭编辑态 */
-  const handleAutoSaveProvider = async (provider: ProviderConfig) => {
-    const current = providersRef.current;
-    if (!current.some((item) => item.id === provider.id)) {
-      throw new Error('provider no longer exists');
-    }
-    const next = current.map((item) => (item.id === provider.id ? provider : item));
-    // 先更新本地基准，连续自动保存都以最新列表组装，避免旧快照覆盖
-    providersRef.current = next;
-    await onSaveProviders(next);
+  const handleCloseProviderEditor = () => {
+    setProviderEditDirty(false);
+    setEditingProvider(undefined);
   };
 
   const handleDeleteProvider = async (id: string) => {
@@ -268,8 +264,8 @@ export function SettingsPanel({
                   key={editingProvider?.id ?? 'new'}
                   provider={editingProvider ?? undefined}
                   onSave={(provider) => void handleSaveProvider(provider)}
-                  onAutoSave={editingProvider ? handleAutoSaveProvider : undefined}
-                  onClose={() => setEditingProvider(undefined)}
+                  onDirtyChange={setProviderEditDirty}
+                  onClose={handleCloseProviderEditor}
                 />
                 {savingProvider && (
                   <p role="status" className="text-xs text-mute">

@@ -92,7 +92,7 @@ describe('AsrSettingsSection', () => {
     );
   });
 
-  it('切换默认识别器与在线同意会持久化', async () => {
+  it('切换默认识别器与在线同意只改草稿，点击保存后持久化', async () => {
     hoisted.get.mockResolvedValue(
       settings({
         providers: [{ id: 'p1', name: 'P1', kind: 'file', type: 'deepseek', apiKey: 'k' }],
@@ -101,15 +101,24 @@ describe('AsrSettingsSection', () => {
     renderSection();
 
     await userEvent.selectOptions(await screen.findByTestId('asr-engine'), 'provider');
-    expect(hoisted.set).toHaveBeenCalledWith(
-      'asrSettings',
-      expect.objectContaining({ defaultEngine: 'provider' }),
+    expect(hoisted.set).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId('asr-engine-setting-save'));
+    await waitFor(() =>
+      expect(hoisted.set).toHaveBeenCalledWith(
+        'asrSettings',
+        expect.objectContaining({ defaultEngine: 'provider' }),
+      ),
     );
 
+    hoisted.set.mockClear();
     await userEvent.click(screen.getByTestId('asr-online-consent'));
-    expect(hoisted.set).toHaveBeenLastCalledWith(
-      'asrSettings',
-      expect.objectContaining({ browserOnlineConsent: true }),
+    expect(hoisted.set).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId('asr-online-consent-setting-save'));
+    await waitFor(() =>
+      expect(hoisted.set).toHaveBeenCalledWith(
+        'asrSettings',
+        expect.objectContaining({ browserOnlineConsent: true }),
+      ),
     );
   });
 

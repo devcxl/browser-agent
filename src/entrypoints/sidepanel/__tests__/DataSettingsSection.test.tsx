@@ -84,12 +84,14 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
     expect(hoisted.update).not.toHaveBeenCalled();
   });
 
-  it('开启 WebMCP 并持久化设置', async () => {
+  it('开启 WebMCP 只改草稿，点击保存后持久化设置', async () => {
     hoisted.list.mockResolvedValue([]);
     render(<DataSettingsSection />);
     const toggle = await screen.findByTestId('webmcp-enabled');
     await userEvent.click(toggle);
+    expect(hoisted.configSet).not.toHaveBeenCalled();
 
+    await userEvent.click(screen.getByTestId('webmcp-save'));
     await waitFor(() =>
       expect(hoisted.configSet).toHaveBeenCalledWith('webmcpSettings', {
         enabled: true,
@@ -98,7 +100,7 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
     );
   });
 
-  it('添加站点时归一化为 origin', async () => {
+  it('添加站点时归一化为 origin 并等待手动保存', async () => {
     hoisted.list.mockResolvedValue([]);
     render(<DataSettingsSection />);
 
@@ -107,7 +109,10 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
       'https://example.com/path',
     );
     await userEvent.click(screen.getByTestId('webmcp-origin-add'));
+    expect(hoisted.configSet).not.toHaveBeenCalled();
+    expect(screen.getByTestId('webmcp-unsaved')).toBeTruthy();
 
+    await userEvent.click(screen.getByTestId('webmcp-save'));
     await waitFor(() =>
       expect(hoisted.configSet).toHaveBeenCalledWith('webmcpSettings', {
         enabled: false,
@@ -131,7 +136,7 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
     expect(hoisted.configSet).not.toHaveBeenCalled();
   });
 
-  it('撤销站点授权', async () => {
+  it('撤销站点授权只改草稿，点击保存后写入', async () => {
     hoisted.list.mockResolvedValue([]);
     hoisted.configGet.mockResolvedValue({
       enabled: true,
@@ -140,6 +145,8 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
     render(<DataSettingsSection />);
 
     await userEvent.click(await screen.findByTestId('webmcp-remove-0'));
+    expect(hoisted.configSet).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId('webmcp-save'));
 
     await waitFor(() =>
       expect(hoisted.configSet).toHaveBeenCalledWith('webmcpSettings', {

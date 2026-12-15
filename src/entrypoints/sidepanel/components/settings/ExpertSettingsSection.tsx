@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type RefObject } from 'react';
 import type { ExpertModeSettings } from '../../types';
 import type { ExpertApiDomain } from '@/shared/types';
 import { getSupportedExpertDomains } from '@/shared/capabilities';
@@ -6,101 +6,121 @@ import { getRequiredPermissions, requestPermissions } from '@/shared/permissions
 import { getAdapter } from '@/adapters';
 import { useI18n } from '../../i18n/useI18n';
 import { SettingsCheckbox } from '../SettingsControls';
-import { SettingsSaveStatus, useSettingSave } from './auto-save';
+import { SettingsItemSaveActions, useManualSetting } from './manual-save';
 
 interface Props {
   expertMode: ExpertModeSettings;
   onSaveExpertMode: (settings: ExpertModeSettings) => Promise<void> | void;
 }
 
-/** Expert Mode：总开关 + 当前浏览器支持的 API 域；需要时请求可选权限。 */
+function ExpertDomainRow({
+  domain,
+  expertMode,
+  expertModeRef,
+  onSaveExpertMode,
+  permissionDeniedMessage,
+}: {
+  domain: ExpertApiDomain;
+  expertMode: ExpertModeSettings;
+  expertModeRef: RefObject<ExpertModeSettings>;
+  onSaveExpertMode: (settings: ExpertModeSettings) => Promise<void> | void;
+  permissionDeniedMessage: string;
+}) {
+  const { t } = useI18n();
+  const [permissionError, setPermissionError] = useState<string | null>(null);
+  const controller = useManualSetting<boolean>({
+    value: expertMode.switches[domain] ?? false,
+    commit: async (enabled) => {
+      await onSaveExpertMode({
+        ...expertModeRef.current,
+        switches: { ...expertModeRef.current.switches, [domain]: enabled },
+      });
+    },
+  });
+
+  const handleSave = useCallback(async (): Promise<boolean> => {
+    if (controller.value) {
+      const required = getRequiredPermissions(domain);
+      if (required.length > 0 && !(await requestPermissions(required))) {
+        setPermissionError(permissionDeniedMessage);
+        return false;
+      }
+    }
+    setPermissionError(null);
+    return controller.save();
+  }, [controller, domain, permissionDeniedMessage]);
+
+  return (
+    <div className="border-l-2 border-hairline-strong pl-3 py-1 space-y-1">
+      <label className="flex cursor-pointer items-start gap-2">
+        <SettingsCheckbox
+          checked={controller.value}
+          onChange={(event) => {
+            setPermissionError(null);
+            controller.setValue(event.target.checked);
+          }}
+          className="mt-0.5"
+        />
+        <span className="min-w-0">
+          <span className="block text-sm font-medium text-ink">{domain}</span>
+          <span className="block text-xs text-mute leading-tight">
+            {t(`settings.expert.domains.${domain}` as any)}
+          </span>
+        </span>
+      </label>
+      <SettingsItemSaveActions
+        controller={{ ...controller, save: handleSave }}
+        testId={`expert-domain-${domain}`}
+      />
+      {permissionError && (
+        <p role="alert" className="text-xs text-danger">
+          {permissionError}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Expert Mode：总开关 + 当前浏览器支持的 API 域；各项手动保存，需要时请求可选权限。 */
 export function ExpertSettingsSection({ expertMode, onSaveExpertMode }: Props) {
   const { t } = useI18n();
-  const saver = useSettingSave();
-  const [permissionError, setPermissionError] = useState<string | null>(null);
-  // 连续切换以最新意图为基准；父级回写仅在当前没有在途写入时同步，
-  // 避免 A 完成后用旧快照抹掉已排队的 B。
-  const intentRef = useRef<ExpertModeSettings>(expertMode);
-  useEffect(() => {
-    if (saver.state === 'saving') return;
-    intentRef.current = expertMode;
-  }, [expertMode, saver.state]);
+  const expertModeRef = useRef(expertMode);
+  expertModeRef.current = expertMode;
 
-  const persistExpertMode = useCallback(
-    (next: ExpertModeSettings) => {
-      intentRef.current = next;
-      void saver.save(async () => {
-        await onSaveExpertMode(next);
-      });
+  const master = useManualSetting<boolean>({
+    value: expertMode.enabled,
+    commit: async (next) => {
+      await onSaveExpertMode({ ...expertModeRef.current, enabled: next });
     },
-    [onSaveExpertMode, saver],
-  );
-
-  const handleToggleSwitch = useCallback(
-    async (domain: ExpertApiDomain, enabled: boolean) => {
-      if (enabled) {
-        const required = getRequiredPermissions(domain);
-        if (required.length > 0 && !(await requestPermissions(required))) {
-          setPermissionError(t('settings.expert.permissionDenied', { domain }));
-          return;
-        }
-      }
-      setPermissionError(null);
-      const current = intentRef.current;
-      persistExpertMode({
-        ...current,
-        switches: { ...current.switches, [domain]: enabled },
-      });
-    },
-    [persistExpertMode, t],
-  );
+  });
 
   return (
     <div className="space-y-3">
-      <label className="flex cursor-pointer items-center gap-2">
-        <SettingsCheckbox
-          checked={expertMode.enabled}
-          onChange={(e) => persistExpertMode({ ...intentRef.current, enabled: e.target.checked })}
-        />
-        <span className="text-sm font-medium text-ink">{t('settings.expert.title')}</span>
-      </label>
+      <div className="space-y-1">
+        <label className="flex cursor-pointer items-center gap-2">
+          <SettingsCheckbox
+            checked={master.value}
+            onChange={(event) => master.setValue(event.target.checked)}
+          />
+          <span className="text-sm font-medium text-ink">{t('settings.expert.title')}</span>
+        </label>
+        <SettingsItemSaveActions controller={master} testId="expert-enabled" />
+      </div>
       {expertMode.enabled && (
-        <div className="ml-5 space-y-2 border-l-2 border-hairline-strong pl-3">
+        <div className="ml-5 space-y-2">
           <p className="text-xs text-mute">{t('settings.expert.subSwitchHint')}</p>
           {getSupportedExpertDomains(getAdapter().browserType).map((domain) => (
-            <label key={domain} className="flex cursor-pointer items-start gap-2 py-1">
-              <SettingsCheckbox
-                checked={expertMode.switches[domain] ?? false}
-                onChange={(e) => {
-                  void handleToggleSwitch(domain, e.target.checked);
-                }}
-                className="mt-0.5"
-              />
-              <span className="min-w-0">
-                <span className="block text-sm font-medium text-ink">{domain}</span>
-                <span className="block text-xs text-mute leading-tight">
-                  {t(`settings.expert.domains.${domain}` as any)}
-                </span>
-              </span>
-            </label>
+            <ExpertDomainRow
+              key={domain}
+              domain={domain}
+              expertMode={expertMode}
+              expertModeRef={expertModeRef}
+              onSaveExpertMode={onSaveExpertMode}
+              permissionDeniedMessage={t('settings.expert.permissionDenied', { domain })}
+            />
           ))}
-          {permissionError && (
-            <p role="alert" className="text-xs text-danger">
-              {permissionError}
-            </p>
-          )}
         </div>
       )}
-      <SettingsSaveStatus
-        state={saver.state}
-        error={saver.error}
-        onRetry={() => void saver.retry()}
-        onDiscard={() => {
-          saver.discard();
-          intentRef.current = expertMode;
-        }}
-        testId="expert-settings-save-status"
-      />
     </div>
   );
 }

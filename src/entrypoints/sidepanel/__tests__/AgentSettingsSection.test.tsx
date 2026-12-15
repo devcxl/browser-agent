@@ -16,89 +16,55 @@ beforeEach(() => {
   mockBrowserStorage();
 });
 
-describe('AgentSettingsSection 只读模式', () => {
-  it('显示当前状态并在点击时回调', async () => {
+function renderSection(overrides: Partial<React.ComponentProps<typeof AgentSettingsSection>> = {}) {
+  return render(
+    <AgentSettingsSection
+      resetToken={1}
+      agentSettings={AGENT_SETTINGS}
+      onSaveAgentSettings={vi.fn()}
+      readOnlyMode={false}
+      onSaveReadOnlyMode={vi.fn()}
+      {...overrides}
+    />,
+  );
+}
+
+describe('AgentSettingsSection 手动保存', () => {
+  it('只读开关只改草稿，点击保存才回调', async () => {
     const onSaveReadOnlyMode = vi.fn().mockResolvedValue(undefined);
-    render(
-      <AgentSettingsSection
-        resetToken={1}
-        agentSettings={AGENT_SETTINGS}
-        onSaveAgentSettings={vi.fn()}
-        readOnlyMode={false}
-        onSaveReadOnlyMode={onSaveReadOnlyMode}
-      />,
-    );
+    renderSection({ onSaveReadOnlyMode });
 
     const toggle = screen.getByTestId('read-only-mode-switch');
     expect(toggle.getAttribute('aria-checked')).toBe('false');
 
     fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(onSaveReadOnlyMode).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('read-only-mode-save'));
     await waitFor(() => expect(onSaveReadOnlyMode).toHaveBeenCalledWith(true));
   });
 
-  it('已开启时 aria-checked 为 true', () => {
-    render(
-      <AgentSettingsSection
-        resetToken={1}
-        agentSettings={AGENT_SETTINGS}
-        onSaveAgentSettings={vi.fn()}
-        readOnlyMode
-        onSaveReadOnlyMode={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByTestId('read-only-mode-switch').getAttribute('aria-checked')).toBe('true');
-  });
-});
-
-describe('AgentSettingsSection 系统提示词自动保存', () => {
-  it('失焦后保存，不再需要统一保存按钮', async () => {
+  it('系统提示词输入不自动保存，点击保存后才提交', async () => {
     const onSaveAgentSettings = vi.fn().mockResolvedValue(undefined);
-    render(
-      <AgentSettingsSection
-        resetToken={1}
-        agentSettings={AGENT_SETTINGS}
-        onSaveAgentSettings={onSaveAgentSettings}
-        readOnlyMode={false}
-        onSaveReadOnlyMode={vi.fn()}
-      />,
-    );
-
-    expect(screen.queryByTestId('agent-system-prompt-save')).toBeNull();
+    renderSection({ onSaveAgentSettings });
 
     const input = screen.getByTestId('agent-system-prompt-input');
     fireEvent.change(input, { target: { value: '新的提示词' } });
     fireEvent.blur(input);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(onSaveAgentSettings).not.toHaveBeenCalled();
+    expect(screen.getByTestId('agent-system-prompt-unsaved')).toBeTruthy();
 
+    fireEvent.click(screen.getByTestId('agent-system-prompt-save'));
     await waitFor(() =>
       expect(onSaveAgentSettings).toHaveBeenCalledWith(
         expect.objectContaining({ systemPrompt: '新的提示词' }),
       ),
     );
     await waitFor(() =>
-      expect(screen.getByTestId('agent-settings-save-status').textContent).toContain('已保存'),
+      expect(screen.getByTestId('agent-system-prompt-status').textContent).toContain('已保存'),
     );
-  });
-
-  it('输入法组字期间不保存', async () => {
-    const onSaveAgentSettings = vi.fn().mockResolvedValue(undefined);
-    render(
-      <AgentSettingsSection
-        resetToken={1}
-        agentSettings={AGENT_SETTINGS}
-        onSaveAgentSettings={onSaveAgentSettings}
-        readOnlyMode={false}
-        onSaveReadOnlyMode={vi.fn()}
-      />,
-    );
-
-    const input = screen.getByTestId('agent-system-prompt-input');
-    fireEvent.compositionStart(input);
-    fireEvent.change(input, { target: { value: 'nihao' } });
-    fireEvent.blur(input);
-
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(onSaveAgentSettings).not.toHaveBeenCalled();
   });
 
   it('保存失败保留输入，可重试或放弃', async () => {
@@ -106,70 +72,50 @@ describe('AgentSettingsSection 系统提示词自动保存', () => {
       .fn()
       .mockRejectedValueOnce(new Error('storage failed sk-live-secret'))
       .mockResolvedValueOnce(undefined);
-    render(
-      <AgentSettingsSection
-        resetToken={1}
-        agentSettings={AGENT_SETTINGS}
-        onSaveAgentSettings={onSaveAgentSettings}
-        readOnlyMode={false}
-        onSaveReadOnlyMode={vi.fn()}
-      />,
-    );
+    renderSection({ onSaveAgentSettings });
 
     const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '未保存的提示词' } });
-    fireEvent.blur(input);
+    fireEvent.click(screen.getByTestId('agent-system-prompt-save'));
 
-    const status = await screen.findByTestId('agent-settings-save-status');
+    const status = await screen.findByTestId('agent-system-prompt-status');
     expect(status.getAttribute('role')).toBe('alert');
-    // 失败后草稿仍在，且错误信息不包含底层存储报文
     expect(input.value).toBe('未保存的提示词');
     expect(status.textContent).not.toContain('sk-live-secret');
     expect(status.textContent).not.toContain('storage failed');
 
-    fireEvent.click(screen.getByTestId('agent-settings-save-status-retry'));
+    fireEvent.click(screen.getByTestId('agent-system-prompt-status-retry'));
     await waitFor(() => expect(onSaveAgentSettings).toHaveBeenCalledTimes(2));
     await waitFor(() =>
-      expect(screen.getByTestId('agent-settings-save-status').textContent).toContain('已保存'),
+      expect(screen.getByTestId('agent-system-prompt-status').textContent).toContain('已保存'),
     );
   });
 
   it('放弃未保存输入后恢复上次有效值', async () => {
     const onSaveAgentSettings = vi.fn().mockRejectedValue(new Error('nope'));
-    render(
-      <AgentSettingsSection
-        resetToken={1}
-        agentSettings={AGENT_SETTINGS}
-        onSaveAgentSettings={onSaveAgentSettings}
-        readOnlyMode={false}
-        onSaveReadOnlyMode={vi.fn()}
-      />,
-    );
+    renderSection({ onSaveAgentSettings });
 
     const input = screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '坏掉的提示词' } });
-    fireEvent.blur(input);
-    await screen.findByTestId('agent-settings-save-status');
+    fireEvent.click(screen.getByTestId('agent-system-prompt-save'));
+    await screen.findByTestId('agent-system-prompt-status');
 
-    fireEvent.click(screen.getByTestId('agent-settings-save-status-discard'));
+    fireEvent.click(screen.getByTestId('agent-system-prompt-status-discard'));
     expect(input.value).toBe(AGENT_SETTINGS.systemPrompt);
-    expect(screen.queryByTestId('agent-settings-save-status')).toBeNull();
+    expect(screen.queryByTestId('agent-system-prompt-status')).toBeNull();
   });
 
-  it('恢复默认立即保存默认提示词', async () => {
+  it('恢复默认只更新草稿，需点击保存才写入', async () => {
     const onSaveAgentSettings = vi.fn().mockResolvedValue(undefined);
-    render(
-      <AgentSettingsSection
-        resetToken={1}
-        agentSettings={AGENT_SETTINGS}
-        onSaveAgentSettings={onSaveAgentSettings}
-        readOnlyMode={false}
-        onSaveReadOnlyMode={vi.fn()}
-      />,
-    );
+    renderSection({ onSaveAgentSettings });
 
     fireEvent.click(screen.getByTestId('agent-system-prompt-reset'));
+    expect((screen.getByTestId('agent-system-prompt-input') as HTMLTextAreaElement).value).toBe(
+      DEFAULT_SYSTEM_PROMPT,
+    );
+    expect(onSaveAgentSettings).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByTestId('agent-system-prompt-save'));
     await waitFor(() =>
       expect(onSaveAgentSettings).toHaveBeenCalledWith(
         expect.objectContaining({ systemPrompt: DEFAULT_SYSTEM_PROMPT }),
@@ -177,31 +123,20 @@ describe('AgentSettingsSection 系统提示词自动保存', () => {
     );
   });
 
-  it('只读开关失败不会因为提示词保存成功而被掩盖', async () => {
+  it('只读开关失败状态与提示词状态互不掩盖', async () => {
     const onSaveReadOnlyMode = vi.fn().mockRejectedValue(new Error('readonly failed'));
     const onSaveAgentSettings = vi.fn().mockResolvedValue(undefined);
-    render(
-      <AgentSettingsSection
-        resetToken={1}
-        agentSettings={AGENT_SETTINGS}
-        onSaveAgentSettings={onSaveAgentSettings}
-        readOnlyMode={false}
-        onSaveReadOnlyMode={onSaveReadOnlyMode}
-      />,
-    );
+    renderSection({ onSaveReadOnlyMode, onSaveAgentSettings });
 
     fireEvent.click(screen.getByTestId('read-only-mode-switch'));
-    const status = await screen.findByTestId('agent-settings-save-status');
+    fireEvent.click(screen.getByTestId('read-only-mode-save'));
+    const status = await screen.findByTestId('read-only-mode-status');
     expect(status.getAttribute('role')).toBe('alert');
 
     const input = screen.getByTestId('agent-system-prompt-input');
     fireEvent.change(input, { target: { value: '新的提示词' } });
-    fireEvent.blur(input);
+    fireEvent.click(screen.getByTestId('agent-system-prompt-save'));
     await waitFor(() => expect(onSaveAgentSettings).toHaveBeenCalled());
-
-    // 另一字段成功也必须保留未处理失败的可见性
-    const after = screen.getByTestId('agent-settings-save-status');
-    expect(after.getAttribute('role')).toBe('alert');
-    expect(after.textContent).toContain('保存失败');
+    expect(screen.getByTestId('read-only-mode-status').getAttribute('role')).toBe('alert');
   });
 });

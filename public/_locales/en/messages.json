@@ -522,7 +522,7 @@
     "message": "System Prompt"
   },
   "settings_agent_systemPromptHint": {
-    "message": "Customize the assistant's role and behavior. Saves automatically after you stop typing or leave the field; saving an empty value restores the default."
+    "message": "Customize the assistant's role and behavior. Click Save to apply; saving an empty value restores the default."
   },
   "settings_agent_systemPromptReset": {
     "message": "Reset to Default"
@@ -573,7 +573,7 @@
     "message": "Enter your own TypeSafe API key"
   },
   "settings_jev_apiKeyHint": {
-    "message": "Saves when you leave the field; a blank field never clears a saved key."
+    "message": "Click Save after entering a key; a blank field never clears a saved key."
   },
   "settings_jev_clearApiKey": {
     "message": "Clear Jev API key"
@@ -1377,7 +1377,7 @@
     "message": "Finish or close the unsaved provider setup before leaving."
   },
   "settings_provider_quick_save": {
-    "message": "Finish setup"
+    "message": "Save"
   },
   "settings_provider_quick_advanced": {
     "message": "Advanced settings"
@@ -1930,5 +1930,8 @@
   },
   "chat_input_controlPlaceholder": {
     "message": "Another view is controlling this run — take over to act"
+  },
+  "settings_save_unsaved": {
+    "message": "Unsaved changes"
   }
 }

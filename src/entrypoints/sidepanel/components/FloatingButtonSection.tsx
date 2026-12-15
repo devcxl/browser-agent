@@ -9,7 +9,7 @@ import {
   clampPanelWidth,
 } from '@/shared/panel-width';
 import { SettingsSwitch } from './SettingsControls';
-import { SettingsSaveStatus, useSettingSave } from './settings/auto-save';
+import { SettingsItemSaveActions, useManualSetting } from './settings/manual-save';
 import { useI18n } from '../i18n/useI18n';
 
 const DEFAULTS: FloatingButtonSettings = {
@@ -21,93 +21,87 @@ const DEFAULTS: FloatingButtonSettings = {
 
 /**
  * 浮动按钮配置区块。
- * 直接通过 ConfigStore 读写 floatingButtonSettings：开关与选择立即保存，
- * 写入排队执行，失败时保留最新选择并可重试或放弃。
+ * 开关、面板宽度与黑名单均为本地草稿，逐项点击保存后才写入存储；
+ * 重置位置是显式独立操作，点击即执行。
  */
 export function FloatingButtonSection() {
   const { t } = useI18n();
   const configStore = useMemo(() => ConfigStore.getInstance(), []);
-  const saver = useSettingSave();
-  const [settings, setSettings] = useState<FloatingButtonSettings>(DEFAULTS);
-  // 连续操作（如拖动滑杆）以 ref 中的最新值为基准，避免用旧闭包覆盖新值
-  const settingsRef = useRef<FloatingButtonSettings>(DEFAULTS);
+  const [stored, setStored] = useState<FloatingButtonSettings>(DEFAULTS);
+  const storedRef = useRef<FloatingButtonSettings>(DEFAULTS);
+  const [resetError, setResetError] = useState<string | null>(null);
 
-  const replaceSettings = useCallback((next: FloatingButtonSettings) => {
-    settingsRef.current = next;
-    setSettings(next);
+  const replaceStored = useCallback((next: FloatingButtonSettings) => {
+    storedRef.current = next;
+    setStored(next);
   }, []);
 
-  // 初始加载 + 订阅变更
+  // 初始加载 + 订阅持久化变更（不覆盖正在编辑的本地草稿）
   useEffect(() => {
     configStore
       .get<FloatingButtonSettings>('floatingButtonSettings')
-      .then((stored: FloatingButtonSettings) => {
-        if (stored) replaceSettings(stored);
+      .then((value: FloatingButtonSettings) => {
+        if (value) replaceStored({ ...DEFAULTS, ...value });
       })
       .catch(() => {
-        // 读取失败时保留默认值；写入仍可进行
+        // 读取失败时保留默认值；保存仍可进行
       });
     return configStore.onChange((changes: Partial<import('@/shared/types').StorageSchema>) => {
       const raw = changes.floatingButtonSettings;
       if (raw !== undefined) {
-        replaceSettings(raw as FloatingButtonSettings);
+        replaceStored({ ...DEFAULTS, ...(raw as FloatingButtonSettings) });
       }
     });
-  }, [configStore, replaceSettings]);
+  }, [configStore, replaceStored]);
 
-  // 持久化部分更新（立即生效，写入失败可重试/放弃）
-  const persist = useCallback(
-    (patch: Partial<FloatingButtonSettings>) => {
-      const next = { ...settingsRef.current, ...patch };
-      replaceSettings(next);
-      void saver.save(async () => {
-        await configStore.set('floatingButtonSettings', next);
-      });
+  const persistPatch = useCallback(
+    async (patch: Partial<FloatingButtonSettings>) => {
+      const current = await configStore.get<FloatingButtonSettings>('floatingButtonSettings');
+      const next = { ...DEFAULTS, ...current, ...patch };
+      await configStore.set('floatingButtonSettings', next);
+      replaceStored(next);
     },
-    [configStore, replaceSettings, saver],
+    [configStore, replaceStored],
   );
 
-  /** 放弃未保存改动：等排队写入结束后回到存储中的上次有效值 */
-  const handleDiscard = useCallback(() => {
-    saver.discard();
-    void saver.flush().then(() =>
-      configStore
-        .get<FloatingButtonSettings>('floatingButtonSettings')
-        .then((stored) => replaceSettings(stored))
-        .catch(() => {
-          // 读取也失败时保留当前显示，错误提示已说明改动未生效
-        }),
-    );
-  }, [configStore, replaceSettings, saver]);
+  const enabled = useManualSetting<boolean>({
+    value: stored.enabled,
+    commit: (next) => persistPatch({ enabled: next }),
+  });
 
-  const handleToggleEnabled = useCallback(() => {
-    persist({ enabled: !settingsRef.current.enabled });
-  }, [persist]);
+  const panelWidth = useManualSetting<number>({
+    value: clampPanelWidth(stored.panelWidth),
+    normalize: (next) => clampPanelWidth(next),
+    commit: (next) => persistPatch({ panelWidth: next }),
+  });
+
+  const blacklist = useManualSetting<string[]>({
+    value: stored.blacklist,
+    commit: (next) => persistPatch({ blacklist: next }),
+  });
 
   const handleRemoveFromBlacklist = useCallback(
     (hostname: string) => {
-      persist({ blacklist: settingsRef.current.blacklist.filter((h: string) => h !== hostname) });
+      blacklist.setValue((list) => list.filter((item) => item !== hostname));
     },
-    [persist],
+    [blacklist],
   );
 
-  const handleResetPosition = useCallback(() => {
-    persist({ position: null });
-  }, [persist]);
+  const handleResetPosition = useCallback(async () => {
+    setResetError(null);
+    try {
+      await persistPatch({ position: null });
+    } catch {
+      setResetError(t('settings.save.failed'));
+    }
+  }, [persistPatch, t]);
 
-  const handlePanelWidthChange = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
-      persist({ panelWidth: clampPanelWidth(Number(event.target.value)) });
-    },
-    [persist],
-  );
-
-  const panelWidth = clampPanelWidth(settings.panelWidth);
+  const currentWidth = clampPanelWidth(panelWidth.value);
 
   return (
     <div className="space-y-4" data-testid="floating-button-section">
       {/* ── 总开关 ───────────────────────────────────── */}
-      <div className="border border-hairline rounded-xl px-3 py-3">
+      <div className="border border-hairline rounded-xl px-3 py-3 space-y-2">
         <div className="flex items-center justify-between">
           <div className="min-w-0">
             <span className="text-sm font-medium text-ink">
@@ -116,21 +110,22 @@ export function FloatingButtonSection() {
             <p className="text-xs text-mute mt-0.5">{t('settings.floatingButton.enabledDesc')}</p>
           </div>
           <SettingsSwitch
-            checked={settings.enabled}
-            onClick={handleToggleEnabled}
+            checked={enabled.value}
+            onClick={() => enabled.setValue((value) => !value)}
             aria-label={t('settings.floatingButton.enabled')}
           />
         </div>
+        <SettingsItemSaveActions controller={enabled} testId="floating-enabled" />
       </div>
 
       {/* ── 面板宽度 ─────────────────────────────────── */}
-      <div className="border border-hairline rounded-xl px-3 py-3">
+      <div className="border border-hairline rounded-xl px-3 py-3 space-y-2">
         <div className="flex items-center justify-between mb-2">
           <label htmlFor="floating-panel-width" className="text-sm font-medium text-ink">
             {t('settings.floatingButton.panelWidth')}
           </label>
           <span className="text-xs text-mute tabular-nums" data-testid="panel-width-value">
-            {t('settings.floatingButton.panelWidthValue', { width: panelWidth })}
+            {t('settings.floatingButton.panelWidthValue', { width: currentWidth })}
           </span>
         </div>
         <input
@@ -139,26 +134,27 @@ export function FloatingButtonSection() {
           min={PANEL_WIDTH_MIN}
           max={PANEL_WIDTH_MAX}
           step={PANEL_WIDTH_STEP}
-          value={panelWidth}
-          onChange={handlePanelWidthChange}
+          value={currentWidth}
+          onChange={(event) => panelWidth.setValue(Number(event.target.value))}
           aria-label={t('settings.floatingButton.panelWidth')}
           className="w-full accent-ink"
         />
         <p className="text-xs text-mute mt-1">{t('settings.floatingButton.panelWidthDesc')}</p>
+        <SettingsItemSaveActions controller={panelWidth} testId="floating-panel-width" />
       </div>
 
       {/* ── 黑名单管理 ───────────────────────────────── */}
-      <div className="border border-hairline rounded-xl px-3 py-3">
+      <div className="border border-hairline rounded-xl px-3 py-3 space-y-2">
         <h4 className="text-sm font-medium text-ink mb-2">
           {t('settings.floatingButton.blacklist')}
         </h4>
-        {settings.blacklist.length === 0 ? (
+        {blacklist.value.length === 0 ? (
           <p className="text-xs text-mute py-2 text-center">
             {t('settings.floatingButton.blacklistEmpty')}
           </p>
         ) : (
           <ul className="divide-y divide-hairline -mx-3">
-            {settings.blacklist.map((hostname) => (
+            {blacklist.value.map((hostname) => (
               <li key={hostname} className="flex items-center justify-between px-3 py-2">
                 <span className="text-sm text-ink truncate">{hostname}</span>
                 <button
@@ -172,6 +168,7 @@ export function FloatingButtonSection() {
             ))}
           </ul>
         )}
+        <SettingsItemSaveActions controller={blacklist} testId="floating-blacklist" />
       </div>
 
       {/* ── 位置重置 ─────────────────────────────────── */}
@@ -182,22 +179,23 @@ export function FloatingButtonSection() {
           </span>
           <button
             type="button"
-            onClick={handleResetPosition}
-            disabled={settings.position === null}
+            onClick={() => void handleResetPosition()}
+            disabled={stored.position === null}
             className="px-3 py-1.5 text-xs rounded-md border border-hairline text-mute hover:bg-surface-soft disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             {t('settings.floatingButton.resetPosition')}
           </button>
         </div>
+        {resetError && (
+          <p
+            role="alert"
+            data-testid="floating-reset-position-error"
+            className="text-xs text-danger mt-2"
+          >
+            {resetError}
+          </p>
+        )}
       </div>
-
-      <SettingsSaveStatus
-        state={saver.state}
-        error={saver.error}
-        onRetry={() => void saver.retry()}
-        onDiscard={handleDiscard}
-        testId="floating-button-save-status"
-      />
     </div>
   );
 }

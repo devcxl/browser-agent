@@ -7,7 +7,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { applyTheme } from '../../theme';
 import { cn } from '../../utils';
 import { SettingsSelect } from '../SettingsControls';
-import { SettingsSaveStatus, useSettingSave } from './auto-save';
+import { SettingsItemSaveActions, useManualSetting } from './manual-save';
 
 /** 外观 tab 的预设色板（首项与默认主色保持一致） */
 const ACCENT_PRESETS = [
@@ -19,22 +19,17 @@ const ACCENT_PRESETS = [
   '#b45309',
 ] as const;
 
-/** 外观设置：主题与主色。状态自包含，切换即写入，不做统一保存。 */
+/** 外观设置：主题、主色与对话详细度均为本地草稿，逐项点击保存后才写入。 */
 export function AppearanceSettingsSection() {
   const { t } = useI18n();
-  const saver = useSettingSave();
-  const [theme, setTheme] = useState<UserPreferences['theme']>('system');
-  const [accentColor, setAccentColor] = useState(DEFAULT_ACCENT_COLOR);
-  const [detailLevel, setDetailLevel] = useState<ChatDetailLevel>(DEFAULT_CHAT_DETAIL_LEVEL);
+  const [preferences, setPreferences] = useState<Partial<UserPreferences>>({});
+  const preferencesRef = useRef(preferences);
+  preferencesRef.current = preferences;
   const [openSelectId, setOpenSelectId] = useState<string | null>(null);
-  // 以 ref 保存本次编辑的完整偏好快照：后续写入包含先前改动，慢请求不会只写回一部分
-  const preferencesRef = useRef<Partial<UserPreferences>>({});
 
   const replacePreferences = useCallback((next: Partial<UserPreferences>) => {
     preferencesRef.current = next;
-    setTheme(next.theme ?? 'system');
-    setAccentColor(normalizeAccentColor(next.accentColor));
-    setDetailLevel(next.chatDetailLevel ?? DEFAULT_CHAT_DETAIL_LEVEL);
+    setPreferences(next);
   }, []);
 
   useEffect(() => {
@@ -45,64 +40,52 @@ export function AppearanceSettingsSection() {
         applyTheme(prefs.theme ?? 'system', normalizeAccentColor(prefs.accentColor));
       })
       .catch(() => {
-        // 读取失败时保持默认值；后续写入会重新读取存储并合并
+        // 读取失败时保持默认值；后续保存会重新读取存储并合并
       });
   }, [replacePreferences]);
 
-  /**
-   * 统一偏好写入：先把完整快照写入界面，再排队落盘；
-   * 写入时只覆盖本分类管理的三个字段，避免冲掉其他入口刚改的偏好。
-   */
-  const updatePreferences = useCallback(
-    (patch: Partial<UserPreferences>) => {
+  /** 写入时只覆盖本分类管理的三个字段，避免冲掉其他入口刚改的偏好 */
+  const commitPreferences = useCallback(
+    async (patch: Partial<UserPreferences>) => {
+      const configStore = ConfigStore.getInstance();
+      const current = await configStore.get<UserPreferences>('preferences');
+      await configStore.set('preferences', {
+        ...current,
+        ...(patch.theme !== undefined ? { theme: patch.theme } : {}),
+        ...(patch.accentColor !== undefined
+          ? { accentColor: normalizeAccentColor(patch.accentColor) }
+          : {}),
+        ...(patch.chatDetailLevel !== undefined ? { chatDetailLevel: patch.chatDetailLevel } : {}),
+      });
       const next = { ...preferencesRef.current, ...patch };
       replacePreferences(next);
-      applyTheme(next.theme ?? 'system', normalizeAccentColor(next.accentColor));
-      void saver.save(async () => {
-        const configStore = ConfigStore.getInstance();
-        const current = await configStore.get<UserPreferences>('preferences');
-        await configStore.set('preferences', {
-          ...current,
-          theme: next.theme ?? current.theme,
-          accentColor: next.accentColor
-            ? normalizeAccentColor(next.accentColor)
-            : current.accentColor,
-          chatDetailLevel: next.chatDetailLevel ?? current.chatDetailLevel,
-        });
-      });
+      if (patch.theme !== undefined || patch.accentColor !== undefined) {
+        applyTheme(
+          next.theme ?? 'system',
+          normalizeAccentColor(next.accentColor ?? DEFAULT_ACCENT_COLOR),
+        );
+      }
     },
-    [replacePreferences, saver],
+    [replacePreferences],
   );
 
-  const handleThemeChange = (nextTheme: UserPreferences['theme']) => {
-    updatePreferences({ theme: nextTheme });
-  };
+  const theme = useManualSetting<UserPreferences['theme']>({
+    value: preferences.theme ?? 'system',
+    commit: (next) => commitPreferences({ theme: next }),
+  });
 
-  const handleAccentChange = (nextColor: string) => {
-    updatePreferences({ accentColor: normalizeAccentColor(nextColor) });
-  };
+  const accent = useManualSetting<string>({
+    value: normalizeAccentColor(preferences.accentColor),
+    normalize: normalizeAccentColor,
+    commit: (next) => commitPreferences({ accentColor: next }),
+  });
 
-  const handleDetailLevelChange = (nextLevel: ChatDetailLevel) => {
-    updatePreferences({ chatDetailLevel: nextLevel });
-  };
+  const detailLevel = useManualSetting<ChatDetailLevel>({
+    value: preferences.chatDetailLevel ?? DEFAULT_CHAT_DETAIL_LEVEL,
+    commit: (next) => commitPreferences({ chatDetailLevel: next }),
+  });
 
-  /** 明确放弃未保存改动：等排队写入结束后回到存储中的上次有效值 */
-  const handleDiscard = () => {
-    saver.discard();
-    void saver.flush().then(() =>
-      ConfigStore.getInstance()
-        .get<UserPreferences>('preferences')
-        .then((prefs) => {
-          replacePreferences(prefs);
-          applyTheme(prefs.theme ?? 'system', normalizeAccentColor(prefs.accentColor));
-        })
-        .catch(() => {
-          // 读取也失败时保留当前显示，错误提示已说明改动未生效
-        }),
-    );
-  };
-
-  const detailLevelIndex = CHAT_DETAIL_LEVELS.indexOf(detailLevel);
+  const detailLevelIndex = CHAT_DETAIL_LEVELS.indexOf(detailLevel.value);
 
   return (
     <div className="space-y-3">
@@ -111,17 +94,18 @@ export function AppearanceSettingsSection() {
         <SettingsSelect
           id="settings-theme-select"
           label={t('settings.theme.label')}
-          value={theme}
+          value={theme.value}
           options={[
             { value: 'system', label: t('settings.theme.system') },
             { value: 'light', label: t('settings.theme.light') },
             { value: 'dark', label: t('settings.theme.dark') },
           ]}
-          onChange={(value) => handleThemeChange(value as UserPreferences['theme'])}
+          onChange={(value) => theme.setValue(value as UserPreferences['theme'])}
           openSelectId={openSelectId}
           onOpenChange={setOpenSelectId}
           className="mt-1"
         />
+        <SettingsItemSaveActions controller={theme} testId="appearance-theme" className="mt-2" />
       </div>
 
       <div className="border-t border-hairline pt-3">
@@ -139,11 +123,11 @@ export function AppearanceSettingsSection() {
               type="button"
               data-testid={`accent-preset-${preset.slice(1)}`}
               aria-label={t('settings.accent.preset', { color: preset })}
-              aria-pressed={accentColor === preset}
-              onClick={() => handleAccentChange(preset)}
+              aria-pressed={accent.value === preset}
+              onClick={() => accent.setValue(preset)}
               className={cn(
                 'size-7 rounded-full border border-hairline transition-transform hover:scale-110',
-                accentColor === preset && 'ring-2 ring-primary ring-offset-2 ring-offset-canvas',
+                accent.value === preset && 'ring-2 ring-primary ring-offset-2 ring-offset-canvas',
               )}
               style={{ backgroundColor: preset }}
             />
@@ -155,8 +139,8 @@ export function AppearanceSettingsSection() {
             type="color"
             data-testid="accent-color-input"
             aria-label={t('settings.accent.custom')}
-            value={accentColor}
-            onChange={(e) => handleAccentChange(e.target.value)}
+            value={accent.value}
+            onChange={(e) => accent.setValue(e.target.value)}
             className="h-8 w-10 cursor-pointer rounded border border-hairline bg-surface-card p-0.5"
           />
           <span className="text-xs text-mute">{t('settings.accent.current')}</span>
@@ -164,9 +148,10 @@ export function AppearanceSettingsSection() {
             data-testid="accent-color-value"
             className="rounded bg-surface-soft px-1.5 py-0.5 text-xs text-ink"
           >
-            {accentColor}
+            {accent.value}
           </code>
         </div>
+        <SettingsItemSaveActions controller={accent} testId="appearance-accent" className="mt-2" />
       </div>
 
       <div className="border-t border-hairline pt-3">
@@ -177,33 +162,30 @@ export function AppearanceSettingsSection() {
           type="range"
           data-testid="chat-detail-level-slider"
           aria-label={t('settings.detailLevel.label')}
-          aria-valuetext={t(`settings.detailLevel.${detailLevel}`)}
+          aria-valuetext={t(`settings.detailLevel.${detailLevel.value}`)}
           min={0}
           max={CHAT_DETAIL_LEVELS.length - 1}
           step={1}
           value={detailLevelIndex}
           onChange={(e) =>
-            handleDetailLevelChange(CHAT_DETAIL_LEVELS[Number(e.target.value)] ?? detailLevel)
+            detailLevel.setValue(CHAT_DETAIL_LEVELS[Number(e.target.value)] ?? detailLevel.value)
           }
           className="mt-2 w-full accent-primary"
         />
 
         <div className="mt-1 flex justify-between text-[11px] text-mute">
           {CHAT_DETAIL_LEVELS.map((level) => (
-            <span key={level} className={cn(level === detailLevel && 'font-medium text-ink')}>
+            <span key={level} className={cn(level === detailLevel.value && 'font-medium text-ink')}>
               {t(`settings.detailLevel.${level}`)}
             </span>
           ))}
         </div>
+        <SettingsItemSaveActions
+          controller={detailLevel}
+          testId="appearance-detail-level"
+          className="mt-2"
+        />
       </div>
-
-      <SettingsSaveStatus
-        state={saver.state}
-        error={saver.error}
-        onRetry={() => void saver.retry()}
-        onDiscard={handleDiscard}
-        testId="appearance-settings-save-status"
-      />
     </div>
   );
 }

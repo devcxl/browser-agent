@@ -7,23 +7,18 @@ import { isLocalEndpoint } from '@/shared/policy';
 import { useI18n } from '../i18n/useI18n';
 import { isProviderModelValid } from '../provider-readiness';
 import type { ProviderWizardStep } from '../provider-readiness';
-import {
-  PROVIDER_DRAFT_ISSUE_KEY,
-  prepareProviderForSave,
-  validateProviderDraft,
-} from '../provider-draft';
 import { cn } from '../utils';
 import { SettingsCheckbox, SettingsInput } from './SettingsControls';
 import { ProviderModelsStep } from './ProviderModelsStep';
-import { SettingsSaveStatus, useAutoSaveDraft } from './settings/auto-save';
+import { isEqualSettingValue } from './settings/manual-save';
 
 interface Props {
   provider?: ProviderConfig;
   onSave: (provider: ProviderConfig) => void;
   onClose: () => void;
   initialStep?: ProviderWizardStep;
-  /** 编辑已有 Provider 时自动保存普通配置；新建向导保持显式保存 */
-  onAutoSave?: (provider: ProviderConfig) => Promise<void> | void;
+  /** 编辑已有 Provider 时通知上层是否存在未保存草稿 */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 type Step = 'template' | 'connection' | 'models';
@@ -68,7 +63,7 @@ function emptyModel(): ProviderModelConfig {
   return createDiscoveredModel('');
 }
 
-export function ProviderWizard({ provider, onSave, onClose, initialStep, onAutoSave }: Props) {
+export function ProviderWizard({ provider, onSave, onClose, initialStep, onDirtyChange }: Props) {
   const { t } = useI18n();
   const defaultStep: Step = initialStep ?? (provider ? 'connection' : 'template');
   const [step, setStep] = useState<Step>(defaultStep);
@@ -77,28 +72,19 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep, onAutoS
   );
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  const providerRef = useRef(provider);
-  providerRef.current = provider;
-  const onAutoSaveRef = useRef(onAutoSave);
-  onAutoSaveRef.current = onAutoSave;
-  const autosaveEnabled = Boolean(provider && onAutoSave);
+  const initialDraftRef = useRef<ProviderConfig | null>(
+    provider ? toEditableDraft(provider) : null,
+  );
+  const dirty = provider ? !isEqualSettingValue(draft, initialDraftRef.current) : true;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const [catalog, setCatalog] = useState<CatalogProvider[]>([]);
   const [search, setSearch] = useState('');
   const [discovering, setDiscovering] = useState(false);
   const [discoveryMessage, setDiscoveryMessage] = useState<React.ReactNode>(null);
   const [validationMessage, setValidationMessage] = useState<string | null>(null);
-
-  const autosave = useAutoSaveDraft<ProviderConfig>({
-    commit: async (next) => {
-      const handler = onAutoSaveRef.current;
-      if (!handler) return;
-      await handler(prepareProviderForSave(next));
-    },
-    validate: (next) => {
-      const issue = validateProviderDraft(next);
-      return issue ? t(PROVIDER_DRAFT_ISSUE_KEY[issue]) : null;
-    },
-  });
 
   useEffect(() => {
     ProviderCatalog.getInstance()
@@ -133,15 +119,10 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep, onAutoS
     setStep('connection');
   };
 
-  const scheduleAutosave = (next: ProviderConfig) => {
-    if (autosaveEnabled) autosave.schedule(next);
-  };
-
-  const updateDraft = (patch: Partial<ProviderConfig>, schedule = autosaveEnabled) => {
+  const updateDraft = (patch: Partial<ProviderConfig>) => {
     const next = { ...draftRef.current, ...patch };
     draftRef.current = next;
     setDraft(next);
-    if (schedule) scheduleAutosave(next);
   };
 
   const updateModel = (oldId: string, patch: Partial<ProviderModelConfig>) => {
@@ -152,7 +133,6 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep, onAutoS
     const next = { ...current, models: { ...current.models, [oldId]: nextModel } };
     draftRef.current = next;
     setDraft(next);
-    scheduleAutosave(next);
   };
 
   const addModel = () => {
@@ -173,7 +153,6 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep, onAutoS
     const next = { ...current, models: nextModels, defaultModelId: nextDefault };
     draftRef.current = next;
     setDraft(next);
-    scheduleAutosave(next);
   };
 
   const discoverModels = async () => {
@@ -194,7 +173,6 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep, onAutoS
       const next = { ...draftRef.current, models: nextModels };
       draftRef.current = next;
       setDraft(next);
-      scheduleAutosave(next);
       setDiscoveryMessage(t('settings.provider.wizard.models.discovered', { count: ids.length }));
     } catch (error) {
       setDiscoveryMessage(
@@ -203,23 +181,6 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep, onAutoS
     } finally {
       setDiscovering(false);
     }
-  };
-
-  /** 连接字段失焦立即提交（端点无效时只提示，不写存储） */
-  const commitAutosave = () => {
-    if (!autosaveEnabled) return;
-    void autosave.commit(draftRef.current);
-  };
-
-  const discardAutosave = () => {
-    autosave.discard();
-    const base = providerRef.current;
-    if (base) {
-      const next = toEditableDraft(base);
-      draftRef.current = next;
-      setDraft(next);
-    }
-    setValidationMessage(null);
   };
 
   const save = () => {
@@ -258,16 +219,6 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep, onAutoS
           ))}
         </div>
       </div>
-
-      {autosaveEnabled && (
-        <SettingsSaveStatus
-          state={autosave.state}
-          error={autosave.error}
-          onRetry={() => void autosave.retry()}
-          onDiscard={discardAutosave}
-          testId="provider-wizard-save-status"
-        />
-      )}
 
       {step === 'template' && (
         <div className="space-y-3">
@@ -334,7 +285,6 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep, onAutoS
               data-testid="provider-name-input"
               value={draft.name}
               onChange={(event) => updateDraft({ name: event.target.value })}
-              onBlur={commitAutosave}
               placeholder={t('settings.provider.wizard.connection.namePlaceholder')}
               className="mt-1"
             />
@@ -353,7 +303,6 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep, onAutoS
               onChange={(event) =>
                 updateDraft({ api: event.target.value, endpoint: event.target.value })
               }
-              onBlur={commitAutosave}
               placeholder={t('settings.provider.wizard.connection.endpointPlaceholder')}
               className="mt-1"
             />
@@ -369,9 +318,7 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep, onAutoS
               data-testid="provider-apikey-input"
               type="password"
               value={draft.apiKey}
-              // 密钥只在失焦时提交，避免把半截密钥写进配置
-              onChange={(event) => updateDraft({ apiKey: event.target.value }, false)}
-              onBlur={commitAutosave}
+              onChange={(event) => updateDraft({ apiKey: event.target.value })}
               placeholder={t('settings.provider.wizard.connection.apiKeyPlaceholder')}
               className="mt-1"
             />
@@ -419,7 +366,6 @@ export function ProviderWizard({ provider, onSave, onClose, initialStep, onAutoS
           discoveryMessage={discoveryMessage}
           validationMessage={validationMessage}
           modelsValid={modelsValid}
-          autosave={autosaveEnabled}
           onBack={() => setStep('connection')}
           onSave={save}
           onDiscoverModels={discoverModels}
