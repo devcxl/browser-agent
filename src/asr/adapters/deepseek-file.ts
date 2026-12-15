@@ -75,7 +75,8 @@ export class DeepSeekFileAdapter implements AsrAdapter {
     deps: { fetch?: typeof fetch; transcode?: DeepSeekTranscode } = {},
   ) {
     this.providerId = provider.id;
-    this.fetchImpl = deps.fetch ?? fetch;
+    // 保存并绑定全局 fetch：浏览器中把 fetch 当作实例方法调用会抛 Illegal invocation。
+    this.fetchImpl = (deps.fetch ?? fetch).bind(globalThis);
     this.transcode = deps.transcode ?? ((audio) => transcodeToWav(audio));
   }
 
