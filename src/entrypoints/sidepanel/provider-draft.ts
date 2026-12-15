@@ -16,7 +16,7 @@ export const PROVIDER_DRAFT_ISSUE_KEY: Record<ProviderDraftIssue, string> = {
 };
 
 /**
- * 已有 Provider 的普通配置自动保存前的成组校验：
+ * 已有 Provider 的普通配置保存前的成组校验：
  * 名称、HTTP(S) 端点与模型配置必须同时有效，避免用半成品覆盖可用配置。
  */
 export function validateProviderDraft(provider: ProviderConfig): ProviderDraftIssue | null {
@@ -36,7 +36,7 @@ export function validateProviderDraft(provider: ProviderConfig): ProviderDraftIs
   return null;
 }
 
-/** 自动保存前整理 Provider 快照：统一端点、模型索引与默认模型 */
+/** 保存前整理 Provider 快照：统一端点、模型索引与默认模型 */
 export function prepareProviderForSave(provider: ProviderConfig): ProviderConfig {
   const endpoint = (provider.api ?? provider.endpoint ?? '').trim();
   const models = Object.values(provider.models ?? {});

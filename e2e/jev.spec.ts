@@ -231,11 +231,13 @@ test.describe('Jev settings', () => {
     await expect(page.getByText(/本机访问/)).toBeVisible();
 
     await apiKeyInput.fill('ts-test-secret');
-    // 普通设置不再有统一保存按钮：失焦即触发自动保存
-    await apiKeyInput.blur();
-    await expect(page.getByTestId('jev-settings-save-status')).toContainText('已保存');
+    // 所有设置均为手动保存：输入后必须点击保存按钮
+    await page.getByTestId('jev-api-key-save').click();
+    await expect(page.getByTestId('jev-api-key-status')).toContainText('已保存');
     await expect(enabledSwitch).toBeEnabled();
     await enabledSwitch.click();
+    await page.getByTestId('jev-enabled-save').click();
+    await expect(page.getByTestId('jev-enabled-status')).toContainText('已保存');
     await expect(enabledSwitch).toHaveAttribute('aria-checked', 'true');
 
     await page.reload();

@@ -3,7 +3,10 @@ import { ChatProvider, useChat } from './ChatContext';
 import { ConversationNav } from './components/ConversationNav';
 import { SettingsNav } from './components/SettingsNav';
 import { SettingsPanel, type SettingsLeaveBlocked } from './components/SettingsPanel';
-import { SettingsSaveIndicator, createSettingsSaveRegistry } from './components/settings/auto-save';
+import {
+  SettingsSaveIndicator,
+  createSettingsSaveRegistry,
+} from './components/settings/manual-save';
 import { DEFAULT_SETTINGS_TAB, type SettingsTabKey } from './components/settings/categories';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { DataGrantDialog } from './components/DataGrantDialog';
