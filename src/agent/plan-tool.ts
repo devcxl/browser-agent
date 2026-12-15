@@ -10,7 +10,8 @@ import { jsonSchemaToZod } from '@/shared/json-schema-to-zod';
 export function createTaskProposePlanTool(): AISdkTool {
   return {
     description:
-      '提交执行计划供用户审阅（不执行任何浏览器动作）。预计超过 3 步、涉及多站点或包含写入/删除时先调用本工具；计划获批后仍需按风险与站点策略执行。结构错误会返回可修正的错误，请修正后重试。',
+      '提交执行计划供用户审阅（不执行任何浏览器动作）。预计超过 3 步、涉及多站点或包含写入/删除时先调用本工具；计划获批后仍需按风险与站点策略执行。结构错误会返回可修正的错误，请修正后重试。' +
+      'allowedTools 中的每一项都必须至少出现在某个 steps[].tool 中（计划卡需展示实际使用的工具）。',
     inputSchema: jsonSchemaToZod({
       type: 'object',
       properties: {
@@ -23,7 +24,8 @@ export function createTaskProposePlanTool(): AISdkTool {
         allowedTools: {
           type: 'array',
           items: { type: 'string' },
-          description: '计划使用的工具名列表',
+          description:
+            '计划使用的工具名列表；每一项都必须至少出现在某个 steps[].tool 中，不能列出步骤未使用的工具',
         },
         steps: {
           type: 'array',
@@ -32,7 +34,10 @@ export function createTaskProposePlanTool(): AISdkTool {
             type: 'object',
             properties: {
               description: { type: 'string', description: '步骤说明' },
-              tool: { type: 'string', description: '使用的工具名（可选）' },
+              tool: {
+                type: 'string',
+                description: '该步骤使用的工具名；步骤调用工具时必填，并需出现在 allowedTools 中',
+              },
               sideEffect: {
                 type: 'string',
                 enum: [...TOOL_SIDE_EFFECTS],
