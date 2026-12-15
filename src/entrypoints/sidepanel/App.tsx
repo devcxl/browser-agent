@@ -926,10 +926,11 @@ function ChatLayout({
     }
   }, []);
 
-  // 保存成功后清掉「写入失败阻止离开」提示；错误仍由内容区与头部状态负责解释
+  // 保存成功或放弃后清掉「未保存/写入失败阻止离开」提示；仍有未保存改动时保持提示
   useEffect(() => {
     return settingsRegistry.subscribe(() => {
-      if (settingsRegistry.snapshot().state !== 'error') {
+      const snapshot = settingsRegistry.snapshot();
+      if (!snapshot.dirty && snapshot.state !== 'error') {
         setSettingsLeaveBlocked((current) => (current === 'save' ? null : current));
       }
     });
@@ -1089,7 +1090,7 @@ function ChatLayout({
               settingsTitle={showSettings ? settingsCategoryTitle : null}
               settingsActions={
                 showSettings ? (
-                  <div className="flex min-w-0 max-w-[62%] justify-end">
+                  <div className="flex min-w-0 max-w-[72%] justify-end">
                     <SettingsSaveIndicator registry={settingsRegistry} />
                   </div>
                 ) : undefined

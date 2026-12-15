@@ -18,7 +18,6 @@ import { BrowserSpeechAdapter as SpeechAdapter } from '@/asr/adapters/browser-na
 import { useI18n } from '../../i18n/useI18n';
 import { cn } from '../../utils';
 import {
-  SettingsItemSaveActions,
   useManualSetting,
   useSettingsSaveRegistration,
 } from './manual-save';
@@ -343,7 +342,6 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
             {t('asr.engine.provider')}
           </option>
         </select>
-        <SettingsItemSaveActions controller={defaultEngine} testId="asr-engine-setting" />
 
         <div className="rounded-lg bg-surface-soft px-3 py-2 text-xs text-mute space-y-1">
           <p data-testid="asr-browser-status">
@@ -381,7 +379,6 @@ export function AsrSettingsSection({ browserAdapter }: AsrSettingsSectionProps =
           />
           <span>{t('asr.onlineConsent')}</span>
         </label>
-        <SettingsItemSaveActions controller={onlineConsent} testId="asr-online-consent-setting" />
       </div>
 
       <div className="rounded-xl border border-hairline p-4 space-y-3">

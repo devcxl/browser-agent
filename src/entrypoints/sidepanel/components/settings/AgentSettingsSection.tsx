@@ -3,7 +3,7 @@ import type { AgentSettings } from '../../types';
 import { DEFAULT_SYSTEM_PROMPT } from '@/shared/types/storage';
 import { useI18n } from '../../i18n/useI18n';
 import { SettingsTextarea, SettingsSwitch } from '../SettingsControls';
-import { SettingsItemSaveActions, useManualSetting } from './manual-save';
+import { useManualSetting } from './manual-save';
 
 interface Props {
   resetToken: number;
@@ -13,7 +13,7 @@ interface Props {
   onSaveReadOnlyMode: (next: boolean) => Promise<void> | void;
 }
 
-/** Agent tab：只读模式、系统提示词与熔断说明。各项点击保存后才写入。 */
+/** Agent tab：只读模式、YOLO 模式、系统提示词与熔断说明。由分类 header 统一保存。 */
 export function AgentSettingsSection({
   resetToken,
   agentSettings,
@@ -30,7 +30,9 @@ export function AgentSettingsSection({
     // 空串回退默认值，避免把空提示词写进运行配置
     normalize: (raw) => raw.trim() || DEFAULT_SYSTEM_PROMPT,
     commit: async (next) => {
-      await onSaveAgentSettings({ ...agentSettingsRef.current, systemPrompt: next });
+      const nextSettings = { ...agentSettingsRef.current, systemPrompt: next };
+      await onSaveAgentSettings(nextSettings);
+      agentSettingsRef.current = nextSettings;
     },
   });
 
@@ -44,7 +46,9 @@ export function AgentSettingsSection({
   const yolo = useManualSetting<boolean>({
     value: agentSettings.yoloMode === true,
     commit: async (next) => {
-      await onSaveAgentSettings({ ...agentSettingsRef.current, yoloMode: next });
+      const nextSettings = { ...agentSettingsRef.current, yoloMode: next };
+      await onSaveAgentSettings(nextSettings);
+      agentSettingsRef.current = nextSettings;
     },
   });
 
@@ -73,7 +77,6 @@ export function AgentSettingsSection({
             onClick={() => readOnly.setValue((value) => !value)}
           />
         </div>
-        <SettingsItemSaveActions controller={readOnly} testId="read-only-mode" />
       </div>
 
       <div
@@ -95,7 +98,6 @@ export function AgentSettingsSection({
           />
         </div>
         <p className="text-xs leading-relaxed text-danger">{t('settings.yolo.warning')}</p>
-        <SettingsItemSaveActions controller={yolo} testId="yolo-mode" />
       </div>
 
       <label className="block">
@@ -120,7 +122,6 @@ export function AgentSettingsSection({
         >
           {t('settings.agent.systemPromptReset')}
         </button>
-        <SettingsItemSaveActions controller={systemPrompt} testId="agent-system-prompt" />
       </div>
 
       <div

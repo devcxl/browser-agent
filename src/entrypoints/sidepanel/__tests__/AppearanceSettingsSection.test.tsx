@@ -2,6 +2,11 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { AppearanceSettingsSection } from '../components/settings/AppearanceSettingsSection';
+import {
+  createSettingsSaveRegistry,
+  SettingsSaveIndicator,
+  SettingsSaveProvider,
+} from '../components/settings/manual-save';
 import { mockBrowserStorage } from './test-utils';
 
 let storage: Record<string, unknown>;
@@ -16,9 +21,20 @@ function slider(): HTMLInputElement {
   return screen.getByTestId('chat-detail-level-slider') as HTMLInputElement;
 }
 
+function renderSection() {
+  const registry = createSettingsSaveRegistry();
+  render(
+    <SettingsSaveProvider registry={registry}>
+      <AppearanceSettingsSection />
+      <SettingsSaveIndicator registry={registry} />
+    </SettingsSaveProvider>,
+  );
+  return registry;
+}
+
 describe('AppearanceSettingsSection 手动保存', () => {
   it('默认显示 standard，并渲染三档标签', async () => {
-    render(<AppearanceSettingsSection />);
+    renderSection();
 
     await waitFor(() => expect(slider().value).toBe('1'));
     expect(screen.getByText('仅回复')).toBeDefined();
@@ -27,39 +43,44 @@ describe('AppearanceSettingsSection 手动保存', () => {
     expect(slider().getAttribute('aria-valuetext')).toBe('工具操作');
   });
 
-  it('拖动详细度不会自动写入，点击保存后落盘', async () => {
-    render(<AppearanceSettingsSection />);
+  it('拖动详细度不会自动写入，点击 header 保存后落盘', async () => {
+    renderSection();
     await waitFor(() => expect(slider().value).toBe('1'));
 
     fireEvent.change(slider(), { target: { value: '2' } });
     expect(slider().getAttribute('aria-valuetext')).toBe('思考过程');
-    expect(
-      (storage.preferences as { chatDetailLevel?: string } | undefined)?.chatDetailLevel,
-    ).toBeUndefined();
+    expect(storage.preferences as { chatDetailLevel?: string } | undefined).toBeUndefined();
+    expect(screen.getByTestId('settings-save-unsaved').textContent).toContain('有未保存的改动');
 
-    fireEvent.click(screen.getByTestId('appearance-detail-level-save'));
+    fireEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(() => {
       const prefs = storage.preferences as { chatDetailLevel?: string } | undefined;
       expect(prefs?.chatDetailLevel).toBe('detailed');
     });
-    expect(screen.getByTestId('appearance-detail-level-status').textContent).toContain('已保存');
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-save-indicator').textContent).toContain('已保存'),
+    );
   });
 
-  it('主题与主色各自独立保存', async () => {
-    render(<AppearanceSettingsSection />);
+  it('主题与主色统一由 header 保存一次写入全部改动', async () => {
+    renderSection();
     await waitFor(() => expect(slider().value).toBe('1'));
 
     fireEvent.click(screen.getByTestId('accent-preset-2563eb'));
-    expect(
-      (storage.preferences as { accentColor?: string } | undefined)?.accentColor,
-    ).toBeUndefined();
-    fireEvent.click(screen.getByTestId('appearance-accent-save'));
+    fireEvent.change(slider(), { target: { value: '0' } });
+    expect(storage.preferences as { accentColor?: string } | undefined).toBeUndefined();
+
+    fireEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(() => {
-      expect((storage.preferences as { accentColor?: string } | undefined)?.accentColor).toBe(
-        '#2563eb',
-      );
+      const prefs = storage.preferences as
+        | { accentColor?: string; chatDetailLevel?: string }
+        | undefined;
+      expect(prefs?.accentColor).toBe('#2563eb');
+      expect(prefs?.chatDetailLevel).toBe('minimal');
     });
-    expect(screen.getByTestId('appearance-accent-status').textContent).toContain('已保存');
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-save-indicator').textContent).toContain('已保存'),
+    );
   });
 
   it('读取已保存的 minimal 偏好', async () => {
@@ -69,25 +90,27 @@ describe('AppearanceSettingsSection 手动保存', () => {
       chatDetailLevel: 'minimal',
     };
 
-    render(<AppearanceSettingsSection />);
+    renderSection();
 
     await waitFor(() => expect(slider().value).toBe('0'));
     expect(slider().getAttribute('aria-valuetext')).toBe('仅回复');
   });
 
   it('写入失败展示可重试错误，重试后保存最新选择', async () => {
-    render(<AppearanceSettingsSection />);
+    renderSection();
     await waitFor(() => expect(slider().value).toBe('1'));
 
     mock.local.set.mockRejectedValueOnce(new Error('quota'));
     fireEvent.change(slider(), { target: { value: '2' } });
-    fireEvent.click(screen.getByTestId('appearance-detail-level-save'));
+    fireEvent.click(screen.getByTestId('settings-save-button'));
 
-    const status = await screen.findByTestId('appearance-detail-level-status');
-    expect(status.getAttribute('role')).toBe('alert');
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-save-indicator')).toHaveAttribute('role', 'alert'),
+    );
+    const status = screen.getByTestId('settings-save-indicator');
     expect(status.textContent).not.toContain('quota');
 
-    fireEvent.click(screen.getByTestId('appearance-detail-level-status-retry'));
+    fireEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(() => {
       const prefs = storage.preferences as { chatDetailLevel?: string } | undefined;
       expect(prefs?.chatDetailLevel).toBe('detailed');

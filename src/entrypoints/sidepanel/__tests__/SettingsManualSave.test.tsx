@@ -1,9 +1,8 @@
 import React from 'react';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import {
   createSettingsSaveRegistry,
-  SettingsItemSaveActions,
   SettingsSaveIndicator,
   SettingsSaveProvider,
   SettingsSaveStatus,
@@ -13,42 +12,56 @@ import {
 function Probe({
   commit,
   initial = 'saved',
+  name = 'field',
 }: {
   commit: (value: string) => Promise<void>;
   initial?: string;
+  name?: string;
 }) {
   const field = useManualSetting<string>({ value: initial, commit });
   return (
     <div>
       <input
-        data-testid="text"
+        data-testid={`${name}-text`}
         value={field.value}
         onChange={(event) => field.setValue(event.target.value)}
       />
-      <span data-testid="dirty">{String(field.dirty)}</span>
-      <SettingsItemSaveActions controller={field} testId="probe" />
+      <span data-testid={`${name}-dirty`}>{String(field.dirty)}</span>
     </div>
   );
 }
 
-describe('useManualSetting', () => {
-  it('编辑只改草稿，不自动写入；点击保存后才提交', async () => {
-    const commit = vi.fn().mockResolvedValue(undefined);
-    render(<Probe commit={commit} />);
+function renderProbe(commit: (value: string) => Promise<void>, initial?: string) {
+  const registry = createSettingsSaveRegistry();
+  render(
+    <SettingsSaveProvider registry={registry}>
+      <Probe commit={commit} initial={initial} />
+      <SettingsSaveIndicator registry={registry} />
+    </SettingsSaveProvider>,
+  );
+  return registry;
+}
 
-    fireEvent.change(screen.getByTestId('text'), { target: { value: 'changed' } });
-    expect(screen.getByTestId('dirty').textContent).toBe('true');
+describe('useManualSetting', () => {
+  it('编辑只改草稿，点击 header 保存按钮后才提交', async () => {
+    const commit = vi.fn().mockResolvedValue(undefined);
+    renderProbe(commit);
+
+    fireEvent.change(screen.getByTestId('field-text'), { target: { value: 'changed' } });
+    expect(screen.getByTestId('field-dirty').textContent).toBe('true');
     expect(commit).not.toHaveBeenCalled();
-    expect(screen.getByTestId('probe-unsaved')).toBeTruthy();
+    expect(screen.getByTestId('settings-save-unsaved').textContent).toContain('有未保存的改动');
+    expect(screen.getByTestId('settings-save-button')).not.toBeDisabled();
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId('probe-save'));
+      fireEvent.click(screen.getByTestId('settings-save-button'));
     });
 
     expect(commit).toHaveBeenCalledOnce();
     expect(commit).toHaveBeenCalledWith('changed');
-    expect(screen.getByTestId('probe-status').textContent).toContain('已保存');
-    expect(screen.getByTestId('dirty').textContent).toBe('false');
+    expect(screen.getByTestId('settings-save-indicator').textContent).toContain('已保存');
+    expect(screen.getByTestId('field-dirty').textContent).toBe('false');
+    expect(screen.getByTestId('settings-save-button')).toBeDisabled();
   });
 
   it('保存失败保留草稿，可重试或放弃且错误不泄露底层信息', async () => {
@@ -56,58 +69,79 @@ describe('useManualSetting', () => {
       .fn<() => Promise<void>>()
       .mockRejectedValueOnce(new Error('quota exceeded sk-secret-value'))
       .mockResolvedValueOnce(undefined);
-    render(<Probe commit={commit} />);
+    renderProbe(commit);
 
-    fireEvent.change(screen.getByTestId('text'), { target: { value: 'changed' } });
+    fireEvent.change(screen.getByTestId('field-text'), { target: { value: 'changed' } });
     await act(async () => {
-      fireEvent.click(screen.getByTestId('probe-save'));
+      fireEvent.click(screen.getByTestId('settings-save-button'));
     });
 
-    const status = screen.getByTestId('probe-status');
+    const status = screen.getByTestId('settings-save-indicator');
     expect(status.getAttribute('role')).toBe('alert');
     expect(status.textContent).not.toContain('sk-secret-value');
-    expect((screen.getByTestId('text') as HTMLInputElement).value).toBe('changed');
+    expect((screen.getByTestId('field-text') as HTMLInputElement).value).toBe('changed');
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId('probe-status-retry'));
+      fireEvent.click(screen.getByTestId('settings-save-button'));
     });
     expect(commit).toHaveBeenCalledTimes(2);
-    expect(screen.getByTestId('probe-status').textContent).toContain('已保存');
+    await screen.findByText('已保存');
   });
 
   it('放弃未保存改动恢复上次保存值', async () => {
     const commit = vi.fn().mockRejectedValue(new Error('fail'));
-    render(<Probe commit={commit} />);
+    renderProbe(commit);
 
-    fireEvent.change(screen.getByTestId('text'), { target: { value: 'changed' } });
+    fireEvent.change(screen.getByTestId('field-text'), { target: { value: 'changed' } });
     await act(async () => {
-      fireEvent.click(screen.getByTestId('probe-save'));
+      fireEvent.click(screen.getByTestId('settings-save-button'));
     });
-    fireEvent.click(screen.getByTestId('probe-status-discard'));
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-save-indicator')).toHaveAttribute('role', 'alert'),
+    );
+    fireEvent.click(screen.getByTestId('settings-discard-button'));
 
-    expect((screen.getByTestId('text') as HTMLInputElement).value).toBe('saved');
-    expect(screen.getByTestId('dirty').textContent).toBe('false');
-    expect(screen.queryByTestId('probe-status')).toBeNull();
+    expect((screen.getByTestId('field-text') as HTMLInputElement).value).toBe('saved');
+    expect(screen.getByTestId('field-dirty').textContent).toBe('false');
+    expect(screen.queryByTestId('settings-save-indicator')).toBeNull();
   });
 
   it('未保存时阻止离开分类，保存后才允许离开', async () => {
     const commit = vi.fn().mockResolvedValue(undefined);
-    const registry = createSettingsSaveRegistry();
-    render(
-      <SettingsSaveProvider registry={registry}>
-        <Probe commit={commit} />
-      </SettingsSaveProvider>,
-    );
+    const registry = renderProbe(commit);
 
     expect(await registry.flushAll()).toBe(true);
-    fireEvent.change(screen.getByTestId('text'), { target: { value: 'changed' } });
+    fireEvent.change(screen.getByTestId('field-text'), { target: { value: 'changed' } });
     expect(await registry.flushAll()).toBe(false);
     expect(commit).not.toHaveBeenCalled();
 
     await act(async () => {
-      fireEvent.click(screen.getByTestId('probe-save'));
+      fireEvent.click(screen.getByTestId('settings-save-button'));
     });
     expect(await registry.flushAll()).toBe(true);
+  });
+
+  it('统一保存按顺序提交同分类内全部未保存设置项', async () => {
+    const order: string[] = [];
+    const registry = createSettingsSaveRegistry();
+    render(
+      <SettingsSaveProvider registry={registry}>
+        <Probe name="a" commit={async () => { order.push('a'); }} />
+        <Probe name="b" commit={async () => { order.push('b'); }} />
+        <SettingsSaveIndicator registry={registry} />
+      </SettingsSaveProvider>,
+    );
+
+    fireEvent.change(screen.getByTestId('a-text'), { target: { value: 'a2' } });
+    fireEvent.change(screen.getByTestId('b-text'), { target: { value: 'b2' } });
+    expect(screen.getByTestId('settings-save-unsaved').textContent).toContain('有未保存的改动');
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('settings-save-button'));
+    });
+
+    expect(order).toEqual(['a', 'b']);
+    expect(screen.getByTestId('settings-save-indicator').textContent).toContain('已保存');
   });
 });
 
@@ -139,36 +173,49 @@ describe('SettingsSaveStatus', () => {
 });
 
 describe('SettingsSaveIndicator', () => {
-  function setupIndicator(initialState: 'idle' | 'saving' | 'saved' | 'error') {
+  it('header 保存按钮驱动统一保存，失败时提供放弃入口', async () => {
     const registry = createSettingsSaveRegistry();
-    let state = initialState;
-    const retry = vi.fn(async () => {
+    let state: 'idle' | 'saving' | 'saved' | 'error' = 'idle';
+    let dirty = true;
+    const save = vi.fn(async () => {
       state = 'saved';
+      dirty = false;
       registry.notify();
       return true;
+    });
+    const discard = vi.fn(() => {
+      state = 'idle';
+      dirty = false;
+      registry.notify();
     });
     registry.register({
       id: 'probe',
       flush: async () => true,
       getState: () => state,
       getError: () => (state === 'error' ? '保存失败' : null),
-      retry,
+      save,
+      discard,
+      isDirty: () => dirty,
     });
     render(<SettingsSaveIndicator registry={registry} />);
-    return { registry, retry };
-  }
 
-  it('保存中与错误状态可见，失败提供重试', async () => {
-    setupIndicator('error');
-    const indicator = screen.getByTestId('settings-save-indicator');
-    expect(indicator).toHaveAttribute('role', 'alert');
-    expect(indicator.getAttribute('data-state')).toBe('error');
-    expect(screen.queryByTestId('settings-save-indicator-discard')).toBeNull();
-
+    expect(screen.getByTestId('settings-save-unsaved')).toHaveTextContent('有未保存的改动');
     await act(async () => {
-      fireEvent.click(screen.getByTestId('settings-save-indicator-retry'));
+      fireEvent.click(screen.getByTestId('settings-save-button'));
       await Promise.resolve();
     });
-    expect(screen.getByTestId('settings-save-indicator')).toHaveAttribute('data-state', 'saved');
+    expect(save).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('settings-save-indicator')).toHaveTextContent('已保存');
+
+    // 错误状态展示并允许统一放弃
+    dirty = true;
+    state = 'error';
+    await act(async () => {
+      registry.notify();
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('settings-save-indicator')).toHaveAttribute('role', 'alert');
+    fireEvent.click(screen.getByTestId('settings-discard-button'));
+    expect(discard).toHaveBeenCalledOnce();
   });
 });

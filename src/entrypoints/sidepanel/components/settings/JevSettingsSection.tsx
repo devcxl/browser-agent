@@ -4,13 +4,12 @@ import { ConfigStore } from '@/shared/storage';
 import { useI18n } from '../../i18n/useI18n';
 import { SettingsInput, SettingsSwitch } from '../SettingsControls';
 import {
-  SettingsItemSaveActions,
   SettingsSaveStatus,
   useManualSetting,
   type SettingsSaveState,
 } from './manual-save';
 
-/** Jev 可选决策层设置：本机 API Key、启停与数据披露。各项点击保存后才写入。 */
+/** Jev 可选决策层设置：本机 API Key、启停与数据披露。由分类 header 统一保存。 */
 export function JevSettingsSection() {
   const { t } = useI18n();
   const [jevSettings, setJevSettings] = useState<JevSettings>({ enabled: false, apiKey: '' });
@@ -98,7 +97,6 @@ export function JevSettingsSection() {
         />
       </label>
       <p className="text-xs leading-relaxed text-mute">{t('settings.jev.apiKeyHint')}</p>
-      <SettingsItemSaveActions controller={apiKeyField} testId="jev-api-key" />
 
       <div className="flex flex-wrap items-center gap-2">
         <button
@@ -132,7 +130,6 @@ export function JevSettingsSection() {
           />
           <span className="text-sm font-medium text-ink">{t('settings.jev.enabled')}</span>
         </label>
-        <SettingsItemSaveActions controller={enabledField} testId="jev-enabled" />
       </div>
 
       <p className="text-xs leading-relaxed text-mute">{t('settings.jev.dataDisclosure')}</p>
