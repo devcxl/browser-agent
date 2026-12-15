@@ -518,6 +518,7 @@ describe('MessageInput', () => {
       },
       defaultModelId: 'qwen',
     };
+    const onReasoningEffortChange = vi.fn();
 
     wrappedRender(
       <MessageInput
@@ -527,34 +528,39 @@ describe('MessageInput', () => {
         isRunning={false}
         providers={[provider]}
         selectedProviderId="local"
-        onSelectProvider={vi.fn()}
         selectedModelId="qwen"
-        onSelectModel={vi.fn()}
         reasoningEffort="high"
-        onReasoningEffortChange={vi.fn()}
+        onReasoningEffortChange={onReasoningEffortChange}
       />,
     );
 
-    // Provider combobox 显示正确的 provider 名称
-    const providerBtn = screen.getByRole('combobox', { name: 'Provider' });
-    expect(providerBtn).toHaveTextContent('Local Gateway');
+    // 单触发器显示「厂商 · 模型」
+    const trigger = screen.getByTestId('model-picker-trigger');
+    expect(trigger).toHaveTextContent('Local Gateway');
+    expect(trigger).toHaveTextContent('Qwen');
+    expect(screen.queryByTestId('provider-select')).toBeNull();
+    expect(screen.queryByTestId('model-select')).toBeNull();
+    expect(screen.queryByTestId('reasoning-select')).toBeNull();
+    expect(screen.queryByTestId('model-picker-popover')).toBeNull();
 
-    // Model combobox 显示正确的 model 名称
-    const modelBtn = screen.getByRole('combobox', { name: '模型' });
-    expect(modelBtn).toHaveTextContent('Qwen');
+    await userEvent.click(trigger);
+    expect(screen.getByTestId('model-picker-popover')).toBeInTheDocument();
+    expect(screen.getByTestId('model-option-local-qwen')).toHaveTextContent('Qwen');
 
-    // Reasoning combobox 显示正确的 reasoning 值
-    const reasoningBtn = screen.getByRole('combobox', { name: '思考' });
-    expect(reasoningBtn).toHaveTextContent('high');
+    // 推理强度在弹层底部，以中文人话档位展示
+    expect(screen.getByTestId('reasoning-picker-section')).toBeInTheDocument();
+    expect(screen.getByTestId('reasoning-current')).toHaveTextContent('高');
+    expect(screen.getByTestId('reasoning-option-off')).toHaveTextContent('关闭');
+    expect(screen.getByTestId('reasoning-option-low')).toHaveTextContent('低');
+    expect(screen.getByTestId('reasoning-option-high')).toHaveTextContent('高');
+    expect(screen.queryByTestId('reasoning-option-medium')).toBeNull();
+    expect(screen.getByTestId('reasoning-option-high')).toHaveAttribute('aria-pressed', 'true');
 
-    // 打开 reasoning 菜单，检查选项
-    await userEvent.click(reasoningBtn);
-    expect(screen.getByRole('option', { name: 'low' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'high' })).toBeTruthy();
-    expect(screen.queryByRole('option', { name: 'medium' })).toBeNull();
+    await userEvent.click(screen.getByTestId('reasoning-option-low'));
+    expect(onReasoningEffortChange).toHaveBeenCalledWith('low');
   });
 
-  it('模型未配置思考等级时展示不支持状态', () => {
+  it('模型未配置思考等级时不显示推理强度区与旧占位标签', async () => {
     const provider: ProviderConfig = {
       id: 'local',
       name: 'Local Gateway',
@@ -574,14 +580,306 @@ describe('MessageInput', () => {
         isRunning={false}
         providers={[provider]}
         selectedProviderId="local"
-        onSelectProvider={vi.fn()}
-        selectedModelId="qwen"
-        onSelectModel={vi.fn()}
+        selectedModelId="chat"
         onReasoningEffortChange={vi.fn()}
       />,
     );
 
-    expect(screen.getByTestId('reasoning-unsupported')).toHaveTextContent('Think: Unsupported');
+    expect(screen.queryByTestId('reasoning-unsupported')).toBeNull();
+    expect(screen.queryByText('Think: Unsupported')).toBeNull();
+
+    await userEvent.click(screen.getByTestId('model-picker-trigger'));
+    expect(screen.queryByTestId('reasoning-picker-section')).toBeNull();
+    expect(screen.queryByTestId('reasoning-option-off')).toBeNull();
+  });
+
+  it('模型选择弹层按厂商分组并支持跨厂商切换', async () => {
+    const onSelectProviderModel = vi.fn();
+    const onSelectModel = vi.fn();
+    const first: ProviderConfig = {
+      id: 'p1',
+      name: 'DeepSeek',
+      apiKey: '',
+      isLocal: false,
+      models: { m1: { id: 'm1', name: 'DeepSeek V4' } },
+      defaultModelId: 'm1',
+    };
+    const second: ProviderConfig = {
+      id: 'p2',
+      name: 'OpenAI',
+      apiKey: '',
+      isLocal: false,
+      models: { m2: { id: 'm2', name: 'GPT-5' } },
+      defaultModelId: 'm2',
+    };
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={[first, second]}
+        selectedProviderId="p1"
+        selectedModelId="m1"
+        onSelectProvider={vi.fn()}
+        onSelectModel={onSelectModel}
+        onSelectProviderModel={onSelectProviderModel}
+      />,
+    );
+
+    const trigger = screen.getByTestId('model-picker-trigger');
+    expect(trigger).toHaveTextContent('DeepSeek');
+    expect(trigger).toHaveTextContent('DeepSeek V4');
+    expect(trigger).toHaveAttribute('title', 'DeepSeek · DeepSeek V4');
+
+    await userEvent.click(trigger);
+    expect(screen.getByTestId('model-picker-popover')).toHaveTextContent('OpenAI');
+    await userEvent.click(screen.getByTestId('model-option-p2-m2'));
+    expect(onSelectProviderModel).toHaveBeenCalledWith('p2', 'm2');
+    expect(onSelectModel).not.toHaveBeenCalled();
+    // 目标模型不支持推理：选择后关闭弹层
+    expect(screen.queryByTestId('model-picker-popover')).toBeNull();
+
+    await userEvent.click(trigger);
+    await userEvent.click(screen.getByTestId('model-option-p1-m1'));
+    expect(onSelectModel).toHaveBeenCalledWith('m1');
+
+    // 点击外部与 Escape 关闭弹层
+    await userEvent.click(trigger);
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByTestId('model-picker-popover')).toBeNull();
+    await userEvent.click(trigger);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByTestId('model-picker-popover')).toBeNull();
+  });
+
+  it('模型选择弹层支持键盘上下/Home/End/Enter/Escape 操作', async () => {
+    const onSelectModel = vi.fn();
+    const provider: ProviderConfig = {
+      id: 'p1',
+      name: 'DeepSeek',
+      apiKey: '',
+      isLocal: false,
+      models: {
+        a: { id: 'a', name: 'Model A' },
+        b: { id: 'b', name: 'Model B' },
+      },
+      defaultModelId: 'a',
+    };
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={[provider]}
+        selectedProviderId="p1"
+        selectedModelId="a"
+        onSelectModel={onSelectModel}
+      />,
+    );
+
+    const trigger = screen.getByTestId('model-picker-trigger');
+    trigger.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    const popover = screen.getByTestId('model-picker-popover');
+    expect(popover).toBeInTheDocument();
+    // 打开后聚焦当前选中模型；向下移动到下一个模型并回车选择
+    expect(screen.getByTestId('model-option-p1-a')).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(screen.getByTestId('model-option-p1-b')).toHaveFocus();
+    await userEvent.keyboard('{End}');
+    expect(screen.getByTestId('model-option-p1-b')).toHaveFocus();
+    await userEvent.keyboard('{Home}');
+    expect(screen.getByTestId('model-option-p1-a')).toHaveFocus();
+    await userEvent.keyboard('{ArrowUp}');
+    expect(screen.getByTestId('model-option-p1-b')).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(onSelectModel).toHaveBeenCalledWith('b');
+    expect(screen.queryByTestId('model-picker-popover')).toBeNull();
+  });
+
+  it('没有可用模型时弹层展示未配置模型提示', async () => {
+    const provider: ProviderConfig = {
+      id: 'empty',
+      name: 'Empty Provider',
+      apiKey: '',
+      isLocal: false,
+      models: {},
+    };
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={[provider]}
+        selectedProviderId="empty"
+        selectedModelId=""
+      />,
+    );
+
+    expect(screen.getByTestId('model-picker-trigger')).toHaveTextContent('Empty Provider');
+    expect(screen.getByTestId('model-picker-trigger')).toHaveTextContent('未配置模型');
+    await userEvent.click(screen.getByTestId('model-picker-trigger'));
+    expect(screen.getByTestId('model-picker-popover')).toHaveTextContent('未配置模型');
+  });
+
+  // ── 单一语音入口（语音输入 + 语音对话菜单） ──
+
+  it('点击主麦克风开始听写前通知关闭语音对话面板', async () => {
+    const startRecording = vi.fn().mockResolvedValue(undefined);
+    const onVoiceInputStart = vi.fn();
+    mockUseVoiceInput.mockReturnValue({ ...defaultMock(), startRecording });
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+        onVoiceInputStart={onVoiceInputStart}
+      />,
+    );
+
+    await userEvent.click(screen.getByTestId('mic-button'));
+    expect(onVoiceInputStart).toHaveBeenCalledOnce();
+    expect(startRecording).toHaveBeenCalledOnce();
+  });
+
+  it('未提供语音对话时只渲染主麦克风，不显示下拉入口', () => {
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+      />,
+    );
+    expect(screen.getByTestId('mic-button')).toBeInTheDocument();
+    expect(screen.queryByTestId('voice-menu-button')).toBeNull();
+  });
+
+  it('小箭头菜单打开「语音对话」，选择时取消进行中的听写且不自动开始监听', async () => {
+    const cancelRecording = vi.fn();
+    const startRecording = vi.fn();
+    const onOpenVoiceConversation = vi.fn();
+    mockUseVoiceInput.mockReturnValue({
+      ...defaultMock(),
+      voiceState: 'recording',
+      cancelRecording,
+      startRecording,
+    });
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+        onOpenVoiceConversation={onOpenVoiceConversation}
+      />,
+    );
+
+    const menuButton = screen.getByTestId('voice-menu-button');
+    expect(menuButton).toHaveAttribute('aria-label', '语音选项');
+    await userEvent.click(menuButton);
+    const menu = screen.getByTestId('voice-menu');
+    expect(menu).toHaveTextContent('语音对话');
+    expect(menu).toHaveTextContent('实时听与说，自动朗读回复');
+
+    await userEvent.click(screen.getByTestId('voice-conversation-option'));
+    expect(cancelRecording).toHaveBeenCalledOnce();
+    expect(onOpenVoiceConversation).toHaveBeenCalledOnce();
+    expect(startRecording).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('voice-menu')).toBeNull();
+  });
+
+  it('听写不可用但语音对话可用时保留降级入口', async () => {
+    const onOpenVoiceConversation = vi.fn();
+    mockUseVoiceInput.mockReturnValue({ ...defaultMock(), voiceAvailable: false });
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+        onOpenVoiceConversation={onOpenVoiceConversation}
+      />,
+    );
+
+    expect(screen.queryByTestId('mic-button')).toBeNull();
+    const trigger = screen.getByTestId('voice-conversation-trigger');
+    expect(trigger).toHaveAttribute('aria-label', '语音对话');
+    await userEvent.click(trigger);
+    await userEvent.click(screen.getByTestId('voice-conversation-option'));
+    expect(onOpenVoiceConversation).toHaveBeenCalledOnce();
+  });
+
+  it('语音菜单支持点击外部与 Escape 关闭', async () => {
+    const onOpenVoiceConversation = vi.fn();
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+        onOpenVoiceConversation={onOpenVoiceConversation}
+      />,
+    );
+
+    await userEvent.click(screen.getByTestId('voice-menu-button'));
+    expect(screen.getByTestId('voice-menu')).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByTestId('voice-menu')).toBeNull();
+
+    await userEvent.click(screen.getByTestId('voice-menu-button'));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByTestId('voice-menu')).toBeNull();
+    expect(onOpenVoiceConversation).not.toHaveBeenCalled();
+  });
+
+  it('非操作端（canControl=false）时语音入口禁用，录制中仍可停止', async () => {
+    const stopRecording = vi.fn();
+    mockUseVoiceInput.mockReturnValue({
+      ...defaultMock(),
+      voiceState: 'recording',
+      stopRecording,
+    });
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        canControl={false}
+        providers={EMPTY_PROVIDERS}
+        onOpenVoiceConversation={vi.fn()}
+      />,
+    );
+    // 录制中允许停止/取消，不再受控制权影响
+    await userEvent.click(screen.getByTestId('mic-button'));
+    expect(stopRecording).toHaveBeenCalledOnce();
+    // 菜单入口在非操作端禁用
+    expect(screen.getByTestId('voice-menu-button')).toBeDisabled();
+  });
+
+  it('disabled 时主麦克风与语音菜单入口禁用', () => {
+    wrappedRender(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled
+        isRunning={false}
+        providers={EMPTY_PROVIDERS}
+        onOpenVoiceConversation={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('mic-button')).toBeDisabled();
+    expect(screen.getByTestId('voice-menu-button')).toBeDisabled();
   });
 
   // ── 消息队列（运行中可输入，入队提示） ──

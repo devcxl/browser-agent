@@ -53,7 +53,7 @@ export function PageTargetSummary({
             : t('pageTarget.noCurrentPage')}
       </span>
       {currentPage !== null && !currentPage.operable && (
-        <span className="shrink-0 text-danger">{t('pageTarget.activeUnavailable')}</span>
+        <span className="shrink-0 text-danger-ink">{t('pageTarget.activeUnavailable')}</span>
       )}
       {target && (
         <button

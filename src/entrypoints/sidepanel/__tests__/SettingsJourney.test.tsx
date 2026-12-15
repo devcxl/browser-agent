@@ -294,6 +294,49 @@ describe('设置与聊天共用主界面', () => {
     expect(screen.queryByTestId('read-only-toggle')).toBeNull();
   });
 
+  it('输入区单一语音入口与语音对话面板互斥', async () => {
+    const instances: Array<{ start: ReturnType<typeof vi.fn>; abort: ReturnType<typeof vi.fn> }> =
+      [];
+    class FakeSpeechRecognition {
+      lang = '';
+      continuous = false;
+      interimResults = false;
+      processLocally = false;
+      onresult = null;
+      onerror = null;
+      onend = null;
+      start = vi.fn();
+      stop = vi.fn();
+      abort = vi.fn();
+      constructor() {
+        instances.push(this as unknown as (typeof instances)[number]);
+      }
+    }
+    vi.stubGlobal('webkitSpeechRecognition', FakeSpeechRecognition);
+    const user = userEvent.setup();
+    await renderChatWithDraft();
+
+    // 头栏不再提供麦克风入口，语音入口只在输入区
+    expect(screen.queryByTestId('voice-mode-button')).toBeNull();
+
+    // 开始听写：浏览器识别会话启动
+    await user.click(screen.getByTestId('mic-button'));
+    await waitFor(() => expect(instances.length).toBeGreaterThan(0));
+    expect(instances[0]!.start).toHaveBeenCalled();
+
+    // 从语音菜单打开「语音对话」：取消进行中的听写，面板保持空闲不自动开麦
+    await user.click(screen.getByTestId('voice-menu-button'));
+    await user.click(screen.getByTestId('voice-conversation-option'));
+    await waitFor(() => expect(screen.getByTestId('voice-mode-panel')).toBeInTheDocument());
+    expect(instances[0]!.abort).toHaveBeenCalled();
+    expect(screen.getByTestId('voice-mode-state')).toHaveTextContent('空闲');
+
+    // 点击主麦克风开始听写：关闭语音对话面板
+    await user.click(screen.getByTestId('mic-button'));
+    await waitFor(() => expect(screen.queryByTestId('voice-mode-panel')).toBeNull());
+    expect(instances.length).toBeGreaterThan(1);
+  });
+
   it('运行中进入设置不取消运行，也不占用审批入口', async () => {
     holders.agent.status = 'running';
     holders.agent.runningConversationId = holders.chat.activeId;

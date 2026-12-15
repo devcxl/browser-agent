@@ -381,7 +381,7 @@ describe('ChatOnboarding', () => {
     });
   });
 
-  it('无 Provider 时首页由 ChatContentContainer 包裹', async () => {
+  it('无 Provider 时首页仍保留首页内容与贴底输入 dock', async () => {
     mockBrowserHolder.storage = makeBaseStorage({ providers: [] });
 
     renderApp();
@@ -392,16 +392,16 @@ describe('ChatOnboarding', () => {
     });
     await userEvent.click(screen.getByRole('button', { name: 'Set up later' }));
 
-    // ChatContentContainer provides the w-full mx-auto class pattern
     await waitFor(() => {
-      const container = document.querySelector('.flex-1.flex.flex-col.justify-center.pb-16');
-      expect(container).toBeTruthy();
-      expect(container?.className).toContain('w-full');
-      expect(container?.className).toContain('mx-auto');
+      expect(screen.getByTestId('composer-dock')).toBeInTheDocument();
+      expect(screen.getByTestId('composer-dock').className).toContain('border-t');
+      expect(screen.getAllByTestId('suggestion-card')).toHaveLength(4);
+      expect(screen.getAllByTestId('brand-mark').length).toBeGreaterThan(0);
     });
   });
 
   it('重新打开时恢复上次选择的 Provider、模型和思考等级', async () => {
+    const user = userEvent.setup();
     const first = makeCompleteProvider({ id: 'p-first', name: 'First Provider' });
     const remembered = makeCompleteProvider({
       id: 'p-remembered',
@@ -425,15 +425,12 @@ describe('ChatOnboarding', () => {
 
     renderApp();
 
-    await waitFor(() => {
-      expect(screen.getByRole('combobox', { name: 'Provider' }).textContent).toContain(
-        'Remembered Provider',
-      );
-    });
-    expect(screen.getByRole('combobox', { name: 'Model' }).textContent).toContain(
-      'Reasoning Model',
-    );
-    expect(screen.getByRole('combobox', { name: 'Reasoning' }).textContent).toContain('high');
+    const trigger = await screen.findByTestId('model-picker-trigger');
+    expect(trigger).toHaveTextContent('Remembered Provider');
+    expect(trigger).toHaveTextContent('Reasoning Model');
+    await user.click(trigger);
+    expect(screen.getByTestId('reasoning-current')).toHaveTextContent('High');
+    expect(screen.getByTestId('reasoning-option-high')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('切换 Provider、模型和思考等级后写回 Provider 配置', async () => {
@@ -470,24 +467,25 @@ describe('ChatOnboarding', () => {
 
     renderApp();
 
-    const providerSelect = await screen.findByRole('combobox', { name: 'Provider' });
-    await user.click(providerSelect);
-    await user.click(screen.getByRole('option', { name: 'Second Provider' }));
+    const trigger = await screen.findByTestId('model-picker-trigger');
+    expect(trigger).toHaveTextContent('First Provider');
+    await user.click(trigger);
+    await user.click(screen.getByTestId('model-option-p-second-m-high'));
+
     await waitFor(() => {
       const saved = mockBrowserHolder.storage.providers as ProviderConfig[];
       expect(saved.find((provider) => provider.id === 'p-second')?.isDefault).toBe(true);
       expect(saved.find((provider) => provider.id === 'p-first')?.isDefault).toBe(false);
+      expect(saved.find((provider) => provider.id === 'p-second')?.defaultModelId).toBe('m-high');
     });
+    expect(trigger).toHaveTextContent('Second Provider');
+    expect(trigger).toHaveTextContent('High Model');
 
-    await user.click(screen.getByRole('combobox', { name: 'Model' }));
-    await user.click(screen.getByRole('option', { name: 'High Model' }));
-    await user.click(screen.getByRole('combobox', { name: 'Reasoning' }));
-    await user.click(screen.getByRole('option', { name: 'high' }));
-
+    // 当前模型支持推理时弹层保持打开，可继续调整推理强度
+    await user.click(screen.getByTestId('reasoning-option-high'));
     await waitFor(() => {
       const saved = mockBrowserHolder.storage.providers as ProviderConfig[];
       const savedProvider = saved.find((provider) => provider.id === 'p-second');
-      expect(savedProvider?.defaultModelId).toBe('m-high');
       expect(savedProvider?.models?.['m-high']?.defaultReasoningEffort).toBe('high');
     });
   });

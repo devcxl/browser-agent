@@ -194,6 +194,15 @@
   "chat_input_voiceTranscribingWith": {
     "message": "正在转写…（{provider} / {model}）"
   },
+  "chat_input_voiceOptions": {
+    "message": "语音选项"
+  },
+  "chat_input_voiceConversation": {
+    "message": "语音对话"
+  },
+  "chat_input_voiceConversationDesc": {
+    "message": "实时听与说，自动朗读回复"
+  },
   "chat_contextUsage_tooltip": {
     "message": "上下文占用：{used} / {limit}"
   },
@@ -230,29 +239,29 @@
   "agent_suspiciousSummary": {
     "message": "本次检测到 {count} 条可疑页面内容，已按不可信数据处理，后续变更需确认。"
   },
-  "chat_readOnly_on": {
-    "message": "只读中"
-  },
-  "chat_readOnly_off": {
-    "message": "只读关"
-  },
-  "chat_readOnly_toggle": {
-    "message": "切换只读模式"
-  },
-  "chat_readOnly_nextRun": {
-    "message": "下次运行生效"
-  },
-  "chat_configuration_provider": {
-    "message": "Provider"
-  },
-  "chat_configuration_model": {
-    "message": "模型"
-  },
   "chat_configuration_reasoning": {
-    "message": "思考"
+    "message": "推理强度"
   },
   "chat_configuration_reasoningOff": {
     "message": "关闭"
+  },
+  "chat_configuration_selectModel": {
+    "message": "选择模型与推理强度"
+  },
+  "chat_configuration_noModels": {
+    "message": "未配置模型"
+  },
+  "chat_reasoning_low": {
+    "message": "低"
+  },
+  "chat_reasoning_medium": {
+    "message": "中"
+  },
+  "chat_reasoning_high": {
+    "message": "高"
+  },
+  "chat_reasoning_max": {
+    "message": "最大"
   },
   "chat_onboarding_noProviderDescription": {
     "message": "选一个常用的模型服务商，填入 API Key 即可；端点和模型会自动配置。"
@@ -1259,11 +1268,8 @@
   "asr_errors_unknown": {
     "message": "语音识别失败。"
   },
-  "voice_mode_open": {
-    "message": "语音模式"
-  },
   "voice_mode_title": {
-    "message": "语音模式"
+    "message": "语音对话"
   },
   "voice_mode_idle": {
     "message": "空闲，点击开始监听"
@@ -1281,7 +1287,7 @@
     "message": "正在朗读…"
   },
   "voice_mode_error": {
-    "message": "语音模式出错"
+    "message": "语音对话出错"
   },
   "voice_mode_muted": {
     "message": "已静音"

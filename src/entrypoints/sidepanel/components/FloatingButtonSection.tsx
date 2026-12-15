@@ -158,7 +158,7 @@ export function FloatingButtonSection() {
                 <button
                   type="button"
                   onClick={() => handleRemoveFromBlacklist(hostname)}
-                  className="ml-3 shrink-0 px-2 py-1 text-xs rounded-md border border-danger/30 text-danger hover:bg-red-50 transition-colors"
+                  className="ml-3 shrink-0 px-2 py-1 text-xs rounded-md border border-danger/30 text-danger hover:bg-danger-soft transition-colors"
                 >
                   {t('settings.floatingButton.blacklistRemove')}
                 </button>

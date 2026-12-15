@@ -147,6 +147,14 @@ _Avoid_: treating a draft as queued context or as per-site state.
 The saved scroll position (`scrollTop` plus an `atBottom` flag) of a conversation's message list, used to restore where the user was reading when they return; a conversation without one opens at the latest message.
 _Avoid_: per-tab scroll memory, or per-site reading history.
 
+**语音输入**:
+The composer dictation action that turns speech into draft text using the configured ASR settings and appends it without sending. It shares one microphone entry with **语音对话**; the two never capture audio at the same time.
+_Avoid_: auto-sending dictated text, or calling it voice mode.
+
+**语音对话**:
+The real-time voice conversation opened from the composer's microphone menu: browser speech recognition sends final transcripts to the Agent and reads replies aloud with browser TTS. It opens without starting the microphone, is distinct from ASR-provider dictation, and stops when **语音输入** starts.
+_Avoid_: 语音模式 when distinguishing it from dictation, or treating it as ASR Provider dictation.
+
 **ASR 形态**:
 The capability shape of a speech recognizer: browser-native, file-transcription, or streaming. Forms differ in interim results, authentication and cancellation, so they are not interchangeable.
 _Avoid_: a single compatibility switch.

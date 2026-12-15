@@ -36,7 +36,6 @@ interface Props {
   exportMenuOpen: boolean;
   setExportMenuOpen: Dispatch<SetStateAction<boolean>>;
   onExport: (format: 'markdown' | 'json') => void;
-  onOpenVoiceMode?: () => void;
   /** 复用网页目标条的状态与能力，只展示当前页与定位入口 */
   pageTargetProps: ComponentProps<typeof PageTargetBar>;
   /** 原生分屏入口；内嵌形态不展示，避免出现两个操作端。 */
@@ -73,7 +72,7 @@ function PluginModeStatus({
         <span
           data-testid="mode-status-read-only"
           title={t('chat.mode.readOnlyTitle')}
-          className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-primary"
+          className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-primary"
         >
           <svg
             width="10"
@@ -96,7 +95,7 @@ function PluginModeStatus({
         <span
           data-testid="mode-status-yolo"
           title={t('chat.mode.yoloTitle')}
-          className="inline-flex items-center gap-1 rounded-full border border-danger/30 bg-danger/10 px-2 py-0.5 text-[10.5px] font-medium text-danger"
+          className="inline-flex items-center gap-1 rounded-full border border-danger-line bg-danger-soft px-2 py-0.5 text-[10.5px] font-medium text-danger-ink"
         >
           <svg
             width="10"
@@ -156,7 +155,6 @@ export function AppHeader({
   exportMenuOpen,
   setExportMenuOpen,
   onExport,
-  onOpenVoiceMode,
   pageTargetProps,
   splitViewProps,
   controlProps,
@@ -185,8 +183,8 @@ export function AppHeader({
       <header
         data-testid="chat-header"
         className={cn(
-          'h-12 shrink-0 border-b border-hairline bg-canvas flex items-center gap-2 px-2',
-          isEmbedded && 'h-9',
+          'shrink-0 border-b border-hairline bg-canvas flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2.5 sm:px-3.5',
+          isEmbedded ? 'min-h-9 py-1' : 'min-h-[54px] py-2',
         )}
       >
         {navMode === 'drawer' && (
@@ -216,30 +214,30 @@ export function AppHeader({
             {!isSettings && <PluginModeStatus readOnlyMode={readOnlyMode} yoloMode={yoloMode} />}
           </div>
         ) : (
-          <div className="min-w-0 flex-1 flex flex-col justify-center">
-            <div className="flex min-w-0 items-center gap-1.5">
+          <>
+            <div className="flex min-w-0 items-center gap-1.5 max-[560px]:flex-1">
               <span
                 data-testid="chat-header-title"
-                className="min-w-0 truncate text-[13px] font-semibold tracking-wide text-ink"
+                className="min-w-0 truncate text-[13.5px] font-semibold tracking-tight text-ink"
                 title={displayTitle}
               >
                 {displayTitle}
               </span>
-              {!isSettings && (
-                <PluginModeStatus readOnlyMode={readOnlyMode} yoloMode={yoloMode} />
-              )}
+              {!isSettings && <PluginModeStatus readOnlyMode={readOnlyMode} yoloMode={yoloMode} />}
             </div>
-            <PageTargetSummary
-              currentPage={pageTargetProps.currentPage}
-              target={pageTargetProps.target}
-              verification={pageTargetProps.verification}
-              loading={pageTargetProps.loading}
-              onLocate={pageTargetProps.onLocate}
-            />
-          </div>
+            <div className="order-last min-w-0 basis-full border-t border-hairline pt-1.5 min-[560px]:order-none min-[560px]:flex-1 min-[560px]:basis-auto min-[560px]:border-l min-[560px]:border-t-0 min-[560px]:pl-2.5 min-[560px]:pt-0">
+              <PageTargetSummary
+                currentPage={pageTargetProps.currentPage}
+                target={pageTargetProps.target}
+                verification={pageTargetProps.verification}
+                loading={pageTargetProps.loading}
+                onLocate={pageTargetProps.onLocate}
+              />
+            </div>
+          </>
         )}
 
-        <div className="flex items-center gap-0.5 shrink-0">
+        <div className="ml-auto flex shrink-0 items-center gap-0.5 max-[560px]:ml-auto">
           {isSettings ? (
             settingsActions
           ) : (
@@ -266,33 +264,8 @@ export function AppHeader({
 
               <ContextUsageRing used={usage.used} limit={usage.limit} />
 
-              {onOpenVoiceMode && (
-                <button
-                  type="button"
-                  data-testid="voice-mode-button"
-                  onClick={onOpenVoiceMode}
-                  className="w-7 h-7 flex items-center justify-center rounded-md text-mute hover:text-ink hover:bg-surface-soft transition-colors"
-                  title={t('voice.mode.open')}
-                  aria-label={t('voice.mode.open')}
-                >
-                  <svg
-                    className="w-4 h-4"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3zM19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"
-                    />
-                  </svg>
-                </button>
-              )}
-
               {hasActiveConversation && !isHome && (
-                <div className="relative">
+                <div className="relative max-[365px]:hidden">
                   <button
                     type="button"
                     data-testid="export-button"

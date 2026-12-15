@@ -4,6 +4,7 @@ import { useI18n } from '../i18n/useI18n';
 import { cn } from '../utils';
 import { drawerSlide, fadeFast } from '../motion';
 import type { NavMode } from '../hooks/useNavMode';
+import { BrandMark } from './BrandMark';
 
 interface Props {
   /** persistent：常驻左栏；drawer：浮层导航，由 open 控制 */
@@ -49,7 +50,7 @@ export function NavShell({ mode, open, onClose, testId, label, children, footer 
         inert={isDrawer && !open ? true : undefined}
         aria-label={label}
         className={cn(
-          'shrink-0 flex flex-col bg-surface-soft',
+          'shrink-0 flex flex-col bg-canvas',
           isDrawer
             ? 'absolute inset-y-0 left-0 z-[60] w-[280px] max-w-[86%] bg-surface-card shadow-xl'
             : 'w-[31%] min-w-[188px] max-w-[280px] border-r border-hairline',
@@ -60,9 +61,9 @@ export function NavShell({ mode, open, onClose, testId, label, children, footer 
         style={{ pointerEvents: visible ? 'auto' : 'none' }}
       >
         {/* 品牌与抽屉收起 */}
-        <div className="h-[60px] shrink-0 flex items-center gap-2.5 px-3">
-          <img src="/logo-32.png" alt="" className="w-7 h-7 rounded-lg shrink-0" />
-          <span className="min-w-0 flex-1 truncate text-[14px] font-semibold tracking-tight text-ink">
+        <div className="h-[56px] shrink-0 flex items-center gap-2.5 px-3">
+          <BrandMark />
+          <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold tracking-tight text-ink">
             {t('app.title')}
           </span>
           {isDrawer && (

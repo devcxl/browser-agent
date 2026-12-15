@@ -108,6 +108,11 @@ function globalConstructor(): BrowserSpeechRecognitionConstructor | undefined {
   return scope.SpeechRecognition ?? scope.webkitSpeechRecognition;
 }
 
+/** 当前环境是否提供浏览器语音识别构造器（实时语音对话依赖）。 */
+export function isBrowserSpeechSupported(): boolean {
+  return globalConstructor() !== undefined;
+}
+
 function thrownName(error: unknown): string {
   if (typeof error === 'object' && error !== null && 'name' in error) {
     const name = (error as { name?: unknown }).name;

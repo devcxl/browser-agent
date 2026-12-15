@@ -319,7 +319,7 @@ function MessageBubbleLegacy({
           (message.runStatus === 'interrupted' || message.runStatus === 'resultUnknown') ? (
             <div
               data-testid="message-interrupted"
-              className="mt-1.5 text-[11px] font-medium text-orange-600"
+              className="mt-1.5 text-[11px] font-medium text-warning"
             >
               {message.runStatus === 'resultUnknown'
                 ? t('chat.message.resultUnknown')

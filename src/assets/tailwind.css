@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 /* 语义 token 映射到运行时 CSS 变量，支持明暗双主题（跟随系统） */
 @theme inline {
@@ -29,8 +29,16 @@
   --color-warning: var(--warning);
   --color-danger: var(--danger);
   --color-danger-hover: var(--danger-hover);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-line: var(--danger-line);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-solid-hover: var(--danger-solid-hover);
+  --color-on-danger: var(--on-danger);
   --color-success: var(--success);
-  --default-font-family: 'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+  --default-font-family:
+    'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+    'Segoe UI Symbol', 'Noto Color Emoji';
 }
 
 :root {
@@ -46,10 +54,16 @@
   --mute: #78716c;
   --hairline: #e7e5e4;
   --hairline-strong: #d6d3d1;
-  --warning: #d97706;
-  --danger: #dc2626;
-  --danger-hover: #b91c1c;
-  --success: #16a34a;
+  --warning: #a66a24;
+  --danger: #b44632;
+  --danger-hover: #9a3a2a;
+  --danger-ink: #8f3425;
+  --danger-soft: #fbefeb;
+  --danger-line: #eed5ce;
+  --danger-solid: #b42318;
+  --danger-solid-hover: #912018;
+  --on-danger: #ffffff;
+  --success: #3f7a55;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -66,10 +80,16 @@
     --mute: #a8a29e;
     --hairline: #38322d;
     --hairline-strong: #4a443e;
-    --warning: #f59e0b;
-    --danger: #ef4444;
-    --danger-hover: #f87171;
-    --success: #22c55e;
+    --warning: #d8a05f;
+    --danger: #e59a8b;
+    --danger-hover: #efb2a6;
+    --danger-ink: #efb2a6;
+    --danger-soft: rgba(196, 88, 68, 0.15);
+    --danger-line: rgba(229, 154, 139, 0.26);
+    --danger-solid: #c9544a;
+    --danger-solid-hover: #b8463b;
+    --on-danger: #ffffff;
+    --success: #84b596;
   }
 }
 
@@ -87,21 +107,33 @@
   --mute: #a8a29e;
   --hairline: #38322d;
   --hairline-strong: #4a443e;
-  --warning: #f59e0b;
-  --danger: #ef4444;
-  --danger-hover: #f87171;
-  --success: #22c55e;
+  --warning: #d8a05f;
+  --danger: #e59a8b;
+  --danger-hover: #efb2a6;
+  --danger-ink: #efb2a6;
+  --danger-soft: rgba(196, 88, 68, 0.15);
+  --danger-line: rgba(229, 154, 139, 0.26);
+  --danger-solid: #c9544a;
+  --danger-solid-hover: #b8463b;
+  --on-danger: #ffffff;
+  --success: #84b596;
 }
 
-html, body, #root {
+html,
+body,
+#root {
   margin: 0;
   padding: 0;
   height: 100%;
 }
 
 @keyframes progress {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(400%); }
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
 }
 .animate-progress {
   animation: progress 1.5s ease-in-out infinite;
@@ -109,8 +141,13 @@ html, body, #root {
 
 /* 流式输出呼吸条 */
 @keyframes breathe {
-  0%, 100% { opacity: 0.3; }
-  50% { opacity: 1; }
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 .animate-breathe {
   animation: breathe 1.2s ease-in-out infinite;
@@ -118,8 +155,13 @@ html, body, #root {
 
 /* 状态点脉冲 */
 @keyframes dot-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
 }
 .animate-dot-pulse {
   animation: dot-pulse 1s ease-in-out infinite;

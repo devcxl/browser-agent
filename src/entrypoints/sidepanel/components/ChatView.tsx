@@ -133,7 +133,7 @@ function ChatViewComponent({
       ref={containerRef}
       data-testid="chat-scroll-container"
       onScroll={handleScroll}
-      className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-10 pt-4 pb-2 scroll-smooth"
+      className="flex-1 overflow-y-auto w-full max-w-[720px] mx-auto px-4 sm:px-7 pt-5 pb-3 scroll-smooth"
     >
       <div className="w-full mx-auto flex flex-col gap-3">
         {useVirtual ? (

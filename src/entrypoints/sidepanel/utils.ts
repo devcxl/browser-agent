@@ -48,19 +48,19 @@ export function cn(...classes: (string | false | undefined | null)[]): string {
   return classes.filter(Boolean).join(' ');
 }
 
-/** 风险等级 → 颜色映射 */
+/** 风险等级 → 语义 token 映射（统一走主题色，避免硬编码 Tailwind 调色板） */
 export function riskColor(level: RiskLevel): string {
   switch (level) {
     case 'low':
-      return 'text-green-600 border-green-300';
+      return 'text-success border-success/40';
     case 'medium':
-      return 'text-yellow-600 border-yellow-300';
+      return 'text-warning border-warning/40';
     case 'high':
-      return 'text-orange-600 border-orange-400';
+      return 'text-primary border-primary/40';
     case 'critical':
-      return 'text-red-600 border-red-400';
+      return 'text-danger-ink border-danger-line';
     default:
-      return 'text-gray-600 border-gray-300';
+      return 'text-body border-hairline-strong';
   }
 }
 

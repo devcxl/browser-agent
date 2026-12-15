@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { ChatProvider, useChat } from './ChatContext';
 import { ConversationNav } from './components/ConversationNav';
 import { SettingsNav } from './components/SettingsNav';
@@ -13,6 +13,7 @@ import { DataGrantDialog } from './components/DataGrantDialog';
 import { HandoverCard } from './components/HandoverCard';
 import { ErrorBoundary } from './ErrorBoundary';
 import { VoiceModePanel } from './components/VoiceModePanel';
+import { isBrowserSpeechSupported } from '@/asr/adapters/browser-native';
 import { uid } from './utils';
 import { useI18n } from './i18n/useI18n';
 import { useEmbeddedStatusBridge } from './hooks/useEmbeddedStatusBridge';
@@ -223,6 +224,9 @@ function ChatLayout({
   const [settingsRegistry] = useState(() => createSettingsSaveRegistry());
   const settingsLeaveBusyRef = useRef(false);
   const [showVoiceMode, setShowVoiceMode] = useState(false);
+  const voiceConversationAvailable = useMemo(() => isBrowserSpeechSupported(), []);
+  const handleOpenVoiceConversation = useCallback(() => setShowVoiceMode(true), []);
+  const handleVoiceInputStart = useCallback(() => setShowVoiceMode(false), []);
   const [takeControlPending, setTakeControlPending] = useState(false);
   const hasControl = agent.hasControl !== false;
   const hasControlRef = useRef(hasControl);
@@ -286,8 +290,8 @@ function ChatLayout({
     if (input.queue && input.queue.length > 0) {
       setPendingQueue((prev) => {
         const seen = new Set(prev.map((item) => item.id));
-        const appended = input.queue!
-          .filter((item) => !seen.has(item.id))
+        const appended = input
+          .queue!.filter((item) => !seen.has(item.id))
           .map((item) => ({
             id: item.id,
             conversationId: item.conversationId,
@@ -502,18 +506,19 @@ function ChatLayout({
     [queueProviderWrite, replaceProviders, selectedProviderId],
   );
 
-  const handleSelectProvider = useCallback(
-    (providerId: string) => {
+  const handleSelectProviderModel = useCallback(
+    (providerId: string, modelId: string) => {
       const provider = completeProviders.find((item) => item.id === providerId);
-      if (!provider) return;
-      const modelId = provider.defaultModelId ?? Object.values(provider.models ?? {})[0]?.id ?? '';
+      const model = provider?.models?.[modelId];
+      if (!provider || !model) return;
       setSelectedProviderId(providerId);
       setSelectedModelId(modelId);
-      setReasoningEffort(provider.models?.[modelId]?.defaultReasoningEffort);
+      setReasoningEffort(model.defaultReasoningEffort);
       persistProviderSelection((current) =>
         current.map((item) => ({
           ...item,
           isDefault: item.id === providerId,
+          ...(item.id === providerId ? { defaultModelId: modelId } : {}),
         })),
       );
     },
@@ -553,20 +558,6 @@ function ChatLayout({
     });
   }, [providersLoaded, completeProviders.length, autoWizardAttempted, providers]);
 
-  const handleSelectModel = useCallback(
-    (modelId: string) => {
-      if (!activeProvider) return;
-      setSelectedModelId(modelId);
-      setReasoningEffort(activeProvider.models?.[modelId]?.defaultReasoningEffort);
-      persistProviderSelection((current) =>
-        current.map((provider) =>
-          provider.id === activeProvider.id ? { ...provider, defaultModelId: modelId } : provider,
-        ),
-      );
-    },
-    [activeProvider, persistProviderSelection],
-  );
-
   const handleReasoningEffortChange = useCallback(
     (effort: ReasoningEffort | undefined) => {
       if (!activeProvider || !activeModel) return;
@@ -600,9 +591,7 @@ function ChatLayout({
       }
       if (conversationId !== conversations.activeId) return undefined;
       const latestPlan = [...messages].reverse().find((message) => message.plan)?.plan;
-      return latestPlan?.status === 'approved' && !latestPlan.consumedAt
-        ? latestPlan
-        : undefined;
+      return latestPlan?.status === 'approved' && !latestPlan.consumedAt ? latestPlan : undefined;
     },
     [conversations.activeId, messages, resolveUsableApprovedPlan],
   );
@@ -979,11 +968,12 @@ function ChatLayout({
     isRunning: agent.status !== 'idle',
     providers: completeProviders,
     selectedProviderId: activeProvider?.id ?? '',
-    onSelectProvider: handleSelectProvider,
     selectedModelId,
-    onSelectModel: handleSelectModel,
+    onSelectProviderModel: handleSelectProviderModel,
     reasoningEffort,
     onReasoningEffortChange: handleReasoningEffortChange,
+    onOpenVoiceConversation: voiceConversationAvailable ? handleOpenVoiceConversation : undefined,
+    onVoiceInputStart: handleVoiceInputStart,
     tokenUsage,
     contextWindowTokens: agentSettings.contextWindowTokens,
     asrSettings,
@@ -1105,7 +1095,6 @@ function ChatLayout({
               exportMenuOpen={exportMenuOpen}
               setExportMenuOpen={setExportMenuOpen}
               onExport={handleExport}
-              onOpenVoiceMode={() => setShowVoiceMode((value) => !value)}
               pageTargetProps={pageTargetBarProps}
               controlProps={{
                 canTakeControl:

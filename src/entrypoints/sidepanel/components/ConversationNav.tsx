@@ -25,12 +25,12 @@ interface Props {
 type DateGroupKey = 'today' | 'earlier';
 
 const statusColors: Record<string, string> = {
-  idle: 'bg-gray-400',
-  running: 'bg-yellow-400 animate-dot-pulse',
-  streaming: 'bg-green-400 animate-dot-pulse',
-  waitingConfirmation: 'bg-orange-400',
-  waitingHandover: 'bg-sky-400',
-  planReview: 'bg-violet-400',
+  idle: 'bg-mute',
+  running: 'bg-warning animate-dot-pulse',
+  streaming: 'bg-success animate-dot-pulse',
+  waitingConfirmation: 'bg-primary',
+  waitingHandover: 'bg-primary/70',
+  planReview: 'bg-primary/45',
 };
 
 function startOfToday(now: Date): number {
@@ -98,7 +98,7 @@ export function ConversationNav({
           type="button"
           data-testid="settings-button"
           onClick={onOpenSettings}
-          className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-[12.5px] text-body hover:bg-surface-card hover:text-ink transition-colors"
+          className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-[12px] text-body hover:bg-surface-soft hover:text-ink transition-colors"
         >
           <svg
             className="w-4 h-4 shrink-0"
@@ -129,7 +129,7 @@ export function ConversationNav({
           type="button"
           data-testid="new-conversation-button"
           onClick={onNew}
-          className="w-full flex items-center justify-center gap-1.5 rounded-lg border border-hairline bg-surface-card px-3 py-2 text-[12.5px] font-medium text-ink shadow-sm hover:border-hairline-strong hover:bg-surface-soft transition-colors"
+          className="w-full flex items-center justify-start gap-1.5 rounded-lg px-2 py-2 text-[12px] font-medium text-body hover:bg-surface-soft hover:text-ink transition-colors"
         >
           <svg
             className="w-3.5 h-3.5"
@@ -147,7 +147,7 @@ export function ConversationNav({
 
       {/* 最近会话 */}
       <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-2">
-        <div className="px-2 pt-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-mute">
+        <div className="px-2 pt-2 pb-1 text-[10.5px] font-medium text-mute">
           {t('conversationNav.title')}
         </div>
 
@@ -156,7 +156,7 @@ export function ConversationNav({
         )}
 
         {error && (
-          <div className="mx-1 mt-1 rounded-lg bg-danger/10 px-2 py-1.5 text-xs text-danger">
+          <div className="mx-1 mt-1 rounded-lg border border-danger-line bg-danger-soft px-2 py-1.5 text-[11px] text-body">
             {error}
           </div>
         )}
@@ -189,8 +189,8 @@ export function ConversationNav({
                 className={cn(
                   'relative rounded-lg px-2.5 py-1.5 cursor-pointer group transition-colors',
                   activeId === conv.id
-                    ? 'bg-accent-soft shadow-[inset_2px_0_0_var(--accent)]'
-                    : 'hover:bg-surface-card',
+                    ? 'text-ink shadow-[inset_2px_0_0_var(--accent)]'
+                    : 'text-body hover:bg-surface-soft hover:text-ink',
                 )}
               >
                 {editingId === conv.id ? (
