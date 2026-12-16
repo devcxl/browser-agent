@@ -149,7 +149,7 @@ export function createToolApprovalHandler({
 
     // preflight 只影响确认弹窗的「受影响对象」清单，失败不阻止确认流程。
     let affectedObjects: ToolApprovalRequest['affectedObjects'];
-    if (check.requiresPreflight && tool?.preflight) {
+    if (tool?.preflight) {
       try {
         const preflightResult = await tool.preflight(params);
         affectedObjects = preflightResult.affectedObjects;

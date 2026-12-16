@@ -16,6 +16,18 @@ _Avoid_: DOM dump, when it implies the full page structure.
 The stable per-snapshot identifier (`s<snapshotId>:<index>`) used by `page_click`; it becomes invalid after a new snapshot, navigation, a large DOM change, or a change in the element's tag/role/name.
 _Avoid_: selector, when the target came from a snapshot.
 
+**页面交互动作分级**:
+The static risk and side-effect defaults of page interaction tools: `page_hover`/`page_wait`/`page_scroll` are low/none; `page_type`/`page_select`/`page_press_key` are medium/write except Enter or submit-like keys escalate per call to high and per-call confirmation; `page_click` stays high/write; `page_navigate`/`page_history` are medium/navigation; read tools are low/none while keeping sensitive result filtering. A plan approval only covers non-escalated medium actions and never covers high/critical actions.
+_Avoid_: treating all page tools as high-risk, or treating medium write/navigation tools as confirmation-free outside an approved plan.
+
+**敏感字段判定**:
+The metadata-only classification of a form control as a password, OTP, payment-card or identity field using input type, autocomplete tokens, name/id, ARIA labels and associated label text, without reading its current value. Every model-driven write/select/key action targeting such a field is hard-rejected with `sensitive-field` and routed to handover or manual entry, even under YOLO mode.
+_Avoid_: reading or comparing current field values, or allowing per-call confirmation to override the rejection.
+
+**高级交互降级边界**:
+The fail-closed rule set for interactions the extension cannot safely automate: native alert/confirm/prompt/beforeunload dialogs are never auto-accepted or cancelled; file uploads, drag/right-click, complex rich-text editors, Canvas and explicit iframe/closed-shadow-root targets return structured unsupported/sensitive failures (`unsupported-control`, `unsupported-interaction`, `native-dialog-required`, `file-upload-requires-handover`, `iframe-unsupported`, `closed-shadow-root-unsupported`) and require a handover request or manual completion. No MAIN-world override, debugger `sendCommand`, iframe/frame routing, or extra manifest permissions are added.
+_Avoid_: claiming support by constructing scripts or synthetic file paths, or silently failing as a generic not-found error.
+
 **工具路由**:
 The decision about which tool categories are relevant to a user's current request.
 _Avoid_: tool selection, when it could mean a user manually choosing tools.

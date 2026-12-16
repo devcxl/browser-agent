@@ -1,14 +1,27 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { simulateClick } from '../simulate-click';
+import { captureElementSnapshot, resetElementSnapshotState } from '../element-snapshot';
 
 describe('simulateClick', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
-    // jsdom 未实现 scrollIntoView，用 spy 观察调用即可
+    // jsdom 未实现 scrollIntoView，用 spy 观察调用即可；补齐默认布局尺寸供安全检查使用
     Element.prototype.scrollIntoView = vi.fn();
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 10,
+      y: 10,
+      width: 80,
+      height: 24,
+      top: 10,
+      left: 10,
+      right: 90,
+      bottom: 34,
+      toJSON: () => ({}),
+    } as DOMRect);
   });
 
   afterEach(() => {
+    resetElementSnapshotState();
     vi.restoreAllMocks();
   });
 
@@ -110,6 +123,78 @@ describe('simulateClick', () => {
     expect(result.element).toBe('div.#modal');
   });
 
+  it('遗留 selector 路径同样执行安全检查：禁用/隐藏/遮挡均拒绝', () => {
+    document.body.innerHTML = `
+      <button disabled>Disabled</button>
+      <button id="hidden" style="display: none">Hidden</button>
+      <button id="overlayed">Overlayed</button>
+      <div class="overlay">Mask</div>
+    `;
+    const hidden = simulateClick({ selector: 'button[disabled]' });
+    expect(hidden.success).toBe(false);
+    expect(hidden.reason).toBe('disabled');
+    expect(hidden.legacy).toBe(true);
+
+    const hiddenResult = simulateClick({ selector: '#hidden' });
+    expect(hiddenResult.success).toBe(false);
+    expect(hiddenResult.reason).toBe('hidden');
+
+    const overlayed = document.querySelector('#overlayed')!;
+    const overlay = document.querySelector('.overlay')!;
+    (
+      document as unknown as { elementFromPoint: (x: number, y: number) => Element | null }
+    ).elementFromPoint = vi.fn(() => overlay);
+    const occluded = simulateClick({ selector: '#overlayed' });
+    expect(occluded.success).toBe(false);
+    expect(occluded.reason).toBe('occluded');
+    void overlayed;
+    delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+  });
+
+  it('点击事件序列包含 pointer/mouse/focus 与元素中心坐标', () => {
+    document.body.innerHTML = '<button id="target">Go</button>';
+    const button = document.querySelector('#target') as HTMLButtonElement;
+    const events: Array<{ type: string; event: Event }> = [];
+    for (const type of [
+      'pointerover',
+      'mouseover',
+      'pointerenter',
+      'mouseenter',
+      'pointermove',
+      'mousemove',
+      'pointerdown',
+      'mousedown',
+      'focus',
+      'pointerup',
+      'mouseup',
+      'click',
+    ]) {
+      button.addEventListener(type, (event) => events.push({ type, event }));
+    }
+
+    expect(simulateClick({ selector: '#target' }).success).toBe(true);
+    expect(events.map((entry) => entry.type)).toEqual([
+      'pointerover',
+      'mouseover',
+      'pointerenter',
+      'mouseenter',
+      'pointermove',
+      'mousemove',
+      'pointerdown',
+      'mousedown',
+      'focus',
+      'pointerup',
+      'mouseup',
+      'click',
+    ]);
+    const click = events.find((entry) => entry.type === 'click')!.event as MouseEvent;
+    expect(click.clientX).toBe(50);
+    expect(click.clientY).toBe(22);
+    expect(click.bubbles).toBe(true);
+    expect(click.composed).toBe(true);
+    expect(document.activeElement).toBe(button);
+  });
+
   it('returns element label for element without id or classes', () => {
     document.body.innerHTML = '<li>List item</li>';
     const li = document.querySelector('li') as HTMLLIElement;
@@ -119,5 +204,21 @@ describe('simulateClick', () => {
     expect(result.success).toBe(true);
     expect(li.tagName.toLowerCase()).toBe('li');
     expect(result.element).toBe('li');
+  });
+
+  it('ref 路径也执行高级边界检查；非法 XPath 返回未找到', () => {
+    document.body.innerHTML = '<input id="file" type="file" />';
+    const snapshot = captureElementSnapshot();
+    const fileRef = snapshot.items.find((item) => item.inputType === 'file')!.ref;
+    const file = simulateClick({ ref: fileRef });
+    expect(file).toMatchObject({
+      success: false,
+      reason: 'file-upload-requires-handover',
+      ref: fileRef,
+    });
+    const badXpath = simulateClick({ xpath: '//[' });
+    expect(badXpath.success).toBe(false);
+    expect(badXpath.element).toContain('未找到元素: XPath "//["');
+    expect(badXpath.legacy).toBe(true);
   });
 });

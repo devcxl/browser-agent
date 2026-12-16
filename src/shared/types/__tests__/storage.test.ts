@@ -77,11 +77,17 @@ describe('Storage types', () => {
   });
 
   describe('DEFAULT_SYSTEM_PROMPT', () => {
-    it('引导 page_snapshot → page_click ref 流程，并保留 selector 兜底', () => {
+    it('引导 page_snapshot → 页面交互 ref 流程，并说明敏感字段与降级边界', () => {
       expect(DEFAULT_SYSTEM_PROMPT).toContain('page_snapshot');
       expect(DEFAULT_SYSTEM_PROMPT).toContain('page_click');
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('page_type');
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('page_navigate');
       expect(DEFAULT_SYSTEM_PROMPT).toContain('ref');
       expect(DEFAULT_SYSTEM_PROMPT).toContain('selector');
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('sensitive-field');
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('task_request_handover');
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('navigation-timeout');
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('unsupported-interaction');
     });
   });
 

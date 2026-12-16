@@ -95,7 +95,7 @@ export function getClickBlock(el: Element): ClickBlock | null {
   if (isElementDisabled(el)) {
     return {
       reason: 'disabled',
-      message: '元素已禁用（disabled 或 aria-disabled="true"），未执行点击',
+      message: '元素已禁用（disabled 或 aria-disabled="true"），未执行操作',
     };
   }
 
@@ -103,14 +103,14 @@ export function getClickBlock(el: Element): ClickBlock | null {
   if (visibilityIssue) {
     return {
       reason: 'hidden',
-      message: `元素不可见（${visibilityIssue}），未执行点击`,
+      message: `元素不可见（${visibilityIssue}），未执行操作`,
     };
   }
 
   if (window.getComputedStyle(el).pointerEvents === 'none') {
     return {
       reason: 'pointer-events',
-      message: '元素设置了 pointer-events: none，无法接收点击',
+      message: '元素设置了 pointer-events: none，无法接收点击，未执行操作',
     };
   }
 

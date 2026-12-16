@@ -560,7 +560,6 @@ describe('审批前站点策略刷新失败保守拒绝', () => {
   });
 });
 
-
 describe('createToolApprovalHandler YOLO 模式', () => {
   it('直接批准而不触发确认弹窗或站点策略刷新', async () => {
     const tool = makeTool();
@@ -590,5 +589,140 @@ describe('createToolApprovalHandler YOLO 模式', () => {
     expect(decision).toEqual({ type: 'approved' });
     expect(onRequestApproval).not.toHaveBeenCalled();
     expect(refreshContext).not.toHaveBeenCalled();
+  });
+});
+
+describe('createToolApprovalHandler 确认前 preflight', () => {
+  it('medium 风险因站点 ask 触发确认时也调用 preflight 展示受影响对象', async () => {
+    const preflight = vi.fn().mockResolvedValue({
+      affectedObjects: [{ type: 'page', id: '3', reason: '向控件写入（ref s1:0）' }],
+      warnings: ['页面输入可能触发变化'],
+    });
+    const tool = makeTool({
+      name: 'page_type',
+      riskLevel: 'medium',
+      sideEffect: 'write',
+      confirmationRequired: false,
+      resultSensitivity: 'low',
+      preflight,
+    });
+    const guardrail = makeGuardrail({
+      allowed: true,
+      riskLevel: 'medium',
+      requiresPreflight: false,
+      reason: '中风险操作，记录日志',
+      dataSensitivity: 'low',
+      sitePolicy: { key: 'a.com', axis: 'act', decision: 'ask', fromPolicy: false },
+    });
+    let captured: ToolApprovalRequest | undefined;
+    const handler = createToolApprovalHandler({
+      guardrail,
+      registry: makeRegistry(tool),
+      getGuardrailContext: () => ({
+        providerId: 'p',
+        isLocal: false,
+        expertModeEnabled: false,
+        expertSwitches: {},
+        grantedPermissions: [],
+        sensitiveDataGrants: {},
+      }),
+      onRequestApproval: async (request) => {
+        captured = request;
+        return 'approve';
+      },
+      resolveSite: vi.fn().mockReturnValue(siteA),
+    });
+    const decision = await handler({
+      toolCall: { toolName: 'page_type', input: { ref: 's1:0', text: 'hello' } },
+    });
+    expect(decision).toEqual({ type: 'approved' });
+    expect(preflight).toHaveBeenCalledOnce();
+    expect(captured?.affectedObjects).toEqual([
+      { type: 'page', id: '3', reason: '向控件写入（ref s1:0）' },
+    ]);
+  });
+});
+
+describe('createToolApprovalHandler 参数级提交确认（page_press_key）', () => {
+  function setupPressKey() {
+    const preflight = vi.fn().mockResolvedValue({
+      affectedObjects: [
+        { type: 'page', id: '7', reason: '向页面元素发送按键（ref s1:0，key Enter）' },
+      ],
+      warnings: ['键盘操作可能触发提交'],
+    });
+    const tool = {
+      name: 'page_press_key',
+      description: 'press key',
+      schema: {
+        type: 'object' as const,
+        properties: { ref: { type: 'string' }, key: { type: 'string' } },
+      },
+      category: 'page' as const,
+      riskLevel: 'medium' as const,
+      sideEffect: 'write' as const,
+      siteScoped: true,
+      confirmationRequired: false,
+      resultSensitivity: 'low' as const,
+      execute: vi.fn(),
+      resolveRiskLevel: (params: Record<string, unknown>) =>
+        params.key === 'Enter' ? ('high' as const) : undefined,
+      preflight,
+    };
+    const registry = makeRegistry(tool);
+    const guardrail = new Guardrail(registry);
+    const onRequestApproval = vi.fn().mockResolvedValue('approve');
+    const handler = createToolApprovalHandler({
+      guardrail,
+      registry,
+      getGuardrailContext: () => ({
+        providerId: 'p',
+        isLocal: false,
+        expertModeEnabled: false,
+        expertSwitches: {},
+        grantedPermissions: [],
+        sensitiveDataGrants: {},
+        sitePolicy: {
+          version: 1,
+          sites: { 'a.com': { read: 'allow', act: 'allow', updatedAt: 1 } },
+        },
+        approvedPlan: {
+          id: 'plan-1',
+          goal: '提交表单',
+          sites: ['a.com'],
+          allowedTools: ['page_press_key'],
+          steps: [],
+          expectedChanges: [],
+          status: 'approved',
+          createdAt: 1,
+        },
+      }),
+      onRequestApproval,
+      resolveSite: vi.fn().mockReturnValue(siteA),
+    });
+    return { handler, onRequestApproval, preflight };
+  }
+
+  it('批准计划覆盖普通按键（medium）不弹逐次确认；Enter 升级 high 仍逐次确认并展示 preflight', async () => {
+    const { handler, onRequestApproval, preflight } = setupPressKey();
+
+    const tabDecision = await handler({
+      toolCall: { toolName: 'page_press_key', input: { ref: 's1:0', key: 'Tab' } },
+    });
+    expect(tabDecision).toEqual({ type: 'approved' });
+    expect(onRequestApproval).not.toHaveBeenCalled();
+    expect(preflight).not.toHaveBeenCalled();
+
+    const enterDecision = await handler({
+      toolCall: { toolName: 'page_press_key', input: { ref: 's1:0', key: 'Enter' } },
+    });
+    expect(enterDecision).toEqual({ type: 'approved' });
+    expect(onRequestApproval).toHaveBeenCalledTimes(1);
+    expect(preflight).toHaveBeenCalledTimes(1);
+    const request = onRequestApproval.mock.calls[0]![0] as ToolApprovalRequest;
+    expect(request.riskLevel).toBe('high');
+    expect(request.affectedObjects).toEqual([
+      { type: 'page', id: '7', reason: '向页面元素发送按键（ref s1:0，key Enter）' },
+    ]);
   });
 });

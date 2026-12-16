@@ -444,4 +444,151 @@ describe('元素快照文档级编号（#449 复审）', () => {
     fresh.resetElementSnapshotState();
     expect(fresh.captureElementSnapshot().snapshotId).toBe(1);
   });
+
+  it('补充表单元数据字段且绝不读取输入框当前值', () => {
+    document.body.innerHTML = `
+      <input id="email" type="email" value="secret@example.com" placeholder="邮箱" />
+      <input id="pw" type="password" value="pw-secret" />
+      <textarea id="note" readonly>已有草稿</textarea>
+      <input id="agree" type="checkbox" checked />
+      <div contenteditable="true">有内容</div>
+      <select id="city">
+        <option value="bj" selected>北京</option>
+        <option value="sh">上海</option>
+      </select>
+    `;
+    const snapshot = captureElementSnapshot();
+    const email = snapshot.items.find(
+      (item) => item.tag === 'input' && item.inputType === 'email',
+    )!;
+    expect(email).toMatchObject({
+      editable: true,
+      inputType: 'email',
+      readOnly: false,
+      hasValue: true,
+    });
+    expect(JSON.stringify(email)).not.toContain('secret@example.com');
+    const pw = snapshot.items.find((item) => item.inputType === 'password')!;
+    expect(pw).toMatchObject({ editable: true, inputType: 'password', hasValue: true });
+    expect(JSON.stringify(pw)).not.toContain('pw-secret');
+    const note = snapshot.items.find((item) => item.tag === 'textarea')!;
+    expect(note).toMatchObject({ editable: true, readOnly: true, hasValue: true });
+    expect(JSON.stringify(note)).not.toContain('已有草稿');
+    const agree = snapshot.items.find((item) => item.inputType === 'checkbox')!;
+    expect(agree).toMatchObject({ editable: false, checked: true });
+    const editable = snapshot.items.find((item) => item.tag === 'div')!;
+    expect(editable).toMatchObject({ editable: true, hasValue: true });
+    expect(JSON.stringify(editable)).not.toContain('有内容');
+    const select = snapshot.items.find((item) => item.tag === 'select')!;
+    expect(select.options).toEqual([
+      { value: 'bj', label: '北京', selected: true },
+      { value: 'sh', label: '上海', selected: false },
+    ]);
+  });
+
+  it('options 摘要限制 50 项并标记截断；支持自定义 listbox 的 aria-selected', () => {
+    const options = Array.from(
+      { length: 55 },
+      (_, i) => `<option value="v${i}">Option ${i}</option>`,
+    ).join('');
+    document.body.innerHTML = `
+      <select id="many">${options}</select>
+      <div role="listbox" tabindex="0" aria-label="城市">
+        <div role="option" data-value="bj" aria-selected="true">北京</div>
+        <div role="option" value="sh">上海</div>
+      </div>
+    `;
+    const snapshot = captureElementSnapshot();
+    const select = snapshot.items.find((item) => item.tag === 'select')!;
+    expect(select.options).toHaveLength(50);
+    expect(select.options?.[0]).toEqual({ value: 'v0', label: 'Option 0', selected: true });
+    expect(select.optionsTruncated).toBe(true);
+    const listbox = snapshot.items.find((item) => item.role === 'listbox')!;
+    expect(listbox.options).toEqual([
+      { value: 'bj', label: '北京', selected: true },
+      { value: 'sh', label: '上海', selected: false },
+    ]);
+    const optionItem = snapshot.items.find((item) => item.role === 'option')!;
+    expect(optionItem).toMatchObject({ selected: true, editable: false });
+  });
+
+  it('补充 aria-checked/aria-selected/aria-readonly、option 与空 select 元数据', () => {
+    document.body.innerHTML = `
+      <div role="checkbox" aria-checked="true" aria-label="同意">A</div>
+      <div role="checkbox" aria-checked="false" aria-label="拒绝">B</div>
+      <div role="checkbox" aria-label="未标记">C</div>
+      <div role="option" aria-selected="false" tabindex="0" aria-label="选项F">F</div>
+      <div role="option" aria-selected="true" tabindex="0" aria-label="选项T">T</div>
+      <select id="empty-select"></select>
+      <select id="opt-select"><option selected>默认项</option></select>
+      <input id="readonly" type="checkbox" aria-readonly="true" />
+      <div id="empty-edit" contenteditable="true"></div>
+    `;
+    const input = document.querySelector('#readonly') as HTMLInputElement;
+    Object.defineProperty(input, 'type', { value: '', configurable: true });
+    const snapshot = captureElementSnapshot();
+    const checkbox = snapshot.items.find((item) => item.name === '同意')!;
+    expect(checkbox.checked).toBe(true);
+    const checkboxFalse = snapshot.items.find((item) => item.name === '拒绝')!;
+    expect(checkboxFalse.checked).toBe(false);
+    expect(snapshot.items.find((item) => item.name === '未标记')!.checked).toBeUndefined();
+    expect(snapshot.items.find((item) => item.name === '选项F')!.selected).toBe(false);
+    expect(snapshot.items.find((item) => item.name === '选项T')!.selected).toBe(true);
+    expect(
+      snapshot.items.find((item) => item.tag === 'select' && item.options === undefined),
+    ).toBeDefined();
+    const optSelect = snapshot.items.find(
+      (item) => item.tag === 'select' && item.options !== undefined,
+    )!;
+    expect(optSelect.options).toEqual([{ value: '默认项', label: '默认项', selected: true }]);
+    const readonly = snapshot.items.find((item) => item.tag === 'input')!;
+    expect(readonly.inputType).toBe('text');
+    const emptyEdit = snapshot.items.find((item) => item.tag === 'div' && item.editable)!;
+    expect(emptyEdit.hasValue).toBe(false);
+  });
+
+  it('crypto.getRandomValues 抛错时退回 Math.random 种子', async () => {
+    const originalCrypto = globalThis.crypto;
+    vi.stubGlobal('crypto', {
+      getRandomValues: () => {
+        throw new Error('no crypto');
+      },
+    });
+    vi.resetModules();
+    try {
+      const fresh = await import('../element-snapshot');
+      const snapshot = fresh.captureElementSnapshot();
+      expect(snapshot.snapshotId).toBeGreaterThanOrEqual(1_000_000);
+      fresh.resetElementSnapshotState();
+    } finally {
+      vi.stubGlobal('crypto', originalCrypto);
+    }
+  });
+
+  it('覆盖 option 标签 selected、空标签回退 value、无值 listbox option 与 50 项截断', () => {
+    const many = Array.from({ length: 55 }, (_, i) => `<div role="option">O${i}</div>`).join('');
+    document.body.innerHTML = `
+      <select id="sel"><option value="empty"></option></select>
+      <select id="sel2"><option id="standalone" tabindex="0" selected>X</option></select>
+      <div role="listbox" tabindex="0" aria-label="多选">
+        <div role="option" data-value="dv" aria-selected="true">DV</div>
+        <div role="option" value="v">V</div>
+        <div role="option">None</div>
+        ${many}
+      </div>
+    `;
+    const snapshot = captureElementSnapshot();
+    const emptyOpt = snapshot.items.find(
+      (item) => item.tag === 'select' && item.options?.[0]?.value === 'empty',
+    )!;
+    expect(emptyOpt.options?.[0]).toEqual({ value: 'empty', label: 'empty', selected: true });
+    const standalone = snapshot.items.find((item) => item.tag === 'option')!;
+    expect(standalone.selected).toBe(true);
+    const listbox = snapshot.items.find((item) => item.role === 'listbox')!;
+    expect(listbox.options).toHaveLength(50);
+    expect(listbox.optionsTruncated).toBe(true);
+    expect(listbox.options?.[0]).toEqual({ value: 'dv', label: 'DV', selected: true });
+    expect(listbox.options?.[1]).toEqual({ value: 'v', label: 'V', selected: false });
+    expect(listbox.options?.[2]).toEqual({ value: '', label: 'None', selected: false });
+  });
 });

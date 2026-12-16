@@ -6,7 +6,10 @@ function createMockExecute(): (params: Record<string, unknown>) => Promise<ToolR
   return vi.fn().mockResolvedValue({ success: true, data: { scrollY: 800 } });
 }
 
-function getTool(name: string, executeFn: (params: Record<string, unknown>) => Promise<ToolResult>): ToolDefinition {
+function getTool(
+  name: string,
+  executeFn: (params: Record<string, unknown>) => Promise<ToolResult>,
+): ToolDefinition {
   return createPageTools(executeFn).find((t) => t.name === name)!;
 }
 
@@ -25,7 +28,13 @@ describe('page_scroll', () => {
     expect(executeFn).toHaveBeenCalledWith({
       tabId: 7,
       method: 'page.scroll',
-      params: { direction: 'down', amount: undefined, pages: 2, targetSelector: undefined },
+      params: {
+        direction: 'down',
+        amount: undefined,
+        pages: 2,
+        targetSelector: undefined,
+        ref: undefined,
+      },
     });
   });
 
@@ -38,7 +47,13 @@ describe('page_scroll', () => {
     expect(executeFn).toHaveBeenCalledWith({
       tabId: undefined,
       method: 'page.scroll',
-      params: { direction: undefined, amount: undefined, pages: undefined, targetSelector: '#footer' },
+      params: {
+        direction: undefined,
+        amount: undefined,
+        pages: undefined,
+        targetSelector: '#footer',
+        ref: undefined,
+      },
     });
   });
 

@@ -3,6 +3,12 @@ import { SelectionReader } from './selection-reader';
 import { MetadataReader } from './metadata-reader';
 import { convertToMarkdown } from './markdown-converter';
 import { simulateClick } from './simulate-click';
+import { typeIntoElement } from './type-action';
+import { selectElement } from './select-action';
+import { pressKeyOnElement } from './press-key-action';
+import { inspectNavigationDialog } from './interaction-boundaries';
+import { hoverElement } from './hover-action';
+import { waitForCondition } from './wait-action';
 import { captureElementSnapshot } from './element-snapshot';
 import { scrollPage } from './scroll-page';
 import { startFloatingWidget } from './floating-widget/index';
@@ -54,6 +60,32 @@ export default defineContentScript({
               break;
             case 'page.scroll':
               result = scrollPage(params);
+              break;
+            case 'page.type':
+              result = typeIntoElement(params);
+              break;
+            case 'page.select':
+              result = selectElement(params);
+              break;
+            case 'page.pressKey':
+              result = pressKeyOnElement(params);
+              break;
+            case 'page.hover':
+              result = hoverElement(params);
+              break;
+            case 'page.wait':
+              result = await waitForCondition(params);
+              break;
+            case 'page.history': {
+              const action = params?.action;
+              if (action === 'back') window.history.back();
+              else if (action === 'forward') window.history.forward();
+              else throw new Error('unknown history action');
+              result = { success: true, action };
+              break;
+            }
+            case 'page.inspectNavigation':
+              result = inspectNavigationDialog();
               break;
             case 'clipboard.read':
               result = { text: await navigator.clipboard.readText() };

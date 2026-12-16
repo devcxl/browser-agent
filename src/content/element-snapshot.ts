@@ -21,6 +21,12 @@ export interface SnapshotBBox {
   height: number;
 }
 
+export interface SnapshotOption {
+  value: string;
+  label: string;
+  selected: boolean;
+}
+
 export interface SnapshotItem {
   ref: string;
   role: string;
@@ -29,6 +35,18 @@ export interface SnapshotItem {
   bbox: SnapshotBBox;
   disabled: boolean;
   visible: boolean;
+  /** 是否为可编辑控件（input/textarea/contenteditable）；不读取当前值 */
+  editable: boolean;
+  /** input 的 type（password/email/text 等），非 input 时省略 */
+  inputType?: string;
+  readOnly: boolean;
+  /** 是否已有内容（布尔），绝不返回输入值/文本内容 */
+  hasValue: boolean;
+  checked?: boolean;
+  selected?: boolean;
+  /** select/listbox 的选项摘要，限制数量与长度 */
+  options?: SnapshotOption[];
+  optionsTruncated?: boolean;
 }
 
 export interface SnapshotResult {
@@ -63,6 +81,8 @@ export type SnapshotRefResolution =
 
 export const MAX_SNAPSHOT_ITEMS = 200;
 export const MAX_SNAPSHOT_NAME_LENGTH = 100;
+export const MAX_SNAPSHOT_OPTIONS = 50;
+const MAX_OPTION_LABEL_LENGTH = 100;
 /** 单次快照最多遍历的 DOM 节点数；超出后提前结束，避免大页面长时间阻塞主线程 */
 export const MAX_SNAPSHOT_NODES = 20_000;
 /** DOM 节点增删累计超过该阈值即视为“大变更”，旧 ref 失效 */
@@ -133,7 +153,7 @@ function createDocumentSnapshotSeed(): number {
   try {
     const buffer = new Uint32Array(1);
     globalThis.crypto?.getRandomValues?.(buffer);
-    const value = buffer[0] ?? 0;
+    const value = buffer[0]!;
     // 保留在安全正整数范围，且确保不为 1（避免与旧固定编号测试/旧文档刚好碰撞）
     return 1_000_000 + (value % 1_000_000_000);
   } catch {
@@ -258,7 +278,13 @@ export function accessibleName(el: Element): string {
     }
   }
 
-  candidates.push(el.textContent ?? '');
+  // 可编辑控件不把 textContent 当作可访问名称：textarea/contenteditable 的文本属于用户内容/现值，不能进入快照。
+  const tagName = el.tagName.toLowerCase();
+  const editableLike =
+    tagName === 'input' ||
+    tagName === 'textarea' ||
+    (el.getAttribute('contenteditable') !== null && el.getAttribute('contenteditable') !== 'false');
+  if (!editableLike) candidates.push(el.textContent ?? '');
 
   const first = candidates.find((text) => text.trim().length > 0) ?? '';
   return first.replace(/\s+/g, ' ').trim().slice(0, MAX_SNAPSHOT_NAME_LENGTH);
@@ -272,17 +298,109 @@ function elementIdentity(el: Element): SnapshotElementIdentity {
   };
 }
 
+const NON_EDITABLE_INPUT_TYPES = new Set([
+  'checkbox',
+  'radio',
+  'button',
+  'submit',
+  'reset',
+  'file',
+  'hidden',
+  'range',
+  'color',
+  'image',
+]);
+
+function isContentEditable(el: Element): boolean {
+  const value = el.getAttribute('contenteditable');
+  return value !== null && value !== 'false';
+}
+
+function isReadOnlyControl(el: Element): boolean {
+  if (el.getAttribute('aria-readonly') === 'true') return true;
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'input' || tag === 'textarea') {
+    return Boolean((el as HTMLInputElement | HTMLTextAreaElement).readOnly);
+  }
+  return false;
+}
+
+function hasCurrentValue(el: Element): boolean {
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'input' || tag === 'textarea') {
+    return (el as HTMLInputElement | HTMLTextAreaElement).value.length > 0;
+  }
+  if (isContentEditable(el)) return (el.textContent ?? '').length > 0;
+  return false;
+}
+
+function collectOptions(el: Element): { options?: SnapshotOption[]; truncated?: boolean } {
+  const tag = el.tagName.toLowerCase();
+  const raw: Array<{ value: string; label: string; selected: boolean }> = [];
+  if (tag === 'select') {
+    for (const option of Array.from((el as HTMLSelectElement).options)) {
+      raw.push({
+        value: option.value,
+        label: option.label || option.textContent?.trim() || option.value,
+        selected: option.selected,
+      });
+      if (raw.length > MAX_SNAPSHOT_OPTIONS) break;
+    }
+  } else {
+    const role = el.getAttribute('role')?.trim().split(/\s+/)[0];
+    if (role !== 'combobox' && role !== 'listbox') return {};
+    for (const option of Array.from(el.querySelectorAll('[role="option"]'))) {
+      raw.push({
+        value: option.getAttribute('data-value') ?? option.getAttribute('value') ?? '',
+        label: option.textContent?.trim() ?? '',
+        selected: option.getAttribute('aria-selected') === 'true',
+      });
+      if (raw.length > MAX_SNAPSHOT_OPTIONS) break;
+    }
+  }
+  if (raw.length === 0) return {};
+  const truncated = raw.length > MAX_SNAPSHOT_OPTIONS;
+  const options = raw.slice(0, MAX_SNAPSHOT_OPTIONS).map((option) => ({
+    value: option.value.slice(0, MAX_SNAPSHOT_NAME_LENGTH),
+    label: option.label.replace(/\s+/g, ' ').trim().slice(0, MAX_OPTION_LABEL_LENGTH),
+    selected: option.selected,
+  }));
+  return { options, ...(truncated ? { truncated: true } : {}) };
+}
+
 function buildItem(
   el: Element,
   ref: string,
   identity: SnapshotElementIdentity = elementIdentity(el),
 ): SnapshotItem {
   const rect = el.getBoundingClientRect();
+  const tag = el.tagName.toLowerCase();
+  const inputType =
+    tag === 'input' ? ((el as HTMLInputElement).type || 'text').toLowerCase() : undefined;
+  const editable =
+    tag === 'textarea' ||
+    isContentEditable(el) ||
+    (tag === 'input' && !NON_EDITABLE_INPUT_TYPES.has(inputType!));
+  const checkedAttr = el.getAttribute('aria-checked');
+  const checked =
+    tag === 'input' && (inputType === 'checkbox' || inputType === 'radio')
+      ? Boolean((el as HTMLInputElement).checked)
+      : checkedAttr === 'true' || checkedAttr === 'false'
+        ? checkedAttr === 'true'
+        : undefined;
+  const ariaSelected = el.getAttribute('aria-selected');
+  const selected =
+    tag === 'option'
+      ? Boolean((el as HTMLOptionElement).selected)
+      : ariaSelected === 'true' || ariaSelected === 'false'
+        ? ariaSelected === 'true'
+        : undefined;
+  const { options, truncated } = collectOptions(el);
   return {
     ref,
     role: identity.role,
     name: identity.name,
-    tag: identity.tag,
+    tag,
     bbox: {
       x: Math.round(rect.left),
       y: Math.round(rect.top),
@@ -291,6 +409,14 @@ function buildItem(
     },
     disabled: isElementDisabled(el),
     visible: isElementVisible(el),
+    editable,
+    ...(inputType ? { inputType } : {}),
+    readOnly: isReadOnlyControl(el),
+    hasValue: hasCurrentValue(el),
+    ...(checked !== undefined ? { checked } : {}),
+    ...(selected !== undefined ? { selected } : {}),
+    ...(options ? { options } : {}),
+    ...(truncated ? { optionsTruncated: true } : {}),
   };
 }
 
@@ -387,7 +513,8 @@ export function captureElementSnapshot(options: SnapshotOptions = {}): SnapshotR
     items,
     note:
       'bbox 为视口坐标（getBoundingClientRect，单位 px）；仅覆盖顶层文档与 open Shadow DOM；' +
-      'iframe/frame 已整体排除。ref 会在重新快照、页面导航、DOM 较大变化或元素身份变化后失效。' +
+      'iframe/frame 已整体排除。ref 会在重新快照、页面导航、DOM 较大变化或元素身份变化后失效；' +
+      'editable/inputType/readOnly/hasValue/checked/selected/options 为表单元数据，绝不读取或返回输入框当前值。' +
       `单次快照最多遍历 ${nodeBudget} 个节点，超出时提前结束并标记 truncated。`,
   };
 }

@@ -550,6 +550,50 @@ export class ToolLoopAdapter implements IAgentRuntime {
       this.freshSnapshotReady = false;
       this.crossSiteContinuationActive = false;
     }
+
+    if (toolName === 'page_navigate' || toolName === 'page_history') {
+      const data = result.data as
+        { tabId?: unknown; url?: unknown; title?: unknown; action?: unknown } | undefined;
+      const explicitTabId =
+        typeof params.tabId === 'number' && Number.isFinite(params.tabId)
+          ? params.tabId
+          : undefined;
+      const tabId =
+        typeof data?.tabId === 'number' && Number.isFinite(data.tabId)
+          ? data.tabId
+          : (explicitTabId ?? this.pageTarget?.tabId);
+      if (tabId === undefined) return;
+      const expected = this.expectedPageTab(tabId);
+      if (!expected) return;
+      const windowId =
+        expected.windowId ??
+        this.pageTarget?.windowId ??
+        this.currentBrowserContext?.currentWindow?.id;
+      if (typeof windowId !== 'number') return;
+      const rawToUrl =
+        toolName === 'page_navigate'
+          ? typeof params.url === 'string'
+            ? params.url
+            : ''
+          : typeof data?.url === 'string'
+            ? data.url
+            : (expected.url ?? '');
+      if (!rawToUrl) return;
+      const expectedNavigation = createExpectedNavigation({
+        tabId,
+        windowId,
+        ...(expected.url ? { fromUrl: expected.url } : {}),
+        toUrl: rawToUrl,
+        toolName,
+        requestedAt: Date.now(),
+      });
+      if (!expectedNavigation) return;
+      this.permissionFingerprint = this.currentPermissionFingerprint();
+      this.expectedNavigation = expectedNavigation;
+      this.pageDocumentDirty = true;
+      this.freshSnapshotReady = false;
+      this.crossSiteContinuationActive = false;
+    }
   }
 
   /** 跨站核验成功后仅更新目标 URL/标题；不改变授权、站点策略或审批票据 */
@@ -768,7 +812,11 @@ export class ToolLoopAdapter implements IAgentRuntime {
     const toSite = resolveSiteFromUrl(item.page.url);
     const crossesSite =
       !fromSite || !toSite || fromSite.key !== toSite.key || expected.toolName === 'tab_open';
-    if (!crossesSite) return { valid: true };
+    if (!crossesSite) {
+      // 同站导航核验通过后同步目标 URL/标题，后续核验与来源引用使用最新页面身份。
+      this.applyVerifiedPageNavigation(expected.tabId, item.page.url, item.page.title);
+      return { valid: true };
+    }
     return this.verifyCrossSitePageContinuation(tool, params, expected.tabId, item.page);
   }
 

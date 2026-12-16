@@ -1558,9 +1558,9 @@ describe('ToolLoopAdapter', () => {
       ]),
     );
     expect(JSON.stringify(sentMessages)).not.toContain('old-0-');
-    // 上限 = 静态 system message（默认英文操作指南 + 不可信内容/计划/引用边界，约 2.5KB）
-    // + 摘要 + 最近 4 轮原始上下文。F7/F11 在操作指南里补充多标签与引用规则后略高于旧上限。
-    expect(estimateTokens(JSON.stringify(sentMessages))).toBeLessThanOrEqual(3_000);
+    // 上限 = 静态 system message（默认英文操作指南 + 不可信内容/计划/页面交互/引用边界，约 5KB）
+    // + 摘要 + 最近 4 轮原始上下文。F7/F11 与页面交互指引补充后略高于旧上限。
+    expect(estimateTokens(JSON.stringify(sentMessages))).toBeLessThanOrEqual(5_000);
 
     await compactingAdapter.run({ ...basicInput, userMessage: '继续' });
     expect(mockGenerateText).toHaveBeenCalledTimes(1);

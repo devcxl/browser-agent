@@ -14,10 +14,10 @@ export function createPageGetMarkdownTool(
       },
     },
     category: 'page',
-    riskLevel: 'high',
+    riskLevel: 'low',
     sideEffect: 'none',
     siteScoped: true,
-    confirmationRequired: true,
+    confirmationRequired: false,
     resultSensitivity: 'sensitive',
     requireContentScript: true,
     execute: (params) =>

@@ -161,10 +161,10 @@ export function createPageReadManyTool(
       required: ['tabIds'],
     },
     category: 'page',
-    riskLevel: 'high',
+    riskLevel: 'low',
     sideEffect: 'none',
     siteScoped: true,
-    confirmationRequired: true,
+    confirmationRequired: false,
     resultSensitivity: 'sensitive',
     requireContentScript: true,
     // 工具自身已按正文预算截断；多标签来源元数据需要更大的信封上限，

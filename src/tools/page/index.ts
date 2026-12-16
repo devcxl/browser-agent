@@ -10,6 +10,12 @@ import { createPageGetScreenshotTool } from './page-get-screenshot';
 import { createPageSimulateClickTool } from './page-simulate-click';
 import { createPageSnapshotTool } from './page-snapshot';
 import { createPageScrollTool } from './page-scroll';
+import { createPageTypeTool } from './page-type';
+import { createPageSelectTool } from './page-select';
+import { createPagePressKeyTool } from './page-press-key';
+import { createPageHoverTool } from './page-hover';
+import { createPageWaitTool } from './page-wait';
+import { createPageNavigateTool, createPageHistoryTool } from './page-navigation';
 
 export function createPageTools(
   executeFn: (params: Record<string, unknown>) => Promise<ToolResult>,
@@ -24,6 +30,13 @@ export function createPageTools(
     createPageSnapshotTool(executeFn),
     createPageSimulateClickTool(executeFn),
     createPageScrollTool(executeFn),
+    createPageTypeTool(executeFn),
+    createPageSelectTool(executeFn),
+    createPagePressKeyTool(executeFn),
+    createPageHoverTool(executeFn),
+    createPageWaitTool(executeFn),
+    createPageNavigateTool(executeFn, rpc),
+    createPageHistoryTool(executeFn, rpc),
     ...(rpc ? [createPageViewMarkdownTool(rpc), createPageGetScreenshotTool(rpc)] : []),
   ];
 }

@@ -110,6 +110,7 @@ export function initBackground(): {
   router.register('tabs.get', (p) => tabsProxy.get(p as any));
   router.register('tabs.create', (p) => tabsProxy.create(p as any));
   router.register('tabs.update', (p) => tabsProxy.update(p as any));
+  router.register('tabs.reload', (p) => tabsProxy.reload(p as any));
   router.register('tabs.remove', (p) => tabsProxy.remove(p as any));
   router.register('tabs.move', (p) => tabsProxy.move(p as any));
   router.register('tabs.group', (p) => tabsProxy.group(p as any));
