@@ -703,6 +703,26 @@ describe('ChatPanel', () => {
       expect(container.style.left).toBe('558px');
     });
 
+    it('窄屏关闭后重新打开仍重新计算避让，头部不会被球遮挡', () => {
+      const wSpy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(360);
+      const hSpy = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(480);
+      const { container, panel } = setupPanel('right', undefined, undefined, { ballTop: 20 });
+      panel.open();
+      expect(container.style.top).toBe('92px');
+      expect(container.style.height).toBe('376px');
+
+      panel.close();
+      container.dispatchEvent(new Event('transitionend'));
+      panel.open();
+
+      expect(container.style.top).toBe('92px');
+      expect(container.style.height).toBe('376px');
+      expect(container.style.width).toBe('336px');
+
+      wSpy.mockRestore();
+      hSpy.mockRestore();
+    });
+
     it('视口 478px 以下优先压缩浮窗宽度且不低于 340px；不足 438px 再按视口收敛并垂直避让', () => {
       const wSpy = vi.spyOn(window, 'innerWidth', 'get');
       const hSpy = vi.spyOn(window, 'innerHeight', 'get');

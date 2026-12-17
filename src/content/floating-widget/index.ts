@@ -178,6 +178,11 @@ function mountWidget(settings: FloatingButtonSettings, hostname: string): void {
   // 双击边框重置布局 → 清除 panelSize 并恢复默认位置
   if (typeof activeWidget.setOnLayoutReset === 'function') {
     activeWidget.setOnLayoutReset(() => {
+      // 取消尚未执行的拖拽位置防抖写入，避免重置后又被旧位置覆盖
+      if (positionDebounceTimer) {
+        clearTimeout(positionDebounceTimer);
+        positionDebounceTimer = null;
+      }
       void (async () => {
         try {
           const store = ConfigStore.getInstance();

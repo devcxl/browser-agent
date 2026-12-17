@@ -34,9 +34,10 @@ const widgetState = vi.hoisted(() => {
   interface FakeInstance {
     onSizeChange: ((size: { width: number; height: number }) => void) | null;
     onLayoutReset: (() => void) | null;
+    onPositionChange: ((pos: { side: 'left' | 'right'; top: number }) => void) | null;
     setOnSizeChange: (fn: (size: { width: number; height: number }) => void) => void;
     setOnLayoutReset: (fn: () => void) => void;
-    setOnPositionChange: (fn: unknown) => void;
+    setOnPositionChange: (fn: (pos: { side: 'left' | 'right'; top: number }) => void) => void;
     setOnPanelToggle: (fn: unknown) => void;
     mount: () => void;
     apply: () => boolean;
@@ -47,7 +48,10 @@ const widgetState = vi.hoisted(() => {
   class FakeWidget implements FakeInstance {
     onSizeChange: FakeInstance['onSizeChange'] = null;
     onLayoutReset: FakeInstance['onLayoutReset'] = null;
-    setOnPositionChange = vi.fn();
+    onPositionChange: FakeInstance['onPositionChange'] = null;
+    setOnPositionChange(fn: (pos: { side: 'left' | 'right'; top: number }) => void): void {
+      this.onPositionChange = fn;
+    }
     setOnPanelToggle = vi.fn();
     constructor() {
       instances.push(this);
@@ -127,6 +131,22 @@ describe('浮窗尺寸与位置持久化接线', () => {
       blacklist: ['hidden.example'],
       panelWidth: 620,
       panelSize: { width: 480, height: 560 },
+    });
+  });
+
+  it('重置布局会取消待执行的拖拽位置防抖写入，避免旧位置回写', async () => {
+    const instance = await boot();
+    config.set.mockClear();
+    instance.onPositionChange?.({ side: 'right', top: 300 });
+    instance.onLayoutReset?.();
+    await new Promise((resolve) => setTimeout(resolve, 360));
+
+    expect(config.set).toHaveBeenCalledTimes(1);
+    expect(config.set).toHaveBeenCalledWith('floatingButtonSettings', {
+      enabled: true,
+      position: null,
+      blacklist: ['hidden.example'],
+      panelWidth: 620,
     });
   });
 

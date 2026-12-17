@@ -52,6 +52,8 @@ export interface UsePageTargetResult {
   adoptTarget: (conversationId: string, binding: PageTargetBinding) => Promise<boolean>;
   /** 把错误显示在目标条（例如运行前核验超时）。 */
   reportError: (key: string) => void;
+  /** 首轮发送新建会话时，把首页暂存目标显式迁移到该新会话。 */
+  promoteDraftTarget: (conversationId: string) => void;
 }
 
 /**
@@ -147,14 +149,26 @@ export function usePageTarget(
     }
 
     const conversation = conversationRef.current ?? DRAFT_TARGET_KEY;
-    const binding = targetsRef.current[conversation] ?? targetsRef.current[DRAFT_TARGET_KEY];
+    const binding =
+      targetsRef.current[conversation] ??
+      (conversationRef.current === null ? targetsRef.current[DRAFT_TARGET_KEY] : undefined);
     if (!binding) return;
     try {
       const verification = await controller.verify(binding);
+      // 提交前确认目标与会话未变化：旧刷新核验不得覆盖更新选择的结果
+      const latestConversation = conversationRef.current ?? DRAFT_TARGET_KEY;
+      const latestBinding =
+        targetsRef.current[latestConversation] ??
+        (conversationRef.current === null
+          ? targetsRef.current[DRAFT_TARGET_KEY]
+          : undefined);
+      if (latestConversation !== conversation || latestBinding !== binding) return;
       setVerificationFor(conversation, verification);
     } catch (err) {
       console.warn('[PageTarget] 核验页面目标失败', err);
-      setErrorKey('pageTarget.error.verifyFailed');
+      if (conversationRef.current === conversation) {
+        setErrorKey('pageTarget.error.verifyFailed');
+      }
     }
   }, [getController, setVerificationFor]);
 
@@ -294,7 +308,12 @@ export function usePageTarget(
   const resolveForRun = useCallback(
     async (conversation: string): Promise<PageTargetBinding | null> => {
       const explicit = targetsRef.current[conversation];
-      const draft = targetsRef.current[DRAFT_TARGET_KEY];
+      // 首页暂存目标只允许首轮发送（当前视图仍在首页）迁移到新会话，
+      // 不随切换到已有会话继承草稿目标。
+      const draft =
+        !explicit && conversationRef.current === null
+          ? targetsRef.current[DRAFT_TARGET_KEY]
+          : undefined;
       const binding = explicit ?? draft;
       if (!binding) return null;
 
@@ -354,9 +373,27 @@ export function usePageTarget(
     setErrorKey(key);
   }, []);
 
+  /** 首轮发送新建会话时显式转移首页暂存目标，避免被已有会话误继承 */
+  const promoteDraftTarget = useCallback(
+    (conversation: string) => {
+      const draft = targetsRef.current[DRAFT_TARGET_KEY];
+      if (!draft) return;
+      setTargetFor(conversation, draft);
+      setTargetFor(DRAFT_TARGET_KEY, null);
+      setErrorKey(null);
+    },
+    [setTargetFor],
+  );
+
   return {
-    target: targets[conversationKey] ?? targets[DRAFT_TARGET_KEY] ?? null,
-    verification: verifications[conversationKey] ?? verifications[DRAFT_TARGET_KEY] ?? null,
+    target:
+      targets[conversationKey] ??
+      (conversationId === null ? targets[DRAFT_TARGET_KEY] : null) ??
+      null,
+    verification:
+      verifications[conversationKey] ??
+      (conversationId === null ? verifications[DRAFT_TARGET_KEY] : null) ??
+      null,
     currentPage: view.activePage,
     candidates: view.candidates,
     loading,
@@ -370,5 +407,6 @@ export function usePageTarget(
     resolveForRun,
     adoptTarget,
     reportError,
+    promoteDraftTarget,
   };
 }

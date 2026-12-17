@@ -12,6 +12,7 @@ const holders = vi.hoisted(() => {
   return {
     store,
     resolveForRun: vi.fn(async (_conversationId: string) => null as PageTargetBinding | null),
+    pageTargetVerifying: false,
     chat: {
       activeId: 'conv-1' as string | null,
       list: [] as Array<{ id: string; title: string; updatedAt: number }>,
@@ -95,6 +96,7 @@ vi.mock('../hooks/usePageTarget', () => ({
     verification: null,
     candidates: [],
     loading: false,
+    verifying: holders.pageTargetVerifying,
     errorKey: null,
     refresh: vi.fn(),
     selectTab: vi.fn(),
@@ -207,6 +209,7 @@ beforeEach(() => {
   holders.agent.status = 'running';
   holders.agent.runningConversationId = 'conv-1';
   holders.agent.hasControl = false;
+  holders.pageTargetVerifying = false;
   holders.agent.takeControl = vi.fn(async () => {
     holders.agent.hasControl = true;
     return true;
@@ -311,6 +314,20 @@ describe('App 操作端交接与派发控制', () => {
     await userEvent.click(screen.getByTestId('export-button'));
     await waitFor(() => expect(holders.agent.run).toHaveBeenCalledTimes(1));
     expect(holders.agent.run.mock.calls[0]?.[1]).toBe('排队消息');
+  });
+
+  it('目标核验期间禁用输入，阻止使用旧目标发起新运行', async () => {
+    holders.agent.status = 'idle';
+    holders.agent.runningConversationId = null;
+    holders.agent.hasControl = true;
+    holders.pageTargetVerifying = true;
+    const input = await renderChat();
+    expect(input).toBeDisabled();
+    expect(holders.resolveForRun).not.toHaveBeenCalled();
+
+    holders.pageTargetVerifying = false;
+    await userEvent.click(screen.getByTestId('export-button'));
+    await waitFor(() => expect(screen.getByTestId('message-input')).not.toBeDisabled());
   });
 
   it('异步目标核验完成后失权则不再调用 agent.run', async () => {

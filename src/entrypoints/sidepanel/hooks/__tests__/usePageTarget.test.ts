@@ -413,6 +413,95 @@ describe('usePageTarget', () => {
     expect(result.current.verifying).toBe(false);
   });
 
+  it('首页暂存目标不随切换到已有会话继承；首轮新建会话显式迁移', async () => {
+    (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
+    const { result, rerender } = renderHook(
+      ({ conversationId }: { conversationId: string | null }) =>
+        usePageTarget(conversationId, controller),
+      { initialProps: { conversationId: null as string | null } },
+    );
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+    await act(async () => {
+      await result.current.selectTab(3);
+    });
+    expect(result.current.target).toMatchObject({ tabId: 3 });
+
+    // 切换到已有会话：不显示也不运行首页草稿目标
+    rerender({ conversationId: 'conv-existing' });
+    await waitFor(() => expect(result.current.currentPage?.tabId).toBe(2));
+    expect(result.current.target).toBeNull();
+    expect(result.current.verification).toBeNull();
+
+    let resolved: unknown;
+    await act(async () => {
+      resolved = await result.current.resolveForRun('conv-existing');
+    });
+    expect(resolved).toBeNull();
+
+    // 首轮发送新建会话：显式迁移首页暂存目标
+    act(() => {
+      result.current.promoteDraftTarget('conv-new');
+    });
+    rerender({ conversationId: 'conv-new' });
+    expect(result.current.target).toMatchObject({ tabId: 3, windowId: 10 });
+
+    // 原首页草稿已清空，不再泄漏给之后的会话
+    rerender({ conversationId: null });
+    expect(result.current.target).toBeNull();
+  });
+
+  it('后台刷新核验晚返回时不覆盖更新后的目标核验状态', async () => {
+    (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
+    let notify: (() => void) | undefined;
+    controller.onStateChanged = vi.fn((handler: () => void) => {
+      notify = handler;
+      return () => {};
+    });
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+    await act(async () => {
+      await result.current.selectTab(3);
+    });
+    expect(result.current.verification?.status).toBe('valid');
+
+    let resolveRefreshVerify!: (value: PageTargetVerification) => void;
+    let refreshBinding: PageTargetVerification['binding'] | undefined;
+    (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(
+      (binding: PageTargetVerification['binding']) => {
+        if (binding.tabId === 3) {
+          refreshBinding = binding;
+          return new Promise<PageTargetVerification>((resolve) => {
+            resolveRefreshVerify = resolve;
+          });
+        }
+        return Promise.resolve(echoValid(binding));
+      },
+    );
+
+    await act(async () => {
+      notify?.();
+    });
+    await waitFor(() => expect(refreshBinding).toBeDefined());
+
+    // 刷新核验尚未返回时用户改选 tab2 并成功
+    await act(async () => {
+      await result.current.selectTab(2);
+    });
+    expect(result.current.target).toMatchObject({ tabId: 2 });
+    expect(result.current.verification?.status).toBe('valid');
+
+    // 旧刷新核验返回 missing：不得覆盖新目标的验证状态
+    await act(async () => {
+      resolveRefreshVerify({
+        status: 'missing',
+        binding: refreshBinding!,
+        tab: page({ tabId: 3 }),
+      });
+    });
+    expect(result.current.target).toMatchObject({ tabId: 2 });
+    expect(result.current.verification?.status).toBe('valid');
+  });
+
   it('采用分屏交接的显式目标：只写入指定会话，不改变其他会话的目标', async () => {
     (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
     const binding = {

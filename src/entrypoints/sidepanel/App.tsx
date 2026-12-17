@@ -246,6 +246,8 @@ function ChatLayout({
   }, [agent, hasControl, takeControlPending]);
   const [readOnlyMode, setReadOnlyMode] = useReadOnlyMode();
   const pageTarget = usePageTarget(conversations.activeId);
+  const pageTargetVerifyingRef = useRef(false);
+  pageTargetVerifyingRef.current = pageTarget.verifying === true;
   // 原生分屏入口：只在主界面（非内嵌）展示，创建/复用与退出都由后台核验。
   const splitView = useSplitView(
     pageTarget.target,
@@ -613,6 +615,8 @@ function ChatLayout({
     (conversationId: string, text: string, tabs?: MentionableTab[]): boolean => {
       if (!activeProvider || !activeModel) return false;
       if (!hasControlRef.current) return false;
+      // 目标核验中不启动新运行，避免短暂回落到旧目标
+      if (pageTargetVerifyingRef.current) return false;
       // 分屏交接尚未完成（会话/页面目标/操作端未就绪）时不启动新运行。
       if (splitHandoff.pending) return false;
 
@@ -656,8 +660,10 @@ function ChatLayout({
       creatingConversationRef.current = conversations
         .create()
         .then((id) => {
-          // 首次发送会新建会话：这是用户操作，可更新本标签记录
+          // 首次发送会新建会话：这是用户操作，可更新本标签记录；
+          // 首页暂存目标显式迁移到该新会话，避免被其他已有会话继承。
           reportWidgetConversation(id);
+          pageTarget.promoteDraftTarget?.(id);
           return id;
         })
         .finally(() => {
@@ -665,12 +671,13 @@ function ChatLayout({
         });
     }
     return creatingConversationRef.current;
-  }, [conversations, reportWidgetConversation]);
+  }, [conversations, reportWidgetConversation, pageTarget.promoteDraftTarget]);
 
   const handleSend = useCallback(
     (text: string, tabs?: MentionableTab[]): boolean | Promise<boolean> => {
       if (!activeProvider || !activeModel) return false;
       if (!hasControlRef.current) return false;
+      if (pageTarget.verifying === true) return false;
       if (splitHandoff.pending) return false;
 
       // 首次发送：先创建会话再派发。返回 Promise 让输入框等到受理成功才清空草稿，
@@ -728,6 +735,7 @@ function ChatLayout({
       isDispatching,
       ensureConversation,
       splitHandoff.pending,
+      pageTarget.verifying,
     ],
   );
 
@@ -740,6 +748,7 @@ function ChatLayout({
     }
     if (!hasControlRef.current) return;
     if (dispatching || isDispatching()) return;
+    if (pageTargetVerifyingRef.current) return;
     if (pendingQueue.length === 0 || dequeueLockRef.current) return;
 
     const next = pendingQueue[0]!;
@@ -757,6 +766,7 @@ function ChatLayout({
     runMessage,
     dispatching,
     isDispatching,
+    pageTarget.verifying,
   ]);
 
   const handleTestConnection = useCallback(
@@ -973,7 +983,8 @@ function ChatLayout({
   const inputProps = {
     onSend: handleSend,
     onAbort: agent.abort,
-    disabled: !activeProvider || isOtherConversationRunning || splitHandoff.pending,
+    disabled:
+      !activeProvider || isOtherConversationRunning || splitHandoff.pending || pageTarget.verifying === true,
     otherRunning: isOtherConversationRunning,
     canControl: hasControl,
     queuedCount: pendingQueue.filter((item) => item.conversationId === conversations.activeId)

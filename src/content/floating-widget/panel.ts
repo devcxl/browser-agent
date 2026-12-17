@@ -67,6 +67,9 @@ interface ResizeStart {
   startTop: number;
   startWidth: number;
   startHeight: number;
+  /** 拖拽开始前的请求尺寸（取消时恢复，避免把窄屏实际尺寸误写回请求尺寸） */
+  startPanelSize: PanelSize;
+  wasPositioned: boolean;
 }
 
 /** 协议允许的结束原因；其他值一律视为缺省（complete），保持向后兼容 */
@@ -237,6 +240,8 @@ export class ChatPanel {
       this.createIframe();
     }
 
+    // 每次打开都按当前球锚点与尺寸重新计算定位/避让（窄屏关闭重开不跳过避让）
+    this.positioned = false;
     this.positionContainer();
     this.containerEl.style.display = 'block';
     // 强制一次样式计算，让 display 生效后再触发打开过渡
@@ -609,7 +614,11 @@ export class ChatPanel {
     if (typeof downEvent.button === 'number' && downEvent.button !== 0) return;
     downEvent.preventDefault();
     downEvent.stopPropagation();
-    const size = this.cardSize();
+    const resolved = this.cardSize();
+    const size = {
+      width: this.currentWidth || resolved.width,
+      height: this.currentHeight || resolved.height,
+    };
     const start: ResizeStart = {
       edge,
       pointerId: downEvent.pointerId,
@@ -619,6 +628,8 @@ export class ChatPanel {
       startTop: this.top,
       startWidth: size.width,
       startHeight: size.height,
+      startPanelSize: { ...this.panelSize },
+      wasPositioned: this.positioned,
     };
     const hasLeft = edge === 'left' || edge === 'nw' || edge === 'sw';
     const hasRight = edge === 'right' || edge === 'ne' || edge === 'se';
@@ -692,7 +703,11 @@ export class ChatPanel {
         changed = true;
       }
       this.panelSize = { width: next.width, height: next.height };
-      this.applyGeometry();
+      // 拖拽所见即所得：直接应用实际几何，不经过静态最小值归一化造成跳动
+      this.currentWidth = next.width;
+      this.currentHeight = next.height;
+      this.containerEl.style.width = `${next.width}px`;
+      this.containerEl.style.height = `${next.height}px`;
       this.setCardPosition(nextLeft, nextTop);
     };
 
@@ -707,15 +722,14 @@ export class ChatPanel {
         const normalized =
           normalizePanelSize(this.panelSize) ?? { ...PANEL_DEFAULT_SIZE };
         this.panelSize = normalized;
-        this.applyGeometry();
-        this.setCardPosition(this.left, this.top);
         if (changed) this.onSizeChange?.(normalized);
       } else {
-        this.panelSize = normalizePanelSize({
-          width: start.startWidth,
-          height: start.startHeight,
-        }) ?? { ...PANEL_DEFAULT_SIZE };
-        this.applyGeometry();
+        this.panelSize = { ...start.startPanelSize };
+        this.positioned = start.wasPositioned;
+        this.currentWidth = start.startWidth;
+        this.currentHeight = start.startHeight;
+        this.containerEl.style.width = `${start.startWidth}px`;
+        this.containerEl.style.height = `${start.startHeight}px`;
         this.setCardPosition(start.startLeft, start.startTop);
       }
       try {
