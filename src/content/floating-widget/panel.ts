@@ -3,8 +3,8 @@
  *
  * 管理卡片的打开/关闭生命周期：
  * - 首次 toggle() 时懒加载 iframe（src 指向 sidepanel.html?embedded=1）
- * - 卡片浮在网页右下/左下角，不改变页面可用宽度
- * - 监听 iframe 的 close-request / status / panel-drag 消息
+ * - 卡片贴悬浮球对侧展开，不改变页面可用宽度；支持边框/边角直接缩放
+ * - 监听 iframe 的 close-request / status 消息
  * - 向 iframe 同步宿主页面信息与主界面展开能力
  * - iframe load 超时降级处理
  */
@@ -23,13 +23,11 @@ import {
   type PanelSize,
 } from '@/shared/panel-size';
 import type { WidgetStatusReason } from '@/shared/types';
-import { BUTTON_SIZE } from './widget-geometry';
+import { BUTTON_SIZE, WIDGET_VIEWPORT_MARGIN } from './widget-geometry';
 import {
   WIDGET_MESSAGE_SOURCE,
   isHostInfoRequestMessage,
-  isPanelDragMessage,
   type HostInfoMessage,
-  type PanelDragMessage,
 } from '@/shared/widget-protocol';
 
 /** iframe 加载超时时间（ms） */
@@ -41,8 +39,6 @@ const VIEWPORT_MARGIN = PANEL_VIEWPORT_MARGIN;
 const HEADER_HEIGHT = 44;
 /** 为避开悬浮球而缩小卡片时仍保留的最小可用高度（px） */
 const MIN_AVOID_HEIGHT = PANEL_MIN_HEIGHT;
-/** 悬浮球停靠边缘的基准边距（px）；与 widget-position 保持一致 */
-const BALL_VIEWPORT_MARGIN = 12;
 /** 浮窗与悬浮球之间的水平间距（px） */
 const BALL_PANEL_GAP = 14;
 /** 关闭动画兜底时长（ms） */
@@ -82,13 +78,6 @@ function normalizeStatusReason(value: unknown): WidgetStatusReason | undefined {
     : undefined;
 }
 
-interface DragOrigin {
-  startLeft: number;
-  startTop: number;
-  screenX: number;
-  screenY: number;
-}
-
 export class ChatPanel {
   private containerEl: HTMLElement;
   private iframe: HTMLIFrameElement | null = null;
@@ -97,6 +86,8 @@ export class ChatPanel {
   /** 悬浮球当前停靠侧与可视 top，用于避免浮窗标题栏被球遮挡 */
   private ballSide: 'left' | 'right';
   private ballTop: number;
+  /** 拖拽过程中的实际球左缘坐标（px）；为空时按停靠边缘 12px 基准计算 */
+  private ballLeft: number | null = null;
   /** 嵌入页 agent 状态变化回调（由外层注入，用于驱动头像） */
   private onStatus?: (state: string, reason?: WidgetStatusReason) => void;
   /** 面板实际关闭后的回调（按钮关闭 / close-request），用于复位头像状态 */
@@ -105,8 +96,6 @@ export class ChatPanel {
   private loaded = false;
   /** 面板请求尺寸；渲染时按视口收敛 */
   private panelSize: PanelSize;
-  /** 用户手动拖动过卡片后，不再按悬浮球位置自动重排 */
-  private userPositioned = false;
   private loadTimer: ReturnType<typeof setTimeout> | null = null;
   /** close() 的隐藏兜底定时器（transitionend 缺席时使用） */
   private hideTimer: ReturnType<typeof setTimeout> | null = null;
@@ -118,9 +107,8 @@ export class ChatPanel {
   /** 当前实际应用的宽高（视口收敛/窄屏避让后可能与请求尺寸不同） */
   private currentWidth = 0;
   private currentHeight = 0;
-  /** 是否已计算过初始位置；重新打开时沿用上次拖动结果 */
+  /** 是否已计算过初始位置；重新打开时沿用上次布局结果 */
   private positioned = false;
-  private dragOrigin: DragOrigin | null = null;
   /** 后台签发的标签令牌：拼进 iframe 地址，供内嵌页跨站后继续认领同一标签会话 */
   private readonly sessionToken?: string;
   private readonly onSizeChange?: (size: PanelSize) => void;
@@ -134,15 +122,10 @@ export class ChatPanel {
   /** 当前 iframe 专属清理（重载 iframe 时只移除旧消息监听） */
   private iframeCleanupFns: Array<() => void> = [];
   private readonly handleResize = () => {
-    if (!this._isOpen) return;
-    if (!this.userPositioned) {
-      // 自动布局：视口变化后重新计算尺寸与避让位置
-      this.positioned = false;
-      this.positionContainer();
-      return;
-    }
-    this.applyGeometry();
-    this.setCardPosition(this.left, this.top);
+    if (!this._isOpen || this.resizing) return;
+    // 视口变化后重新计算尺寸、球窗对齐与避让位置
+    this.positioned = false;
+    this.positionContainer();
   };
 
   constructor(
@@ -170,17 +153,26 @@ export class ChatPanel {
     return this._isOpen;
   }
 
-  /** 更新悬浮球位置；未手动拖动过卡片时，下次打开/尺寸变化会重新避让 */
-  setAnchor(side: 'left' | 'right', top: number): void {
-    if (side === this.ballSide && top === this.ballTop) return;
+  /**
+   * 更新悬浮球位置；浮窗按 B 方案联动贴球并实时重排。
+   * `ballLeft` 仅在拖球过程中传入实际左缘坐标，用于横向实时跟随；缺省按停靠边缘基准。
+   */
+  setAnchor(side: 'left' | 'right', top: number, ballLeft?: number | null): void {
+    const nextBallLeft = ballLeft ?? null;
+    if (
+      side === this.ballSide &&
+      top === this.ballTop &&
+      nextBallLeft === this.ballLeft
+    ) {
+      return;
+    }
     if (side !== this.ballSide) this.cancelResize();
     this.ballSide = side;
     this.containerEl.dataset.ballSide = side;
     this.ballTop = top;
-    if (!this.userPositioned) {
-      this.positioned = false;
-      if (this._isOpen) this.positionContainer();
-    }
+    this.ballLeft = nextBallLeft;
+    this.positioned = false;
+    if (this._isOpen) this.positionContainer();
   }
 
   /** 更新面板请求尺寸：只改卡片样式，不重建 iframe（已打开面板实时生效） */
@@ -260,7 +252,6 @@ export class ChatPanel {
     if (!this._isOpen) return;
 
     this.containerEl.classList.remove('open');
-    this.dragOrigin = null;
     this.cancelResize();
 
     if (this.prefersReducedMotion()) {
@@ -304,7 +295,6 @@ export class ChatPanel {
     }
     this.loaded = false;
     this._isOpen = false;
-    this.dragOrigin = null;
   }
 
   /** 只销毁当前 iframe 与其消息监听，保留 resize/close 状态，供下次打开重建 */
@@ -415,11 +405,6 @@ export class ChatPanel {
         return;
       }
 
-      if (isPanelDragMessage(data)) {
-        this.handlePanelDrag(data);
-        return;
-      }
-
       if (isHostInfoRequestMessage(data)) {
         this.postHostInfo();
       }
@@ -427,32 +412,6 @@ export class ChatPanel {
 
     window.addEventListener('message', handler);
     this.iframeCleanupFns.push(() => window.removeEventListener('message', handler));
-  }
-
-  private handlePanelDrag(message: PanelDragMessage): void {
-    if (message.phase === 'start') {
-      this.dragOrigin = {
-        startLeft: this.left,
-        startTop: this.top,
-        screenX: message.screenX,
-        screenY: message.screenY,
-      };
-      return;
-    }
-
-    if (!this.dragOrigin) return;
-
-    if (message.phase === 'move') {
-      this.userPositioned = true;
-      const nextLeft = this.dragOrigin.startLeft + (message.screenX - this.dragOrigin.screenX);
-      const nextTop = this.dragOrigin.startTop + (message.screenY - this.dragOrigin.screenY);
-      this.setCardPosition(nextLeft, nextTop);
-      return;
-    }
-
-    // end：以最后一次 move 的结果为准，再做一次边界收敛
-    this.dragOrigin = null;
-    this.setCardPosition(this.left, this.top);
   }
 
   private postHostInfo(): void {
@@ -543,15 +502,18 @@ export class ChatPanel {
     const viewportHeight = window.innerHeight;
     const availableWidth = Math.max(0, viewportWidth - margin * 2);
     const ballStart =
-      this.ballSide === 'left'
-        ? BALL_VIEWPORT_MARGIN
-        : viewportWidth - BALL_VIEWPORT_MARGIN - BUTTON_SIZE;
+      this.ballLeft ??
+      (this.ballSide === 'left'
+        ? WIDGET_VIEWPORT_MARGIN
+        : viewportWidth - WIDGET_VIEWPORT_MARGIN - BUTTON_SIZE);
     const ballEnd = ballStart + BUTTON_SIZE;
     const ballBottom = this.ballTop + BUTTON_SIZE;
 
     const sideBySideMaxWidth = Math.max(
       0,
-      viewportWidth - BALL_VIEWPORT_MARGIN * 2 - BUTTON_SIZE - BALL_PANEL_GAP,
+      this.ballSide === 'left'
+        ? viewportWidth - margin - (ballEnd + BALL_PANEL_GAP)
+        : ballStart - BALL_PANEL_GAP - margin,
     );
     let width = Math.min(requestedWidth, availableWidth);
     let sideBySide = width <= sideBySideMaxWidth;

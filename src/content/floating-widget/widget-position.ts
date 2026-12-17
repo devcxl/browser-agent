@@ -1,5 +1,5 @@
 import { clampTop, resolveSide } from './drag';
-import { BUTTON_SIZE, type ButtonPosition } from './widget-geometry';
+import { BUTTON_SIZE, WIDGET_VIEWPORT_MARGIN, type ButtonPosition } from './widget-geometry';
 
 /** 当前视口下按钮实际可用的 top；只修正显示，不回写持久化配置。 */
 export function effectiveTop(top: number, viewportHeight: number): number {
@@ -21,9 +21,9 @@ export function applyButtonTransform(
   style.bottom = 'auto';
 
   if (position.side === 'left') {
-    style.left = '0';
+    style.left = `${WIDGET_VIEWPORT_MARGIN}px`;
   } else {
-    style.right = '0';
+    style.right = `${WIDGET_VIEWPORT_MARGIN}px`;
   }
 
   style.transform = 'none';
@@ -42,9 +42,9 @@ export function applyDragTransform(
   style.left = 'auto';
   style.right = 'auto';
   if (position.side === 'left') {
-    style.left = '0';
+    style.left = `${WIDGET_VIEWPORT_MARGIN}px`;
   } else {
-    style.right = '0';
+    style.right = `${WIDGET_VIEWPORT_MARGIN}px`;
   }
   style.top = `${top}px`;
   style.bottom = 'auto';

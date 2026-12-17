@@ -14,9 +14,6 @@
   "widget_currentPage": {
     "message": "Current page: {host}"
   },
-  "widget_dragHandle": {
-    "message": "Drag the title bar to move this chat"
-  },
   "widget_expand": {
     "message": "Expand to main view"
   },

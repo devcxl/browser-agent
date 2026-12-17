@@ -85,7 +85,7 @@ describe('EmbeddedHeader', () => {
     expect(onExpand).toHaveBeenCalledOnce();
   });
 
-  it('拖动标题栏发送 start/move/end 消息，使用屏幕坐标', () => {
+  it('标题栏不再承担独立拖动：指针拖拽不向父窗口发送拖动消息', () => {
     const post = vi.spyOn(window.parent, 'postMessage');
     render(<EmbeddedHeader />);
     const header = screen.getByTestId('embedded-header');
@@ -94,40 +94,7 @@ describe('EmbeddedHeader', () => {
     firePointer(header, 'pointermove', { screenX: 90, screenY: 70 });
     firePointer(header, 'pointerup', { screenX: 90, screenY: 70 });
 
-    expect(post).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'start',
-        screenX: 120,
-        screenY: 90,
-      }),
-      '*',
-    );
-    expect(post).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ phase: 'move', screenX: 90, screenY: 70 }),
-      '*',
-    );
-    expect(post).toHaveBeenNthCalledWith(
-      3,
-      expect.objectContaining({ phase: 'end', screenX: 90, screenY: 70 }),
-      '*',
-    );
-  });
-
-  it('在按钮上按下不启动拖动（不误触发标题栏移动）', async () => {
-    const post = vi.spyOn(window.parent, 'postMessage');
-    const onExpand = vi.fn();
-    render(<EmbeddedHeader canExpand onExpand={onExpand} />);
-
-    const expand = screen.getByTestId('embedded-expand-button');
-    firePointer(expand, 'pointerdown', { screenX: 10, screenY: 10 });
-    firePointer(expand, 'pointerup', { screenX: 10, screenY: 10 });
-
     expect(post).not.toHaveBeenCalled();
-    expect(onExpand).not.toHaveBeenCalled();
   });
 
   it('普通点击标题栏空白处不触发展开', () => {

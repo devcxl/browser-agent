@@ -14,9 +14,6 @@
   "widget_currentPage": {
     "message": "当前网页：{host}"
   },
-  "widget_dragHandle": {
-    "message": "拖动标题栏移动聊天框"
-  },
   "widget_expand": {
     "message": "展开到主界面"
   },

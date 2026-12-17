@@ -155,8 +155,17 @@ async function inspectShadow(cdp: CDPSession): Promise<ShadowSnapshot> {
     const box = (await cdp.send('DOM.getBoxModel', { nodeId: button.nodeId })) as {
       model: { content: number[] };
     };
-    const [x1, y1, x2, y2] = box.model.content as [number, number, number, number];
-    buttonCenter = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+    const quad = box.model.content;
+    if (quad.length >= 8) {
+      // DOM.BoxModel Quad: [x1,y1,x2,y2,x3,y3,x4,y4]（左上/右上/右下/左下）
+      buttonCenter = {
+        x: (quad[0]! + quad[2]! + quad[4]! + quad[6]!) / 4,
+        y: (quad[1]! + quad[3]! + quad[5]! + quad[7]!) / 4,
+      };
+    } else {
+      const [x1, y1, x2, y2] = quad as [number, number, number, number];
+      buttonCenter = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+    }
   }
 
   let panelDisplay: string | null = null;
@@ -279,7 +288,14 @@ async function handleCenter(
   const box = (await cdp.send('DOM.getBoxModel', { nodeId: handle.nodeId })) as {
     model: { content: number[] };
   };
-  const [x1, y1, x2, y2] = box.model.content as [number, number, number, number];
+  const quad = box.model.content;
+  if (quad.length >= 8) {
+    return {
+      x: (quad[0]! + quad[2]! + quad[4]! + quad[6]!) / 4,
+      y: (quad[1]! + quad[3]! + quad[5]! + quad[7]!) / 4,
+    };
+  }
+  const [x1, y1, x2, y2] = quad as [number, number, number, number];
   return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
 }
 
@@ -608,6 +624,20 @@ test.describe('浮动按钮 E2E', () => {
     expect(headerBox!.y).toBeGreaterThanOrEqual(0);
     expect(headerBox!.x + headerBox!.width).toBeLessThanOrEqual(360);
     expect(headerBox!.y + headerBox!.height).toBeLessThanOrEqual(480);
+    for (const testId of ['embedded-expand-button', 'embedded-collapse-button']) {
+      const buttonBox = await frame.getByTestId(testId).boundingBox();
+      expect(buttonBox).not.toBeNull();
+      expect(buttonBox!.x).toBeGreaterThanOrEqual(0);
+      expect(buttonBox!.y).toBeGreaterThanOrEqual(0);
+      expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(360);
+      expect(buttonBox!.y + buttonBox!.height).toBeLessThanOrEqual(480);
+      // 与球（60×60）不重叠
+      const overlapsX =
+        buttonBox!.x < buttonCenter!.x + 30 && buttonBox!.x + buttonBox!.width > buttonCenter!.x - 30;
+      const overlapsY =
+        buttonBox!.y < buttonCenter!.y + 30 && buttonBox!.y + buttonBox!.height > buttonCenter!.y - 30;
+      expect(overlapsX && overlapsY).toBe(false);
+    }
 
     await frame.getByTestId('embedded-collapse-button').click();
     await expect
@@ -616,41 +646,99 @@ test.describe('浮动按钮 E2E', () => {
     await expect.poll(async () => (await inspectShadow(cdp)).buttonAriaLabel).toBe(BUTTON_LABEL);
   });
 
-  test('拖动标题栏移动浮窗，松开不触发展开', async () => {
+  test('悬浮球保留 12px 停靠边距，拖球时浮窗实时跟随并带 ±16px 迟滞换边', async () => {
     await seedFloatingButtonSettings(context, extensionId, {
       enabled: true,
       position: null,
       blacklist: [],
-      panelWidth: 420,
     });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
 
-    const frame = await openPanel(page, cdp);
-    const header = frame.getByTestId('embedded-header');
-    // 等待打开过渡结束，避免在卡片仍缩放/位移时取样
+    await openPanel(page, cdp);
     await page.waitForTimeout(250);
-    const box = await header.boundingBox();
-    expect(box).not.toBeNull();
-    const before = await inspectShadow(cdp);
 
-    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    // 默认球在右侧，距视口右缘 12px：球中心 x = 1280 - 12 - 30 = 1238
+    let snapshot = await inspectShadow(cdp);
+    expect(snapshot.buttonCenter).not.toBeNull();
+    expect(snapshot.buttonCenter!.x).toBeCloseTo(1238, 0);
+    // 浮窗在球左侧，间距 14px：左缘 = 1208 - 14 - 380 = 814
+    expect(snapshot.panelLeft).toBe('814px');
+
+    const start = snapshot.buttonCenter!;
+    await page.mouse.move(start.x, start.y);
     await page.mouse.down();
-    await page.mouse.move(box!.x + box!.width / 2 - 160, box!.y + box!.height / 2 - 120, {
-      steps: 10,
-    });
+
+    // 拖到 x=600（球中心 600 < 中线 640 - 16）：切到左侧锚点，浮窗贴球右侧（14px 间距）
+    await page.mouse.move(600, start.y, { steps: 10 });
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelLeft, { timeout: 5000 })
+      .toBe('644px');
+
+    // 回到中线 640：仍在迟滞带内（当前左侧，未超过 640+16），继续留在左侧
+    await page.mouse.move(640, start.y, { steps: 5 });
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelLeft, { timeout: 5000 })
+      .toBe('684px');
+
+    // 越过迟滞带上沿 656 到 670：切到右侧锚点，浮窗回到球左侧
+    await page.mouse.move(670, start.y, { steps: 5 });
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelLeft, { timeout: 5000 })
+      .toBe('246px');
+
+    // 松手在 x=600（左半区）：球吸附左侧 12px 边距，浮窗贴球右侧（86px），位置持久化
+    await page.mouse.move(600, start.y, { steps: 5 });
     await page.mouse.up();
 
     await expect
       .poll(async () => (await inspectShadow(cdp)).panelLeft, { timeout: 5000 })
-      .not.toBe(before.panelLeft);
+      .toBe('86px');
+    snapshot = await inspectShadow(cdp);
+    expect(snapshot.panelDisplay).toBe('block');
+    expect(snapshot.buttonAriaLabel).toBe(COLLAPSE_LABEL);
+    // 吸附动画完成后球停在左缘 12px 基准（中心 x=12+30=42）
     await expect
-      .poll(async () => (await inspectShadow(cdp)).panelTop, { timeout: 5000 })
-      .not.toBe(before.panelTop);
+      .poll(async () => (await inspectShadow(cdp)).buttonCenter?.x ?? -1, { timeout: 5000 })
+      .toBeCloseTo(42, 0);
 
-    // 仍是同一个打开态浮窗，未误触展开
-    expect((await inspectShadow(cdp)).panelDisplay).toBe('block');
-    expect((await inspectShadow(cdp)).buttonAriaLabel).toBe(COLLAPSE_LABEL);
+    await expect
+      .poll(async () => (await readFloatingButtonSettings(context, extensionId)).position, {
+        timeout: 5000,
+      })
+      .toEqual({ side: 'left', top: 200 });
+  });
+
+  test('拖球位移未超过 5px 阈值视为点击，不驱动浮窗移动', async () => {
+    await seedFloatingButtonSettings(context, extensionId, {
+      enabled: true,
+      position: null,
+      blacklist: [],
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+
+    await openPanel(page, cdp);
+    await page.waitForTimeout(250);
+    const before = await inspectShadow(cdp);
+    expect(before.buttonCenter).not.toBeNull();
+
+    await page.mouse.move(before.buttonCenter!.x, before.buttonCenter!.y);
+    await page.mouse.down();
+    await page.mouse.move(before.buttonCenter!.x + 4, before.buttonCenter!.y, { steps: 1 });
+
+    // 阈值内：不进入拖拽态，浮窗位置不变
+    const during = await inspectShadow(cdp);
+    expect(during.panelLeft).toBe(before.panelLeft);
+    expect(during.panelTop).toBe(before.panelTop);
+    expect(during.buttonClass ?? '').not.toContain('dragging');
+
+    // 松手仍按点击处理：关闭已打开的浮窗
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelDisplay, { timeout: 10000 })
+      .toBe('none');
+    await expect.poll(async () => (await inspectShadow(cdp)).buttonAriaLabel).toBe(BUTTON_LABEL);
   });
 
   test('窄窗口下标题栏与收起入口仍可达', async () => {
@@ -677,6 +765,21 @@ test.describe('浮动按钮 E2E', () => {
     expect(headerBox!.y).toBeGreaterThanOrEqual(0);
     expect(headerBox!.x + headerBox!.width).toBeLessThanOrEqual(360);
     expect(headerBox!.y + headerBox!.height).toBeLessThanOrEqual(480);
+    const { buttonCenter } = await inspectShadow(cdp);
+    expect(buttonCenter).not.toBeNull();
+    for (const testId of ['embedded-expand-button', 'embedded-collapse-button']) {
+      const buttonBox = await frame.getByTestId(testId).boundingBox();
+      expect(buttonBox).not.toBeNull();
+      expect(buttonBox!.x).toBeGreaterThanOrEqual(0);
+      expect(buttonBox!.y).toBeGreaterThanOrEqual(0);
+      expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(360);
+      expect(buttonBox!.y + buttonBox!.height).toBeLessThanOrEqual(480);
+      const overlapsX =
+        buttonBox!.x < buttonCenter!.x + 30 && buttonBox!.x + buttonBox!.width > buttonCenter!.x - 30;
+      const overlapsY =
+        buttonBox!.y < buttonCenter!.y + 30 && buttonBox!.y + buttonBox!.height > buttonCenter!.y - 30;
+      expect(overlapsX && overlapsY).toBe(false);
+    }
 
     // 标题栏内的收起入口可点击；球也回到「打开聊天」
     await frame.getByTestId('embedded-collapse-button').click();
@@ -685,8 +788,6 @@ test.describe('浮动按钮 E2E', () => {
       .toBe('none');
     await expect.poll(async () => (await inspectShadow(cdp)).buttonAriaLabel).toBe(BUTTON_LABEL);
 
-    const { buttonCenter } = await inspectShadow(cdp);
-    expect(buttonCenter).not.toBeNull();
     expect(buttonCenter!.x).toBeGreaterThanOrEqual(0);
     expect(buttonCenter!.x).toBeLessThanOrEqual(360);
     expect(buttonCenter!.y).toBeGreaterThanOrEqual(0);

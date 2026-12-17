@@ -150,17 +150,29 @@ export const SHADOW_CSS = /* css */ `
   overflow: hidden;
   pointer-events: auto;
   display: none;
+  --panel-enter-x: 28px;
   opacity: 0;
-  transform: scale(0.98) translateY(6px);
+  transform: translateX(var(--panel-enter-x));
   transition: opacity 0.2s ease, transform 0.2s ease;
   /* 必须低于 .float-btn（2147483647）：两者同侧时面板覆盖按钮区域，
      面板若同级或更高会使「再点按钮关闭面板」不可达（spec §7.3）。 */
   z-index: 2147483646;
 }
 
+.panel-container[data-ball-side="left"] {
+  --panel-enter-x: -28px;
+}
+
 .panel-container.open {
   opacity: 1;
   transform: none;
+}
+
+/* 拖球手势期间面板让出指针事件，避免 iframe 拦截快速拖动的 pointermove。 */
+.panel-container.drag-passthrough,
+.panel-container.drag-passthrough iframe,
+.panel-container.drag-passthrough .resize-handle {
+  pointer-events: none;
 }
 
 .panel-container iframe {
