@@ -2,6 +2,18 @@ import type { RiskLevel, SensitivityLevel, ToolResult, ToolSideEffect } from './
 import type { EgressCategory, EgressPreview, EgressPreviewItem } from './types/egress';
 import { DEFAULT_TOOL_SIDE_EFFECT, TOOL_SIDE_EFFECTS } from './types/tool';
 
+const RISK_ORDER: Record<RiskLevel, number> = {
+  low: 0,
+  medium: 1,
+  high: 2,
+  critical: 3,
+};
+
+/** 取两个风险等级中更高者（用于参数级风险升级，不能降低默认等级）。 */
+export function maxRiskLevel(a: RiskLevel, b: RiskLevel): RiskLevel {
+  return RISK_ORDER[a] >= RISK_ORDER[b] ? a : b;
+}
+
 /** 无法识别的风险等级按 critical 处理（fail closed）。 */
 export function normalizeRiskLevel(value: unknown): RiskLevel {
   return value === 'low' || value === 'medium' || value === 'high' || value === 'critical'

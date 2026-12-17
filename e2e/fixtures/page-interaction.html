@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>页面交互测试</title>
+    <style>
+      body { font-family: sans-serif; padding: 16px; }
+      #list { height: 96px; width: 260px; overflow-y: auto; border: 1px solid #999; }
+      #list .content { height: 420px; }
+      iframe { width: 120px; height: 40px; border: 1px solid #999; }
+      .ProseMirror { min-height: 30px; border: 1px solid #999; padding: 4px; }
+    </style>
+  </head>
+  <body>
+    <h1>页面交互测试</h1>
+    <form id="profile-form">
+      <p><label for="name">姓名</label> <input id="name" name="name" type="text" /></p>
+      <p>
+        <label for="city">城市</label>
+        <select id="city" name="city">
+          <option value="bj">北京</option>
+          <option value="sh">上海</option>
+          <option value="gz">广州</option>
+        </select>
+      </p>
+      <p><label for="agree">同意条款</label> <input id="agree" type="checkbox" /></p>
+      <p><label for="password">密码</label> <input id="password" name="password" type="password" /></p>
+      <p><button id="submit" type="button">提交</button></p>
+    </form>
+    <button id="confirm-btn" type="button" onclick="return confirm('确认继续？')">原生确认</button>
+    <div id="complex" class="ProseMirror" contenteditable="true" tabindex="0">富文本</div>
+    <input id="file-upload" type="file" aria-label="上传附件" />
+    <iframe id="inner-frame" title="内嵌框"></iframe>
+    <div id="list">
+      <button id="list-item" type="button">列表项</button>
+      <div class="content">滚动内容</div>
+    </div>
+    <pre id="events"></pre>
+    <script>
+      window.__events = [];
+      const record = (name) => {
+        window.__events.push(name);
+        document.getElementById('events').textContent = window.__events.join('|');
+      };
+      document.getElementById('agree').addEventListener('change', (event) => {
+        record('agree:' + event.target.checked);
+      });
+      document.getElementById('city').addEventListener('change', (event) => {
+        record('city:' + event.target.value);
+      });
+      document.getElementById('name').addEventListener('input', (event) => {
+        record('name:' + event.target.value);
+      });
+      document.getElementById('submit').addEventListener('keydown', (event) => {
+        record('key:' + event.key);
+      });
+      document.getElementById('submit').addEventListener('click', () => {
+        record('submit');
+      });
+      document.getElementById('list').addEventListener('scroll', () => {
+        record('scroll:' + document.getElementById('list').scrollTop);
+      });
+      document.getElementById('confirm-btn').addEventListener('click', () => {
+        // 即使被点击，也应由前置边界拦截，不应触发这里
+        record('confirm-clicked');
+      });
+    </script>
+  </body>
+</html>

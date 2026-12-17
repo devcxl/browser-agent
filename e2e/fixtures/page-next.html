@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>导航完成页</title>
+  </head>
+  <body>
+    <h1>导航完成</h1>
+    <label for="next-name">下一步姓名</label>
+    <input id="next-name" name="next-name" type="text" />
+    <button id="next-confirm" type="button">下一步确认</button>
+    <pre id="next-events"></pre>
+    <script>
+      window.__events = [];
+      document.getElementById('next-name').addEventListener('input', (event) => {
+        window.__events.push('next-name:' + event.target.value);
+        document.getElementById('next-events').textContent = window.__events.join('|');
+      });
+    </script>
+  </body>
+</html>

@@ -417,6 +417,168 @@ describe('ToolLoopAdapter 跨站续跑分支（#449）', () => {
     expect(String(msg?.content)).toContain('预期导航目标（脱敏）：未知');
   });
 
+  it('page_navigate/page_history 记录预期导航并失效旧快照', async () => {
+    const { adapter } = await makeAdapter([pageRead()], { pageTarget: OLD_BINDING });
+    const internal = adapter as unknown as {
+      recordToolCompleted: (
+        name: string,
+        effect: ToolDefinition['sideEffect'],
+        result: ToolResult | undefined,
+        params: Record<string, unknown>,
+      ) => void;
+      expectedNavigation?: {
+        tabId: number;
+        windowId: number;
+        toolName: string;
+        toDisplayUrl: string;
+      };
+      pageDocumentDirty: boolean;
+      freshSnapshotReady: boolean;
+      crossSiteContinuationActive: boolean;
+      selectedTabs: Array<{ tabId: number; windowId?: number; title?: string; url?: string }>;
+      pageTarget?: typeof OLD_BINDING;
+      currentBrowserContext?: { currentWindow?: { id?: number } };
+    };
+
+    internal.freshSnapshotReady = true;
+    internal.pageDocumentDirty = false;
+    internal.crossSiteContinuationActive = true;
+    internal.recordToolCompleted(
+      'page_navigate',
+      'navigation',
+      { success: true, data: { tabId: 7, url: 'https://shop-b.test/item', title: 'B' } },
+      { tabId: 7, url: 'https://shop-b.test/item' },
+    );
+    expect(internal.expectedNavigation).toMatchObject({
+      tabId: 7,
+      windowId: 1,
+      toolName: 'page_navigate',
+      toDisplayUrl: 'https://shop-b.test/item',
+    });
+    expect(internal.pageDocumentDirty).toBe(true);
+    expect(internal.freshSnapshotReady).toBe(false);
+    expect(internal.crossSiteContinuationActive).toBe(false);
+
+    // page_history back 使用结果里的实际 URL；data 缺 url 时回退 expected.url
+    internal.recordToolCompleted(
+      'page_history',
+      'navigation',
+      { success: true, data: { tabId: 7, url: 'https://shop-a.test/' } },
+      { tabId: 7, action: 'back' },
+    );
+    expect(internal.expectedNavigation).toMatchObject({
+      tabId: 7,
+      toolName: 'page_history',
+      toDisplayUrl: 'https://shop-a.test',
+    });
+    internal.recordToolCompleted(
+      'page_history',
+      'navigation',
+      { success: true, data: { tabId: 7 } },
+      { tabId: 7, action: 'reload' },
+    );
+    expect(internal.expectedNavigation?.toolName).toBe('page_history');
+
+    // 失败/缺结果/无有效 tab/无目标/空 URL/非法 URL 不记录
+    const before = internal.expectedNavigation;
+    internal.recordToolCompleted('page_navigate', 'navigation', undefined, {});
+    internal.recordToolCompleted('page_navigate', 'navigation', { success: false }, {});
+    internal.pageTarget = undefined;
+    internal.recordToolCompleted(
+      'page_navigate',
+      'navigation',
+      { success: true, data: { tabId: 7 } },
+      { url: 'https://shop-b.test/item' },
+    );
+    internal.currentBrowserContext = { currentWindow: {} };
+    internal.selectedTabs = [{ tabId: 7, windowId: 1, url: 'https://shop-a.test/' }];
+    internal.recordToolCompleted(
+      'page_navigate',
+      'navigation',
+      { success: true, data: { tabId: 7 } },
+      { url: '' },
+    );
+    internal.recordToolCompleted(
+      'page_navigate',
+      'navigation',
+      { success: true, data: { tabId: 7 } },
+      { url: 'not a url' },
+    );
+    // selected 缺少 windowId 且 currentWindow 无 id 时无法记录
+    internal.selectedTabs = [{ tabId: 7 }];
+    internal.recordToolCompleted(
+      'page_navigate',
+      'navigation',
+      { success: true, data: { tabId: 7 } },
+      { url: 'https://shop-b.test/item' },
+    );
+    // 有效 selected 目标且无 pageTarget 时回退到 selected 并记录 windowId
+    internal.selectedTabs = [{ tabId: 7, windowId: 1, url: 'https://shop-a.test/' }];
+    internal.recordToolCompleted(
+      'page_navigate',
+      'navigation',
+      { success: true, data: { tabId: 7 } },
+      { url: 'https://shop-b.test/new' },
+    );
+    expect(internal.expectedNavigation).toMatchObject({
+      tabId: 7,
+      toolName: 'page_navigate',
+      toDisplayUrl: 'https://shop-b.test/new',
+    });
+
+    // 补充边界：data 缺失（可选链）、无 pageTarget 且无 tabId、params.url 非字符串、
+    // selected 无 windowId 时回退 currentWindow、expected.url 缺失时 fromUrl 省略
+    internal.pageTarget = OLD_BINDING;
+    internal.currentBrowserContext = { currentWindow: { id: 1 } };
+    internal.recordToolCompleted(
+      'page_navigate',
+      'navigation',
+      { success: true },
+      { tabId: 7, url: 'https://shop-b.test/data-missing' },
+    );
+    expect(internal.expectedNavigation).toMatchObject({
+      toDisplayUrl: 'https://shop-b.test/data-missing',
+    });
+
+    internal.pageTarget = undefined;
+    internal.selectedTabs = [];
+    internal.recordToolCompleted('page_navigate', 'navigation', { success: true, data: {} }, {});
+    internal.recordToolCompleted(
+      'page_navigate',
+      'navigation',
+      { success: true, data: { tabId: 7 } },
+      {},
+    );
+
+    internal.selectedTabs = [{ tabId: 7, url: 'https://shop-a.test/' }];
+    internal.recordToolCompleted(
+      'page_navigate',
+      'navigation',
+      { success: true, data: { tabId: 7 } },
+      { url: 'https://shop-b.test/no-window' },
+    );
+    expect(internal.expectedNavigation).toMatchObject({ windowId: 1 });
+
+    internal.selectedTabs = [{ tabId: 7 }];
+    internal.recordToolCompleted(
+      'page_history',
+      'navigation',
+      { success: true, data: { tabId: 7 } },
+      { action: 'back' },
+    );
+    internal.recordToolCompleted(
+      'page_history',
+      'navigation',
+      { success: true, data: { tabId: 7, url: 'https://shop-b.test/no-from' } },
+      { action: 'back' },
+    );
+    expect(internal.expectedNavigation).toMatchObject({
+      toDisplayUrl: 'https://shop-b.test/no-from',
+      fromDisplayUrl: '',
+    });
+    void before;
+  });
+
   it('补齐目标核验失败状态与暂停回调分支', async () => {
     const runtime = makeRuntime();
     const { adapter } = await makeAdapter([pageRead()], { pageTarget: OLD_BINDING }, runtime);
@@ -679,9 +841,9 @@ describe('安全加固（#449 复审）', () => {
     expect(blocked.reason).toContain('旧页面快照');
 
     internal.recordToolCompleted('page_snapshot', 'none', { success: true, data: {} }, {});
-    expect(
-      await internal.verifyExpectedNavigationForTool(pageRead(), { ref: 's1:0' }),
-    ).toEqual({ valid: true });
+    expect(await internal.verifyExpectedNavigationForTool(pageRead(), { ref: 's1:0' })).toEqual({
+      valid: true,
+    });
 
     // 导航完成后旧快照 ref 再次失效
     internal.recordToolCompleted(
@@ -926,9 +1088,7 @@ describe('运行级预期导航核验分支（#449 复审）', () => {
 
     const savedRuntime = internal.pageTargetRuntime!;
     internal.pageTargetRuntime = undefined;
-    expect(
-      (await internal.verifyExpectedNavigationForTool(pageRead(), {})).valid,
-    ).toBe(false);
+    expect((await internal.verifyExpectedNavigationForTool(pageRead(), {})).valid).toBe(false);
     expect(pauses.at(-1)).toBe('target-unverified');
     internal.pageTargetRuntime = savedRuntime;
 

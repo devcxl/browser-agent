@@ -21,10 +21,10 @@ export function createPageGetScreenshotTool(rpc: IJsonRpcClient): ToolDefinition
       },
     },
     category: 'page',
-    riskLevel: 'high',
+    riskLevel: 'low',
     sideEffect: 'none',
     siteScoped: true,
-    confirmationRequired: true,
+    confirmationRequired: false,
     resultSensitivity: 'sensitive',
     requireBackground: true,
     execute: async (params) => {

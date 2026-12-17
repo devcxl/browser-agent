@@ -32,6 +32,7 @@ export const RPC_METHOD_POLICIES: Record<string, RpcMethodPolicy> = {
   'tabs.get': { riskLevel: 'low', target: 'tab' },
   'tabs.create': { riskLevel: 'low' },
   'tabs.update': { riskLevel: 'medium', target: 'tab' },
+  'tabs.reload': { riskLevel: 'low', target: 'tab' },
   'tabs.remove': { riskLevel: 'high', target: 'tabs' },
   'tabs.move': { riskLevel: 'medium', target: 'tabs' },
   'tabs.group': { riskLevel: 'medium', target: 'tabs' },

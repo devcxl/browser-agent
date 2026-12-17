@@ -15,6 +15,7 @@ import { evaluateSitePolicy, evaluateSitePolicyForTargets } from '../shared/site
 import {
   evaluateDataEgress,
   filterCriticalFields,
+  maxRiskLevel,
   normalizeRiskLevel,
   normalizeSensitivity,
 } from '../shared/policy';
@@ -24,10 +25,10 @@ export class Guardrail implements IGuardrail {
 
   async check(
     toolName: string,
-    _params: Record<string, unknown>,
+    params: Record<string, unknown>,
     context: GuardrailContext,
   ): Promise<GuardrailCheck> {
-    const tool = this.toolRegistry.getTool(toolName);
+    let tool = this.toolRegistry.getTool(toolName);
     if (!tool) {
       return {
         allowed: false,
@@ -36,6 +37,15 @@ export class Guardrail implements IGuardrail {
         reason: `未知工具: ${toolName}`,
         dataSensitivity: 'critical',
       };
+    }
+
+    const baseRisk = normalizeRiskLevel(tool.riskLevel);
+    const overrideRisk = tool.resolveRiskLevel ? tool.resolveRiskLevel(params) : undefined;
+    const effectiveRisk = overrideRisk
+      ? maxRiskLevel(baseRisk, normalizeRiskLevel(overrideRisk))
+      : baseRisk;
+    if (effectiveRisk !== baseRisk) {
+      tool = { ...tool, riskLevel: effectiveRisk };
     }
 
     // 只读模式是最高优先级的工具闸门：即使选择器被绕过，非 none 工具也必须拒绝。

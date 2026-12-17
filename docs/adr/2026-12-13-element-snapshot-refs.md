@@ -16,7 +16,7 @@
 
 - composed 遍历顶层文档与所有 **open** shadow root；closed shadow root 不可访问，自然跳过。
 - **iframe / frame 整体排除**：不列出 iframe 元素本身，也不进入其内部文档，同源与跨域一致。需要操作 iframe 时由用户手动完成，后续切片再评估。
-- 每个快照项固定为 `{ref, role, name, tag, bbox, disabled, visible}`。
+- 每个快照项的基础字段为 `{ref, role, name, tag, bbox, disabled, visible}`；后续由 `2026-12-16-page-interaction-tools-and-risk-grading.md` 扩展只读表单元数据（`editable` / `inputType` / `readOnly` / `hasValue` / `checked` / `selected` / `options`），仍绝不读取输入框当前值。
 - `bbox` 使用 `getBoundingClientRect()` 的**视口坐标**（px，四舍五入），在工具 description 与结果 `note` 中写明。
 - 上限 200 项；超出时 `truncated: true`，模型应先缩小范围（滚动、缩小页面）后重新快照。
 - `name` 取可访问名称的保守近似（aria-label / aria-labelledby / alt / title / label / placeholder / 按钮 value / 文本），统一压缩空白并截断到 100 字符。**不读取文本输入框的 `value`**，避免把用户输入带进对话。
@@ -47,7 +47,7 @@
 
 `reason` 是 `SnapshotRefFailureReason | ClickBlockReason` 的联合类型：前者表示需要重新快照（见 §2），后者为 `disabled` / `hidden` / `pointer-events` / `occluded`，表示元素在当前页面状态下不可点击，不得据此猜测或改用其它元素。
 
-`elementFromPoint` 在环境不支持（如 jsdom）时返回 `unverifiable` 并继续点击，不把它当作遮挡；真实浏览器不存在该降级。selector / xpath / text 的旧定位方式保持原行为，不做快照安全检查。
+`elementFromPoint` 在环境不支持（如 jsdom）时返回 `unverifiable` 并继续点击，不把它当作遮挡；真实浏览器不存在该降级。原决策对 selector / xpath / text 旧定位方式不做快照安全检查；**该点已由 `2026-12-16-page-interaction-tools-and-risk-grading.md` 修订**：遗留路径现在同样执行禁用/可见性/`pointer-events`/`scrollIntoView` 后遮挡检查（仍不做 ref 身份校验，并在结果中标记为遗留路径）。
 
 ### 4. 工具元数据
 

@@ -29,6 +29,15 @@ const PLAN_GUIDANCE = `## Execution plans
  * 引用要求：静态前缀的一部分，必须对模型始终可见。
  * 编号本身由运行层动态注入（`buildSourceReferencesMessage`），这里只规定规则。
  */
+const PAGE_INTERACTION_GUIDANCE = `## Page interactions
+- Page tools act only on the explicit page target, tabs the user selected for this turn, or tabs this run opened; never fall back to the active tab or guess a target.
+- Write/interaction tools (page_type, page_select, page_press_key, page_click) accept only refs from the latest page_snapshot result when using refs; legacy selector/XPath/text click is compatibility only. After navigation, a new snapshot, a large DOM change, or stale-ref/identity-changed failure, call page_snapshot again instead of guessing substitutes.
+- Never fill or retry password, OTP, payment/card, ID and other sensitive fields. A sensitive-field failure is a hard block (YOLO mode cannot override it): call task_request_handover or ask the user to enter it manually.
+- page_press_key Enter/submit-like keys are high-risk and require per-call confirmation; browser-reserved shortcuts are rejected. Synthetic keyboard events do not trigger browser default actions.
+- page_navigate and page_history wait for load or return navigation-timeout (never treat timeout as loaded) and invalidate old snapshot refs. Only a read-only next step without stale refs may continue automatically after a cross-site navigation; otherwise pause for the user to re-verify.
+- page_wait waits for DOM conditions with a 5s default and 30s max timeout; it never waits for network idle.
+- Native alert/confirm/prompt/beforeunload dialogs are never auto-accepted or cancelled. File upload, drag/right-click, complex rich-text editors, Canvas, iframe targets and closed shadow roots return structured unsupported/sensitive boundaries; report them and use task_request_handover or ask the user to complete the step manually instead of constructing workarounds.`;
+
 const CITATION_GUIDANCE = `## Source references
 - Facts taken from tool results must carry the source number shown in the "Source references" list, written as [n] (for example [1], or [1][2] for multiple sources).
 - Only cite numbers that appear in the current run's source list. Never invent, guess, or renumber citations; citations from earlier runs are not valid.
@@ -49,6 +58,8 @@ export function buildSystemMessageContent(persona: string, browserEnv?: BrowserE
     SECURITY_BOUNDARIES,
     '',
     PLAN_GUIDANCE,
+    '',
+    PAGE_INTERACTION_GUIDANCE,
     '',
     CITATION_GUIDANCE,
     ...(browserEnv
@@ -76,7 +87,7 @@ export function buildReadOnlyMessage(): ModelMessage {
   return {
     role: 'system',
     content: `## 只读模式
-- 当前运行处于只读模式：只能读取、查询、滚动、截图。
+- 当前运行处于只读模式：只能读取、查询、滚动、悬停、等待、快照与截图。
 - 不要请求或尝试点击、导航、打开/关闭标签或窗口、写入、删除；这些工具不可用。
 - 如果用户任务需要变更，说明只读模式阻止了操作，并给出只读替代方案；用户可退出只读模式后重试。`,
   };

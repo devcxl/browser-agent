@@ -8,8 +8,8 @@ describe('page_read_content tool', () => {
 
     expect(tool.name).toBe('page_read_content');
     expect(tool.category).toBe('page');
-    expect(tool.riskLevel).toBe('high');
-    expect(tool.confirmationRequired).toBe(true);
+    expect(tool.riskLevel).toBe('low');
+    expect(tool.confirmationRequired).toBe(false);
     expect(tool.requireContentScript).toBe(true);
     expect(tool.resultSensitivity).toBe('sensitive');
   });

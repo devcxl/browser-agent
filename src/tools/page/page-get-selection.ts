@@ -13,7 +13,7 @@ export function createPageGetSelectionTool(
       },
     },
     category: 'page',
-    riskLevel: 'medium',
+    riskLevel: 'low',
     sideEffect: 'none',
     siteScoped: true,
     confirmationRequired: false,

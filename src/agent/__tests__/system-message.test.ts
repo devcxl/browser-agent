@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { ModelMessage } from 'ai';
 import {
   buildPageTargetMessage,
+  buildReadOnlyMessage,
   buildSelectedTabsMessage,
   buildSourceReferencesMessage,
   buildSystemMessageContent,
@@ -90,6 +91,22 @@ describe('引用要求', () => {
   it('执行计划指引要求 allowedTools 的每项都出现在步骤 tool 字段中', () => {
     const content = buildSystemMessageContent('persona');
     expect(content).toContain('every entry in allowedTools must appear as some step');
+  });
+
+  it('页面交互指引覆盖 ref-only、敏感字段硬拒绝、导航/等待与高级交互降级', () => {
+    const content = buildSystemMessageContent('persona');
+    expect(content).toContain('## Page interactions');
+    expect(content).toContain('latest page_snapshot');
+    expect(content).toContain('sensitive-field');
+    expect(content).toContain('task_request_handover');
+    expect(content).toContain('navigation-timeout');
+    expect(content).toContain('network idle');
+    expect(content).toContain('Native alert/confirm/prompt/beforeunload');
+    expect(content).toContain('iframe');
+    expect(content).toContain('closed shadow root');
+    const readOnly = String(buildReadOnlyMessage().content);
+    expect(readOnly).toContain('悬停');
+    expect(readOnly).toContain('等待');
   });
 });
 

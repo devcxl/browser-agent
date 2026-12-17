@@ -48,10 +48,10 @@ describe('page_read_many 工具元数据', () => {
 
     expect(tool.name).toBe('page_read_many');
     expect(tool.category).toBe('page');
-    expect(tool.riskLevel).toBe('high');
+    expect(tool.riskLevel).toBe('low');
     expect(tool.sideEffect).toBe('none');
     expect(tool.siteScoped).toBe(true);
-    expect(tool.confirmationRequired).toBe(true);
+    expect(tool.confirmationRequired).toBe(false);
     expect(tool.resultSensitivity).toBe('sensitive');
     expect(tool.requireContentScript).toBe(true);
     expect(tool.maxResultChars).toBeGreaterThanOrEqual(8_000);

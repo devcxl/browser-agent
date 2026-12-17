@@ -86,6 +86,10 @@ describe('page_click tool', () => {
     expect(fromSelector.affectedObjects[0]!.id).toBe('current');
     expect(fromSelector.affectedObjects[0]!.reason).toContain('选择器 #save');
 
+    const fromXpath = await tool.preflight!({ xpath: '//button' });
+    expect(fromXpath.affectedObjects[0]!.reason).toContain('XPath //button');
+    const fromText = await tool.preflight!({ text: '提交' });
+    expect(fromText.affectedObjects[0]!.reason).toContain('文本 "提交"');
     const missing = await tool.preflight!({});
     expect(missing.affectedObjects[0]!.reason).toContain('未指定目标');
   });

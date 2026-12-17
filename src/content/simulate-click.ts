@@ -1,89 +1,63 @@
-/**
- * 页面点击：供 page_click 通过 content.execute 调用。
- *
- * 定位优先级：ref > selector > xpath > text。
- * - ref 来自 `page_snapshot`，点击前做禁用、可见性、pointer-events 与遮挡检查；
- * - selector / xpath / text 保持既有行为（不附加快照安全检查）。
- */
-
-import { resolveSnapshotRef, type SnapshotRefFailureReason } from './element-snapshot';
+import type { SnapshotRefFailureReason } from './element-snapshot';
+import { describeElement } from './click-safety';
 import {
-  checkOcclusion,
-  describeElement,
-  getClickBlock,
-  getVisibilityIssue,
-  type ClickBlockReason,
-} from './click-safety';
+  dispatchSyntheticClick,
+  resolveRefOrFailure,
+  validateElementInteraction,
+} from './interaction-utils';
+import {
+  checkInteractionBoundary,
+  isRightClickRequest,
+  isShadowPiercingSelector,
+} from './interaction-boundaries';
 
 /** ref 失败原因：需要重新快照，或目标当前不可点击 */
-export type ClickFailureReason = SnapshotRefFailureReason | ClickBlockReason;
+export type ClickFailureReason =
+  | SnapshotRefFailureReason
+  | 'disabled'
+  | 'hidden'
+  | 'pointer-events'
+  | 'occluded'
+  | 'not-found'
+  | 'unsupported-interaction'
+  | 'unsupported-control'
+  | 'iframe-unsupported'
+  | 'closed-shadow-root-unsupported'
+  | 'native-dialog-required'
+  | 'file-upload-requires-handover';
 
 export interface SimulateClickResult {
   success: boolean;
   /** 成功时为目标元素标签；既有失败场景下承载“未找到元素”提示 */
   element?: string;
-  /** ref 点击失败时的具体原因 */
   error?: string;
-  /** 结构化失败原因，便于模型判断是否需要重新快照 */
   reason?: ClickFailureReason;
-  /** 实际点击的快照 ref */
   ref?: string;
-}
-
-function dispatchClick(el: Element): void {
-  el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-  el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-  el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-  el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-}
-
-function scrollIntoView(el: Element): void {
-  if (typeof el.scrollIntoView === 'function') {
-    el.scrollIntoView({ behavior: 'instant', block: 'center' });
-  }
+  /** 是否通过 selector/xpath/text 遗留兼容路径定位 */
+  legacy?: boolean;
 }
 
 function clickByRef(ref: string): SimulateClickResult {
-  const resolved = resolveSnapshotRef(ref);
+  const resolved = resolveRefOrFailure(ref);
   if (!resolved.ok) {
-    return { success: false, error: resolved.message, reason: resolved.reason };
+    return { success: false, error: resolved.error, reason: resolved.reason };
   }
-
-  const el = resolved.element;
-  const block = getClickBlock(el);
-  if (block) {
-    return { success: false, error: block.message, reason: block.reason, ref: resolved.ref };
-  }
-
-  scrollIntoView(el);
-
-  // 滚动后重新取几何信息：元素可能刚进入视口
-  const rect = el.getBoundingClientRect();
-  const visibilityIssue = getVisibilityIssue(el);
-  if (visibilityIssue) {
+  const boundary = checkInteractionBoundary(resolved.element, {
+    action: 'click',
+    ref: resolved.ref,
+  });
+  if (boundary) return boundary;
+  const check = validateElementInteraction(resolved.element, resolved.ref);
+  if (!check.ok) {
     return {
       success: false,
-      error: `元素不可见（${visibilityIssue}），未执行点击`,
-      reason: 'hidden',
+      error: check.error.replace('未执行操作', '未执行点击'),
+      reason: check.reason,
       ref: resolved.ref,
     };
   }
-
-  const occlusion = checkOcclusion(el, rect);
-  if (occlusion.status === 'occluded') {
-    const occluder = occlusion.occluder
-      ? `被 ${describeElement(occlusion.occluder)} 遮挡`
-      : '点击位置没有命中任何元素（可能被遮挡或不在视口内）';
-    return {
-      success: false,
-      error: `${occluder}，未执行点击`,
-      reason: 'occluded',
-      ref: resolved.ref,
-    };
-  }
-
-  dispatchClick(el);
-  return { success: true, element: describeElement(el), ref: resolved.ref };
+  dispatchSyntheticClick(resolved.element);
+  return { success: true, element: describeElement(resolved.element), ref: resolved.ref };
 }
 
 function findLegacyTarget(params: Record<string, unknown>): {
@@ -95,26 +69,26 @@ function findLegacyTarget(params: Record<string, unknown>): {
   const text = params.text as string | undefined;
 
   if (selector) {
-    return {
-      element: document.querySelector(selector),
-      hint: `选择器 "${selector}"`,
-    };
+    try {
+      return { element: document.querySelector(selector), hint: `选择器 "${selector}"` };
+    } catch {
+      return { element: null, hint: `选择器 "${selector}"` };
+    }
   }
-
   if (xpath) {
-    const result = document.evaluate(
-      xpath,
-      document,
-      null,
-      XPathResult.FIRST_ORDERED_NODE_TYPE,
-      null,
-    );
-    return {
-      element: result.singleNodeValue as Element | null,
-      hint: `XPath "${xpath}"`,
-    };
+    try {
+      const result = document.evaluate(
+        xpath,
+        document,
+        null,
+        XPathResult.FIRST_ORDERED_NODE_TYPE,
+        null,
+      );
+      return { element: result.singleNodeValue as Element | null, hint: `XPath "${xpath}"` };
+    } catch {
+      return { element: null, hint: `XPath "${xpath}"` };
+    }
   }
-
   if (text) {
     const allElements = document.querySelectorAll(
       'button, a, input, [role="button"], [role="link"], span, li, label',
@@ -126,22 +100,73 @@ function findLegacyTarget(params: Record<string, unknown>): {
     }
     return { element: null, hint: `文本 "${text}"` };
   }
-
   return { element: null, hint: '未提供 selector / xpath / text' };
 }
 
+function unsupportedLegacyQuery(
+  params: Record<string, unknown>,
+  hint: string,
+): SimulateClickResult | null {
+  const queryText = [
+    typeof params.selector === 'string' ? params.selector : '',
+    typeof params.xpath === 'string' ? params.xpath : '',
+  ]
+    .join(' ')
+    .trim();
+  if (isShadowPiercingSelector(queryText)) {
+    return {
+      success: false,
+      error:
+        'closed shadow root 无法通过 DOM API 访问，深穿透选择器不受支持。' +
+        '请调用 task_request_handover 或让用户手动完成。',
+      reason: 'closed-shadow-root-unsupported',
+      legacy: true,
+    };
+  }
+  if (/\b(iframe|frame)\b/i.test(queryText)) {
+    return {
+      success: false,
+      error:
+        `未找到元素: ${hint}（iframe/frame 内元素不在快照与点击范围，不支持自动操作）。` +
+        '请调用 task_request_handover 或让用户手动完成。',
+      reason: 'iframe-unsupported',
+      legacy: true,
+    };
+  }
+  return null;
+}
+
 export function simulateClick(params: Record<string, unknown>): SimulateClickResult {
+  if (isRightClickRequest(params)) {
+    return {
+      success: false,
+      error:
+        'page_click 不支持右键/原生上下文菜单，请调用 task_request_handover 或让用户手动完成。',
+      reason: 'unsupported-interaction',
+    };
+  }
+
   const ref = typeof params.ref === 'string' ? params.ref.trim() : '';
   if (ref) return clickByRef(ref);
 
   const { element: el, hint } = findLegacyTarget(params);
-
   if (!el) {
-    return { success: false, element: `未找到元素: ${hint}` };
+    const unsupported = unsupportedLegacyQuery(params, hint);
+    if (unsupported) return unsupported;
+    return { success: false, element: `未找到元素: ${hint}`, legacy: true };
   }
-
-  scrollIntoView(el);
-  dispatchClick(el);
-
-  return { success: true, element: describeElement(el) };
+  // 遗留 selector/xpath/text 路径补齐与 ref 一致的交互边界与可交互前安全检查
+  const boundary = checkInteractionBoundary(el, { action: 'click' });
+  if (boundary) return { ...boundary, legacy: true };
+  const check = validateElementInteraction(el);
+  if (!check.ok) {
+    return {
+      success: false,
+      error: check.error.replace('未执行操作', '未执行点击'),
+      reason: check.reason,
+      legacy: true,
+    };
+  }
+  dispatchSyntheticClick(el);
+  return { success: true, element: describeElement(el), legacy: true };
 }

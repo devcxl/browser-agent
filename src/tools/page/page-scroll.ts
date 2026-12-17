@@ -10,10 +10,14 @@ export function createPageScrollTool(
   return {
     name: 'page_scroll',
     description:
-      '滚动页面。三种用法：① 提供 targetSelector 把指定元素滚到视口中央；② direction: top/bottom 直达页顶/页底；③ direction: up/down 按 amount（像素）或 pages（屏数）滚动，缺省向下滚一屏。懒加载页面需多次滚动触发内容加载。',
+      '滚动页面或内部可滚动容器（只读）。提供 ref 时优先校验最新快照 ref（失效返回 stale-ref 等结构化原因，请重新 page_snapshot）：目标自身可滚动则作为容器，否则取最近可滚动祖先，无祖先时滚动 window；保留 targetSelector 兼容（把元素滚到视口中央）。direction: top/bottom 直达顶/底；up/down 按 amount（像素）或 pages（容器屏数）滚动，缺省向下滚一屏。返回滚动度量与到顶/到底标记；不等待网络空闲。',
     schema: {
       type: 'object',
       properties: {
+        ref: {
+          type: 'string',
+          description: 'page_snapshot 返回的元素 ref，用于选择内部滚动容器（自身或最近可滚动祖先）',
+        },
         targetSelector: {
           type: 'string',
           description: '目标元素 CSS 选择器，把该元素滚到视口中央',
@@ -47,6 +51,7 @@ export function createPageScrollTool(
           amount: params.amount,
           pages: params.pages,
           targetSelector: params.targetSelector,
+          ref: params.ref,
         },
       }),
   };

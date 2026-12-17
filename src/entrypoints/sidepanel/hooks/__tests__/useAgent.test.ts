@@ -3089,8 +3089,8 @@ describe('运行进度与 pendingSideEffect 原子提交（#449 复审）', () =
     expect(
       progress.some(
         (p) =>
-          ((p.continuity as { completedToolCalls?: number } | undefined)?.completedToolCalls ??
-            0) > 0,
+          ((p.continuity as { completedToolCalls?: number } | undefined)?.completedToolCalls ?? 0) >
+          0,
       ),
     ).toBe(false);
 
@@ -3119,8 +3119,159 @@ describe('运行进度与 pendingSideEffect 原子提交（#449 复审）', () =
         (p.continuity as { completedToolCalls?: number }).completedToolCalls === 1,
     );
     expect(atomic).toBeTruthy();
+    expect((atomic?.continuity as { lastCompletedTool?: unknown }).lastCompletedTool).toMatchObject(
+      { toolName: 'page_click' },
+    );
+  });
+
+  it('page_navigate/page_history 在运行检查点中记录预期导航与脱敏目标，忽略无效记录', async () => {
+    const { engine, progress } = createEngine();
+    const makeRecord = (
+      toolName: string,
+      params: Record<string, unknown>,
+      data: Record<string, unknown>,
+      timestamp: number,
+    ) => ({
+      toolName,
+      params,
+      result: { success: true, data },
+      riskLevel: 'medium' as const,
+      confirmed: true,
+      timestamp,
+      toolCallId: `t-${toolName}-${timestamp}`,
+    });
+    const selectedTabs = [
+      { id: 8, windowId: 1, url: 'https://shop-a.test/', title: 'A' },
+      { id: 9 },
+    ];
+    const pageTarget = {
+      tabId: 7,
+      windowId: 1,
+      url: 'https://shop-a.test/form',
+      title: 'Form',
+      boundAt: 1,
+    };
+    mockRun.mockImplementationOnce(async (input: any) => {
+      const cb = input.callbacks;
+      // tab_open 记录 openedTabInfo，供后续 page_navigate 解析身份
+      cb.onToolCall({
+        toolName: 'tab_open',
+        params: { url: 'https://opened.test/' },
+        result: {
+          success: true,
+          data: { id: 10, windowId: 1, url: 'https://opened.test/', title: 'Opened' },
+        },
+        riskLevel: 'low',
+        confirmed: true,
+        timestamp: 1,
+        toolCallId: 't-open',
+      });
+      cb.onToolCall(
+        makeRecord(
+          'page_navigate',
+          { url: 'https://b.test/next' },
+          { tabId: 7, url: 'https://b.test/next' },
+          2,
+        ),
+      );
+      cb.onToolCall(
+        makeRecord(
+          'page_history',
+          { tabId: 8, action: 'back' },
+          { tabId: 8, url: 'https://prev.test/' },
+          3,
+        ),
+      );
+      // data 缺 url 时回退 expected.url（selectedTabs 身份）
+      cb.onToolCall(makeRecord('page_history', { tabId: 8, action: 'reload' }, { tabId: 8 }, 4));
+      // openedTabInfo 身份
+      cb.onToolCall(
+        makeRecord(
+          'page_history',
+          { tabId: 10, action: 'back' },
+          { tabId: 10, url: 'https://opened.test/' },
+          5,
+        ),
+      );
+      // 边界：空 URL / 非法 URL / 无身份 / 缺 tabId
+      cb.onToolCall(makeRecord('page_navigate', {}, { tabId: 7 }, 60));
+      cb.onToolCall(makeRecord('page_navigate', { url: '' }, { tabId: 7 }, 6));
+      cb.onToolCall(makeRecord('page_navigate', { url: 'not a url' }, { tabId: 7 }, 7));
+      cb.onToolCall(makeRecord('page_navigate', { url: 'https://x.test/' }, { tabId: 999 }, 8));
+      cb.onToolCall(makeRecord('page_history', { action: 'back' }, {}, 9));
+      return { finalMessage: '完成', toolCalls: [] };
+    });
+    await engine.run(
+      'conv-1',
+      '导航',
+      provider,
+      'gpt-4o',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      selectedTabs,
+      pageTarget,
+    );
+    const navUpdates = progress
+      .map(
+        (entry) =>
+          entry.continuity as
+            | {
+                expectedNavigation?: { toolName: string; toDisplayUrl: string };
+                originTab?: { tabId: number };
+              }
+            | undefined,
+      )
+      .filter((c) => c?.expectedNavigation);
     expect(
-      (atomic?.continuity as { lastCompletedTool?: unknown }).lastCompletedTool,
-    ).toMatchObject({ toolName: 'page_click' });
+      navUpdates.some(
+        (c) =>
+          c?.expectedNavigation?.toolName === 'page_navigate' &&
+          c.expectedNavigation.toDisplayUrl === 'https://b.test/next',
+      ),
+    ).toBe(true);
+    expect(
+      navUpdates.some(
+        (c) =>
+          c?.expectedNavigation?.toolName === 'page_history' &&
+          c.expectedNavigation.toDisplayUrl === 'https://prev.test',
+      ),
+    ).toBe(true);
+    expect(
+      navUpdates.some(
+        (c) =>
+          c?.expectedNavigation?.toolName === 'page_history' &&
+          c.expectedNavigation.toDisplayUrl === 'https://opened.test',
+      ),
+    ).toBe(true);
+
+    // 第二轮无 pageTarget / selectedTabs：缺 tabId、identity 缺失、windowId 缺失均不记录
+    progress.length = 0;
+    mockRun.mockImplementationOnce(async (input: any) => {
+      const cb = input.callbacks;
+      cb.onToolCall(makeRecord('page_navigate', { url: 'https://b.test/' }, {}, 20));
+      cb.onToolCall(makeRecord('page_navigate', { url: 'https://b.test/' }, { tabId: 99 }, 21));
+      cb.onToolCall(makeRecord('page_history', { tabId: 9, action: 'back' }, { tabId: 9 }, 22));
+      return { finalMessage: '完成', toolCalls: [] };
+    });
+    await engine.run(
+      'conv-1',
+      '无目标',
+      provider,
+      'gpt-4o',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [{ id: 9 }],
+      undefined,
+    );
+    expect(
+      progress.every(
+        (entry) =>
+          !(entry.continuity as { expectedNavigation?: unknown } | undefined)?.expectedNavigation,
+      ),
+    ).toBe(true);
   });
 });

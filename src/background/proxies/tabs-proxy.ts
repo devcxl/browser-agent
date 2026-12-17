@@ -19,6 +19,11 @@ export class TabsProxy {
     return this.adapter.tabs.update(params.tabId, params.updateProperties as any);
   }
 
+  async reload(params: { tabId: number }) {
+    await this.adapter.tabs.reload(params.tabId);
+    return { reloaded: true };
+  }
+
   async remove(params: { tabIds: number[] }) {
     await this.adapter.tabs.remove(params.tabIds);
     return { removedCount: params.tabIds.length };

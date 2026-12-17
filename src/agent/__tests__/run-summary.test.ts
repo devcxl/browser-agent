@@ -26,7 +26,8 @@ const FACTS: Record<string, ToolSummaryFacts> = {
   tabs_query: { riskLevel: 'low', sideEffect: 'none' },
   bookmark_add: { riskLevel: 'medium', sideEffect: 'write' },
   tab_close: { riskLevel: 'high', sideEffect: 'destructive' },
-  page_read_markdown: { riskLevel: 'high', sideEffect: 'none' },
+  page_read_markdown: { riskLevel: 'low', sideEffect: 'none' },
+  page_type: { riskLevel: 'medium', sideEffect: 'write' },
   [TASK_REQUEST_HANDOVER_TOOL_NAME]: { riskLevel: 'low', sideEffect: 'none' },
 };
 
@@ -62,7 +63,7 @@ describe('buildRunSummary', () => {
       { toolName: 'bookmark_add', riskLevel: 'medium', status: 'success' },
       {
         toolName: 'page_read_markdown',
-        riskLevel: 'high',
+        riskLevel: 'low',
         status: 'success',
         sensitivity: 'sensitive',
       },
@@ -257,5 +258,32 @@ describe('buildRunSummary', () => {
     });
     expect(summary?.durationMs).toBe(0);
     expect(summary?.timeline[0]?.durationMs).toBeUndefined();
+  });
+
+  it('page_type 输入文本不出现在运行摘要（仅统计变更与目标）', () => {
+    const summary = buildRunSummary({
+      steps: 1,
+      durationMs: 10,
+      outcome: 'complete',
+      toolCalls: [
+        {
+          ...record('page_type', {
+            success: true,
+            data: { ref: 's1:0', mode: 'replace', length: 12 },
+          }),
+          params: { ref: 's1:0', text: 'my private text', tabId: 5 },
+        },
+      ],
+      getToolFacts,
+      getTarget: () => ({ tabId: 5, title: '表单', url: 'https://a.test/form' }),
+    });
+    expect(summary?.changes).toBe(1);
+    expect(summary?.timeline[0]).toMatchObject({
+      toolName: 'page_type',
+      riskLevel: 'medium',
+      status: 'success',
+      target: { tabId: 5, title: '表单', url: 'https://a.test/form' },
+    });
+    expect(JSON.stringify(summary)).not.toContain('my private text');
   });
 });

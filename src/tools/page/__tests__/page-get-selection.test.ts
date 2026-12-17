@@ -8,7 +8,7 @@ describe('page_read_selection tool', () => {
 
     expect(tool.name).toBe('page_read_selection');
     expect(tool.category).toBe('page');
-    expect(tool.riskLevel).toBe('medium');
+    expect(tool.riskLevel).toBe('low');
     expect(tool.confirmationRequired).toBe(false);
     expect(tool.requireContentScript).toBe(true);
     expect(tool.resultSensitivity).toBe('sensitive');

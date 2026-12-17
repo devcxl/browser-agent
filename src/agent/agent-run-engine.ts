@@ -201,6 +201,19 @@ export async function buildAgentDeps(rpc: IJsonRpcClient): Promise<AgentDeps> {
     createPageTools(async (params) => {
       try {
         const result = await rpc.request('content.execute', params as Record<string, unknown>);
+        if (
+          result &&
+          typeof result === 'object' &&
+          (result as { success?: unknown }).success === false
+        ) {
+          const inner = result as { error?: unknown; reason?: unknown; data?: unknown };
+          return {
+            success: false,
+            error: typeof inner.error === 'string' ? inner.error : '页面操作失败',
+            ...(typeof inner.reason === 'string' ? { reason: inner.reason } : {}),
+            ...(inner.data !== undefined ? { data: inner.data } : {}),
+          };
+        }
         return { success: true, data: result };
       } catch (err) {
         // 内容脚本缺失、受限页面（about:blank / chrome:// 设置页）、端口断开等都会在此抛出，
@@ -870,6 +883,71 @@ export class AgentRunEngine {
                     displayUrl: expectedNavigation.toDisplayUrl,
                   },
                 };
+              }
+            }
+          }
+        }
+        if (record.toolName === 'page_navigate' || record.toolName === 'page_history') {
+          const navData = record.result.data as
+            { tabId?: unknown; url?: unknown; title?: unknown; action?: unknown } | undefined;
+          const explicitTabId =
+            typeof record.params.tabId === 'number' && Number.isFinite(record.params.tabId)
+              ? record.params.tabId
+              : undefined;
+          const tabId =
+            typeof navData?.tabId === 'number' && Number.isFinite(navData.tabId)
+              ? navData.tabId
+              : (explicitTabId ?? pageTarget?.tabId);
+          if (tabId !== undefined) {
+            const identity =
+              pageTarget?.tabId === tabId
+                ? {
+                    windowId: pageTarget.windowId,
+                    url: pageTarget.url,
+                    title: pageTarget.title,
+                  }
+                : (() => {
+                    const selected = selectedTabs?.find((tab) => tab.id === tabId);
+                    if (selected) {
+                      return {
+                        windowId: selected.windowId,
+                        url: selected.url,
+                        title: selected.title,
+                      };
+                    }
+                    return openedTabInfo.get(tabId);
+                  })();
+            const windowId =
+              identity?.windowId ?? pageTarget?.windowId ?? browserContext.currentWindow?.id;
+            if (identity && typeof windowId === 'number') {
+              const toUrl =
+                record.toolName === 'page_navigate'
+                  ? typeof record.params.url === 'string'
+                    ? record.params.url
+                    : ''
+                  : typeof navData?.url === 'string'
+                    ? navData.url
+                    : (identity.url ?? '');
+              if (toUrl) {
+                const expectedNavigation = createExpectedNavigation({
+                  tabId,
+                  windowId,
+                  fromUrl: identity.url,
+                  toUrl,
+                  toolName: record.toolName,
+                  requestedAt: record.timestamp,
+                });
+                if (expectedNavigation) {
+                  continuityCheckpoint = {
+                    ...continuityCheckpoint,
+                    expectedNavigation,
+                    originTab: {
+                      tabId,
+                      windowId,
+                      displayUrl: expectedNavigation.toDisplayUrl,
+                    },
+                  };
+                }
               }
             }
           }

@@ -78,6 +78,8 @@ export interface ToolResult {
   success: boolean;
   data?: unknown;
   error?: string;
+  /** 结构化失败原因（工具/内容脚本可返回，便于模型决定重新快照、接管或放弃） */
+  reason?: string;
   /** 返回数据中每个字段的敏感级别，用于过滤外发给 LLM 的内容 */
   sensitivityMap?: Record<string, SensitivityLevel>;
   /** 结果的计算敏感级；用于历史回放与发送时策略 */
@@ -142,6 +144,8 @@ export interface ToolDefinition {
   execute: (params: Record<string, unknown>) => Promise<ToolResult>;
   /** Preflight 函数（高风险工具必须实现） */
   preflight?: (params: Record<string, unknown>) => Promise<PreflightResult>;
+  /** 可选：按单次调用参数升级风险等级（只能提高，不能低于工具默认等级） */
+  resolveRiskLevel?: (params: Record<string, unknown>) => RiskLevel | undefined;
   /** 是否需要 Background 代理执行 */
   requireBackground?: boolean;
   /** 是否需要 Content Script 代理执行 */
