@@ -239,6 +239,65 @@ async function seedFloatingButtonSettings(
   await seedStorage(context, extensionId, { floatingButtonSettings: settings });
 }
 
+/** 读取当前浮窗存储设置（用于验证 resize/reset 持久化） */
+async function readFloatingButtonSettings(
+  context: BrowserContext,
+  extensionId: string,
+): Promise<Record<string, unknown>> {
+  if (!extensionId) throw new Error('未能获取扩展 ID，无法读取 chrome.storage');
+  const extensionPage = await context.newPage();
+  try {
+    await extensionPage.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    await extensionPage.waitForLoadState('domcontentloaded');
+    return (await extensionPage.evaluate(
+      () =>
+        new Promise<Record<string, unknown>>((resolve) => {
+          chrome.storage.local.get('floatingButtonSettings', (result) => {
+            resolve((result.floatingButtonSettings as Record<string, unknown>) ?? {});
+          });
+        }),
+    )) as Record<string, unknown>;
+  } finally {
+    await extensionPage.close();
+  }
+}
+
+/** 找到当前浮窗某个边框/边角 handle 的中心坐标（closed shadow 经 CDP 定位） */
+async function handleCenter(
+  cdp: CDPSession,
+  edge: 'left' | 'right' | 'top' | 'bottom' | 'nw' | 'ne' | 'sw' | 'se',
+): Promise<{ x: number; y: number }> {
+  const { root } = (await cdp.send('DOM.getDocument', { depth: -1, pierce: true })) as {
+    root: CdpNode;
+  };
+  const handle = findNode(
+    root,
+    (node) =>
+      hasClass(node, 'resize-handle') && nodeAttributes(node)['data-edge'] === edge,
+  );
+  if (!handle) throw new Error(`未找到 resize handle: ${edge}`);
+  const box = (await cdp.send('DOM.getBoxModel', { nodeId: handle.nodeId })) as {
+    model: { content: number[] };
+  };
+  const [x1, y1, x2, y2] = box.model.content as [number, number, number, number];
+  return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+}
+
+/** 拖拽浮窗边框/边角（相对位移 dx/dy） */
+async function dragResizeHandle(
+  page: Page,
+  cdp: CDPSession,
+  edge: 'left' | 'right' | 'top' | 'bottom' | 'nw' | 'ne' | 'sw' | 'se',
+  dx: number,
+  dy: number,
+): Promise<void> {
+  const center = await handleCenter(cdp, edge);
+  await page.mouse.move(center.x, center.y);
+  await page.mouse.down();
+  await page.mouse.move(center.x + dx, center.y + dy, { steps: 8 });
+  await page.mouse.up();
+}
+
 /** 打开浮窗并等待内嵌标题栏渲染 */
 async function openPanel(page: Page, cdp: CDPSession): Promise<Frame> {
   await clickFloatingButton(page, cdp);
@@ -489,25 +548,33 @@ test.describe('浮动按钮 E2E', () => {
     }
   });
 
-  test('左右两侧停靠时浮窗避开悬浮球，标题栏操作可点击', async () => {
+  test('左右两侧停靠时浮窗位于球的另一侧，标题栏操作可点击', async () => {
     for (const side of ['right', 'left'] as const) {
       await seedFloatingButtonSettings(context, extensionId, {
         enabled: true,
         position: { side, top: 200 },
         blacklist: [],
-        panelWidth: 420,
       });
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
 
       const frame = await openPanel(page, cdp);
       const headerBox = await frame.getByTestId('embedded-header').boundingBox();
-      const { buttonCenter } = await inspectShadow(cdp);
+      const { buttonCenter, panelLeft, panelWidth } = await inspectShadow(cdp);
       expect(headerBox).not.toBeNull();
       expect(buttonCenter).not.toBeNull();
+      expect(panelLeft).not.toBeNull();
+      expect(panelWidth).not.toBeNull();
 
-      // 默认球 200–260；卡片必须整体下移，标题栏不能被球遮住
-      expect(buttonCenter!.y + 30).toBeLessThanOrEqual(headerBox!.y);
+      const left = parseFloat(panelLeft!);
+      const width = parseFloat(panelWidth!);
+      if (side === 'right') {
+        // 球在右 → 浮窗整体位于球左侧（不重叠）
+        expect(left + width).toBeLessThanOrEqual(buttonCenter!.x - 30);
+      } else {
+        // 球在左 → 浮窗整体位于球右侧（不重叠）
+        expect(left).toBeGreaterThanOrEqual(buttonCenter!.x + 30);
+      }
       expect(await frame.getByTestId('embedded-title').isVisible()).toBe(true);
 
       // 真实点击标题栏收起按钮：若被悬浮球拦截，Playwright 的可点击性检查会失败
@@ -703,7 +770,7 @@ test.describe('浮动按钮 E2E', () => {
     }
   });
 
-  test('配置面板宽度后打开浮窗，容器宽度等于配置值', async () => {
+  test('旧 panelWidth 过宽值被忽略，默认以 380×640 打开', async () => {
     await seedFloatingButtonSettings(context, extensionId, {
       enabled: true,
       position: null,
@@ -720,10 +787,88 @@ test.describe('浮动按钮 E2E', () => {
     await expect
       .poll(async () => (await inspectShadow(cdp)).panelDisplay, { timeout: 10000 })
       .toBe('block');
-    // 视口 1280 > 620，配置值直接生效
+    // 旧 panelWidth:620 不再生效，回到默认手机尺寸
     await expect
       .poll(async () => (await inspectShadow(cdp)).panelWidth, { timeout: 10000 })
-      .toBe('620px');
+      .toBe('380px');
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelHeight, { timeout: 10000 })
+      .toBe('640px');
+  });
+
+  test('拖拽边框缩放所见即所得，松手持久化 panelSize，刷新后保持', async () => {
+    await seedFloatingButtonSettings(context, extensionId, {
+      enabled: true,
+      position: null,
+      blacklist: [],
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+    await openPanel(page, cdp);
+
+    const before = await inspectShadow(cdp);
+    expect(before.panelWidth).toBe('380px');
+    expect(before.panelHeight).toBe('640px');
+
+    // 球在右：拖动左边界向左 100px → 宽度 480，右缘固定
+    await dragResizeHandle(page, cdp, 'left', -100, 0);
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelWidth, { timeout: 5000 })
+      .toBe('480px');
+    const after = await inspectShadow(cdp);
+    expect(parseFloat(after.panelLeft!)).toBeCloseTo(parseFloat(before.panelLeft!) - 100, 0);
+
+    await expect
+      .poll(async () => (await readFloatingButtonSettings(context, extensionId)).panelSize, {
+        timeout: 5000,
+      })
+      .toEqual({ width: 480, height: 640 });
+
+    // 刷新后重新打开仍保持持久化尺寸
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+    if ((await inspectShadow(cdp)).panelDisplay !== 'block') {
+      await clickFloatingButton(page, cdp);
+    }
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelWidth, { timeout: 10000 })
+      .toBe('480px');
+    expect((await inspectShadow(cdp)).panelHeight).toBe('640px');
+  });
+
+  test('双击浮窗边框恢复默认 380×640 与默认位置，并清理 panelSize', async () => {
+    await seedFloatingButtonSettings(context, extensionId, {
+      enabled: true,
+      position: { side: 'left', top: 240 },
+      panelSize: { width: 500, height: 520 },
+      blacklist: [],
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+    await openPanel(page, cdp);
+
+    expect((await inspectShadow(cdp)).panelWidth).toBe('500px');
+    expect((await inspectShadow(cdp)).panelHeight).toBe('520px');
+
+    // 球在左：可拖右边界；双击边框重置位置与大小
+    const handle = await handleCenter(cdp, 'right');
+    await page.mouse.dblclick(handle.x, handle.y);
+
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelWidth, { timeout: 5000 })
+      .toBe('380px');
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelHeight, { timeout: 5000 })
+      .toBe('640px');
+    await expect
+      .poll(async () => {
+        const stored = await readFloatingButtonSettings(context, extensionId);
+        return {
+          position: stored.position ?? null,
+          panelSize: stored.panelSize ?? null,
+        };
+      }, { timeout: 5000 })
+      .toEqual({ position: null, panelSize: null });
   });
 
   test('刷新后保存的位置仍使浮动按钮位于视口内', async () => {

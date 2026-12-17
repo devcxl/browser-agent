@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FloatingButtonSection } from '../components/FloatingButtonSection';
@@ -65,7 +65,6 @@ async function seedSettings(settings: Partial<FloatingButtonSettings> = {}) {
     enabled: true,
     position: null,
     blacklist: [],
-    panelWidth: 420,
     ...settings,
   });
 }
@@ -96,30 +95,40 @@ describe('FloatingButtonSection 手动保存', () => {
     expect(screen.getByText('暂无隐藏站点')).toBeTruthy();
   });
 
-  it('关闭总开关/拖动宽度只改草稿，点击 header 保存一次写入全部', async () => {
-    await seedSettings({ enabled: true, panelWidth: 420 });
+  it('关闭总开关只改草稿，点击 header 保存写入；不再显示宽度滑杆也不补 panelWidth', async () => {
+    await seedSettings({ enabled: true });
     await act(async () => {
       renderSection();
     });
 
+    expect(screen.queryByRole('slider', { name: '聊天面板宽度' })).toBeNull();
+
     const toggle = screen.getByRole('switch', { name: '启用浮动按钮' });
     await userEvent.click(toggle);
     expect(toggle.getAttribute('aria-checked')).toBe('false');
-
-    const slider = screen.getByRole('slider', { name: '聊天面板宽度' });
-    await act(async () => {
-      fireEvent.change(slider, { target: { value: '600' } });
-    });
-    expect(screen.getByTestId('panel-width-value').textContent).toBe('600 px');
     expect((await saved()).enabled).toBe(true);
-    expect((await saved()).panelWidth).toBe(420);
     expect(screen.getByTestId('settings-save-unsaved')).toBeTruthy();
 
     await userEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(async () => {
       const stored = await saved();
       expect(stored.enabled).toBe(false);
-      expect(stored.panelWidth).toBe(600);
+      expect('panelWidth' in stored).toBe(false);
+    });
+  });
+
+  it('保存其他设置时保留旧 panelWidth 原值（不迁移、不清理、不生效）', async () => {
+    await seedSettings({ enabled: true, panelWidth: 620 });
+    await act(async () => {
+      renderSection();
+    });
+
+    await userEvent.click(screen.getByRole('switch', { name: '启用浮动按钮' }));
+    await userEvent.click(screen.getByTestId('settings-save-button'));
+    await waitFor(async () => {
+      const stored = await saved();
+      expect(stored.enabled).toBe(false);
+      expect(stored.panelWidth).toBe(620);
     });
   });
 
@@ -136,14 +145,48 @@ describe('FloatingButtonSection 手动保存', () => {
     await waitFor(async () => expect((await saved()).blacklist).toEqual(['test.org']));
   });
 
-  it('重置位置按钮将 position 设为 null', async () => {
-    await seedSettings({ position: { side: 'right', top: 300 } });
+  it('重置位置与大小按钮将 position 设为 null 并清除 panelSize', async () => {
+    await seedSettings({
+      position: { side: 'right', top: 300 },
+      panelSize: { width: 500, height: 600 },
+      panelWidth: 620,
+    });
     await act(async () => {
       renderSection();
     });
 
-    await userEvent.click(screen.getByRole('button', { name: '重置按钮位置' }));
-    await waitFor(async () => expect((await saved()).position).toBeNull());
+    const resetButton = screen.getByRole('button', { name: '重置位置与大小' });
+    expect((resetButton as HTMLButtonElement).disabled).toBe(false);
+    await userEvent.click(resetButton);
+    await waitFor(async () => {
+      const stored = await saved();
+      expect(stored.position).toBeNull();
+      expect('panelSize' in stored).toBe(false);
+      // 旧 panelWidth 保留兼容，不清理
+      expect(stored.panelWidth).toBe(620);
+    });
+  });
+
+  it('位置与尺寸均为默认时禁用重置按钮；仅尺寸被修改也可重置', async () => {
+    await seedSettings({ panelSize: { width: 420, height: 500 } });
+    await act(async () => {
+      renderSection();
+    });
+
+    const resetButton = screen.getByRole('button', { name: '重置位置与大小' });
+    expect((resetButton as HTMLButtonElement).disabled).toBe(false);
+    await userEvent.click(resetButton);
+    await waitFor(async () => expect('panelSize' in (await saved())).toBe(false));
+  });
+
+  it('默认无位置与尺寸时重置按钮禁用', async () => {
+    await seedSettings();
+    await act(async () => {
+      renderSection();
+    });
+
+    const resetButton = screen.getByRole('button', { name: '重置位置与大小' });
+    expect((resetButton as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('写入失败时显示安全错误，重试后保存最新选择；放弃恢复上次有效值', async () => {

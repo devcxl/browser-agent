@@ -15,7 +15,7 @@ import { BotStateController } from './bot-state-controller';
 import { mapAgentStatusToBotState } from './status-map';
 import { translate } from '@/shared/i18n';
 import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from '@/shared/accent-palette';
-import { PANEL_WIDTH_DEFAULT } from '@/shared/panel-width';
+import type { PanelSize } from '@/shared/panel-size';
 import type { FloatingButtonSettings } from '@/shared/types/storage';
 import type { WidgetTabSessionSnapshot } from '@/shared/widget-session';
 import { ConfigStore } from '@/shared/storage/config-store';
@@ -44,7 +44,8 @@ interface ChatPanelHandle {
   setAnchor(side: 'left' | 'right', top: number): void;
   toggle(): void;
   destroy(): void;
-  setWidth(width: number): void;
+  setSize(panelSize?: PanelSize): void;
+  resetLayout(): void;
 }
 
 export class FloatingWidget {
@@ -81,6 +82,10 @@ export class FloatingWidget {
 
   /** 位置变更回调（防抖写入 storage） */
   private onPositionChange: ((pos: ButtonPosition) => void) | null = null;
+  /** 尺寸变化回调（拖拽缩放松手后写入 storage） */
+  private onSizeChange: ((size: PanelSize) => void) | null = null;
+  /** 双击边框重置布局回调（写入默认位置并清理 panelSize） */
+  private onLayoutReset: (() => void) | null = null;
 
   /** 浮窗开合变化回调（用户操作触发，用于按标签持久化） */
   private onPanelToggle: ((open: boolean) => void) | null = null;
@@ -169,6 +174,16 @@ export class FloatingWidget {
     this.onPanelToggle = fn;
   }
 
+  /** 设置面板尺寸变化回调 */
+  setOnSizeChange(fn: (size: PanelSize) => void): void {
+    this.onSizeChange = fn;
+  }
+
+  /** 设置布局重置回调 */
+  setOnLayoutReset(fn: () => void): void {
+    this.onLayoutReset = fn;
+  }
+
   /** 设置点球打开前的后台意图回调（主界面存在时只聚焦；失败回退本地打开） */
   setOnOpenRequest(
     fn: () => Promise<
@@ -227,7 +242,8 @@ export class FloatingWidget {
 
   /** 响应设置变更。返回 false 表示 widget 已被销毁（如 enabled 关闭或命中黑名单） */
   apply(nextSettings: FloatingButtonSettings): boolean {
-    const prevPanelWidth = this.settings.panelWidth;
+    const prevPanelSize = this.settings.panelSize;
+    const prevPosition = this.settings.position;
     this.settings = nextSettings;
 
     // enabled 关闭 → 销毁
@@ -236,19 +252,31 @@ export class FloatingWidget {
       return false;
     }
 
-    // 面板已创建且宽度变化 → 实时改样式（不重建 iframe）
-    if (this.chatPanel && prevPanelWidth !== nextSettings.panelWidth) {
-      this.chatPanel.setWidth(nextSettings.panelWidth ?? PANEL_WIDTH_DEFAULT);
+    // 面板已创建且尺寸变化 → 实时改样式（不重建 iframe）
+    if (this.chatPanel && !samePanelSize(prevPanelSize, nextSettings.panelSize)) {
+      this.chatPanel.setSize(nextSettings.panelSize);
     }
 
-    // 位置更新
+    // 位置更新；设置为 null 代表恢复默认位置
     const nextPos = nextSettings.position;
     if (nextPos) {
+      if (
+        nextPos.side !== this.position.side ||
+        nextPos.top !== this.position.top
+      ) {
+        const prevSide = this.position.side;
+        this.position = { side: nextPos.side, top: nextPos.top };
+        this.applyButtonTransform();
+        if (prevSide !== nextPos.side && this.bot) {
+          this.bot.update({ turn: resolveRestingTurn(nextPos.side) });
+        }
+      }
+    } else if (prevPosition) {
       const prevSide = this.position.side;
-      this.position = { side: nextPos.side, top: nextPos.top };
+      this.position = { side: DEFAULT_SIDE, top: DEFAULT_TOP };
       this.applyButtonTransform();
-      if (prevSide !== nextPos.side && this.bot) {
-        this.bot.update({ turn: resolveRestingTurn(nextPos.side) });
+      if (prevSide !== this.position.side && this.bot) {
+        this.bot.update({ turn: resolveRestingTurn(this.position.side) });
       }
     }
 
@@ -535,9 +563,13 @@ export class FloatingWidget {
               this.syncToggleState(false);
               this.reportOpen(false);
             },
-            this.settings.panelWidth ?? PANEL_WIDTH_DEFAULT,
-            effectiveTop(this.position.top, window.innerHeight),
-            this.tabSession?.token,
+            {
+              panelSize: this.settings.panelSize,
+              ballTop: effectiveTop(this.position.top, window.innerHeight),
+              sessionToken: this.tabSession?.token,
+              onSizeChange: (size) => this.onSizeChange?.(size),
+              onResetLayout: () => this.handleResetLayout(),
+            },
           );
           if (this.pendingReloadOnOpen) {
             panel.markReloadOnNextOpen();
@@ -565,6 +597,22 @@ export class FloatingWidget {
       .catch(() => {
         // 面板加载失败：球保持可用，用户可稍后重试
       });
+  }
+
+  /** 双击边框或外部重置：恢复默认 380×640 与默认球位置，并写回存储 */
+  private handleResetLayout(): void {
+    const prevSide = this.position.side;
+    this.position = { side: DEFAULT_SIDE, top: DEFAULT_TOP };
+    this.applyButtonTransform();
+    if (prevSide !== this.position.side && this.bot) {
+      this.bot.update({ turn: resolveRestingTurn(this.position.side) });
+    }
+    this.chatPanel?.resetLayout();
+    if (this.onLayoutReset) {
+      this.onLayoutReset();
+    } else {
+      this.onPositionChange?.(this.position);
+    }
   }
 
   private applyPanelOpen(panel: ChatPanelHandle, open: boolean): void {
@@ -663,4 +711,11 @@ export class FloatingWidget {
     // 通知外部（延迟写入 storage）
     this.onPositionChange?.(this.position);
   }
+}
+
+/** 比较两个可选面板尺寸是否一致 */
+function samePanelSize(a: PanelSize | undefined, b: PanelSize | undefined): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return a.width === b.width && a.height === b.height;
 }

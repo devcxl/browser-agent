@@ -1,13 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { FloatingButtonSettings } from '@/shared/types';
 import { ConfigStore } from '@/shared/storage';
-import {
-  PANEL_WIDTH_DEFAULT,
-  PANEL_WIDTH_MAX,
-  PANEL_WIDTH_MIN,
-  PANEL_WIDTH_STEP,
-  clampPanelWidth,
-} from '@/shared/panel-width';
 import { SettingsSwitch } from './SettingsControls';
 import { useManualSetting } from './settings/manual-save';
 import { useI18n } from '../i18n/useI18n';
@@ -16,13 +9,12 @@ const DEFAULTS: FloatingButtonSettings = {
   enabled: true,
   position: null,
   blacklist: [],
-  panelWidth: PANEL_WIDTH_DEFAULT,
 };
 
 /**
  * 浮动按钮配置区块。
- * 开关、面板宽度与黑名单均为本地草稿，逐项点击保存后才写入存储；
- * 重置位置是显式独立操作，点击即执行。
+ * 开关与黑名单为本地草稿，逐项点击保存后才写入存储；
+ * 重置位置与大小是显式独立操作，点击即执行；旧 panelWidth 不再读取。
  */
 export function FloatingButtonSection() {
   const { t } = useI18n();
@@ -69,12 +61,6 @@ export function FloatingButtonSection() {
     commit: (next) => persistPatch({ enabled: next }),
   });
 
-  const panelWidth = useManualSetting<number>({
-    value: clampPanelWidth(stored.panelWidth),
-    normalize: (next) => clampPanelWidth(next),
-    commit: (next) => persistPatch({ panelWidth: next }),
-  });
-
   const blacklist = useManualSetting<string[]>({
     value: stored.blacklist,
     commit: (next) => persistPatch({ blacklist: next }),
@@ -90,13 +76,15 @@ export function FloatingButtonSection() {
   const handleResetPosition = useCallback(async () => {
     setResetError(null);
     try {
-      await persistPatch({ position: null });
+      const current = await configStore.get<FloatingButtonSettings>('floatingButtonSettings');
+      const next: FloatingButtonSettings = { ...DEFAULTS, ...current, position: null };
+      delete next.panelSize;
+      await configStore.set('floatingButtonSettings', next);
+      replaceStored(next);
     } catch {
       setResetError(t('settings.save.failed'));
     }
-  }, [persistPatch, t]);
-
-  const currentWidth = clampPanelWidth(panelWidth.value);
+  }, [configStore, replaceStored, t]);
 
   return (
     <div className="space-y-4" data-testid="floating-button-section">
@@ -115,30 +103,6 @@ export function FloatingButtonSection() {
             aria-label={t('settings.floatingButton.enabled')}
           />
         </div>
-      </div>
-
-      {/* ── 面板宽度 ─────────────────────────────────── */}
-      <div className="border border-hairline rounded-xl px-3 py-3 space-y-2">
-        <div className="flex items-center justify-between mb-2">
-          <label htmlFor="floating-panel-width" className="text-sm font-medium text-ink">
-            {t('settings.floatingButton.panelWidth')}
-          </label>
-          <span className="text-xs text-mute tabular-nums" data-testid="panel-width-value">
-            {t('settings.floatingButton.panelWidthValue', { width: currentWidth })}
-          </span>
-        </div>
-        <input
-          id="floating-panel-width"
-          type="range"
-          min={PANEL_WIDTH_MIN}
-          max={PANEL_WIDTH_MAX}
-          step={PANEL_WIDTH_STEP}
-          value={currentWidth}
-          onChange={(event) => panelWidth.setValue(Number(event.target.value))}
-          aria-label={t('settings.floatingButton.panelWidth')}
-          className="w-full accent-ink"
-        />
-        <p className="text-xs text-mute mt-1">{t('settings.floatingButton.panelWidthDesc')}</p>
       </div>
 
       {/* ── 黑名单管理 ───────────────────────────────── */}
@@ -177,7 +141,7 @@ export function FloatingButtonSection() {
           <button
             type="button"
             onClick={() => void handleResetPosition()}
-            disabled={stored.position === null}
+            disabled={stored.position === null && stored.panelSize === undefined}
             className="px-3 py-1.5 text-xs rounded-md border border-hairline text-mute hover:bg-surface-soft disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             {t('settings.floatingButton.resetPosition')}

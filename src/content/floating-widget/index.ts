@@ -21,6 +21,7 @@ import {
   type WidgetTabSessionSnapshot,
 } from '@/shared/widget-session';
 import type { FloatingButtonSettings, UserPreferences } from '@/shared/types/storage';
+import type { PanelSize } from '@/shared/panel-size';
 
 /** 全局唯一实例引用 */
 let activeWidget: FloatingWidget | null = null;
@@ -158,6 +159,38 @@ function mountWidget(settings: FloatingButtonSettings, hostname: string): void {
       }
     }, 300);
   });
+
+  // 拖拽边框缩放松手 → 只更新 panelSize，保留其它设置（含旧 panelWidth 原值）
+  if (typeof activeWidget.setOnSizeChange === 'function') {
+    activeWidget.setOnSizeChange((size: PanelSize) => {
+      void (async () => {
+        try {
+          const store = ConfigStore.getInstance();
+          const current = await store.get<FloatingButtonSettings>('floatingButtonSettings');
+          await store.set('floatingButtonSettings', { ...current, panelSize: size });
+        } catch {
+          // 静默忽略写入错误
+        }
+      })();
+    });
+  }
+
+  // 双击边框重置布局 → 清除 panelSize 并恢复默认位置
+  if (typeof activeWidget.setOnLayoutReset === 'function') {
+    activeWidget.setOnLayoutReset(() => {
+      void (async () => {
+        try {
+          const store = ConfigStore.getInstance();
+          const current = await store.get<FloatingButtonSettings>('floatingButtonSettings');
+          const next: FloatingButtonSettings = { ...current, position: null };
+          delete next.panelSize;
+          await store.set('floatingButtonSettings', next);
+        } catch {
+          // 静默忽略写入错误
+        }
+      })();
+    });
+  }
 
   // 点球打开前询问后台：主界面存活时只定位聊天标签，不重复展开浮窗。
   if (typeof activeWidget.setOnOpenRequest === 'function') {

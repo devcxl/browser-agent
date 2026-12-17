@@ -21,8 +21,12 @@ export interface FloatingButtonSettings {
   position: { side: 'left' | 'right'; top: number } | null;
   /** 不显示浮窗的站点 blacklist */
   blacklist: string[];
-  /** 聊天面板宽度（px），320–720、步进 10；缺省 420 */
+  /**
+   * @deprecated 旧版设置页宽度滑杆字段；保留仅用于兼容旧存储，不再读取、不迁移、不清理。
+   */
   panelWidth?: number;
+  /** 用户拖拽缩放后的浮窗尺寸；缺省使用默认 380×640，不升数据库版本 */
+  panelSize?: { width: number; height: number };
 }
 
 /** chrome.storage.local 中存储的所有数据 */

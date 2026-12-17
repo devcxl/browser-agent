@@ -684,16 +684,7 @@
     "message": "Remove"
   },
   "settings_floatingButton_resetPosition": {
-    "message": "Reset Button Position"
-  },
-  "settings_floatingButton_panelWidth": {
-    "message": "Chat panel width"
-  },
-  "settings_floatingButton_panelWidthDesc": {
-    "message": "Width of the chat panel opened on web pages"
-  },
-  "settings_floatingButton_panelWidthValue": {
-    "message": "{width} px"
+    "message": "Reset position and size"
   },
   "dialog_confirmTitle": {
     "message": "Confirm Action"

@@ -684,16 +684,7 @@
     "message": "移除"
   },
   "settings_floatingButton_resetPosition": {
-    "message": "重置按钮位置"
-  },
-  "settings_floatingButton_panelWidth": {
-    "message": "聊天面板宽度"
-  },
-  "settings_floatingButton_panelWidthDesc": {
-    "message": "调整在网页上打开聊天面板时的宽度"
-  },
-  "settings_floatingButton_panelWidthValue": {
-    "message": "{width} px"
+    "message": "重置位置与大小"
   },
   "dialog_confirmTitle": {
     "message": "确认操作"
