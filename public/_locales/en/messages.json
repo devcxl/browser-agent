@@ -1960,5 +1960,14 @@
   },
   "chat_mode_yoloTitle": {
     "message": "High-risk YOLO mode: all permissions are auto-approved with no interception"
+  },
+  "widget_controlLostHint": {
+    "message": "Control is in another view"
+  },
+  "widget_modeReadOnly": {
+    "message": "Read-only"
+  },
+  "widget_modeYolo": {
+    "message": "YOLO"
   }
 }

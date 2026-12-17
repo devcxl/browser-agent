@@ -2,7 +2,6 @@ import type { Dispatch, SetStateAction, ReactNode } from 'react';
 import type { ComponentProps } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useI18n } from '../i18n/useI18n';
-import { cn } from '../utils';
 import { EmbeddedHeader } from './EmbeddedHeader';
 import { ContextUsageRing } from './ContextUsageRing';
 import { PageTargetSummary } from './PageTargetSummary';
@@ -168,24 +167,57 @@ export function AppHeader({
       ? t('app.title')
       : (activeTitle ?? t('app.title'));
 
-  return (
-    <>
-      {isEmbedded && (
+  if (isEmbedded) {
+    return (
+      <>
         <EmbeddedHeader
-          title={isSettings ? displayTitle : embeddedTitle}
+          title={embeddedTitle}
           hostname={embeddedHostname}
+          mode={mode}
+          settingsTitle={settingsTitle}
+          settingsActions={settingsActions}
+          readOnlyMode={readOnlyMode}
+          yoloMode={yoloMode}
           canExpand={embeddedCanExpand}
           onExpand={onEmbeddedExpand}
           onClose={onEmbeddedClose}
+          onOpenDrawer={onOpenDrawer}
         />
-      )}
+        {controlProps?.canTakeControl && (
+          <div
+            data-testid="embedded-control-banner"
+            className="shrink-0 flex items-center justify-between gap-2 border-b border-hairline bg-accent-soft px-2.5 py-1.5 text-[11px] text-ink"
+          >
+            <span className="min-w-0 truncate">{t('widget.controlLostHint')}</span>
+            <button
+              type="button"
+              data-testid="take-control-button"
+              onClick={controlProps.onTakeControl}
+              disabled={controlProps.pending}
+              aria-label={
+                controlProps.pending ? t('control.takingControl') : t('control.takeControl')
+              }
+              title={controlProps.pending ? t('control.takingControl') : t('control.takeControl')}
+              className="shrink-0 rounded-md border border-hairline bg-canvas px-2 py-1 text-[11px] font-medium text-primary hover:bg-surface-card transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {controlProps.pending ? t('control.takingControl') : t('control.takeControl')}
+            </button>
+          </div>
+        )}
+        {loading && (
+          <div className="h-0.5 bg-hairline overflow-hidden shrink-0">
+            <div className="h-full bg-primary w-1/3 animate-progress" />
+          </div>
+        )}
+      </>
+    );
+  }
 
+  return (
+    <>
       <header
         data-testid="chat-header"
-        className={cn(
-          'shrink-0 border-b border-hairline bg-canvas flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2.5 sm:px-3.5',
-          isEmbedded ? 'min-h-9 py-1' : 'min-h-[54px] py-2',
-        )}
+        className="shrink-0 border-b border-hairline bg-canvas flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2.5 sm:px-3.5 min-h-[54px] py-2"
       >
         {navMode === 'drawer' && (
           <button
@@ -209,33 +241,25 @@ export function AppHeader({
           </button>
         )}
 
-        {isEmbedded ? (
-          <div className="min-w-0 flex-1 flex items-center">
-            {!isSettings && <PluginModeStatus readOnlyMode={readOnlyMode} yoloMode={yoloMode} />}
-          </div>
-        ) : (
-          <>
-            <div className="flex min-w-0 items-center gap-1.5 max-[560px]:flex-1">
-              <span
-                data-testid="chat-header-title"
-                className="min-w-0 truncate text-[13.5px] font-semibold tracking-tight text-ink"
-                title={displayTitle}
-              >
-                {displayTitle}
-              </span>
-              {!isSettings && <PluginModeStatus readOnlyMode={readOnlyMode} yoloMode={yoloMode} />}
-            </div>
-            <div className="order-last min-w-0 basis-full border-t border-hairline pt-1.5 min-[560px]:order-none min-[560px]:flex-1 min-[560px]:basis-auto min-[560px]:border-l min-[560px]:border-t-0 min-[560px]:pl-2.5 min-[560px]:pt-0">
-              <PageTargetSummary
-                currentPage={pageTargetProps.currentPage}
-                target={pageTargetProps.target}
-                verification={pageTargetProps.verification}
-                loading={pageTargetProps.loading}
-                onLocate={pageTargetProps.onLocate}
-              />
-            </div>
-          </>
-        )}
+        <div className="flex min-w-0 items-center gap-1.5 max-[560px]:flex-1">
+          <span
+            data-testid="chat-header-title"
+            className="min-w-0 truncate text-[13.5px] font-semibold tracking-tight text-ink"
+            title={displayTitle}
+          >
+            {displayTitle}
+          </span>
+          {!isSettings && <PluginModeStatus readOnlyMode={readOnlyMode} yoloMode={yoloMode} />}
+        </div>
+        <div className="order-last min-w-0 basis-full border-t border-hairline pt-1.5 min-[560px]:order-none min-[560px]:flex-1 min-[560px]:basis-auto min-[560px]:border-l min-[560px]:border-t-0 min-[560px]:pl-2.5 min-[560px]:pt-0">
+          <PageTargetSummary
+            currentPage={pageTargetProps.currentPage}
+            target={pageTargetProps.target}
+            verification={pageTargetProps.verification}
+            loading={pageTargetProps.loading}
+            onLocate={pageTargetProps.onLocate}
+          />
+        </div>
 
         <div className="ml-auto flex shrink-0 items-center gap-0.5 max-[560px]:ml-auto">
           {isSettings ? (
@@ -260,7 +284,7 @@ export function AppHeader({
                 </button>
               )}
 
-              {!isEmbedded && splitViewProps && <SplitViewControl {...splitViewProps} />}
+              {splitViewProps && <SplitViewControl {...splitViewProps} />}
 
               <ContextUsageRing used={usage.used} limit={usage.limit} />
 

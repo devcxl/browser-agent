@@ -352,6 +352,72 @@ describe('设置与聊天共用主界面', () => {
     expect(holders.agent.abort).not.toHaveBeenCalled();
   });
 
+  it('嵌入浮窗即使宽度足够也锁定抽屉导航，Esc 只关抽屉不关浮窗，设置分类流程正常', async () => {
+    window.history.replaceState(null, '', '/?embedded=1');
+    try {
+      await renderChatWithDraft();
+
+      // 即使 jsdom 视口 1024px 也保持抽屉，不渲染常驻侧栏与第二行桌面头部
+      expect(screen.getByTestId('embedded-header')).toBeInTheDocument();
+      expect(screen.queryByTestId('chat-header')).toBeNull();
+      expect(screen.queryByTestId('context-usage-ring')).toBeNull();
+      expect(screen.queryByTestId('export-button')).toBeNull();
+      expect(screen.queryByTestId('mode-status-standard')).toBeNull();
+      const conversationNav = screen.getByTestId('conversation-nav');
+      expect(conversationNav).toHaveAttribute('data-mode', 'drawer');
+      expect(conversationNav).toHaveAttribute('aria-hidden', 'true');
+
+      // 打开抽屉；Esc 只收起抽屉，浮窗聊天仍在
+      await userEvent.click(screen.getByTestId('drawer-toggle'));
+      expect(conversationNav).not.toHaveAttribute('aria-hidden', 'true');
+      await userEvent.keyboard('{Escape}');
+      expect(conversationNav).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.getByTestId('message-input')).toBeInTheDocument();
+
+      // 抽屉内进入设置：原地切换为设置分类列表，抽屉保持打开
+      await userEvent.click(screen.getByTestId('drawer-toggle'));
+      await openSettings();
+      expect(screen.getByTestId('settings-nav-shell')).toHaveAttribute('data-mode', 'drawer');
+      expect(screen.getByTestId('settings-nav-shell')).not.toHaveAttribute('aria-hidden', 'true');
+      // 设置模式单行头部：分类标题 + 保存操作，隐藏域名与展开按钮
+      expect(screen.getByTestId('embedded-title')).toHaveTextContent('外观');
+      expect(screen.queryByTestId('embedded-page')).toBeNull();
+      expect(screen.queryByTestId('embedded-expand-button')).toBeNull();
+      expect(screen.getByTestId('settings-save-button')).toBeInTheDocument();
+
+      // 选择分类后抽屉收起，头部标题切到新分类
+      await userEvent.click(screen.getByTestId('settings-agent-tab'));
+      await waitFor(() =>
+        expect(screen.getByTestId('settings-nav-shell')).toHaveAttribute('aria-hidden', 'true'),
+      );
+      expect(screen.getByTestId('embedded-title')).toHaveTextContent('Agent');
+
+      // 再打开抽屉返回聊天：设置关闭、抽屉收起
+      await userEvent.click(screen.getByTestId('drawer-toggle'));
+      await userEvent.click(screen.getByTestId('settings-return-button'));
+      await waitFor(() => expect(screen.queryByTestId('settings-panel')).toBeNull());
+      expect(screen.queryByTestId('settings-nav-shell')).toBeNull();
+      expect(screen.getByTestId('conversation-nav')).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.getByTestId('embedded-title')).toHaveTextContent('挑选相机');
+
+      // 选择会话后抽屉收起
+      await userEvent.click(screen.getByTestId('drawer-toggle'));
+      expect(screen.getByTestId('conversation-nav')).not.toHaveAttribute('aria-hidden', 'true');
+      await userEvent.click(screen.getByTestId('conversation-item'));
+      await waitFor(() =>
+        expect(screen.getByTestId('conversation-nav')).toHaveAttribute('aria-hidden', 'true'),
+      );
+      // 新建会话后抽屉收起
+      await userEvent.click(screen.getByTestId('drawer-toggle'));
+      await userEvent.click(screen.getByTestId('new-conversation-button'));
+      await waitFor(() =>
+        expect(screen.getByTestId('conversation-nav')).toHaveAttribute('aria-hidden', 'true'),
+      );
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('抽屉布局下从抽屉进入设置分类，返回会话后聊天继续可用', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 420 });
     try {

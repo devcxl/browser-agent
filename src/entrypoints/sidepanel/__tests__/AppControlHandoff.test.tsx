@@ -269,6 +269,27 @@ describe('App 操作端交接与派发控制', () => {
     await waitFor(() => expect(screen.getByTestId('message-input')).not.toBeDisabled());
   });
 
+  it('嵌入浮窗失权时在单行头部下方展示接管横幅，点击后恢复控制权', async () => {
+    window.history.replaceState(null, '', '/?embedded=1');
+    try {
+      const input = await renderChat();
+      const header = await screen.findByTestId('embedded-header');
+      const banner = await screen.findByTestId('embedded-control-banner');
+      expect(header.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.queryByTestId('chat-header')).toBeNull();
+      const button = screen.getByTestId('take-control-button');
+      expect(button).toBeEnabled();
+      expect(input).toBeDisabled();
+
+      await userEvent.click(button);
+      await waitFor(() => expect(holders.agent.takeControl).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByTestId('embedded-control-banner')).toBeNull());
+      await waitFor(() => expect(screen.getByTestId('message-input')).not.toBeDisabled());
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('失权时暂停保留排队消息，恢复控制权后才出队派发', async () => {
     holders.agent.hasControl = true;
     const input = await renderChat();

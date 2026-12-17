@@ -214,7 +214,9 @@ function ChatLayout({
   /** 首次发送的同一文本在创建会话期间只受理一次，避免双击重复发送。 */
   const firstSendRef = useRef<{ key: string; promise: Promise<boolean> } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const { mode: navMode } = useNavMode();
+  const { mode: measuredNavMode } = useNavMode();
+  // 嵌入浮窗显式锁定抽屉导航：不依赖视口宽度阈值（jsdom 1024px / 浮窗拉宽也保持抽屉）
+  const navMode = isEmbedded ? 'drawer' : measuredNavMode;
   const [showSettings, setShowSettings] = useState(false);
   /** 设置分类与聊天会话相互独立：切换分类不改变当前会话 */
   const [settingsTab, setSettingsTab] = useState<SettingsTabKey>(DEFAULT_SETTINGS_TAB);
@@ -317,6 +319,17 @@ function ChatLayout({
   useEffect(() => {
     if (navMode === 'persistent') setDrawerOpen(false);
   }, [navMode]);
+  /** Esc 只关闭当前导航抽屉，不关闭整个悬浮聊天窗口 */
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [drawerOpen]);
   /** 上次已记录的站点线索键，避免重复写入同一会话/站点 */
   const recordedSiteHintRef = useRef<string | null>(null);
   // 站点线索只来自显式选页或运行绑定；浏览网页本身不创建会话、不按域名合并会话。

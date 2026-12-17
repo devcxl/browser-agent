@@ -1960,5 +1960,14 @@
   },
   "chat_mode_yoloTitle": {
     "message": "高风险 YOLO 模式：所有权限默认同意，不再拦截"
+  },
+  "widget_controlLostHint": {
+    "message": "运行控制权不在当前浮窗"
+  },
+  "widget_modeReadOnly": {
+    "message": "只读"
+  },
+  "widget_modeYolo": {
+    "message": "YOLO"
   }
 }

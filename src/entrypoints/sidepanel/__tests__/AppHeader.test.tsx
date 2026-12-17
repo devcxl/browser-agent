@@ -122,9 +122,26 @@ describe('AppHeader', () => {
     expect(screen.queryByTestId('mode-status-standard')).toBeNull();
   });
 
-  it('内嵌浮窗头部同样展示当前模式状态', () => {
-    renderHeader({ isEmbedded: true, yoloMode: true });
-    expect(screen.getByTestId('mode-status-yolo')).toHaveTextContent('YOLO 模式');
+  it('内嵌浮窗头部按条件展示紧凑模式徽标：只读优先于 YOLO，标准模式不展示', () => {
+    const standard = renderHeader({ isEmbedded: true });
+    expect(screen.queryByTestId('mode-status-standard')).toBeNull();
+    expect(screen.queryByTestId('mode-status-read-only')).toBeNull();
+    expect(screen.queryByTestId('mode-status-yolo')).toBeNull();
+    standard.unmount();
+
+    const readOnly = renderHeader({ isEmbedded: true, readOnlyMode: true });
+    expect(screen.getByTestId('mode-status-read-only')).toHaveTextContent('只读');
+    expect(screen.queryByTestId('mode-status-yolo')).toBeNull();
+    readOnly.unmount();
+
+    const yolo = renderHeader({ isEmbedded: true, yoloMode: true });
+    expect(screen.getByTestId('mode-status-yolo')).toHaveTextContent('YOLO');
+    expect(screen.queryByTestId('mode-status-read-only')).toBeNull();
+    yolo.unmount();
+
+    renderHeader({ isEmbedded: true, readOnlyMode: true, yoloMode: true });
+    expect(screen.getByTestId('mode-status-read-only')).toHaveTextContent('只读');
+    expect(screen.queryByTestId('mode-status-yolo')).toBeNull();
   });
 
   it('上下文用量环唯一展示在头部，并沿用上限与数字格式', () => {
@@ -177,8 +194,9 @@ describe('AppHeader', () => {
     renderHeader();
   });
 
-  it('内嵌形态沿用原标题栏，不重复渲染桌面标题与当前网页行', () => {
-    renderHeader({
+  it('内嵌形态只渲染单行嵌入头部，隐藏第二行头部、上下文用量环与导出按钮', async () => {
+    const user = userEvent.setup();
+    const { props } = renderHeader({
       isEmbedded: true,
       embeddedHostname: 'camera.example',
       embeddedTitle: '挑选相机',
@@ -186,9 +204,39 @@ describe('AppHeader', () => {
 
     expect(screen.getByTestId('embedded-header')).toBeInTheDocument();
     expect(screen.getByTestId('embedded-page')).toHaveTextContent('camera.example');
+    expect(screen.queryByTestId('chat-header')).toBeNull();
     expect(screen.queryByTestId('chat-header-title')).toBeNull();
     expect(screen.queryByTestId('chat-header-page')).toBeNull();
-    expect(screen.getByTestId('context-usage-ring')).toBeInTheDocument();
+    expect(screen.queryByTestId('context-usage-ring')).toBeNull();
+    expect(screen.queryByTestId('export-button')).toBeNull();
+
+    await user.click(screen.getByTestId('drawer-toggle'));
+    expect(props.onOpenDrawer).toHaveBeenCalledOnce();
+  });
+
+  it('内嵌失权时在单行头部下方显示轻量接管横幅，点击才触发接管', async () => {
+    const user = userEvent.setup();
+    const onTakeControl = vi.fn();
+    const { unmount } = renderHeader({
+      isEmbedded: true,
+      controlProps: { canTakeControl: true, onTakeControl },
+    });
+
+    const header = screen.getByTestId('embedded-header');
+    const banner = screen.getByTestId('embedded-control-banner');
+    expect(header.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const button = screen.getByTestId('take-control-button');
+    expect(button).toHaveTextContent('在此接管操作');
+    await user.click(button);
+    expect(onTakeControl).toHaveBeenCalledOnce();
+    unmount();
+
+    renderHeader({
+      isEmbedded: true,
+      controlProps: { canTakeControl: true, pending: true, onTakeControl },
+    });
+    expect(screen.getByTestId('take-control-button')).toBeDisabled();
+    expect(screen.getByTestId('take-control-button')).toHaveTextContent('正在接管...');
   });
 
   it('读取网页时展示加载态，不伪造当前页', () => {
@@ -245,16 +293,26 @@ describe('AppHeader', () => {
     expect(props.pageTargetProps.onLocate).toHaveBeenCalledOnce();
   });
 
-  it('内嵌设置模式把分类标题交给可拖动标题栏，收起仍只关闭浮窗', async () => {
+  it('内嵌设置模式头部切换为分类标题与保存操作，隐藏域名/徽标/展开，收起仍只关闭浮窗', async () => {
     const user = userEvent.setup();
     const { props } = renderHeader({
       isEmbedded: true,
       mode: 'settings',
       settingsTitle: '数据',
+      settingsActions: <button data-testid="settings-save-button">保存</button>,
       embeddedTitle: '挑选相机',
+      embeddedHostname: 'camera.example',
+      readOnlyMode: true,
+      yoloMode: true,
     });
 
     expect(screen.getByTestId('embedded-title')).toHaveTextContent('数据');
+    expect(screen.getByTestId('settings-save-button')).toBeInTheDocument();
+    expect(screen.getByTestId('drawer-toggle')).toBeInTheDocument();
+    expect(screen.queryByTestId('embedded-page')).toBeNull();
+    expect(screen.queryByTestId('mode-status-read-only')).toBeNull();
+    expect(screen.queryByTestId('mode-status-yolo')).toBeNull();
+    expect(screen.queryByTestId('embedded-expand-button')).toBeNull();
     await user.click(screen.getByTestId('embedded-collapse-button'));
     expect(props.onEmbeddedClose).toHaveBeenCalledOnce();
   });

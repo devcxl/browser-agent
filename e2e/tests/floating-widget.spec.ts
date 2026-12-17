@@ -271,6 +271,29 @@ async function readFloatingButtonSettings(
   }
 }
 
+/** 读取任意 chrome.storage 键（用于测试后恢复偏好） */
+async function readStorageKey(
+  context: BrowserContext,
+  extensionId: string,
+  key: string,
+): Promise<unknown> {
+  if (!extensionId) throw new Error('未能获取扩展 ID，无法读取 chrome.storage');
+  const extensionPage = await context.newPage();
+  try {
+    await extensionPage.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    await extensionPage.waitForLoadState('domcontentloaded');
+    return await extensionPage.evaluate(
+      (storageKey) =>
+        new Promise<unknown>((resolve) => {
+          chrome.storage.local.get(storageKey, (result) => resolve(result[storageKey]));
+        }),
+      key,
+    );
+  } finally {
+    await extensionPage.close();
+  }
+}
+
 /** 找到当前浮窗某个边框/边角 handle 的中心坐标（closed shadow 经 CDP 定位） */
 async function handleCenter(
   cdp: CDPSession,
@@ -739,6 +762,113 @@ test.describe('浮动按钮 E2E', () => {
       .poll(async () => (await inspectShadow(cdp)).panelDisplay, { timeout: 10000 })
       .toBe('none');
     await expect.poll(async () => (await inspectShadow(cdp)).buttonAriaLabel).toBe(BUTTON_LABEL);
+  });
+
+  test('嵌入单行头部、标签与徽标、抽屉设置流程及 Esc 只关抽屉', async () => {
+    const previousPreferences = await readStorageKey(context, extensionId, 'preferences');
+    await seedFloatingButtonSettings(context, extensionId, {
+      enabled: true,
+      position: null,
+      blacklist: [],
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+
+    try {
+      const frame = await openPanel(page, cdp);
+      const headerBox = await frame.getByTestId('embedded-header').boundingBox();
+      expect(headerBox).not.toBeNull();
+      expect(headerBox!.height).toBeCloseTo(42, 0);
+
+      // 单行嵌入头部：无第二行桌面头部、无上下文环/导出按钮、标准模式无徽标
+      expect(await frame.getByTestId('chat-header').count()).toBe(0);
+      expect(await frame.getByTestId('context-usage-ring').count()).toBe(0);
+      expect(await frame.getByTestId('export-button').count()).toBe(0);
+      expect(await frame.getByTestId('mode-status-standard').count()).toBe(0);
+      await expect(frame.getByTestId('embedded-title')).toHaveText('BrowserAgent');
+      await expect(frame.getByTestId('embedded-page')).toHaveText('当前网页：example.com');
+      await expect(frame.getByTestId('drawer-toggle')).toBeVisible();
+
+      // 左侧抽屉；Esc 只关闭抽屉，不关闭整个浮窗
+      await frame.getByTestId('drawer-toggle').click();
+      const conversationNav = frame.getByTestId('conversation-nav');
+      await expect(conversationNav).toHaveAttribute('data-mode', 'drawer');
+      await expect(conversationNav).not.toHaveAttribute('aria-hidden', 'true');
+      await frame.getByTestId('drawer-toggle').press('Escape');
+      await expect(conversationNav).toHaveAttribute('aria-hidden', 'true');
+      expect((await inspectShadow(cdp)).panelDisplay).toBe('block');
+      await expect(frame.getByTestId('embedded-header')).toBeVisible();
+
+      // 打开抽屉进入设置：原地切为分类列表，抽屉保持打开
+      await frame.getByTestId('drawer-toggle').click();
+      await frame.getByTestId('settings-button').click();
+      const settingsNav = frame.getByTestId('settings-nav-shell');
+      await expect(settingsNav).toHaveAttribute('data-mode', 'drawer');
+      await expect(settingsNav).not.toHaveAttribute('aria-hidden', 'true');
+      await expect(frame.getByTestId('embedded-title')).toHaveText('外观');
+      expect(await frame.getByTestId('embedded-page').count()).toBe(0);
+      expect(await frame.getByTestId('embedded-expand-button').count()).toBe(0);
+      await expect(frame.getByTestId('settings-save-button')).toBeVisible();
+
+      // 选择分类后抽屉收起，单行头部切换为分类标题
+      await frame.getByTestId('settings-agent-tab').click();
+      await expect(settingsNav).toHaveAttribute('aria-hidden', 'true');
+      await expect(frame.getByTestId('embedded-title')).toHaveText('Agent');
+
+      const returnToChat = async () => {
+        await frame.getByTestId('drawer-toggle').click();
+        await frame.getByTestId('settings-return-button').click();
+        await expect(frame.getByTestId('settings-panel')).toHaveCount(0);
+        await expect(conversationNav).toHaveAttribute('aria-hidden', 'true');
+        await expect(frame.getByTestId('embedded-title')).toHaveText('BrowserAgent');
+        expect((await inspectShadow(cdp)).panelDisplay).toBe('block');
+      };
+      const openAgentSettings = async () => {
+        await frame.getByTestId('drawer-toggle').click();
+        await frame.getByTestId('settings-button').click();
+        await frame.getByTestId('settings-agent-tab').click();
+        await expect(settingsNav).toHaveAttribute('aria-hidden', 'true');
+        await expect(frame.getByTestId('embedded-title')).toHaveText('Agent');
+      };
+
+      // 设置未保存时展示保存/放弃入口；放弃恢复草稿
+      await frame.getByTestId('read-only-mode-switch').click();
+      await expect(frame.getByTestId('settings-save-unsaved')).toBeVisible();
+      await expect(frame.getByTestId('settings-discard-button')).toBeVisible();
+      await frame.getByTestId('settings-discard-button').click();
+      await expect(frame.getByTestId('read-only-mode-switch')).toHaveAttribute(
+        'aria-checked',
+        'false',
+      );
+      await expect(frame.getByTestId('settings-save-unsaved')).toHaveCount(0);
+
+      // 同时开启只读与 YOLO 并保存：回到聊天后只读徽标优先，仅显示紧凑「只读」
+      await frame.getByTestId('read-only-mode-switch').click();
+      await frame.getByTestId('yolo-mode-switch').click();
+      await frame.getByTestId('settings-save-button').click();
+      await expect(frame.getByTestId('settings-save-indicator')).toHaveText('已保存');
+      await returnToChat();
+      await expect(frame.getByTestId('mode-status-read-only')).toHaveText('只读');
+      expect(await frame.getByTestId('mode-status-yolo').count()).toBe(0);
+
+      // 关闭只读（YOLO 仍开启）保存：显示红色 YOLO 徽标
+      await openAgentSettings();
+      await frame.getByTestId('read-only-mode-switch').click();
+      await frame.getByTestId('settings-save-button').click();
+      await returnToChat();
+      await expect(frame.getByTestId('mode-status-yolo')).toHaveText('YOLO');
+      expect(await frame.getByTestId('mode-status-read-only').count()).toBe(0);
+
+      // 恢复默认模式（关闭 YOLO）：标准模式无徽标
+      await openAgentSettings();
+      await frame.getByTestId('yolo-mode-switch').click();
+      await frame.getByTestId('settings-save-button').click();
+      await returnToChat();
+      await expect(frame.getByTestId('mode-status-yolo')).toHaveCount(0);
+      await expect(frame.getByTestId('mode-status-read-only')).toHaveCount(0);
+    } finally {
+      await seedStorage(context, extensionId, { preferences: previousPreferences });
+    }
   });
 
   test('窄窗口下标题栏与收起入口仍可达', async () => {

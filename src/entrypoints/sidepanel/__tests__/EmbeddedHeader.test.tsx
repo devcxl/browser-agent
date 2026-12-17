@@ -85,6 +85,48 @@ describe('EmbeddedHeader', () => {
     expect(onExpand).toHaveBeenCalledOnce();
   });
 
+  it('左侧抽屉按钮可访问并触发 onOpenDrawer', async () => {
+    const user = userEvent.setup();
+    const onOpenDrawer = vi.fn();
+    render(<EmbeddedHeader onOpenDrawer={onOpenDrawer} />);
+
+    const toggle = screen.getByTestId('drawer-toggle');
+    expect(toggle).toHaveAttribute('aria-label', '打开会话导航');
+    await user.click(toggle);
+    expect(onOpenDrawer).toHaveBeenCalledOnce();
+  });
+
+  it('设置模式显示分类标题与保存操作，隐藏当前网页与展开按钮', () => {
+    render(
+      <EmbeddedHeader
+        mode="settings"
+        settingsTitle="数据"
+        hostname="camera.example"
+        readOnlyMode
+        yoloMode
+        settingsActions={<span data-testid="settings-save-slot">未保存</span>}
+      />,
+    );
+
+    expect(screen.getByTestId('embedded-title')).toHaveTextContent('数据');
+    expect(screen.getByTestId('settings-save-slot')).toBeInTheDocument();
+    expect(screen.queryByTestId('embedded-page')).toBeNull();
+    expect(screen.queryByTestId('mode-status-read-only')).toBeNull();
+    expect(screen.queryByTestId('mode-status-yolo')).toBeNull();
+    expect(screen.queryByTestId('embedded-expand-button')).toBeNull();
+  });
+
+  it('常规模式标准状态不显示模式徽标；只读优先于 YOLO', () => {
+    const { unmount } = render(<EmbeddedHeader hostname="camera.example" />);
+    expect(screen.queryByTestId('mode-status-read-only')).toBeNull();
+    expect(screen.queryByTestId('mode-status-yolo')).toBeNull();
+    unmount();
+
+    render(<EmbeddedHeader hostname="camera.example" readOnlyMode yoloMode />);
+    expect(screen.getByTestId('mode-status-read-only')).toHaveTextContent('只读');
+    expect(screen.queryByTestId('mode-status-yolo')).toBeNull();
+  });
+
   it('标题栏不再承担独立拖动：指针拖拽不向父窗口发送拖动消息', () => {
     const post = vi.spyOn(window.parent, 'postMessage');
     render(<EmbeddedHeader />);
