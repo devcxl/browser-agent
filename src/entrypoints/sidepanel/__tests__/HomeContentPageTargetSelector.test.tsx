@@ -85,6 +85,26 @@ describe('HomeContent 单页选择器接入', () => {
     second.unmount();
   });
 
+  it('嵌入形态接线：输入区增高、底部工具加大，消息区仅收紧外层留白', () => {
+    render(
+      <HomeHarness
+        conversationId="conv-embedded"
+        isHome={false}
+        embedded
+        messages={[{ id: 'm1', role: 'user', content: '你好' }]}
+        pageTargetSelectorProps={selectorProps()}
+      />,
+    );
+
+    expect(screen.getByTestId('message-input')).toHaveAttribute('rows', '2');
+    expect(screen.getByTestId('message-input').className).toContain('min-h-[54px]');
+    expect(screen.getByTestId('add-context-button').className).toContain('w-10');
+    expect(screen.getByTestId('send-button').className).toContain('w-10');
+    const scroll = screen.getByTestId('chat-scroll-container');
+    expect(scroll.className).toContain('px-2.5');
+    expect(screen.getAllByTestId('message-bubble')).toHaveLength(1);
+  });
+
   it('未传选择器 props 时普通侧边栏继续渲染原 PageTargetBar', () => {
     render(<HomeHarness conversationId={null} isHome />);
     expect(screen.getByTestId('page-target-bar')).toBeInTheDocument();

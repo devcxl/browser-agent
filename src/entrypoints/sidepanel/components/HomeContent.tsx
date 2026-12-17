@@ -58,6 +58,8 @@ interface Props {
   pageTargetProps: ComponentProps<typeof PageTargetBar>;
   /** 嵌入浮窗单页选择器（传入时替代 PageTargetBar） */
   pageTargetSelectorProps?: ComponentProps<typeof PageTargetSelector>;
+  /** 嵌入浮窗形态：仅在此形态增高输入区并收紧消息外层留白 */
+  embedded?: boolean;
 }
 
 /** 主区域：引导页 / 首页 / 聊天流三选一。 */
@@ -85,6 +87,7 @@ export function HomeContent({
   onOpenSource,
   pageTargetProps,
   pageTargetSelectorProps,
+  embedded = false,
 }: Props) {
   const { t } = useI18n();
   // 草稿由 HomeContent 统一持有：首页与聊天两种形态是两个不同的输入框位置，
@@ -237,6 +240,7 @@ export function HomeContent({
                 closeSignal={composerCloseSignal}
                 onMenuOpen={handleComposerMenuOpen}
                 variant="home"
+                embedded={embedded}
               />
             </div>
           </div>
@@ -302,6 +306,7 @@ export function HomeContent({
               onReadPositionChange={onReadPositionChange}
               onPlanChange={onPlanChange}
               onOpenSource={onOpenSource}
+              embedded={embedded}
             />
             <div className="w-full max-w-[720px] mx-auto px-4 sm:px-7">
               <WorkspaceCard
@@ -324,6 +329,7 @@ export function HomeContent({
                 closeSignal={composerCloseSignal}
                 onMenuOpen={handleComposerMenuOpen}
                 variant="chat"
+                embedded={embedded}
               />
             </div>
           </div>

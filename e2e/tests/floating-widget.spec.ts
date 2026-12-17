@@ -901,6 +901,14 @@ test.describe('浮动按钮 E2E', () => {
       expect(addBox).not.toBeNull();
       expect(triggerBox!.y).toBeLessThan(inputBox!.y);
       expect(addBox!.y).toBeGreaterThanOrEqual(inputBox!.y);
+      // #501 嵌入输入区增高：输入框至少两行高度，底部工具栏/发送按钮触控 ≥40px
+      expect(inputBox!.height).toBeGreaterThanOrEqual(54);
+      expect(addBox!.width).toBeGreaterThanOrEqual(40);
+      expect(addBox!.height).toBeGreaterThanOrEqual(40);
+      const sendBox = await frame.getByTestId('send-button').boundingBox();
+      expect(sendBox).not.toBeNull();
+      expect(sendBox!.width).toBeGreaterThanOrEqual(40);
+      expect(sendBox!.height).toBeGreaterThanOrEqual(40);
       expect(await frame.getByTestId('page-target-bar').count()).toBe(0);
       expect(await frame.getByTestId('chat-header').count()).toBe(0);
 

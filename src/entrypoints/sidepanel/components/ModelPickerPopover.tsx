@@ -25,6 +25,8 @@ export interface ModelPickerPopoverProps {
   closeSignal?: number;
   /** 模型弹层打开时通知外层（用于与单页选择器互斥） */
   onOpen?: () => void;
+  /** 嵌入浮窗：加大底部工具栏触控空间 */
+  embedded?: boolean;
 }
 
 /**
@@ -42,6 +44,7 @@ export function ModelPickerPopover({
   onReasoningEffortChange,
   closeSignal,
   onOpen,
+  embedded = false,
 }: ModelPickerPopoverProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -225,8 +228,9 @@ export function ModelPickerPopover({
           }
         }}
         className={cn(
-          'inline-flex min-w-0 max-w-[236px] items-center gap-1 rounded-lg px-1.5 py-1.5',
-          'text-[11px] leading-none text-body transition-colors',
+          'inline-flex min-w-0 max-w-[236px] items-center gap-1 rounded-lg',
+          embedded ? 'min-h-[40px] px-2.5 py-2 text-[12px]' : 'px-1.5 py-1.5 text-[11px]',
+          'leading-none text-body transition-colors',
           'hover:bg-surface-soft hover:text-ink',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25',
           open && 'bg-surface-soft text-ink',

@@ -1206,6 +1206,7 @@ function ChatLayout({
                   onOpenSource={openSource}
                   pageTargetProps={pageTargetBarProps}
                   pageTargetSelectorProps={pageTargetSelectorProps}
+                  embedded={isEmbedded}
                 />
               </div>
 

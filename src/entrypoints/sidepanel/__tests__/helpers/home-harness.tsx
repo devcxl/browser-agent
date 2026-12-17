@@ -17,6 +17,7 @@ interface Props {
   activeProvider?: ProviderConfig | null;
   inputProps?: Partial<ComponentProps<typeof HomeContent>['inputProps']>;
   pageTargetSelectorProps?: PageTargetSelectorProps;
+  embedded?: boolean;
   onReadPositionChange?: (position: ChatReadPosition) => void;
 }
 
@@ -33,6 +34,7 @@ export function HomeHarness({
   activeProvider = null,
   inputProps,
   pageTargetSelectorProps,
+  embedded = false,
   onReadPositionChange,
 }: Props) {
   return (
@@ -76,6 +78,7 @@ export function HomeHarness({
         onClear: () => {},
       }}
       pageTargetSelectorProps={pageTargetSelectorProps}
+      embedded={embedded}
     />
   );
 }
