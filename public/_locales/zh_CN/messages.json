@@ -1969,5 +1969,50 @@
   },
   "widget_modeYolo": {
     "message": "YOLO"
+  },
+  "pageTarget_selector_none": {
+    "message": "操作目标 · 未选择"
+  },
+  "pageTarget_selector_selected": {
+    "message": "操作目标 · {name}"
+  },
+  "pageTarget_selector_verifying": {
+    "message": "核验中…"
+  },
+  "pageTarget_selector_invalid": {
+    "message": "目标失效 · 重新选择"
+  },
+  "pageTarget_selector_title": {
+    "message": "选择操作网页"
+  },
+  "pageTarget_selector_currentPageTitle": {
+    "message": "当前页"
+  },
+  "pageTarget_selector_currentSelected": {
+    "message": "已选为操作目标"
+  },
+  "pageTarget_selector_currentUnsupported": {
+    "message": "当前页不可作为操作目标，仅支持普通 http(s) 网页"
+  },
+  "pageTarget_selector_candidatesTitle": {
+    "message": "当前窗口可操作网页"
+  },
+  "pageTarget_selector_emptyHint": {
+    "message": "请刷新页面或切换到其他标签页后重试"
+  },
+  "pageTarget_selector_retry": {
+    "message": "重试"
+  },
+  "pageTarget_selector_selectedBadge": {
+    "message": "已选"
+  },
+  "pageTarget_selector_locate": {
+    "message": "定位网页"
+  },
+  "pageTarget_selector_clear": {
+    "message": "清除目标"
+  },
+  "pageTarget_selector_runBindingHint": {
+    "message": "切换或清除对话目标只影响下一次运行，不改变当前运行绑定"
   }
 }

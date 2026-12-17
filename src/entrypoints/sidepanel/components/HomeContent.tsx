@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react';
+import { useCallback, useState, type ComponentProps } from 'react';
 import type { AgentPlan, ChatReadPosition, CitationSource, ProviderConfig } from '@/shared/types';
 import type { UIMessage } from '../types';
 import type { ProviderWizardStep } from '../provider-readiness';
@@ -7,6 +7,7 @@ import { BrandMark } from './BrandMark';
 import { ChatView } from './ChatView';
 import { MessageInput, type MessageInputProps } from './MessageInput';
 import { PageTargetBar } from './PageTargetBar';
+import { PageTargetSelector } from './PageTargetSelector';
 import { useConversationDraft } from '../hooks/useConversationDraft';
 import { ProviderQuickSetup } from './ProviderQuickSetup';
 import { ProviderWizard } from './ProviderWizard';
@@ -55,6 +56,8 @@ interface Props {
   onOpenSource?: (source: CitationSource) => boolean | void | Promise<boolean | void>;
   /** 网页操作目标条：区分当前展示页、显式目标与本次运行绑定 */
   pageTargetProps: ComponentProps<typeof PageTargetBar>;
+  /** 嵌入浮窗单页选择器（传入时替代 PageTargetBar） */
+  pageTargetSelectorProps?: ComponentProps<typeof PageTargetSelector>;
 }
 
 /** 主区域：引导页 / 首页 / 聊天流三选一。 */
@@ -81,12 +84,31 @@ export function HomeContent({
   onCollapseWorkspaceGroup,
   onOpenSource,
   pageTargetProps,
+  pageTargetSelectorProps,
 }: Props) {
   const { t } = useI18n();
   // 草稿由 HomeContent 统一持有：首页与聊天两种形态是两个不同的输入框位置，
   // 但不能因此各有一份草稿状态（切换形态会重挂载，可能把刚发送的文本读回来）。
   const { draft, setDraft } = useConversationDraft(conversationId);
   const draftProps = { draft, onDraftChange: setDraft, draftScope: conversationId };
+  // 单页选择器与 @/模型/语音菜单互斥：一方打开时递增对方 closeSignal
+  const [composerCloseSignal, setComposerCloseSignal] = useState(0);
+  const [selectorCloseSignal, setSelectorCloseSignal] = useState(0);
+  const handleSelectorOpenChange = useCallback((open: boolean) => {
+    if (open) setComposerCloseSignal((value) => value + 1);
+  }, []);
+  const handleComposerMenuOpen = useCallback(() => {
+    setSelectorCloseSignal((value) => value + 1);
+  }, []);
+  const targetControl = pageTargetSelectorProps ? (
+    <PageTargetSelector
+      {...pageTargetSelectorProps}
+      closeSignal={selectorCloseSignal}
+      onOpenChange={handleSelectorOpenChange}
+    />
+  ) : (
+    <PageTargetBar {...pageTargetProps} />
+  );
 
   return (
     <>
@@ -208,8 +230,14 @@ export function HomeContent({
             className="shrink-0 border-t border-hairline bg-surface-card px-3 pt-2 pb-3 transition-colors focus-within:border-t-primary sm:px-6"
           >
             <div className="w-full max-w-[720px] mx-auto">
-              <PageTargetBar {...pageTargetProps} />
-              <MessageInput {...inputProps} {...draftProps} variant="home" />
+              {targetControl}
+              <MessageInput
+                {...inputProps}
+                {...draftProps}
+                closeSignal={composerCloseSignal}
+                onMenuOpen={handleComposerMenuOpen}
+                variant="home"
+              />
             </div>
           </div>
         </section>
@@ -289,8 +317,14 @@ export function HomeContent({
             className="shrink-0 border-t border-hairline bg-surface-card px-3 pt-2 pb-3 transition-colors focus-within:border-t-primary sm:px-6"
           >
             <div className="w-full max-w-[720px] mx-auto">
-              <PageTargetBar {...pageTargetProps} />
-              <MessageInput {...inputProps} {...draftProps} variant="chat" />
+              {targetControl}
+              <MessageInput
+                {...inputProps}
+                {...draftProps}
+                closeSignal={composerCloseSignal}
+                onMenuOpen={handleComposerMenuOpen}
+                variant="chat"
+              />
             </div>
           </div>
         </section>

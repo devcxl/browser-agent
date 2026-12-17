@@ -49,6 +49,10 @@ interface Props {
   availableTabs?: MentionableTab[];
   /** 打开 @ 选择器时刷新标签列表 */
   onMentionOpen?: () => void;
+  /** 外层其他弹层打开时递增，关闭 @ 标签、模型与语音菜单 */
+  closeSignal?: number;
+  /** 任意输入区菜单（@/模型/语音）打开时通知外层（用于与单页选择器互斥） */
+  onMenuOpen?: () => void;
   /** @ 最多可选标签数，默认 5 */
   maxMentionTabs?: number;
   /**
@@ -111,6 +115,8 @@ export function MessageInput({
   asrSettings = DEFAULT_ASR_SETTINGS,
   availableTabs = [],
   onMentionOpen = () => {},
+  closeSignal,
+  onMenuOpen,
   maxMentionTabs = 5,
   draft,
   onDraftChange,
@@ -190,6 +196,19 @@ export function MessageInput({
   const voiceMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const voiceMenuRef = useRef<HTMLDivElement>(null);
   const [voiceMenuStyle, setVoiceMenuStyle] = useState<React.CSSProperties>({});
+  const closeSignalRef = useRef(closeSignal);
+
+  useEffect(() => {
+    if (closeSignal === undefined || closeSignal === closeSignalRef.current) return;
+    closeSignalRef.current = closeSignal;
+    setMentionOpen(false);
+    setVoiceMenuOpen(false);
+  }, [closeSignal]);
+
+  const toggleVoiceMenu = () => {
+    if (!voiceMenuOpen) onMenuOpen?.();
+    setVoiceMenuOpen(!voiceMenuOpen);
+  };
 
   const updateVoiceMenuPosition = useCallback(() => {
     if (!voiceMenuTriggerRef.current) return;
@@ -318,6 +337,7 @@ export function MessageInput({
     const openedByAt = next.length > text.length && next.endsWith('@');
     if (openedByAt) {
       onMentionOpen();
+      onMenuOpen?.();
       setMentionOpen(true);
     } else if (mentionOpen && !next.endsWith('@')) {
       setMentionOpen(false);
@@ -501,7 +521,7 @@ export function MessageInput({
       aria-expanded={voiceMenuOpen}
       aria-label={t('chat.input.voiceOptions')}
       title={t('chat.input.voiceConversation')}
-      onClick={() => setVoiceMenuOpen((prev) => !prev)}
+      onClick={toggleVoiceMenu}
       disabled={voiceEntryDisabled}
       className={cn(
         'shrink-0 w-4 h-7 flex items-center justify-center rounded-lg text-mute transition-colors hover:bg-surface-soft hover:text-ink',
@@ -535,7 +555,7 @@ export function MessageInput({
           aria-expanded={voiceMenuOpen}
           aria-label={t('chat.input.voiceConversation')}
           title={t('chat.input.voiceConversation')}
-          onClick={() => setVoiceMenuOpen((prev) => !prev)}
+          onClick={toggleVoiceMenu}
           disabled={voiceEntryDisabled}
           className={cn(
             'inline-flex h-7 shrink-0 items-center justify-center gap-0 rounded-lg px-1 text-mute transition-colors hover:bg-surface-soft hover:text-ink',
@@ -815,7 +835,10 @@ export function MessageInput({
             onClick={() => {
               if (!canControl) return;
               const next = !mentionOpen;
-              if (next) onMentionOpen();
+              if (next) {
+                onMentionOpen();
+                onMenuOpen?.();
+              }
               setMentionOpen(next);
             }}
             disabled={disabled || !canControl}
@@ -851,6 +874,8 @@ export function MessageInput({
             onSelectModel={onSelectModel}
             onSelectProviderModel={onSelectProviderModel}
             onReasoningEffortChange={onReasoningEffortChange}
+            closeSignal={closeSignal}
+            onOpen={() => onMenuOpen?.()}
           />
 
           <div className="ml-auto flex shrink-0 items-center gap-1">

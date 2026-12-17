@@ -286,6 +286,133 @@ describe('usePageTarget', () => {
     expect(result.current.errorKey).toBe('pageTarget.activeUnavailable');
   });
 
+  it('选择网页时暴露独立 verifying 状态（不复用列表 loading）并遮挡防重复', async () => {
+    let resolveVerify!: (value: PageTargetVerification) => void;
+    let bindingArg: PageTargetVerification['binding'] | undefined;
+    (controller.verify as ReturnType<typeof vi.fn>).mockImplementation((binding) => {
+      bindingArg = binding;
+      return new Promise<PageTargetVerification>((resolve) => {
+        resolveVerify = resolve;
+      });
+    });
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+    expect(result.current.loading).toBe(false);
+    expect(result.current.verifying).toBe(false);
+
+    let pending!: Promise<boolean>;
+    act(() => {
+      pending = result.current.selectTab(3);
+    });
+    await waitFor(() => expect(result.current.verifying).toBe(true));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.target).toBeNull();
+
+    await act(async () => {
+      resolveVerify(echoValid(bindingArg!));
+      await pending;
+    });
+    expect(result.current.verifying).toBe(false);
+    expect(result.current.target).toMatchObject({ tabId: 3, windowId: 10 });
+  });
+
+  it('useCurrentPage 核验期间同样进入 verifying；失败后清理并保留原目标', async () => {
+    (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+    await act(async () => {
+      await result.current.selectTab(3);
+    });
+
+    let resolveVerify!: (value: PageTargetVerification) => void;
+    let bindingArg: PageTargetVerification['binding'] | undefined;
+    (controller.verify as ReturnType<typeof vi.fn>).mockImplementationOnce((binding) => {
+      bindingArg = binding;
+      return new Promise<PageTargetVerification>((resolve) => {
+        resolveVerify = resolve;
+      });
+    });
+    let pending!: Promise<boolean>;
+    act(() => {
+      pending = result.current.useCurrentPage();
+    });
+    await waitFor(() => expect(result.current.verifying).toBe(true));
+    await act(async () => {
+      resolveVerify({ status: 'restricted', binding: bindingArg!, tab: page() });
+      await pending;
+    });
+    expect(result.current.verifying).toBe(false);
+    expect(result.current.errorKey).toBe('pageTarget.status.restricted');
+    expect(result.current.target).toMatchObject({ tabId: 3 });
+  });
+
+  it('旧选择请求晚返回时不覆盖更新选择，也不错误清理 verifying', async () => {
+    const resolvers = new Map<number, (value: PageTargetVerification) => void>();
+    const bindings = new Map<number, PageTargetVerification['binding']>();
+    (controller.verify as ReturnType<typeof vi.fn>).mockImplementation((binding) => {
+      bindings.set(binding.tabId, binding);
+      return new Promise<PageTargetVerification>((resolve) => {
+        resolvers.set(binding.tabId, resolve);
+      });
+    });
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+
+    let first!: Promise<boolean>;
+    let second!: Promise<boolean>;
+    act(() => {
+      first = result.current.selectTab(3);
+      second = result.current.selectTab(2);
+    });
+    await waitFor(() => expect(resolvers.has(2)).toBe(true));
+    expect(result.current.verifying).toBe(true);
+
+    // 后发起的 tab2 先完成 → 成为目标并结束 verifying
+    await act(async () => {
+      resolvers.get(2)!(echoValid(bindings.get(2)!));
+      await expect(second).resolves.toBe(true);
+    });
+    expect(result.current.verifying).toBe(false);
+    expect(result.current.target).toMatchObject({ tabId: 2 });
+
+    // 旧请求 tab3 晚返回：丢弃，不覆盖目标、不改动错误/忙碌状态
+    await act(async () => {
+      resolvers.get(3)!(echoValid(bindings.get(3)!));
+      await expect(first).resolves.toBe(false);
+    });
+    expect(result.current.verifying).toBe(false);
+    expect(result.current.target).toMatchObject({ tabId: 2 });
+  });
+
+  it('清除目标会使进行中的核验请求失效，避免旧结果回写', async () => {
+    let resolveVerify!: (value: PageTargetVerification) => void;
+    let bindingArg: PageTargetVerification['binding'] | undefined;
+    (controller.verify as ReturnType<typeof vi.fn>).mockImplementation((binding) => {
+      bindingArg = binding;
+      return new Promise<PageTargetVerification>((resolve) => {
+        resolveVerify = resolve;
+      });
+    });
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+
+    let pending!: Promise<boolean>;
+    act(() => {
+      pending = result.current.selectTab(3);
+    });
+    await waitFor(() => expect(result.current.verifying).toBe(true));
+    act(() => {
+      result.current.clearTarget();
+    });
+    expect(result.current.verifying).toBe(false);
+    await act(async () => {
+      resolveVerify(echoValid(bindingArg!));
+      await expect(pending).resolves.toBe(false);
+    });
+    expect(result.current.target).toBeNull();
+    expect(result.current.verifying).toBe(false);
+  });
+
   it('采用分屏交接的显式目标：只写入指定会话，不改变其他会话的目标', async () => {
     (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
     const binding = {

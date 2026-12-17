@@ -871,6 +871,91 @@ test.describe('浮动按钮 E2E', () => {
     }
   });
 
+  test('嵌入单页选择器：折叠态、底部弹层、当前页/候选互斥、选择与清除', async () => {
+    await seedStorage(context, extensionId, {
+      providers: [MOCK_PROVIDER],
+      floatingButtonSettings: {
+        enabled: true,
+        position: null,
+        blacklist: [],
+      },
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+
+    const otherPage = await context.newPage();
+    try {
+      await otherPage.goto(RESTORE_SITE_A, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+
+      const frame = await openPanel(page, cdp);
+      const trigger = frame.getByTestId('page-target-trigger');
+      await expect(trigger).toHaveText('操作目标 · 未选择');
+
+      // 选择器位于输入框顶部，+ 仍在底部工具栏
+      const triggerBox = await trigger.boundingBox();
+      const inputBox = await frame.getByTestId('message-input').boundingBox();
+      const addBox = await frame.getByTestId('add-context-button').boundingBox();
+      expect(triggerBox).not.toBeNull();
+      expect(inputBox).not.toBeNull();
+      expect(addBox).not.toBeNull();
+      expect(triggerBox!.y).toBeLessThan(inputBox!.y);
+      expect(addBox!.y).toBeGreaterThanOrEqual(inputBox!.y);
+      expect(await frame.getByTestId('page-target-bar').count()).toBe(0);
+      expect(await frame.getByTestId('chat-header').count()).toBe(0);
+
+      // 打开 @ 标签选择器，再打开单页选择器：@ 菜单被互斥关闭，弹层出现
+      await frame.getByTestId('add-context-button').click();
+      await expect(frame.getByTestId('mention-tab-picker')).toBeVisible();
+      await trigger.click();
+      await expect(frame.getByTestId('mention-tab-picker')).toHaveCount(0);
+      const sheet = frame.getByTestId('page-target-sheet');
+      await expect(sheet).toBeVisible();
+      await expect(sheet).toContainText('选择操作网页');
+      await expect(frame.getByTestId('page-target-current-card')).toContainText('Example Domain');
+
+      // 候选只列当前窗口其他可操作网页，不重复当前页
+      const picker = frame.getByTestId('page-target-picker');
+      await expect(picker).toBeVisible();
+      await expect(picker).toContainText('站点 A');
+      expect(await picker.textContent()).not.toContain('Example Domain');
+
+      // 选择候选：核验通过后关闭弹层并更新折叠态
+      await picker.getByRole('button', { name: /站点 A/ }).click();
+      await expect(sheet).toHaveCount(0);
+      await expect(trigger).toHaveText('操作目标 · 站点 A');
+      await expect(trigger).toHaveAttribute('data-state', 'valid');
+
+      // 重新打开：已选目标带勾选，定位可用；清除立即关闭并清空目标
+      await trigger.click();
+      await expect(frame.getByTestId('page-target-option-selected')).toHaveText('已选');
+      await expect(frame.getByTestId('page-target-locate')).toBeEnabled();
+      await frame.getByTestId('page-target-clear').click();
+      await expect(sheet).toHaveCount(0);
+      await expect(trigger).toHaveText('操作目标 · 未选择');
+
+      // 使用当前页：核验成功关闭；再次打开显示已选态；Esc 仅关闭弹层不关浮窗
+      await trigger.click();
+      await frame.getByTestId('page-target-use-current').click();
+      await expect(sheet).toHaveCount(0);
+      await expect(trigger).toHaveText('操作目标 · Example Domain');
+      await trigger.click();
+      await expect(frame.getByTestId('page-target-use-current')).toBeDisabled();
+      await expect(frame.getByTestId('page-target-use-current')).toContainText('已选为操作目标');
+      await frame.getByTestId('page-target-sheet-close').press('Escape');
+      await expect(sheet).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      expect((await inspectShadow(cdp)).panelDisplay).toBe('block');
+      await expect(frame.getByTestId('embedded-header')).toBeVisible();
+    } finally {
+      await otherPage.close();
+      await seedStorage(context, extensionId, {
+        providers: [],
+        floatingButtonSettings: { enabled: true, position: null, blacklist: [] },
+      });
+    }
+  });
+
   test('窄窗口下标题栏与收起入口仍可达', async () => {
     await seedFloatingButtonSettings(context, extensionId, {
       enabled: true,

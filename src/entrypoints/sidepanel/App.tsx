@@ -1021,6 +1021,28 @@ function ChatLayout({
     showLocate: isEmbedded,
   };
 
+  const pageTargetSelectorProps = isEmbedded
+    ? {
+        currentPage: pageTarget.currentPage,
+        target: pageTarget.target,
+        verification: pageTarget.verification,
+        verifying: pageTarget.verifying,
+        runTarget: agent.runningConversationId === conversations.activeId ? agent.runPageTarget : null,
+        isRunning:
+          agent.status !== 'idle' && agent.runningConversationId === conversations.activeId,
+        candidates: pageTarget.candidates,
+        loading: pageTarget.loading,
+        errorKey: pageTarget.errorKey,
+        onRefresh: () => {
+          void pageTarget.refresh();
+        },
+        onSelectTab: (tabId: number) => pageTarget.selectTab(tabId),
+        onUseCurrentPage: () => pageTarget.useCurrentPage(),
+        onLocate: () => pageTarget.locate(),
+        onClear: pageTarget.clearTarget,
+      }
+    : undefined;
+
   const dialogHandoffBase = isEmbedded
     ? widgetExpand.canExpand
       ? {
@@ -1183,6 +1205,7 @@ function ChatLayout({
                   onCollapseWorkspaceGroup={collapseWorkspaceGroup}
                   onOpenSource={openSource}
                   pageTargetProps={pageTargetBarProps}
+                  pageTargetSelectorProps={pageTargetSelectorProps}
                 />
               </div>
 

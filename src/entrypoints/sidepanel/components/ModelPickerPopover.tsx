@@ -21,6 +21,10 @@ export interface ModelPickerPopoverProps {
   onSelectModel: (modelId: string) => void;
   onSelectProviderModel?: (providerId: string, modelId: string) => void;
   onReasoningEffortChange?: (effort: ReasoningEffort | undefined) => void;
+  /** 外层其他弹层打开时递增，通知模型弹层关闭 */
+  closeSignal?: number;
+  /** 模型弹层打开时通知外层（用于与单页选择器互斥） */
+  onOpen?: () => void;
 }
 
 /**
@@ -36,6 +40,8 @@ export function ModelPickerPopover({
   onSelectModel,
   onSelectProviderModel,
   onReasoningEffortChange,
+  closeSignal,
+  onOpen,
 }: ModelPickerPopoverProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -43,12 +49,19 @@ export function ModelPickerPopover({
   const panelRef = useRef<HTMLDivElement>(null);
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
   const focusOnOpenRef = useRef(false);
+  const closeSignalRef = useRef(closeSignal);
 
   const activeProvider =
     providers.find((provider) => provider.id === selectedProviderId) ?? providers[0] ?? null;
   const activeModel = activeProvider?.models?.[selectedModelId] ?? null;
   const activeProviderModels = Object.values(activeProvider?.models ?? {});
   const reasoningEfforts = activeModel?.reasoning ? (activeModel.reasoningEfforts ?? []) : [];
+
+  useEffect(() => {
+    if (closeSignal === undefined || closeSignal === closeSignalRef.current) return;
+    closeSignalRef.current = closeSignal;
+    setOpen(false);
+  }, [closeSignal]);
 
   const updatePosition = useCallback(() => {
     if (!triggerRef.current) return;
@@ -192,7 +205,11 @@ export function ModelPickerPopover({
         title={
           triggerModelLabel ? `${activeProvider.name} · ${triggerModelLabel}` : activeProvider.name
         }
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          const next = !open;
+          if (next) onOpen?.();
+          setOpen(next);
+        }}
         onKeyDown={(event) => {
           if (open) return;
           if (
@@ -203,6 +220,7 @@ export function ModelPickerPopover({
           ) {
             event.preventDefault();
             focusOnOpenRef.current = true;
+            onOpen?.();
             setOpen(true);
           }
         }}
