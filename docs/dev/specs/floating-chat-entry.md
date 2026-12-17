@@ -4,6 +4,8 @@
 > 日期：2026-07-19
 > 关联：[#172 浮动聊天入口：页面内可拖拽按钮 + 内嵌聊天面板](https://github.com/devcxl/browser-agent/issues/172)
 > 上游 PRD：[floating-chat-entry.md](../../prd/floating-chat-entry.md)
+>
+> **2026-12-18 修订**：本技术方案为 2026-07-19 初版设计记录，其中 8px 边距、固定宽度/16px 视口边距、标题栏拖动等已被 #495 决议覆盖。当前实现与验收口径见 [悬浮浮卡 ADR](../../adr/2026-12-14-floating-chat-card.md) 与 [浮动聊天 PRD](../../prd/floating-chat-entry.md)。
 
 ## 1. 目标与边界
 

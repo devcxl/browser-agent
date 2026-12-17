@@ -127,7 +127,7 @@ describe('EmbeddedHeader', () => {
     expect(screen.queryByTestId('mode-status-yolo')).toBeNull();
   });
 
-  it('标题栏不再承担独立拖动：指针拖拽不向父窗口发送拖动消息', () => {
+  it('嵌入头部不发送父窗口拖动协议消息（位置仅由悬浮球联动）', () => {
     const post = vi.spyOn(window.parent, 'postMessage');
     render(<EmbeddedHeader />);
     const header = screen.getByTestId('embedded-header');
@@ -139,7 +139,7 @@ describe('EmbeddedHeader', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it('普通点击标题栏空白处不触发展开', () => {
+  it('普通点击头部空白处不触发展开', () => {
     const onExpand = vi.fn();
     render(<EmbeddedHeader canExpand onExpand={onExpand} />);
     const header = screen.getByTestId('embedded-header');

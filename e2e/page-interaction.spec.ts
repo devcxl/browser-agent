@@ -1,4 +1,11 @@
-import { test as base, expect, chromium, type Page, type BrowserContext } from '@playwright/test';
+import {
+  test as base,
+  expect,
+  chromium,
+  type Page,
+  type BrowserContext,
+  type CDPSession,
+} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -123,6 +130,71 @@ async function selectFixturePageTarget(sidepanel: Page): Promise<void> {
   await expect(sidepanel.getByTestId('page-target-label')).toContainText('页面交互测试', {
     timeout: 10000,
   });
+}
+
+interface CdpNode {
+  nodeName: string;
+  nodeId: number;
+  attributes?: string[];
+  children?: CdpNode[];
+  shadowRoots?: CdpNode[];
+  contentDocument?: CdpNode;
+}
+
+function cdpNodeAttributes(node: CdpNode): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const list = node.attributes ?? [];
+  for (let i = 0; i < list.length; i += 2) attrs[list[i]!] = list[i + 1]!;
+  return attrs;
+}
+
+function cdpHasClass(node: CdpNode, name: string): boolean {
+  return (cdpNodeAttributes(node)['class'] ?? '').split(/\s+/).includes(name);
+}
+
+function findCdpNode(root: CdpNode, predicate: (node: CdpNode) => boolean): CdpNode | null {
+  if (predicate(root)) return root;
+  for (const child of root.children ?? []) {
+    const hit = findCdpNode(child, predicate);
+    if (hit) return hit;
+  }
+  for (const shadow of root.shadowRoots ?? []) {
+    const hit = findCdpNode(shadow, predicate);
+    if (hit) return hit;
+  }
+  if (root.contentDocument) {
+    const hit = findCdpNode(root.contentDocument, predicate);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** 穿透 closed shadow root 点击悬浮球 */
+async function clickFloatingBall(page: Page, cdp: CDPSession): Promise<void> {
+  const { root } = (await cdp.send('DOM.getDocument', { depth: -1, pierce: true })) as {
+    root: CdpNode;
+  };
+  const button = findCdpNode(
+    root,
+    (node) => node.nodeName === 'BUTTON' && cdpHasClass(node, 'float-btn'),
+  );
+  if (!button) throw new Error('未找到悬浮球按钮');
+  const box = (await cdp.send('DOM.getBoxModel', { nodeId: button.nodeId })) as {
+    model: { content: number[] };
+  };
+  const quad = box.model.content;
+  const centerX = (quad[0]! + quad[2]! + quad[4]! + quad[6]!) / 4;
+  const centerY = (quad[1]! + quad[3]! + quad[5]! + quad[7]!) / 4;
+  await page.mouse.click(centerX, centerY);
+}
+
+async function waitForFloatingFrame(page: Page) {
+  await expect
+    .poll(() => page.frames().filter((frame) => frame.url().includes('/sidepanel.html')).length, {
+      timeout: 15000,
+    })
+    .toBeGreaterThan(0);
+  return page.frames().find((frame) => frame.url().includes('/sidepanel.html'))!;
 }
 
 interface SnapshotItemLite {
@@ -559,5 +631,85 @@ test.describe('页面交互工具端到端旅程', () => {
     });
     await expect(fixture.locator('#events')).toContainText('key:Enter');
     expect(captured.length).toBeGreaterThan(0);
+  });
+
+  test('浮窗单页选择器与页面交互工具联合验证', async ({
+    extensionContext,
+    extensionId,
+  }) => {
+    await routeFixtures(extensionContext);
+    await seedStorage(extensionContext, extensionId, {
+      providers: [MOCK_PROVIDER],
+      preferences: { theme: 'system', sidebarExpanded: true, reasoningAutoExpand: false },
+      agentSettings: YOLO_SETTINGS,
+      floatingButtonSettings: { enabled: true, position: null, blacklist: [] },
+    });
+
+    const fixture = await openFixture(extensionContext, '/form');
+    await expect(fixture.locator('#ba-floating-host')).toHaveCount(1, { timeout: 15000 });
+    const cdp = await extensionContext.newCDPSession(fixture);
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    await clickFloatingBall(fixture, cdp);
+    const floatingFrame = await waitForFloatingFrame(fixture);
+    await expect(floatingFrame.getByTestId('message-input')).toBeVisible({ timeout: 15000 });
+
+    // 在浮窗单页选择器中显式选择当前网页作为操作目标
+    const trigger = floatingFrame.getByTestId('page-target-trigger');
+    await expect(trigger).toHaveText('操作目标 · 未选择');
+    await trigger.click();
+    await expect(floatingFrame.getByTestId('page-target-sheet')).toBeVisible();
+    await expect(floatingFrame.getByTestId('page-target-current-card')).toContainText(
+      '页面交互测试',
+    );
+    await floatingFrame.getByTestId('page-target-use-current').click();
+    await expect(floatingFrame.getByTestId('page-target-sheet')).toHaveCount(0);
+    await expect(trigger).toHaveText('操作目标 · 页面交互测试');
+    await expect(trigger).toHaveAttribute('data-state', 'valid');
+
+    // 页面交互工具按显式目标工作：#483 的 page_snapshot → page_type 联合验证
+    const captured: string[] = [];
+    const state = { step: 0 };
+    let callSeq = 0;
+    const call = (name: string, args: Record<string, unknown>) => ({
+      id: `joint_${callSeq++}`,
+      name,
+      args,
+    });
+    await installDynamicMockLlm(
+      extensionContext,
+      (body) => {
+        const step = state.step++;
+        if (step === 0) return { toolCalls: [call('page_snapshot', {})] };
+        const items = snapshotItems(body);
+        if (step === 1) {
+          const ref = pickRef(
+            items,
+            (i) => i.tag === 'input' && i.name === '姓名',
+            '姓名输入框',
+          );
+          return {
+            toolCalls: [call('page_type', { ref, text: '联合验证', mode: 'replace' })],
+          };
+        }
+        return { text: '联合验证完成' };
+      },
+      captured,
+    );
+
+    const input = floatingFrame.getByTestId('message-input');
+    await input.fill('请填写页面上的姓名');
+    await input.press('Enter');
+
+    await expect(floatingFrame.getByTestId('message-bubble').last()).toContainText(
+      '联合验证完成',
+      { timeout: 30000 },
+    );
+    await expect(fixture.locator('#name')).toHaveValue('联合验证');
+    await expect(fixture.locator('#events')).toContainText('name:联合验证');
+    await expect(trigger).toHaveText('操作目标 · 页面交互测试');
+    const joined = captured.join('\n');
+    expect(joined).toContain('page_snapshot');
+    expect(joined).toContain('page_type');
   });
 });

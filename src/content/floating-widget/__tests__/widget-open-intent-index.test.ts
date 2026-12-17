@@ -61,7 +61,6 @@ const ENABLED_SETTINGS = {
   enabled: true,
   position: null,
   blacklist: [],
-  panelWidth: 420,
 };
 
 let stop: (() => void) | null = null;

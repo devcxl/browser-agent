@@ -5,8 +5,8 @@
  * - 加载扩展后，测试页出现浮动按钮 host 与按钮
  * - 点击按钮展开浮动聊天卡片（不再挤压页面宽度），球变为收起入口
  * - 再次点击按钮只收起（iframe 常驻，草稿保留）
- * - 标题栏可拖动；窄窗口下标题栏与收起入口仍可达
- * - 内嵌标题栏展示会话标题/当前网页；主界面展开不可用时禁用并解释
+ * - 悬浮球与浮窗联动、边框缩放与窄屏可达性；单行嵌入头部展示标题/当前网页与关键入口
+ * - 内嵌单页选择器、抽屉设置流程与页面交互工具联合验证
  * - 宿主 status 消息驱动头像状态；黑名单站点不注入
  *
  * 前置条件：
@@ -23,7 +23,7 @@
  * - host 是零尺寸容器（`pointer-events: none`，内部按钮为 `auto`），断言必须用
  *   attached 而非 visible。
  * - 不能用 `window.frames` 检测 iframe：sandbox 属性使 JS 无法枚举该 frame。
- *   改用 Playwright 的 page.frames()；标题栏操作则直接使用 Frame locator。
+ *   改用 Playwright 的 page.frames()；嵌入头部操作则直接使用 Frame locator。
  * - 扩展 UI 语言跟随浏览器 UI 语言（标准 _locales），故断言文案取 zh_CN 语言包。
  */
 
@@ -213,7 +213,7 @@ function panelFrames(page: Page) {
   return page.frames().filter((f) => f.url().includes('sidepanel.html'));
 }
 
-/** 等待嵌入 iframe 并返回 Frame，用于操作内嵌标题栏 */
+/** 等待嵌入 iframe 并返回 Frame，用于操作浮窗内界面 */
 async function waitForEmbeddedFrame(page: Page): Promise<Frame> {
   await expect.poll(() => panelFrames(page).length, { timeout: 15000 }).toBeGreaterThan(0);
   return panelFrames(page)[0]!;
@@ -337,7 +337,7 @@ async function dragResizeHandle(
   await page.mouse.up();
 }
 
-/** 打开浮窗并等待内嵌标题栏渲染 */
+/** 打开浮窗并等待嵌入头部渲染 */
 async function openPanel(page: Page, cdp: CDPSession): Promise<Frame> {
   await clickFloatingButton(page, cdp);
   await expect
@@ -557,7 +557,7 @@ test.describe('浮动按钮 E2E', () => {
     await expect.poll(async () => (await inspectShadow(cdp)).buttonClass).not.toContain('is-open');
   });
 
-  test('标题栏展示会话标题与当前网页，展开入口按运行时能力启用或解释不可用原因', async () => {
+  test('嵌入头部展示会话标题与当前网页，展开入口按运行时能力启用或解释不可用原因', async () => {
     const frame = await openPanel(page, cdp);
 
     await expect(frame.getByTestId('embedded-title')).toHaveText('BrowserAgent');
@@ -587,7 +587,7 @@ test.describe('浮动按钮 E2E', () => {
     }
   });
 
-  test('左右两侧停靠时浮窗位于球的另一侧，标题栏操作可点击', async () => {
+  test('左右两侧停靠时浮窗位于球的另一侧，嵌入头部操作可点击', async () => {
     for (const side of ['right', 'left'] as const) {
       await seedFloatingButtonSettings(context, extensionId, {
         enabled: true,
@@ -616,7 +616,7 @@ test.describe('浮动按钮 E2E', () => {
       }
       expect(await frame.getByTestId('embedded-title').isVisible()).toBe(true);
 
-      // 真实点击标题栏收起按钮：若被悬浮球拦截，Playwright 的可点击性检查会失败
+      // 真实点击头部收起按钮：若被悬浮球拦截，Playwright 的可点击性检查会失败
       await frame.getByTestId('embedded-collapse-button').click();
       await expect
         .poll(async () => (await inspectShadow(cdp)).panelDisplay, { timeout: 10000 })
@@ -624,12 +624,11 @@ test.describe('浮动按钮 E2E', () => {
     }
   });
 
-  test('窄屏且球靠近顶部时，标题栏与收起按钮仍可点击', async () => {
+  test('窄屏且球靠近顶部时，嵌入头部与收起按钮仍可点击', async () => {
     await seedFloatingButtonSettings(context, extensionId, {
       enabled: true,
       position: { side: 'right', top: 20 },
       blacklist: [],
-      panelWidth: 420,
     });
     await page.setViewportSize({ width: 360, height: 480 });
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -641,7 +640,7 @@ test.describe('浮动按钮 E2E', () => {
     expect(headerBox).not.toBeNull();
     expect(buttonCenter).not.toBeNull();
 
-    // 球 20–80；标题栏被移动到球下方，按钮可直接命中
+    // 球 20–80；浮窗头部被移动到球下方，按钮可直接命中
     expect(buttonCenter!.y + 30).toBeLessThanOrEqual(headerBox!.y);
     expect(headerBox!.x).toBeGreaterThanOrEqual(0);
     expect(headerBox!.y).toBeGreaterThanOrEqual(0);
@@ -964,12 +963,11 @@ test.describe('浮动按钮 E2E', () => {
     }
   });
 
-  test('窄窗口下标题栏与收起入口仍可达', async () => {
+  test('窄窗口下嵌入头部与收起入口仍可达', async () => {
     await seedFloatingButtonSettings(context, extensionId, {
       enabled: true,
       position: null,
       blacklist: [],
-      panelWidth: 420,
     });
     await page.setViewportSize({ width: 360, height: 480 });
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -1004,7 +1002,7 @@ test.describe('浮动按钮 E2E', () => {
       expect(overlapsX && overlapsY).toBe(false);
     }
 
-    // 标题栏内的收起入口可点击；球也回到「打开聊天」
+    // 头部内的收起入口可点击；球也回到「打开聊天」
     await frame.getByTestId('embedded-collapse-button').click();
     await expect
       .poll(async () => (await inspectShadow(cdp)).panelDisplay, { timeout: 10000 })
@@ -1024,7 +1022,6 @@ test.describe('浮动按钮 E2E', () => {
         enabled: true,
         position: null,
         blacklist: [],
-        panelWidth: 420,
       },
     });
 
@@ -1051,7 +1048,6 @@ test.describe('浮动按钮 E2E', () => {
           enabled: true,
           position: null,
           blacklist: [],
-          panelWidth: 420,
         },
       });
     }
@@ -1078,7 +1074,6 @@ test.describe('浮动按钮 E2E', () => {
       enabled: true,
       position: null,
       blacklist: ['example.com'],
-      panelWidth: 420,
     });
 
     try {
@@ -1089,7 +1084,6 @@ test.describe('浮动按钮 E2E', () => {
         enabled: true,
         position: null,
         blacklist: [],
-        panelWidth: 420,
       });
     }
   });
@@ -1200,7 +1194,6 @@ test.describe('浮动按钮 E2E', () => {
       enabled: true,
       position: { side: 'right', top: 2000 },
       blacklist: [],
-      panelWidth: 420,
     });
 
     try {
@@ -1215,7 +1208,6 @@ test.describe('浮动按钮 E2E', () => {
         enabled: true,
         position: null,
         blacklist: [],
-        panelWidth: 420,
       });
     }
   });
@@ -1228,7 +1220,6 @@ test.describe('浮动按钮 E2E', () => {
         enabled: true,
         position: null,
         blacklist: [],
-        panelWidth: 420,
       },
     });
     const tracker = await mockWidgetChat(page);
@@ -1321,7 +1312,6 @@ test.describe('浮动按钮 E2E', () => {
         enabled: true,
         position: null,
         blacklist: [],
-        panelWidth: 420,
       },
     });
     await mockWidgetChat(page);
@@ -1366,7 +1356,6 @@ test.describe('浮动按钮 E2E', () => {
         enabled: true,
         position: null,
         blacklist: ['widget-blocked.example.test'],
-        panelWidth: 420,
       },
     });
     await mockWidgetChat(page);
@@ -1405,7 +1394,6 @@ test.describe('浮动按钮 E2E', () => {
         enabled: true,
         position: null,
         blacklist: [],
-        panelWidth: 420,
       });
     }
   });
