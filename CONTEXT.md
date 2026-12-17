@@ -102,7 +102,6 @@ _Avoid_: persisting page bodies or tool inputs as a recovery summary, or replayi
 The per-tool rows inside a run summary: tool name, risk level, low-sensitivity target (title/url/tab id), success/failure, duration and sensitivity. It is a user-facing review aid, not a compliance record; `minimal` chat detail level hides it and keeps only the summary statistics.
 _Avoid_: treating the timeline as complete or tamper-proof evidence.
 
-> > > > > > > c71328b (feat(agent): 运行摘要数据与最终消息 metadata (#405))
 
 **数据外发授权**:
 An explicit, per-conversation and per-provider permission for sensitive tool results to leave the browser toward a remote provider. Critical data is never sent to a remote provider.
