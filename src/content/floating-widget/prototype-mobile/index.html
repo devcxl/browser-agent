@@ -1,0 +1,1943 @@
+<!doctype html>
+<!--
+  一次性原型：悬浮球联动的手机尺寸聊天浮窗。
+  回答：球窗相对定位/换边动画、单行嵌入头部、按需导航抽屉、单页选择器占位、增高输入区。
+  三个结构不同的变体通过 ?variant=A|B|C 切换；仅内存状态，不代表生产实现。
+-->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>悬浮聊天 · 球联动手机浮窗原型</title>
+    <style>
+      :root {
+        --accent: #c2410c;
+        --accent-soft: #fff1e8;
+        --ink: #231f1b;
+        --body: #514b42;
+        --mute: #857d71;
+        --canvas: #f7f4ee;
+        --surface: #ffffff;
+        --surface-soft: #f2eee6;
+        --hairline: #e8e1d6;
+        --success: #15803d;
+        --shadow: 0 24px 70px rgba(58, 42, 24, 0.24), 0 2px 10px rgba(58, 42, 24, 0.12);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+      }
+
+      body {
+        background: #eef1ed;
+        color: #182c32;
+        font:
+          14px/1.55 system-ui,
+          -apple-system,
+          'Segoe UI',
+          'PingFang SC',
+          'Microsoft YaHei',
+          sans-serif;
+        overflow-x: hidden;
+      }
+
+      button,
+      textarea,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+
+      button {
+        border: 0;
+        background: none;
+        cursor: pointer;
+      }
+
+      /* ── 模拟宿主网页 ─────────────────────────────── */
+      .host-nav {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        padding: 14px 5vw;
+        background: rgba(255, 255, 255, 0.92);
+        border-bottom: 1px solid #dde4df;
+        backdrop-filter: blur(10px);
+      }
+
+      .host-nav strong {
+        font-size: 19px;
+        letter-spacing: -0.02em;
+      }
+
+      .host-nav small {
+        color: #627473;
+      }
+
+      .host-nav .pill {
+        margin-left: auto;
+        border: 1px solid #c8d4ce;
+        border-radius: 999px;
+        padding: 5px 12px;
+        font-size: 12px;
+        color: #314e4a;
+        background: #fff;
+      }
+
+      .host-main {
+        max-width: 980px;
+        padding: 7vh 6vw 160px;
+      }
+
+      .eyebrow {
+        color: #65817c;
+        letter-spacing: 0.08em;
+        font-size: 12px;
+      }
+
+      .host-main h1 {
+        margin: 12px 0 8px;
+        font-size: clamp(32px, 5vw, 58px);
+        line-height: 1.04;
+        letter-spacing: -0.05em;
+      }
+
+      .host-main p.lead {
+        max-width: 560px;
+        margin: 0 0 28px;
+        color: #506967;
+        font-size: 16px;
+      }
+
+      .host-camera {
+        width: min(520px, 82vw);
+        margin: 24px 0 28px;
+        border-radius: 28px;
+        padding: 28px;
+        background: linear-gradient(145deg, #f9fbf8, #d9e1dd);
+        box-shadow: 0 22px 50px rgba(30, 53, 56, 0.18);
+        display: flex;
+        align-items: center;
+        gap: 24px;
+      }
+
+      .lens {
+        width: 130px;
+        height: 130px;
+        border-radius: 50%;
+        flex: none;
+        background:
+          radial-gradient(circle at 34% 30%, #6f99b3 0 12%, transparent 13%),
+          radial-gradient(circle at 50% 50%, #17212c 0 42%, #354c5d 44% 58%, #0d151d 60%);
+        box-shadow:
+          inset 0 0 0 8px #c5d1cd,
+          0 10px 22px rgba(12, 30, 35, 0.3);
+      }
+
+      .host-camera h2 {
+        margin: 0 0 6px;
+        font-size: 22px;
+      }
+
+      .host-camera p {
+        margin: 0;
+        color: #5a6f6d;
+      }
+
+      .host-cards {
+        display: flex;
+        gap: 14px;
+        flex-wrap: wrap;
+        margin-top: 28px;
+      }
+
+      .host-card {
+        width: 210px;
+        border-radius: 18px;
+        padding: 14px;
+        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid #dbe4df;
+      }
+
+      .host-card b {
+        display: block;
+        margin-bottom: 4px;
+      }
+
+      .host-card span {
+        color: #607775;
+        font-size: 12px;
+      }
+
+      /* ── 悬浮球 ───────────────────────────────────── */
+      .float-ball {
+        position: fixed;
+        z-index: 1200;
+        width: 60px;
+        height: 60px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background:
+          radial-gradient(circle at 32% 24%, #f0a57d, transparent 38%),
+          linear-gradient(145deg, #e56f39, #b53c0b);
+        color: #fff7ed;
+        font-size: 24px;
+        font-weight: 700;
+        line-height: 1;
+        box-shadow:
+          0 6px 20px rgba(106, 43, 12, 0.38),
+          inset 0 1px 0 rgba(255, 255, 255, 0.35);
+        cursor: grab;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        transition:
+          left 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
+          top 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
+          transform 0.16s ease,
+          box-shadow 0.16s ease;
+      }
+
+      .float-ball:hover {
+        transform: scale(1.05);
+        box-shadow:
+          0 8px 26px rgba(106, 43, 12, 0.44),
+          inset 0 1px 0 rgba(255, 255, 255, 0.4);
+      }
+
+      .float-ball.dragging {
+        cursor: grabbing;
+        transition: none;
+        transform: scale(1.04);
+      }
+
+      .float-ball.is-open {
+        background: linear-gradient(145deg, #e56f39, #b53c0b);
+        font-size: 28px;
+        font-weight: 300;
+      }
+
+      .float-ball .ball-dots {
+        display: flex;
+        gap: 4px;
+        align-items: center;
+      }
+
+      .float-ball .ball-dots i {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #fff7ed;
+        display: block;
+      }
+
+      /* ── 浮窗外壳（三种变体共用尺寸与定位壳） ──────── */
+      .panel {
+        position: fixed;
+        z-index: 1100;
+        border-radius: 22px;
+        background: var(--surface);
+        box-shadow: var(--shadow);
+        opacity: 0;
+        pointer-events: none;
+        visibility: hidden;
+        transition:
+          opacity 0.18s ease,
+          transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+          visibility 0s linear 0.22s;
+        transform-origin: center;
+        will-change: transform, opacity;
+      }
+
+      .panel:not(.open) {
+        transform: translateX(var(--enter-x, 0px)) scale(0.92);
+      }
+
+      body[data-variant='B'] .panel:not(.open) {
+        transform: translateX(var(--enter-x, 0px));
+      }
+
+      body[data-variant='C'] .panel:not(.open) {
+        transform: scale(0.88) translateX(var(--enter-x, 0px));
+      }
+
+      .panel.open {
+        opacity: 1;
+        pointer-events: auto;
+        visibility: visible;
+        transform: none;
+        transition:
+          opacity 0.18s ease,
+          transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+          visibility 0s;
+      }
+
+      .panel-body {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background: var(--surface);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .panel-tail {
+        display: none;
+        position: absolute;
+        width: 16px;
+        height: 16px;
+        background: var(--surface);
+        transform: rotate(45deg);
+        box-shadow: 4px -4px 14px rgba(58, 42, 24, 0.08);
+        z-index: -1;
+      }
+
+      /* ── 单行嵌入头部 ─────────────────────────────── */
+      .embed-head {
+        flex: none;
+        height: 48px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 8px 0 6px;
+        border-bottom: 1px solid var(--hairline);
+        background: var(--surface);
+      }
+
+      .icon-btn {
+        width: 30px;
+        height: 30px;
+        flex: none;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--mute);
+        transition:
+          background 0.15s ease,
+          color 0.15s ease;
+      }
+
+      .icon-btn:hover {
+        background: var(--surface-soft);
+        color: var(--ink);
+      }
+
+      .icon-btn svg {
+        width: 17px;
+        height: 17px;
+        stroke-width: 1.8;
+      }
+
+      .head-titles {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        line-height: 1.22;
+      }
+
+      .head-title {
+        font-size: 13px;
+        font-weight: 650;
+        color: var(--ink);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .head-host {
+        font-size: 10.5px;
+        color: var(--mute);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .mode-badge {
+        flex: none;
+        border-radius: 999px;
+        padding: 2px 6px;
+        font-size: 9.5px;
+        font-weight: 650;
+        letter-spacing: 0.02em;
+        border: 1px solid #f0c6ad;
+        color: #a63d11;
+        background: #fff4ec;
+      }
+
+      /* ── 消息区 ───────────────────────────────────── */
+      .messages {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 14px 12px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        background: var(--canvas);
+      }
+
+      .msg {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        max-width: 94%;
+      }
+
+      .msg.user {
+        align-self: flex-end;
+        flex-direction: row-reverse;
+      }
+
+      .avatar {
+        flex: none;
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: var(--accent);
+        color: #fff7ed;
+        font-size: 10px;
+        font-weight: 700;
+        margin-top: 1px;
+      }
+
+      .msg.user .avatar {
+        background: #e8e0d4;
+        color: #6f5e4c;
+      }
+
+      .bubble {
+        border-radius: 4px 14px 14px 14px;
+        background: var(--surface);
+        border: 1px solid var(--hairline);
+        padding: 9px 11px;
+        font-size: 12.5px;
+        color: var(--ink);
+        line-height: 1.55;
+        box-shadow: 0 1px 2px rgba(58, 42, 24, 0.04);
+      }
+
+      .msg.user .bubble {
+        border-radius: 14px 4px 14px 14px;
+        background: #f0e7dc;
+        border-color: #e4d7c8;
+      }
+
+      .bubble small {
+        display: block;
+        margin-top: 4px;
+        color: var(--mute);
+        font-size: 11px;
+      }
+
+      .msg-meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 10.5px;
+        color: var(--mute);
+        margin-bottom: 3px;
+      }
+
+      .msg-meta b {
+        color: var(--body);
+        font-weight: 650;
+      }
+
+      /* ── 抽屉（复用现有 NavShell 形态的模拟） ──────── */
+      .drawer-mask {
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        background: rgba(20, 16, 12, 0.28);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.18s ease;
+      }
+
+      .drawer-mask.open {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      .drawer {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 31;
+        width: min(280px, 86%);
+        background: var(--surface);
+        box-shadow: 10px 0 30px rgba(40, 28, 16, 0.18);
+        transform: translateX(-102%);
+        transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+        display: flex;
+        flex-direction: column;
+      }
+
+      .drawer.open {
+        transform: none;
+      }
+
+      .drawer-head {
+        height: 52px;
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px 0 12px;
+      }
+
+      .drawer-logo {
+        width: 22px;
+        height: 22px;
+        border-radius: 7px;
+        display: grid;
+        place-items: center;
+        background: var(--accent);
+        color: #fff;
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .drawer-head strong {
+        flex: 1;
+        font-size: 13px;
+        letter-spacing: -0.01em;
+      }
+
+      .drawer-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 4px 8px 8px;
+      }
+
+      .drawer-section {
+        margin: 12px 8px 4px;
+        font-size: 10px;
+        color: var(--mute);
+        letter-spacing: 0.06em;
+      }
+
+      .drawer-item {
+        width: 100%;
+        text-align: left;
+        display: block;
+        border-radius: 10px;
+        padding: 7px 9px;
+        color: var(--body);
+        font-size: 12px;
+      }
+
+      .drawer-item:hover {
+        background: var(--surface-soft);
+      }
+
+      .drawer-item.active {
+        background: var(--accent-soft);
+        color: var(--ink);
+        font-weight: 600;
+        box-shadow: inset 2px 0 0 var(--accent);
+      }
+
+      .drawer-item span {
+        display: block;
+        color: var(--mute);
+        font-size: 10.5px;
+        font-weight: 400;
+        margin-top: 1px;
+      }
+
+      .drawer-new {
+        width: 100%;
+        text-align: left;
+        border-radius: 10px;
+        padding: 8px 9px;
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 650;
+      }
+
+      .drawer-new:hover {
+        background: var(--accent-soft);
+      }
+
+      .drawer-foot {
+        flex: none;
+        border-top: 1px solid var(--hairline);
+        padding: 8px;
+      }
+
+      .drawer-foot button {
+        width: 100%;
+        text-align: left;
+        border-radius: 10px;
+        padding: 8px 9px;
+        font-size: 12px;
+        color: var(--body);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .drawer-foot button:hover {
+        background: var(--surface-soft);
+      }
+
+      /* ── 单页选择器占位（状态机另议） ─────────────── */
+      .target-trigger {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        max-width: 100%;
+        border: 1px solid var(--hairline);
+        background: var(--surface);
+        color: var(--body);
+        border-radius: 999px;
+        padding: 4px 9px;
+        font-size: 11px;
+        line-height: 1.3;
+      }
+
+      .target-trigger:hover {
+        border-color: #d9cbbd;
+        background: #fffaf6;
+      }
+
+      .target-dot {
+        width: 6px;
+        height: 6px;
+        flex: none;
+        border-radius: 50%;
+        background: #b7aea2;
+      }
+
+      .target-trigger.has-target .target-dot {
+        background: var(--success);
+      }
+
+      .target-trigger b {
+        font-weight: 650;
+        color: var(--ink);
+        white-space: nowrap;
+      }
+
+      .target-trigger span {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .target-trigger .chev {
+        flex: none;
+        color: var(--mute);
+        font-size: 10px;
+      }
+
+      .picker-layer {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        background: rgba(20, 16, 12, 0.16);
+        display: none;
+        align-items: flex-end;
+        padding: 10px;
+      }
+
+      .picker-layer.open {
+        display: flex;
+      }
+
+      .picker-sheet {
+        width: 100%;
+        max-height: 74%;
+        overflow-y: auto;
+        background: var(--surface);
+        border-radius: 16px;
+        box-shadow: 0 18px 45px rgba(42, 28, 14, 0.25);
+        padding: 10px;
+      }
+
+      .picker-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 2px 2px 8px;
+        font-size: 12px;
+        font-weight: 650;
+      }
+
+      .picker-current {
+        width: 100%;
+        text-align: left;
+        border-radius: 12px;
+        padding: 9px 10px;
+        background: var(--accent-soft);
+        color: #9a3412;
+        font-size: 12px;
+        font-weight: 650;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .picker-current small {
+        display: block;
+        color: #b45309;
+        font-size: 10px;
+        font-weight: 400;
+        margin-top: 2px;
+      }
+
+      .picker-note {
+        margin: 7px 4px 8px;
+        color: var(--mute);
+        font-size: 10.5px;
+        line-height: 1.45;
+      }
+
+      .picker-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .picker-row {
+        width: 100%;
+        text-align: left;
+        border-radius: 10px;
+        padding: 8px 9px;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        font-size: 12px;
+        color: var(--ink);
+      }
+
+      .picker-row:hover {
+        background: var(--surface-soft);
+      }
+
+      .picker-row span {
+        color: var(--mute);
+        font-size: 10.5px;
+      }
+
+      /* ── 输入区（嵌入浮窗增高） ────────────────────── */
+      .composer-area {
+        flex: none;
+        background: var(--surface);
+        border-top: 1px solid var(--hairline);
+        padding: 8px 10px 10px;
+      }
+
+      .composer {
+        border: 1px solid #dcd3c7;
+        border-radius: 16px;
+        background: var(--surface);
+        padding: 7px 8px 6px;
+        transition:
+          border-color 0.15s ease,
+          box-shadow 0.15s ease;
+      }
+
+      .composer:focus-within {
+        border-color: #e0a17d;
+        box-shadow: 0 0 0 3px rgba(194, 65, 12, 0.09);
+      }
+
+      .composer textarea {
+        display: block;
+        width: 100%;
+        min-height: 52px;
+        resize: none;
+        outline: none;
+        border: 0;
+        background: transparent;
+        padding: 5px 4px 6px;
+        font-size: 13px;
+        line-height: 1.55;
+        color: var(--ink);
+      }
+
+      .composer textarea::placeholder {
+        color: #9a9287;
+      }
+
+      .composer-toolbar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        padding-top: 2px;
+      }
+
+      .tool-btn {
+        height: 32px;
+        min-width: 32px;
+        border-radius: 9px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        color: var(--mute);
+        font-size: 11px;
+        padding: 0 6px;
+      }
+
+      .tool-btn:hover {
+        background: var(--surface-soft);
+        color: var(--ink);
+      }
+
+      .tool-btn svg {
+        width: 16px;
+        height: 16px;
+        stroke-width: 1.8;
+      }
+
+      .toolbar-spacer {
+        flex: 1;
+      }
+
+      .send-btn {
+        width: 34px;
+        height: 34px;
+        border-radius: 11px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--accent);
+        color: #fff;
+        box-shadow: 0 2px 8px rgba(194, 65, 12, 0.25);
+      }
+
+      .send-btn:hover {
+        filter: brightness(1.06);
+      }
+
+      .send-btn svg {
+        width: 16px;
+        height: 16px;
+        stroke-width: 2.2;
+      }
+
+      .toast {
+        position: absolute;
+        left: 50%;
+        bottom: 92px;
+        z-index: 35;
+        transform: translate(-50%, 8px);
+        background: rgba(35, 28, 22, 0.92);
+        color: #fff;
+        border-radius: 999px;
+        padding: 6px 11px;
+        font-size: 11px;
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity 0.15s ease,
+          transform 0.15s ease;
+        white-space: nowrap;
+        max-width: 86%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .toast.show {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+
+      /* ── 变体 A：贴球气泡 · 居中侧贴 ───────────────── */
+      body[data-variant='A'] .panel {
+        border-radius: 22px;
+      }
+
+      body[data-variant='A'] .embed-head {
+        height: 50px;
+      }
+
+      body[data-variant='A'] .messages {
+        padding: 16px 13px 12px;
+      }
+
+      body[data-variant='A'] .messages {
+        background:
+          radial-gradient(circle at 14% 4%, rgba(194, 65, 12, 0.06), transparent 32%), var(--canvas);
+      }
+
+      body[data-variant='A'] .target-area {
+        flex: none;
+        padding: 0 12px 8px;
+        background: var(--canvas);
+        display: flex;
+      }
+
+      body[data-variant='A'] .target-trigger {
+        width: 100%;
+        border-radius: 12px;
+        padding: 7px 10px;
+        background: var(--surface);
+        justify-content: flex-start;
+      }
+
+      body[data-variant='A'] .target-trigger .target-label {
+        flex: 1;
+      }
+
+      body[data-variant='A'] .composer-area {
+        padding: 8px 12px 12px;
+        border-top: 0;
+        background: var(--canvas);
+      }
+
+      body[data-variant='A'] .composer {
+        box-shadow: 0 2px 10px rgba(58, 42, 24, 0.06);
+      }
+
+      /* ── 变体 B：侧舱 · 上下齐边 ───────────────────── */
+      body[data-variant='B'] .panel {
+        border-radius: 14px;
+      }
+
+      body[data-variant='B'] .panel-body {
+        border-radius: 14px;
+      }
+
+      body[data-variant='B'] .embed-head {
+        height: 42px;
+        padding: 0 6px;
+        background: #f3efe8;
+      }
+
+      body[data-variant='B'] .head-titles {
+        flex-direction: row;
+        align-items: baseline;
+        gap: 5px;
+      }
+
+      body[data-variant='B'] .head-title {
+        font-size: 12.5px;
+      }
+
+      body[data-variant='B'] .head-host {
+        font-size: 10px;
+      }
+
+      body[data-variant='B'] .mode-badge {
+        padding: 0;
+        width: 7px;
+        height: 7px;
+        font-size: 0;
+        border: 0;
+        background: var(--accent);
+      }
+
+      body[data-variant='B'] .messages {
+        padding: 12px 10px 8px;
+        gap: 8px;
+        background: var(--surface);
+      }
+
+      body[data-variant='B'] .msg {
+        max-width: 100%;
+      }
+
+      body[data-variant='B'] .msg .avatar {
+        display: none;
+      }
+
+      body[data-variant='B'] .msg.user {
+        align-self: stretch;
+        flex-direction: column;
+        align-items: flex-end;
+      }
+
+      body[data-variant='B'] .bubble {
+        border: 0;
+        box-shadow: none;
+        border-radius: 0;
+        padding: 2px 0;
+        background: transparent;
+        font-size: 12.5px;
+      }
+
+      body[data-variant='B'] .msg.user .bubble {
+        background: #f2ece2;
+        border-radius: 12px;
+        padding: 7px 10px;
+      }
+
+      body[data-variant='B'] .msg-meta {
+        display: none;
+      }
+
+      body[data-variant='B'] .composer-area {
+        padding: 0;
+        border-top: 1px solid var(--hairline);
+        background: var(--surface);
+      }
+
+      body[data-variant='B'] .composer {
+        border: 0;
+        border-radius: 0;
+        padding: 6px 10px 8px;
+        box-shadow: none;
+      }
+
+      body[data-variant='B'] .composer:focus-within {
+        box-shadow: inset 0 2px 0 rgba(194, 65, 12, 0.12);
+      }
+
+      body[data-variant='B'] .composer-target-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 0 3px;
+      }
+
+      body[data-variant='B'] .composer-target-row .target-trigger {
+        flex: 1;
+        border-radius: 9px;
+        padding: 4px 8px;
+        background: var(--surface-soft);
+        border-color: transparent;
+        justify-content: flex-start;
+      }
+
+      body[data-variant='B'] .composer textarea {
+        min-height: 50px;
+        padding: 5px 4px 5px;
+      }
+
+      /* ── 变体 C：球尾弹窗 · 顶上下文条 ─────────────── */
+      body[data-variant='C'] .panel {
+        border-radius: 18px;
+      }
+
+      body[data-variant='C'] .panel-body {
+        border-radius: 18px;
+      }
+
+      body[data-variant='C'] .panel-tail {
+        display: block;
+      }
+
+      body[data-variant='C'] .embed-head {
+        height: 44px;
+        background: #fffdf9;
+      }
+
+      body[data-variant='C'] .target-strip {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--hairline);
+        background: #fbf7f0;
+      }
+
+      body[data-variant='C'] .target-strip-label {
+        flex: none;
+        font-size: 10px;
+        color: var(--mute);
+        letter-spacing: 0.02em;
+      }
+
+      body[data-variant='C'] .target-strip .target-trigger {
+        flex: 1;
+        border: 0;
+        background: transparent;
+        padding: 2px 0;
+        border-radius: 6px;
+        justify-content: flex-start;
+      }
+
+      body[data-variant='C'] .messages {
+        padding: 12px 12px 10px;
+        background: var(--surface);
+        gap: 10px;
+      }
+
+      body[data-variant='C'] .bubble {
+        background: #f7f3ed;
+        border: 0;
+        border-radius: 12px;
+      }
+
+      body[data-variant='C'] .msg.user .bubble {
+        background: #fff1e8;
+        border-radius: 12px;
+      }
+
+      body[data-variant='C'] .composer-area {
+        padding: 8px 10px 10px;
+        background: var(--surface);
+      }
+
+      body[data-variant='C'] .composer {
+        border-radius: 18px;
+        padding: 8px 9px 7px;
+        box-shadow: 0 5px 16px rgba(58, 42, 24, 0.09);
+      }
+
+      body[data-variant='C'] .composer textarea {
+        min-height: 56px;
+      }
+
+      body[data-variant='C'] .send-btn {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+      }
+
+      /* ── 原型切换条（明显不属于产品界面） ──────────── */
+      .proto-switch {
+        position: fixed;
+        left: 50%;
+        bottom: 14px;
+        z-index: 1300;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 9px;
+        border-radius: 999px;
+        background: #171b22;
+        color: #f4f6fa;
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.3);
+        font-size: 12px;
+        max-width: calc(100vw - 20px);
+      }
+
+      .proto-switch button {
+        width: 28px;
+        height: 28px;
+        flex: none;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.1);
+        color: #fff;
+        display: grid;
+        place-items: center;
+        font-size: 16px;
+      }
+
+      .proto-switch button:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+
+      .proto-label {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        line-height: 1.25;
+        min-width: 0;
+        text-align: center;
+      }
+
+      .proto-label strong {
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .proto-label span {
+        color: #9aa4b5;
+        font-size: 10px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: min(58vw, 520px);
+      }
+
+      @media (max-width: 560px) {
+        .host-main {
+          padding-top: 4vh;
+        }
+
+        .proto-label span {
+          max-width: 50vw;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .panel,
+        .panel.open,
+        .float-ball,
+        .drawer,
+        .drawer-mask,
+        .toast {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body data-variant="A">
+    <nav class="host-nav">
+      <strong>映像馆</strong>
+      <small>camera.example</small>
+      <span class="pill">模拟宿主网页 — 可在页面上拖动悬浮球</span>
+    </nav>
+
+    <main class="host-main">
+      <div class="eyebrow">数码相机 / 旅行系列</div>
+      <h1>轻装上路，<br />随手拍。</h1>
+      <p class="lead">
+        LUMA S1 套机约 380 克，24–70mm
+        镜头与机身防抖。把悬浮球拖到页面任意一侧，观察手机尺寸聊天框如何贴球弹出与换边。
+      </p>
+      <div class="host-camera">
+        <div class="lens" aria-hidden="true"></div>
+        <div>
+          <h2>LUMA S1 套机</h2>
+          <p>¥ 4,699 · 约 380 克 · 4K 视频</p>
+        </div>
+      </div>
+      <div class="host-cards">
+        <div class="host-card"><b>适合街景</b><span>广角端 24mm，轻便随身</span></div>
+        <div class="host-card"><b>人像自然</b><span>70mm 长焦端与自然肤色</span></div>
+        <div class="host-card"><b>机身防抖</b><span>傍晚和室内更稳</span></div>
+      </div>
+    </main>
+
+    <button
+      id="float-ball"
+      class="float-ball is-open"
+      type="button"
+      aria-label="收起聊天"
+      title="点击开合；按住拖动可移到左/右侧并带动浮窗"
+    >
+      <span id="ball-glyph">×</span>
+    </button>
+
+    <section id="prototype-panel" class="panel open" aria-label="悬浮聊天原型" data-variant="A">
+      <div class="panel-tail" id="panel-tail" aria-hidden="true"></div>
+      <div class="panel-body" id="panel-body"></div>
+    </section>
+
+    <div class="proto-switch" role="group" aria-label="原型变体切换">
+      <button type="button" id="proto-prev" aria-label="上一个变体">←</button>
+      <div class="proto-label">
+        <strong id="proto-name">A · 贴球气泡</strong>
+        <span id="proto-state">拖球移动/换边 · 点球开合 · ←/→ 切换变体</span>
+      </div>
+      <button type="button" id="proto-next" aria-label="下一个变体">→</button>
+    </div>
+
+    <script>
+      const VARIANTS = {
+        A: {
+          name: 'A · 贴球气泡（居中侧贴 / 目标条在输入区上方）',
+          short: '贴球气泡 · 居中侧贴',
+        },
+        B: {
+          name: 'B · 侧舱（上下齐边 / 目标条并入输入框）',
+          short: '侧舱 · 上下齐边',
+        },
+        C: {
+          name: 'C · 球尾弹窗（尾部指向球 / 顶上下文条）',
+          short: '球尾弹窗 · 顶上下文条',
+        },
+      };
+
+      const MOCK_CONVERSATIONS = [
+        { id: 'c1', title: '挑选相机', time: '今天 02:07', active: true },
+        { id: 'c2', title: '查看最近的标签页和窗口记录', time: '今天 01:40' },
+        { id: 'c3', title: '将 README 更新为英文', time: '12月16日 07:26' },
+        { id: 'c4', title: '寻找腾讯云智能体平台 V 开头站点', time: '12月16日 00:47' },
+      ];
+
+      const MOCK_PAGES = [
+        { id: 'p1', title: '秘塔AI搜索', host: 'metaso.cn', current: true },
+        { id: 'p2', title: '项目文档', host: 'docs.example' },
+        { id: 'p3', title: 'LUMA S1 商品页', host: 'camera.example' },
+      ];
+
+      const state = {
+        variant: normalizeVariant(new URLSearchParams(location.search).get('variant')),
+        open: true,
+        ball: { side: 'right', top: 190 },
+        dragging: null,
+        drawer: 'closed', // closed | conversations | settings
+        pickerOpen: false,
+        target: null, // null | { title, host }
+        draft: '',
+        panel: { left: 0, top: 0, width: 380, height: 640 },
+        toastTimer: null,
+      };
+
+      const panel = document.getElementById('prototype-panel');
+      const panelBody = document.getElementById('panel-body');
+      const panelTail = document.getElementById('panel-tail');
+      const ball = document.getElementById('float-ball');
+      const ballGlyph = document.getElementById('ball-glyph');
+      const protoName = document.getElementById('proto-name');
+      const protoState = document.getElementById('proto-state');
+      const BALL_SIZE = 60;
+      const MARGIN = 12;
+
+      function normalizeVariant(value) {
+        return value === 'B' || value === 'C' ? value : 'A';
+      }
+
+      function clamp(value, min, max) {
+        return Math.min(Math.max(value, min), Math.max(min, max));
+      }
+
+      function escapeHtml(value) {
+        return String(value).replace(/[&<>"']/g, (char) => {
+          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char];
+        });
+      }
+
+      function targetLabel() {
+        return state.target ? state.target.title || state.target.host : '未选择网页';
+      }
+
+      function targetTriggerHtml(extraClass = '') {
+        const hasTarget = Boolean(state.target);
+        return `
+          <button type="button" class="target-trigger ${hasTarget ? 'has-target' : ''} ${extraClass}" data-action="toggle-picker" aria-haspopup="dialog" aria-expanded="${state.pickerOpen}">
+            <i class="target-dot" aria-hidden="true"></i>
+            <b>操作目标</b>
+            <span class="target-label">${escapeHtml(targetLabel())}</span>
+            <span class="chev" aria-hidden="true">▾</span>
+          </button>
+        `;
+      }
+
+      function messagesHtml(variant) {
+        if (variant === 'B') {
+          return `
+            <div class="msg user"><div class="bubble">预算 5000 元，想买一台适合旅行的相机。</div></div>
+            <div class="msg">
+              <div class="bubble"><div class="msg-meta"><b>BrowserAgent</b><span>刚刚</span></div>
+                你更在意拍照、视频，还是带着轻便？</div>
+            </div>
+            <div class="msg user"><div class="bubble">轻便，主要拍街景和人像。</div></div>
+            <div class="msg">
+              <div class="bubble"><div class="msg-meta"><b>BrowserAgent</b><span>刚刚</span></div>
+                这台 S1 套机约 380 克，低于预算。广角端适合街景，长焦端可以拍人像。要看看另一家的价格吗？</div>
+            </div>
+          `;
+        }
+        if (variant === 'C') {
+          return `
+            <div class="msg user"><div class="avatar">我</div><div class="bubble">预算 5000 元，想买一台适合旅行的相机。</div></div>
+            <div class="msg">
+              <div class="avatar">BA</div>
+              <div class="bubble"><div class="msg-meta"><b>BrowserAgent</b><span>刚刚</span></div>
+                你更在意拍照、视频，还是带着轻便？</div>
+            </div>
+            <div class="msg user"><div class="avatar">我</div><div class="bubble">轻便，主要拍街景和人像。</div></div>
+            <div class="msg">
+              <div class="avatar">BA</div>
+              <div class="bubble"><div class="msg-meta"><b>BrowserAgent</b><span>刚刚</span></div>
+                这台 S1 套机约 380 克，低于预算。广角端适合街景，长焦端可以拍人像。要看看另一家的价格吗？</div>
+            </div>
+          `;
+        }
+        return `
+          <div class="msg user"><div class="avatar">我</div><div class="bubble">预算 5000 元，想买一台适合旅行的相机。</div></div>
+          <div class="msg">
+            <div class="avatar">BA</div>
+            <div class="bubble"><div class="msg-meta"><b>BrowserAgent</b><span>刚刚</span></div>
+              你更在意拍照、视频，还是带着轻便？</div>
+          </div>
+          <div class="msg user"><div class="avatar">我</div><div class="bubble">轻便，主要拍街景和人像。</div></div>
+          <div class="msg">
+            <div class="avatar">BA</div>
+            <div class="bubble"><div class="msg-meta"><b>BrowserAgent</b><span>刚刚</span></div>
+              这台 S1 套机约 380 克，低于预算。广角端适合街景，长焦端可以拍人像。要看看另一家的价格吗？</div>
+          </div>
+        `;
+      }
+
+      function composerHtml(variant) {
+        const toolbar = `
+          <div class="composer-toolbar">
+            <button type="button" class="tool-btn" title="添加上下文" aria-label="添加上下文">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg>
+            </button>
+            <button type="button" class="tool-btn" title="选择模型">
+              <span>DeepSeek · V4.1</span>
+              <span aria-hidden="true">▾</span>
+            </button>
+            <span class="toolbar-spacer"></span>
+            <button type="button" class="tool-btn" title="语音输入" aria-label="语音输入">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3" stroke-linecap="round"/></svg>
+            </button>
+            <button type="button" class="send-btn" title="发送" aria-label="发送">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        `;
+        const textarea = `<textarea data-draft placeholder="输入消息... (Enter 发送，Shift+Enter 换行)" rows="2">${escapeHtml(state.draft)}</textarea>`;
+
+        if (variant === 'B') {
+          return `
+            <div class="composer-area">
+              <div class="composer">
+                <div class="composer-target-row">
+                  ${targetTriggerHtml()}
+                  <button type="button" class="tool-btn" title="添加上下文" aria-label="添加上下文">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 5v14M5 12h14" stroke-linecap="round"/></svg>
+                  </button>
+                </div>
+                ${textarea}
+                <div class="composer-toolbar">
+                  <button type="button" class="tool-btn" title="选择模型">
+                    <span>DeepSeek · V4.1</span><span aria-hidden="true">▾</span>
+                  </button>
+                  <span class="toolbar-spacer"></span>
+                  <button type="button" class="tool-btn" title="语音输入" aria-label="语音输入">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3" stroke-linecap="round"/></svg>
+                  </button>
+                  <button type="button" class="send-btn" title="发送" aria-label="发送">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+        return `
+          <div class="composer-area">
+            <div class="composer">
+              ${textarea}
+              ${toolbar}
+            </div>
+          </div>
+        `;
+      }
+
+      function drawerContentHtml() {
+        if (state.drawer === 'settings') {
+          return {
+            body: `
+              <div class="drawer-section">界面与入口</div>
+              <button type="button" class="drawer-item" data-action="settings-tab" data-tab="外观">外观</button>
+              <button type="button" class="drawer-item" data-action="settings-tab" data-tab="悬浮球">悬浮球</button>
+              <div class="drawer-section">模型与能力</div>
+              <button type="button" class="drawer-item" data-action="settings-tab" data-tab="模型服务">模型服务</button>
+              <button type="button" class="drawer-item" data-action="settings-tab" data-tab="语音识别">语音识别</button>
+              <div class="drawer-section">代理与安全</div>
+              <button type="button" class="drawer-item" data-action="settings-tab" data-tab="Agent 设置">Agent 设置</button>
+            `,
+            footer: `<button type="button" data-action="return-chat">← 返回会话</button>`,
+          };
+        }
+        return {
+          body: `
+            <button type="button" class="drawer-new" data-action="new-chat">＋ 新建会话</button>
+            <div class="drawer-section">今天</div>
+            ${MOCK_CONVERSATIONS.slice(0, 2)
+              .map(
+                (item) => `
+              <button type="button" class="drawer-item ${item.active ? 'active' : ''}" data-action="pick-conversation" data-id="${item.id}">
+                ${escapeHtml(item.title)}<span>最近 · ${escapeHtml(item.time)}</span>
+              </button>`,
+              )
+              .join('')}
+            <div class="drawer-section">更早</div>
+            ${MOCK_CONVERSATIONS.slice(2)
+              .map(
+                (item) => `
+              <button type="button" class="drawer-item" data-action="pick-conversation" data-id="${item.id}">
+                ${escapeHtml(item.title)}<span>${escapeHtml(item.time)}</span>
+              </button>`,
+              )
+              .join('')}
+          `,
+          footer: `
+            <button type="button" data-action="open-settings">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h.1a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v.1a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>
+              设置
+            </button>`,
+        };
+      }
+
+      function embedHeaderHtml(variant) {
+        const menuIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>`;
+        const expandIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V5a1 1 0 011-1h4M20 9V5a1 1 0 00-1-1h-4M4 15v4a1 1 0 001 1h4M20 15v4a1 1 0 01-1 1h-4"/></svg>`;
+        const closeIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M6 18L18 6M6 6l12 12"/></svg>`;
+        return `
+          <header class="embed-head" data-testid="embedded-header">
+            <button type="button" class="icon-btn" data-action="toggle-drawer" aria-label="打开会话与设置" title="会话与设置">${menuIcon}</button>
+            <div class="head-titles">
+              <span class="head-title">挑选相机</span>
+              <span class="head-host">当前网页：metaso.cn</span>
+            </div>
+            <span class="mode-badge" title="YOLO 模式">YOLO</span>
+            <button type="button" class="icon-btn" data-action="expand" aria-label="展开到主界面" title="展开到主界面">${expandIcon}</button>
+            <button type="button" class="icon-btn" data-action="close-panel" aria-label="收起聊天" title="收起聊天">${closeIcon}</button>
+          </header>
+        `;
+      }
+
+      function pickerHtml() {
+        return `
+          <div class="picker-layer ${state.pickerOpen ? 'open' : ''}" data-action="close-picker">
+            <div class="picker-sheet" role="dialog" aria-label="选择操作网页" data-stop>
+              <div class="picker-head">
+                <span>选择要操作的网页</span>
+                <button type="button" class="icon-btn" data-action="close-picker" aria-label="关闭">×</button>
+              </div>
+              <button type="button" class="picker-current" data-action="use-current">
+                <span>使用当前页<small>秘塔AI搜索 · metaso.cn</small></span>
+                <span aria-hidden="true">→</span>
+              </button>
+              <p class="picker-note">选择网页只指定操作目标，不构成操作审批；未选择时助手只聊天，不猜测页面目标。</p>
+              <div class="picker-list">
+                ${MOCK_PAGES.filter((page) => !page.current)
+                  .map(
+                    (page) => `
+                  <button type="button" class="picker-row" data-action="pick-page" data-id="${page.id}">
+                    ${escapeHtml(page.title)}<span>${escapeHtml(page.host)}</span>
+                  </button>`,
+                  )
+                  .join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderPanel() {
+        const variant = state.variant;
+        document.body.dataset.variant = variant;
+        panel.dataset.variant = variant;
+        const drawer = drawerContentHtml();
+        const targetStrip =
+          variant === 'C'
+            ? `<div class="target-strip"><span class="target-strip-label">页面上下文</span>${targetTriggerHtml()}</div>`
+            : '';
+        const targetAboveComposer =
+          variant === 'A' ? `<div class="target-area">${targetTriggerHtml()}</div>` : '';
+
+        panelBody.innerHTML = `
+          ${embedHeaderHtml(variant)}
+          ${targetStrip}
+          <div class="messages" id="chat-messages" aria-live="polite">
+            ${messagesHtml(variant)}
+          </div>
+          ${targetAboveComposer}
+          ${composerHtml(variant)}
+          <div class="toast" id="proto-toast" role="status"></div>
+          <div class="drawer-mask ${state.drawer !== 'closed' ? 'open' : ''}" data-action="close-drawer"></div>
+          <aside class="drawer ${state.drawer !== 'closed' ? 'open' : ''}" aria-label="会话与设置" aria-hidden="${state.drawer === 'closed'}">
+            <div class="drawer-head">
+              <span class="drawer-logo">BA</span>
+              <strong>BrowserAgent</strong>
+              <button type="button" class="icon-btn" data-action="close-drawer" aria-label="收起导航">‹</button>
+            </div>
+            <div class="drawer-scroll">${drawer.body}</div>
+            <div class="drawer-foot">${drawer.footer}</div>
+          </aside>
+          ${pickerHtml()}
+        `;
+
+        const textarea = panelBody.querySelector('textarea');
+        if (textarea) {
+          textarea.addEventListener('input', (event) => {
+            state.draft = event.target.value;
+          });
+        }
+        const messages = panelBody.querySelector('#chat-messages');
+        if (messages) messages.scrollTop = messages.scrollHeight;
+        updateBall();
+        updateSwitcher();
+      }
+
+      function updateSwitcher() {
+        const info = VARIANTS[state.variant];
+        protoName.textContent = info.name;
+        protoState.textContent =
+          `面板 ${Math.round(state.panel.width)}×${Math.round(state.panel.height)} · ` +
+          `球 ${state.ball.side === 'left' ? '左' : '右'}侧@${Math.round(state.ball.top)} · ` +
+          `var=${state.variant} · 拖球/点球/←→`;
+        document.getElementById('proto-prev').setAttribute('aria-label', '上一个变体');
+        document.getElementById('proto-next').setAttribute('aria-label', '下一个变体');
+      }
+
+      function updateBall() {
+        ball.classList.toggle('is-open', state.open);
+        ballGlyph.textContent = state.open ? '×' : '••';
+        ball.setAttribute('aria-label', state.open ? '收起聊天' : '打开聊天');
+        ball.title = '点击开合；按住拖动可移到左/右侧并带动浮窗';
+        if (!state.dragging) {
+          const left = state.ball.side === 'left' ? MARGIN : window.innerWidth - MARGIN - BALL_SIZE;
+          ball.style.left = `${left}px`;
+          ball.style.top = `${state.ball.top}px`;
+        }
+      }
+
+      function layout() {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const width = Math.min(380, Math.max(0, vw - MARGIN * 2));
+        const height = Math.min(640, Math.max(0, vh - MARGIN * 2));
+        state.panel.width = width;
+        state.panel.height = height;
+
+        let ballLeft;
+        let ballTop;
+        if (state.dragging) {
+          ballLeft = state.dragging.rawLeft;
+          ballTop = state.dragging.rawTop;
+        } else {
+          ballLeft = state.ball.side === 'left' ? MARGIN : vw - MARGIN - BALL_SIZE;
+          ballTop = clamp(state.ball.top, MARGIN, vh - MARGIN - BALL_SIZE);
+          state.ball.top = ballTop;
+        }
+        state.dragging && (state.ball.top = clamp(ballTop, MARGIN, vh - MARGIN - BALL_SIZE));
+
+        const activeSide =
+          state.dragging && state.dragging.active
+            ? state.dragging.rawLeft + BALL_SIZE / 2 < vw / 2
+              ? 'left'
+              : 'right'
+            : state.ball.side;
+        const gap = state.variant === 'B' ? 14 : 12;
+        let left;
+        if (activeSide === 'right') {
+          left = ballLeft - gap - width;
+        } else {
+          left = ballLeft + BALL_SIZE + gap;
+        }
+        left = clamp(left, MARGIN, vw - width - MARGIN);
+
+        let top;
+        if (state.variant === 'B') {
+          const center = ballTop + BALL_SIZE / 2;
+          top = center <= vh / 2 ? ballTop : ballTop + BALL_SIZE - height;
+        } else {
+          top = ballTop + BALL_SIZE / 2 - height / 2;
+        }
+        top = clamp(top, MARGIN, vh - height - MARGIN);
+
+        state.panel.left = left;
+        state.panel.top = top;
+
+        if (!state.dragging) {
+          ball.style.left = `${ballLeft}px`;
+          ball.style.top = `${ballTop}px`;
+          ball.style.transition = '';
+        } else {
+          ball.style.left = `${ballLeft}px`;
+          ball.style.top = `${ballTop}px`;
+          ball.style.transition = 'none';
+        }
+
+        panel.style.left = `${left}px`;
+        panel.style.top = `${top}px`;
+        panel.style.width = `${width}px`;
+        panel.style.height = `${height}px`;
+
+        if (state.variant === 'A') {
+          panel.style.transformOrigin = activeSide === 'right' ? 'right center' : 'left center';
+          panel.style.setProperty('--enter-x', activeSide === 'right' ? '18px' : '-18px');
+        } else if (state.variant === 'B') {
+          panel.style.transformOrigin = activeSide === 'right' ? 'right center' : 'left center';
+          panel.style.setProperty('--enter-x', activeSide === 'right' ? '28px' : '-28px');
+        } else {
+          const tailY = clamp(ballTop + BALL_SIZE / 2 - top, 24, height - 24);
+          panel.style.transformOrigin = `${activeSide === 'right' ? '100%' : '0%'} ${tailY}px`;
+          panel.style.setProperty('--enter-x', activeSide === 'right' ? '10px' : '-10px');
+          panelTail.style.top = `${tailY - 8}px`;
+          panelTail.style[activeSide === 'right' ? 'right' : 'left'] = '-7px';
+          panelTail.style.left = activeSide === 'right' ? 'auto' : '-7px';
+          panelTail.style.right = activeSide === 'right' ? '-7px' : 'auto';
+          panelTail.style.boxShadow =
+            activeSide === 'right'
+              ? '4px -4px 14px rgba(58, 42, 24, 0.08)'
+              : '-4px 4px 14px rgba(58, 42, 24, 0.08)';
+        }
+        updateSwitcher();
+      }
+
+      function applyPanelOpen() {
+        panel.classList.toggle('open', state.open);
+        panel.setAttribute('aria-hidden', String(!state.open));
+        panel.inert = !state.open;
+        updateBall();
+        if (state.open) layout();
+      }
+
+      function showToast(text) {
+        const toast = document.getElementById('proto-toast');
+        if (!toast) return;
+        toast.textContent = text;
+        toast.classList.add('show');
+        clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(() => toast.classList.remove('show'), 1600);
+      }
+
+      function setDrawer(next) {
+        state.drawer = next;
+        renderPanel();
+      }
+
+      function setVariant(next, pushUrl = true) {
+        state.variant = normalizeVariant(next);
+        state.toastTimer = null;
+        renderPanel();
+        layout();
+        if (pushUrl) {
+          const url = new URL(location.href);
+          url.searchParams.set('variant', state.variant);
+          history.replaceState(null, '', url);
+        }
+      }
+
+      function currentVariantIndex() {
+        return ['A', 'B', 'C'].indexOf(state.variant);
+      }
+
+      function cycleVariant(delta) {
+        const keys = ['A', 'B', 'C'];
+        const next = keys[(currentVariantIndex() + delta + keys.length) % keys.length];
+        setVariant(next);
+      }
+
+      // ── 拖拽悬浮球：拖动时浮窗实时跟随并跨中线换边 ──
+      ball.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        const rect = ball.getBoundingClientRect();
+        state.dragging = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          originLeft: rect.left,
+          originTop: rect.top,
+          rawLeft: rect.left,
+          rawTop: rect.top,
+          moved: false,
+          active: false,
+        };
+        try {
+          ball.setPointerCapture(event.pointerId);
+        } catch {
+          /* prototype runs in jsdom too */
+        }
+        ball.classList.add('dragging');
+        panel.style.transition = 'none';
+      });
+
+      ball.addEventListener('pointermove', (event) => {
+        const drag = state.dragging;
+        if (!drag || drag.pointerId !== event.pointerId) return;
+        const dx = event.clientX - drag.startX;
+        const dy = event.clientY - drag.startY;
+        if (!drag.moved && Math.hypot(dx, dy) > 5) {
+          drag.moved = true;
+          drag.active = true;
+        }
+        if (!drag.active) return;
+        drag.rawLeft = clamp(drag.originLeft + dx, MARGIN, window.innerWidth - MARGIN - BALL_SIZE);
+        drag.rawTop = clamp(drag.originTop + dy, MARGIN, window.innerHeight - MARGIN - BALL_SIZE);
+        layout();
+      });
+
+      function endBallDrag(event) {
+        const drag = state.dragging;
+        if (!drag) return;
+        if (event && drag.pointerId !== event.pointerId) return;
+        state.dragging = null;
+        ball.classList.remove('dragging');
+        panel.style.transition = '';
+        if (drag.moved) {
+          const centerX = drag.rawLeft + BALL_SIZE / 2;
+          state.ball.side = centerX < window.innerWidth / 2 ? 'left' : 'right';
+          state.ball.top = clamp(drag.rawTop, MARGIN, window.innerHeight - MARGIN - BALL_SIZE);
+          layout();
+          updateSwitcher();
+        } else {
+          state.open = !state.open;
+          if (!state.open) state.drawer = 'closed';
+          if (!state.open) state.pickerOpen = false;
+          applyPanelOpen();
+          renderPanel();
+          layout();
+        }
+      }
+
+      ball.addEventListener('pointerup', endBallDrag);
+      ball.addEventListener('pointercancel', endBallDrag);
+      ball.addEventListener('lostpointercapture', () => {
+        if (state.dragging) endBallDrag();
+      });
+
+      // ── 面板内交互（事件委托） ───────────────────────
+      panel.addEventListener('click', (event) => {
+        const target = event.target.closest('[data-action], [data-stop]');
+        if (!target) return;
+        const action = target.dataset.action;
+        if (!action) return;
+        event.stopPropagation();
+
+        if (action === 'toggle-drawer') {
+          if (state.drawer === 'closed') {
+            state.drawer = 'conversations';
+            renderPanel();
+          } else {
+            setDrawer('closed');
+          }
+          return;
+        }
+        if (action === 'close-drawer') {
+          if (event.target.closest('[data-stop]')) return;
+          setDrawer('closed');
+          return;
+        }
+        if (action === 'open-settings') {
+          setDrawer('settings');
+          return;
+        }
+        if (action === 'settings-tab') {
+          setDrawer('closed');
+          showToast(`原型：打开设置分类「${target.dataset.tab}」`);
+          return;
+        }
+        if (action === 'return-chat') {
+          setDrawer('closed');
+          showToast('返回会话');
+          return;
+        }
+        if (action === 'pick-conversation') {
+          setDrawer('closed');
+          const picked = MOCK_CONVERSATIONS.find((item) => item.id === target.dataset.id);
+          showToast(`切换到会话：${picked ? picked.title : '会话'}`);
+          return;
+        }
+        if (action === 'new-chat') {
+          setDrawer('closed');
+          showToast('新建会话（原型）');
+          return;
+        }
+        if (action === 'close-panel') {
+          state.open = false;
+          state.drawer = 'closed';
+          state.pickerOpen = false;
+          applyPanelOpen();
+          renderPanel();
+          layout();
+          return;
+        }
+        if (action === 'expand') {
+          showToast('原型：触发展开到三栏主界面');
+          return;
+        }
+        if (action === 'toggle-picker') {
+          state.pickerOpen = !state.pickerOpen;
+          renderPanel();
+          layout();
+          return;
+        }
+        if (action === 'close-picker') {
+          if (target.classList.contains('picker-layer') && event.target !== target) return;
+          state.pickerOpen = false;
+          renderPanel();
+          return;
+        }
+        if (action === 'use-current') {
+          state.target = { title: MOCK_PAGES[0].title, host: MOCK_PAGES[0].host };
+          state.pickerOpen = false;
+          renderPanel();
+          return;
+        }
+        if (action === 'pick-page') {
+          const page = MOCK_PAGES.find((item) => item.id === target.dataset.id);
+          if (page) state.target = { title: page.title, host: page.host };
+          state.pickerOpen = false;
+          renderPanel();
+          return;
+        }
+      });
+
+      // 关闭 picker 时点击遮罩层空白
+      panel.addEventListener('mousedown', (event) => {
+        if (!state.pickerOpen) return;
+        const layer = panelBody.querySelector('.picker-layer');
+        if (layer && event.target === layer) {
+          state.pickerOpen = false;
+          renderPanel();
+        }
+      });
+
+      // ── 变体切换条与键盘 ─────────────────────────────
+      document.getElementById('proto-prev').addEventListener('click', () => cycleVariant(-1));
+      document.getElementById('proto-next').addEventListener('click', () => cycleVariant(1));
+
+      document.addEventListener('keydown', (event) => {
+        const tag = event.target && event.target.tagName ? event.target.tagName.toLowerCase() : '';
+        const editing =
+          tag === 'input' ||
+          tag === 'textarea' ||
+          tag === 'select' ||
+          (event.target && event.target.isContentEditable);
+        if (event.key === 'Escape') {
+          if (state.pickerOpen) {
+            state.pickerOpen = false;
+            renderPanel();
+            return;
+          }
+          if (state.drawer !== 'closed') {
+            setDrawer('closed');
+            return;
+          }
+          if (state.open) {
+            state.open = false;
+            applyPanelOpen();
+            renderPanel();
+            layout();
+          }
+          return;
+        }
+        if (editing) return;
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          cycleVariant(-1);
+        } else if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          cycleVariant(1);
+        }
+      });
+
+      window.addEventListener('resize', () => {
+        if (state.dragging) return;
+        layout();
+      });
+
+      // 初始渲染
+      renderPanel();
+      layout();
+      applyPanelOpen();
+      requestAnimationFrame(() => {
+        // 初次进入保持打开，方便直接观察三种变体
+        updateSwitcher();
+      });
+    </script>
+  </body>
+</html>
