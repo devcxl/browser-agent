@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>页面交互测试</title>
+  </head>
+  <body>
+    <h1>页面语义测试</h1>
+    <span id="name-lbl">引用名称</span>
+    <button id="priority" type="button" aria-labelledby="name-lbl" aria-label="错误名称">
+      错误内容
+    </button>
+    <label for="agree">同意条款</label>
+    <input id="agree" type="checkbox" />
+    <div id="shadow-host"></div>
+    <div id="delayed-host"></div>
+    <pre id="events"></pre>
+    <script>
+      const host = document.getElementById('shadow-host');
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML =
+        '<span id="shadow-lbl">影子标签</span><button id="shadow-btn" type="button" aria-labelledby="shadow-lbl">X</button>';
+      document.getElementById('priority').addEventListener('click', () => {
+        document.getElementById('events').textContent = 'priority-clicked';
+      });
+      window.__armSemantics = () => {
+        setTimeout(() => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.setAttribute('aria-label', '稍后按钮');
+          button.textContent = '稍后按钮';
+          button.addEventListener('click', () => {
+            document.getElementById('events').textContent = 'delayed-clicked';
+          });
+          document.getElementById('delayed-host').appendChild(button);
+        }, 300);
+      };
+    </script>
+  </body>
+</html>

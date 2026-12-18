@@ -2,8 +2,8 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_SNAPSHOT_ITEMS,
   MAX_SNAPSHOT_NAME_LENGTH,
-  SNAPSHOT_MUTATION_THRESHOLD,
   captureElementSnapshot,
+  findElementsByRoleAndName,
   isInteractiveElement,
   resetElementSnapshotState,
   resolveSnapshotRef,
@@ -226,6 +226,176 @@ describe('element snapshot', () => {
     expect(isInteractiveElement(document.createElement('frame'))).toBe(false);
   });
 
+  it('可访问名称按新优先级：labelledby > aria-label > 原生 label > alt/按钮 value > 文本内容 > title > placeholder', () => {
+    document.body.innerHTML = `
+      <span id="lbl">引用名称</span>
+      <button id="b1" aria-labelledby="lbl" aria-label="标签名" title="标题">内容</button>
+      <button id="b2" aria-label="标签名" title="标题">内容</button>
+      <label for="i1">原生标签</label><input id="i1" title="标题" placeholder="占位" />
+      <button id="b3" title="标题">内容</button>
+      <button id="b4" title="标题"><img alt="图标名" /></button>
+      <input id="i2" title="标题" placeholder="占位" />
+      <input id="i3" placeholder="占位" />
+      <a id="a1" href="/home"><img alt="首页图标" /></a>
+      <input id="submit" type="submit" value="提交值" title="标题" />
+      <button id="b5" aria-labelledby="missing">回退内容</button>
+      <div id="secret" contenteditable="true">秘密草稿</div>
+      <button id="b6" aria-labelledby="secret">回退按钮</button>
+      <div contenteditable="true"><span id="draft">继承编辑草稿</span></div>
+      <button id="b7" aria-labelledby="draft">回退7</button>
+      <div contenteditable="false"><span id="plain-lbl">非编辑标签</span></div>
+      <button id="b8" aria-labelledby="plain-lbl">回退8</button>
+    `;
+
+    const items = captureElementSnapshot().items;
+    const nameOf = (selector: string) => {
+      const el = document.querySelector(selector)!;
+      const tag = el.tagName.toLowerCase();
+      return items.find(
+        (item) => item.tag === tag && item.name === accessibleNameOf(el),
+      )?.name;
+    };
+    const accessibleNameOf = (el: Element) => {
+      // 通过快照中同 tag 元素唯一匹配读取（避免直接依赖内部函数）；每个选择器只对应一个条目
+      const tag = el.tagName.toLowerCase();
+      const matches = items.filter((item) => item.tag === tag);
+      const index = Array.from(document.querySelectorAll(tag)).indexOf(el);
+      return matches[index]?.name;
+    };
+
+    expect(nameOf('#b1')).toBe('引用名称');
+    expect(nameOf('#b2')).toBe('标签名');
+    expect(nameOf('#i1')).toBe('原生标签');
+    expect(nameOf('#b3')).toBe('内容');
+    expect(nameOf('#b4')).toBe('图标名');
+    expect(nameOf('#i2')).toBe('标题');
+    expect(nameOf('#i3')).toBe('占位');
+    expect(nameOf('#a1')).toBe('首页图标');
+    expect(nameOf('#submit')).toBe('提交值');
+    expect(nameOf('#b5')).toBe('回退内容');
+    expect(nameOf('#b6')).toBe('回退按钮');
+    expect(nameOf('#b7')).toBe('回退7');
+    expect(nameOf('#b8')).toBe('非编辑标签');
+    expect(JSON.stringify(items)).not.toContain('秘密草稿');
+    expect(JSON.stringify(items)).not.toContain('继承编辑草稿');
+  });
+
+  it('aria-labelledby 可跨顶层文档与 open shadow root 解析，且不读取可编辑目标内容', () => {
+    document.body.innerHTML = '<span id="doc-lbl">文档标签</span><div id="host"></div>';
+    const host = document.querySelector('#host')!;
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = `
+      <span id="shadow-lbl">影子标签</span>
+      <button id="shadow-btn" aria-labelledby="shadow-lbl">X</button>
+      <button id="cross-btn" aria-labelledby="doc-lbl">Y</button>
+    `;
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<button id="outer-btn" aria-labelledby="shadow-lbl">Z</button>',
+    );
+
+    const items = captureElementSnapshot().items;
+    expect(items.find((item) => item.name === '影子标签')).toBeDefined();
+    expect(items.find((item) => item.role === 'link')).toBeUndefined();
+    expect(items.filter((item) => item.name === '影子标签')).toHaveLength(2);
+    expect(items.find((item) => item.name === '文档标签')).toBeDefined();
+    void root;
+  });
+
+
+  it('文本内容名称跳过 script/style/aria-hidden/可编辑子节点；labelledby 目标支持 aria-label 与 alt', () => {
+    document.body.innerHTML = `
+      <span id="lbl-aria" aria-label="引用标签"></span>
+      <button id="b1" aria-labelledby="lbl-aria">回退</button>
+      <span id="lbl-img"><img alt="图片标签" /></span>
+      <button id="b2" aria-labelledby="lbl-img">回退2</button>
+      <button id="b3">
+        <span>可见</span>
+        <script>var secret = 1;</script>
+        <style>.x{color:red}</style>
+        <span aria-hidden="true">隐藏</span>
+        <span contenteditable="true">用户编辑</span>
+      </button>
+      <button id="b4"><span>忽略</span><template>模板内容</template></button>
+    `;
+
+    const items = captureElementSnapshot().items;
+    expect(items.find((item) => item.name === '引用标签')).toBeDefined();
+    expect(items.find((item) => item.name === '图片标签')).toBeDefined();
+    expect(items.find((item) => item.name === '可见')).toBeDefined();
+    expect(items.find((item) => item.name === '忽略')).toBeDefined();
+    const joined = JSON.stringify(items);
+    expect(joined).not.toContain('secret');
+    expect(joined).not.toContain('隐藏');
+    expect(joined).not.toContain('用户编辑');
+    expect(joined).not.toContain('模板内容');
+  });
+
+  it('语义查找按 role+name 命中 shadow 内容、跳过 iframe，空参数返回空', () => {
+    document.body.innerHTML = '<iframe></iframe><button aria-label="保存">A</button><div id="h"></div>';
+    const iframe = document.querySelector('iframe')!;
+    iframe.contentDocument!.body.innerHTML = '<button aria-label="保存">Frame</button>';
+    const root = document.querySelector('#h')!.attachShadow({ mode: 'open' });
+    root.innerHTML = '<button aria-label="影子">B</button><input aria-label="输入" />';
+
+    expect(findElementsByRoleAndName('button', '保存')).toHaveLength(1);
+    expect(findElementsByRoleAndName('button', '影子')).toHaveLength(1);
+    expect(findElementsByRoleAndName('textbox', '输入')).toHaveLength(1);
+    expect(findElementsByRoleAndName('', '保存')).toEqual([]);
+    expect(findElementsByRoleAndName('button', '')).toEqual([]);
+
+    document.body.insertAdjacentHTML('beforeend', '<a>无链接锚点</a>');
+    expect(findElementsByRoleAndName('generic', '无链接锚点')).toHaveLength(1);
+  });
+
+  it('aria-expanded 状态输出且变化参与增量快照', () => {
+    document.body.innerHTML = '<button aria-expanded="false">菜单</button>';
+    const first = captureElementSnapshot();
+    const ref = first.items[0]!.ref;
+    expect(first.items[0]!.expanded).toBe(false);
+
+    document.querySelector('button')!.setAttribute('aria-expanded', 'true');
+    const second = captureElementSnapshot();
+
+    expect(second.full).toBe(false);
+    expect(second.items).toHaveLength(1);
+    expect(second.items[0]).toMatchObject({ ref, expanded: true });
+  });
+
+  it('输出字符预算触发截断时只保留已捕获条目并标记 truncated', () => {
+    for (let i = 0; i < MAX_SNAPSHOT_ITEMS; i++) {
+      const button = document.createElement('button');
+      button.textContent = `b${i}-${'x'.repeat(90)}`;
+      document.body.append(button);
+    }
+    const snapshot = captureElementSnapshot();
+
+    expect(snapshot.truncated).toBe(true);
+    expect(snapshot.items.length).toBeGreaterThan(0);
+    expect(snapshot.items.length).toBeLessThan(MAX_SNAPSHOT_ITEMS);
+    expect(snapshot.nodeLimitReached).toBe(false);
+  });
+
+  it('原生 select multiple/size 与 option/summary 角色映射准确', () => {
+    document.body.innerHTML = `
+      <select id="single"><option>一</option></select>
+      <select id="multi" multiple><option>二</option></select>
+      <select id="sized" size="3"><option>三</option></select>
+      <option id="opt" tabindex="0" selected>独立选项</option>
+      <summary tabindex="0">摘要</summary>
+    `;
+
+    const items = captureElementSnapshot().items;
+    expect(items.find((item) => item.tag === 'select')!.role).toBe('combobox');
+    expect(items.filter((item) => item.tag === 'select').map((item) => item.role)).toEqual([
+      'combobox',
+      'listbox',
+      'listbox',
+    ]);
+    expect(items.find((item) => item.name === '独立选项')!.role).toBe('option');
+    expect(items.find((item) => item.name === '摘要')!.role).toBe('button');
+  });
+
   it('可访问名称优先使用 aria-labelledby、label 与按钮 value', () => {
     document.body.innerHTML = `
       <span id="lbl">删除记录</span>
@@ -338,69 +508,126 @@ describe('element snapshot', () => {
     expect(resolveSnapshotRef(snapshot.items[0]!.ref).ok).toBe(true);
   });
 
-  it('新快照使旧 ref 失效，返回 stale-ref 与重新快照提示', () => {
+  it('新快照不使未变化元素 ref 失效，相同元素 ref 保持稳定', () => {
     document.body.innerHTML = '<button>Go</button>';
     const first = captureElementSnapshot();
-    captureElementSnapshot();
+    const second = captureElementSnapshot();
 
-    const result = resolveSnapshotRef(first.items[0]!.ref);
-
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error('expected stale ref');
-    expect(result.reason).toBe('stale-ref');
-    expect(result.message).toContain('请重新快照');
+    expect(second.full).toBe(false);
+    expect(second.revision).toBe(2);
+    expect(resolveSnapshotRef(first.items[0]!.ref).ok).toBe(true);
+    expect(second.items).toEqual([]);
+    expect(second.removed).toEqual([]);
   });
 
-  it('DOM 较大变化后旧 ref 失效，轻微变化不失效', async () => {
+  it('无关 DOM 较大变化不再使 ref 失效；目标被移除时返回 detached', async () => {
     document.body.innerHTML = '<button>Go</button>';
     const snapshot = captureElementSnapshot();
     const ref = snapshot.items[0]!.ref;
 
-    document.body.append(document.createElement('div'));
-    await flushMutations();
-    expect(resolveSnapshotRef(ref).ok).toBe(true);
-
-    for (let i = 0; i < SNAPSHOT_MUTATION_THRESHOLD + 5; i++) {
+    for (let i = 0; i < 120; i++) {
       document.body.append(document.createElement('div'));
     }
     await flushMutations();
 
+    expect(resolveSnapshotRef(ref).ok).toBe(true);
+
+    document.querySelector('button')!.remove();
     const result = resolveSnapshotRef(ref);
     expect(result.ok).toBe(false);
-    if (result.ok) throw new Error('expected invalidated ref');
-    expect(result.reason).toBe('dom-changed');
+    if (result.ok) throw new Error('expected detached ref');
+    expect(result.reason).toBe('detached');
     expect(result.message).toContain('请重新快照');
   });
 
-  it('shadow root 内的大变更同样使 ref 失效', async () => {
+  it('shadow root 内无关大变更不使 ref 失效', async () => {
     const host = document.createElement('div');
     const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = '<button>Inside</button>';
     document.body.append(host);
     const ref = captureElementSnapshot().items[0]!.ref;
 
-    for (let i = 0; i < SNAPSHOT_MUTATION_THRESHOLD + 5; i++) {
+    for (let i = 0; i < 120; i++) {
       root.append(document.createElement('div'));
     }
     await flushMutations();
 
-    const result = resolveSnapshotRef(ref);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error('expected invalidated ref');
-    expect(result.reason).toBe('dom-changed');
+    expect(resolveSnapshotRef(ref).ok).toBe(true);
   });
 
-  it('页面导航后旧 ref 失效', () => {
+  it('增量快照返回新增/语义变化项与 removed；仅 bbox 变化不逐项重发；full 可恢复全量', () => {
+    document.body.innerHTML = '<button>存档</button><button>取消</button>';
+    const first = captureElementSnapshot();
+    expect(first.full).toBe(true);
+    const refA = first.items[0]!.ref;
+    const refB = first.items[1]!.ref;
+
+    // 仅 bbox 变化（例如滚动/动画）→ 不产生语义增量
+    mockLayout({ ...DEFAULT_RECT, left: 42, top: 99 });
+    const second = captureElementSnapshot();
+    expect(second.full).toBe(false);
+    expect(second.items).toEqual([]);
+    expect(second.removed).toEqual([]);
+    expect(second.note).toContain('增量快照');
+
+    // 修改首个按钮文本、移除第二个、新增第三个
+    document.querySelector('button')!.textContent = '保存';
+    document.querySelectorAll('button')[1]!.remove();
+    const added = document.createElement('button');
+    added.textContent = '新增按钮';
+    document.body.append(added);
+
+    const third = captureElementSnapshot();
+    expect(third.full).toBe(false);
+    expect(third.itemCount).toBe(2);
+    expect(third.items.map((item) => item.name)).toEqual(['保存', '新增按钮']);
+    expect(third.items[0]!.ref).toBe(refA);
+    expect(third.items[1]!.ref).not.toBe(refA);
+    expect(third.items[1]!.ref).not.toBe(refB);
+    expect(third.removed).toEqual([refB]);
+    // 新快照已重新确认改名的同一元素，稳定 ref 继续可用；被移除 ref 返回 detached
+    expect(resolveSnapshotRef(refA).ok).toBe(true);
+    expect(resolveSnapshotRef(refB)).toMatchObject({ ok: false, reason: 'detached' });
+
+    const full = captureElementSnapshot({ full: true });
+    expect(full.full).toBe(true);
+    expect(full.removed).toEqual([]);
+    expect(full.items.map((item) => item.name)).toEqual(['保存', '新增按钮']);
+    expect(full.items[0]!.ref).toBe(refA);
+    expect(full.items[0]!.bbox.x).toBe(42);
+  });
+
+  it('页面导航后旧 ref 失效（新快照开启新文档标识空间）', () => {
     document.body.innerHTML = '<button>Go</button>';
     const snapshot = captureElementSnapshot();
+    const oldRef = snapshot.items[0]!.ref;
 
     window.history.pushState({}, '', '/next');
 
-    const result = resolveSnapshotRef(snapshot.items[0]!.ref);
-    expect(result.ok).toBe(false);
-    if (result.ok) throw new Error('expected navigated ref');
-    expect(result.reason).toBe('navigated');
-    expect(result.message).toContain('请重新快照');
+    const navigated = resolveSnapshotRef(oldRef);
+    expect(navigated.ok).toBe(false);
+    if (navigated.ok) throw new Error('expected navigated ref');
+    expect(navigated.reason).toBe('navigated');
+
+    const nextSnapshot = captureElementSnapshot();
+    expect(nextSnapshot.full).toBe(true);
+    expect(nextSnapshot.snapshotId).not.toBe(snapshot.snapshotId);
+    const stale = resolveSnapshotRef(oldRef);
+    expect(stale).toMatchObject({ ok: false, reason: 'stale-ref' });
+    expect(stale.ok ? '' : stale.message).toContain('请重新快照');
+  });
+
+  it('元素被移入 iframe 文档后仍 connected 但返回 detached（不跨文档操作）', () => {
+    document.body.innerHTML = '<iframe></iframe><button>Go</button>';
+    const iframe = document.querySelector('iframe')!;
+    const button = document.querySelector('button')!;
+    const ref = captureElementSnapshot().items[0]!.ref;
+
+    iframe.contentDocument!.body.appendChild(button);
+
+    expect(button.isConnected).toBe(true);
+    expect(button.ownerDocument).not.toBe(document);
+    expect(resolveSnapshotRef(ref)).toMatchObject({ ok: false, reason: 'detached' });
   });
 
   it('元素被移除后返回 detached', () => {

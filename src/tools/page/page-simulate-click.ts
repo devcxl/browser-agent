@@ -20,11 +20,13 @@ export function createPageSimulateClickTool(executeFn: ExecuteFn): ToolDefinitio
     name: 'page_click',
     description:
       '在页面上模拟鼠标点击（合成 pointer/mouse/focus 事件序列）。定位方式优先级：ref > selector > xpath > text；同时提供时 selector/xpath/text 会被忽略。' +
-      'ref 必须来自最近一次 page_snapshot：点击前会检查 disabled、可见性、pointer-events 与 elementFromPoint 遮挡，' +
+      'ref 必须来自 page_snapshot 返回的具体 ref（同一文档内稳定，不按名称重解析）：点击前会检查 disabled、inert、可见性、pointer-events 与 elementFromPoint 遮挡并在超时内自动等待可操作，' +
       '失败会返回具体原因；快照相关失败（如 stale-ref、identity-changed）需要重新快照，' +
       '目标检查失败（disabled、hidden、pointer-events、occluded）表示元素当前不可点击。' +
       '旧 ref 失效、页面导航或元素身份变化后会返回「请重新快照」，不会猜测替代元素。' +
-      '旧 selector/xpath/text 兼容路径同样执行禁用、可见性、pointer-events 与遮挡检查（标记为遗留路径，优先使用 ref，不做 ref 身份校验）。' +
+      '等待目标可操作（可见、稳定、未禁用、非 inert、未被遮挡且可命中）；默认等待 2000ms，可用 waitTimeoutMs 覆盖（上限 5000ms）；超时返回最后一次阻塞原因并带 timeout/elapsedMs，不派发点击。' +
+      '可选 includeSnapshot=true 在成功结果 data.snapshot 中附带动作后的增量快照（默认关闭；需要站点 read 策略显式允许，否则非 YOLO 下被拒；快照仍按敏感页面内容与不可信结果处理，不改变风险/确认/preflight）。' +
+      '旧 selector/xpath/text 兼容路径同样执行等待与禁用、可见性、pointer-events、遮挡检查（标记为遗留路径，目标只解析一次，优先使用 ref）。' +
       '不支持 file input（返回 file-upload-requires-handover）、显式可拖拽元素/右键/复杂富文本编辑器/Canvas（返回 unsupported-interaction）、' +
       'iframe（返回 iframe-unsupported）与 closed shadow root（深穿透选择器返回 closed-shadow-root-unsupported）；' +
       '内联处理器可能触发原生 alert/confirm/prompt 时返回 native-dialog-required。遇到这些边界或页面仍弹出原生对话框时，' +
@@ -53,6 +55,14 @@ export function createPageSimulateClickTool(executeFn: ExecuteFn): ToolDefinitio
           type: 'number',
           description: '目标标签页 ID，缺省为显式网页操作目标；不会回退到活动标签页',
         },
+        waitTimeoutMs: {
+          type: 'number',
+          description: '动作前等待可操作状态的超时毫秒数，默认 2000，上限 5000',
+        },
+        includeSnapshot: {
+          type: 'boolean',
+          description: '成功后在结果 data.snapshot 中附带动作后的增量快照，默认 false',
+        },
       },
     },
     category: 'page',
@@ -61,6 +71,8 @@ export function createPageSimulateClickTool(executeFn: ExecuteFn): ToolDefinitio
     siteScoped: true,
     confirmationRequired: true,
     resultSensitivity: 'sensitive',
+    // 快照/附带快照结果可达到数组上限，内容层已有输出字符预算；避免全局截断退化为字符串
+    maxResultChars: 60_000,
     requireContentScript: true,
     execute: async (params) => {
       return executeFn({

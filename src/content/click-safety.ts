@@ -10,7 +10,7 @@
  */
 
 /** 点击被拦截的原因，供工具结果结构化返回 */
-export type ClickBlockReason = 'disabled' | 'hidden' | 'pointer-events' | 'occluded';
+export type ClickBlockReason = 'disabled' | 'inert' | 'hidden' | 'pointer-events' | 'occluded';
 
 export interface ClickBlock {
   reason: ClickBlockReason;
@@ -87,8 +87,18 @@ function isInsideFirstLegend(target: Element, fieldset: Element): boolean {
   return Boolean(legend && isComposedDescendantOrSelf(legend, target));
 }
 
+/** 元素是否位于 inert 子树（原生 inert 属性使后代不可交互） */
+export function isElementInert(el: Element): boolean {
+  let node: Element | null = el;
+  while (node) {
+    if (node.hasAttribute('inert')) return true;
+    node = composedParentElement(node);
+  }
+  return false;
+}
+
 /**
- * 点击前的同步检查：禁用、可见性、pointer-events。
+ * 点击前的同步检查：禁用、inert、可见性、pointer-events。
  * 遮挡需要坐标，单独用 `checkOcclusion`。
  */
 export function getClickBlock(el: Element): ClickBlock | null {
@@ -96,6 +106,13 @@ export function getClickBlock(el: Element): ClickBlock | null {
     return {
       reason: 'disabled',
       message: '元素已禁用（disabled 或 aria-disabled="true"），未执行操作',
+    };
+  }
+
+  if (isElementInert(el)) {
+    return {
+      reason: 'inert',
+      message: '元素处于 inert 子树，无法交互，未执行操作',
     };
   }
 

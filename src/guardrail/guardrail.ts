@@ -172,6 +172,30 @@ export class Guardrail implements IGuardrail {
         ...(siteVerdicts ? { sitePolicies: siteVerdicts } : {}),
       };
     }
+    // includeSnapshot 会把页面快照夹带进写动作结果：必须同时满足同站点的 read 轴允许，
+    // 不能借 act=allow 绕过读取策略；ask/block 一律拒绝，由调用方关闭该开关或先授权读取。
+    if (params.includeSnapshot === true) {
+      const readTargets = multiSites ?? (tool.siteScoped ? [context.site] : []);
+      const readVerdicts = readTargets.map((target) =>
+        evaluateSitePolicy({ policy: context.sitePolicy, site: target, sideEffect: 'none' }),
+      );
+      const deniedRead = readVerdicts.find((verdict) => verdict.decision !== 'allow');
+      if (deniedRead) {
+        return {
+          allowed: false,
+          riskLevel: normalizeRiskLevel(tool.riskLevel),
+          requiresPreflight: false,
+          reason:
+            deniedRead.decision === 'block'
+              ? `站点 ${deniedRead.key ?? '（未知）'} 的读取策略为阻止，includeSnapshot 附带页面快照被拒绝`
+              : `includeSnapshot 附带页面快照需要站点 ${deniedRead.key ?? '（未知）'} 显式允许读取（当前为询问）；请允许读取或关闭 includeSnapshot 后重试`,
+          dataSensitivity: normalizeSensitivity(tool.resultSensitivity),
+          sitePolicy: deniedRead,
+          ...(siteVerdicts ? { sitePolicies: siteVerdicts } : {}),
+        };
+      }
+    }
+
     // 计划批准对列出站点发放 run 级授权；敏感站点与用户 block 不受影响。
     // 多目标工具已在上面逐站点处理，这里只覆盖单站点路径。
     if (

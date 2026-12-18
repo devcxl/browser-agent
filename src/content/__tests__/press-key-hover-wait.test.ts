@@ -16,7 +16,7 @@ const RECT = {
   toJSON: () => ({}),
 } as DOMRect;
 
-describe('page_press_key content action', () => {
+describe('page_press_key content action', async () => {
   beforeEach(() => {
     resetElementSnapshotState();
     document.body.innerHTML = '';
@@ -28,7 +28,7 @@ describe('page_press_key content action', () => {
     vi.restoreAllMocks();
   });
 
-  it('聚焦目标并派发 keydown/keypress/keyup，Enter 标记 escalated', () => {
+  it('聚焦目标并派发 keydown/keypress/keyup，Enter 标记 escalated', async () => {
     document.body.innerHTML = '<button id="btn">Go</button>';
     const button = document.querySelector('#btn') as HTMLButtonElement;
     const events: string[] = [];
@@ -37,18 +37,18 @@ describe('page_press_key content action', () => {
     button.addEventListener('keyup', () => events.push('up'));
     const ref = captureElementSnapshot().items[0]!.ref;
 
-    expect(pressKeyOnElement({ ref, key: 'a' }).success).toBe(true);
+    expect((await pressKeyOnElement({ ref, key: 'a' })).success).toBe(true);
     expect(events).toEqual(['down:a', 'press', 'up']);
     expect(document.activeElement).toBe(button);
 
     events.length = 0;
-    const enter = pressKeyOnElement({ ref, key: 'Enter', modifiers: ['Shift'] });
+    const enter = await pressKeyOnElement({ ref, key: 'Enter', modifiers: ['Shift'] });
     expect(enter.success).toBe(true);
     expect(enter.data?.escalated).toBe(true);
     expect(events).toEqual(['down:Enter', 'press', 'up']);
   });
 
-  it('拒绝浏览器保留组合、非法按键与敏感字段、不可聚焦元素', () => {
+  it('拒绝浏览器保留组合、非法按键与敏感字段、不可聚焦元素', async () => {
     document.body.innerHTML = `
       <input id="name" type="text" />
       <input id="pw" type="password" />
@@ -61,28 +61,28 @@ describe('page_press_key content action', () => {
     const pwRef = snapshot.items.find((item) => item.inputType === 'password')!.ref;
     const plainRef = snapshot.items.find((item) => item.tag === 'label')!.ref;
 
-    expect(pressKeyOnElement({ ref: nameRef, key: 'l', modifiers: ['Control'] }).reason).toBe(
+    expect((await pressKeyOnElement({ ref: nameRef, key: 'l', modifiers: ['Control'] })).reason).toBe(
       'reserved-shortcut',
     );
-    expect(pressKeyOnElement({ ref: nameRef, key: 'Q', modifiers: ['Meta'] }).reason).toBe(
+    expect((await pressKeyOnElement({ ref: nameRef, key: 'Q', modifiers: ['Meta'] })).reason).toBe(
       'reserved-shortcut',
     );
-    expect(pressKeyOnElement({ ref: nameRef, key: 'Tab', modifiers: ['Alt'] }).reason).toBe(
+    expect((await pressKeyOnElement({ ref: nameRef, key: 'Tab', modifiers: ['Alt'] })).reason).toBe(
       'reserved-shortcut',
     );
-    expect(pressKeyOnElement({ ref: nameRef, key: 'a', modifiers: 'bad' as never }).reason).toBe(
+    expect((await pressKeyOnElement({ ref: nameRef, key: 'a', modifiers: 'bad' as never })).reason).toBe(
       'invalid-modifier',
     );
-    expect(pressKeyOnElement({ ref: nameRef, key: 'a', modifiers: ['Hyper'] }).reason).toBe(
+    expect((await pressKeyOnElement({ ref: nameRef, key: 'a', modifiers: ['Hyper'] })).reason).toBe(
       'invalid-modifier',
     );
-    expect(pressKeyOnElement({ ref: nameRef, key: 'NotAKey' }).reason).toBe('invalid-key');
-    expect(pressKeyOnElement({ ref: pwRef, key: 'Enter' }).reason).toBe('sensitive-field');
-    expect(pressKeyOnElement({ ref: plainRef, key: 'Enter' }).reason).toBe('not-focusable');
+    expect((await pressKeyOnElement({ ref: nameRef, key: 'NotAKey' })).reason).toBe('invalid-key');
+    expect((await pressKeyOnElement({ ref: pwRef, key: 'Enter' })).reason).toBe('sensitive-field');
+    expect((await pressKeyOnElement({ ref: plainRef, key: 'Enter', waitTimeoutMs: 20 })).reason).toBe('not-focusable');
   });
 });
 
-describe('page_press_key 边界与可聚焦分支', () => {
+describe('page_press_key 边界与可聚焦分支', async () => {
   beforeEach(() => {
     resetElementSnapshotState();
     document.body.innerHTML = '';
@@ -94,9 +94,9 @@ describe('page_press_key 边界与可聚焦分支', () => {
     vi.restoreAllMocks();
   });
 
-  it('缺少 ref、未快照、非 HTMLElement、隐藏与禁用目标返回结构化原因', () => {
-    expect(pressKeyOnElement({ key: 'a' }).reason).toBe('invalid-ref');
-    expect(pressKeyOnElement({ ref: 's1:0', key: 'a' }).reason).toBe('no-snapshot');
+  it('缺少 ref、未快照、非 HTMLElement、隐藏与禁用目标返回结构化原因', async () => {
+    expect((await pressKeyOnElement({ key: 'a' })).reason).toBe('invalid-ref');
+    expect((await pressKeyOnElement({ ref: 's1:0', key: 'a' })).reason).toBe('no-snapshot');
 
     document.body.innerHTML = `
       <svg id="svg" tabindex="0" onclick="void 0"></svg>
@@ -108,17 +108,17 @@ describe('page_press_key 边界与可聚焦分支', () => {
     const hiddenRef = snapshot.items.find((item) => item.name === 'H')!.ref;
     const disabledRef = snapshot.items.find((item) => item.name === 'D')!.ref;
 
-    expect(pressKeyOnElement({ ref: svgRef, key: 'a' }).reason).toBe('not-focusable');
-    expect(pressKeyOnElement({ ref: hiddenRef, key: 'a' })).toMatchObject({
+    expect((await pressKeyOnElement({ ref: svgRef, key: 'a', waitTimeoutMs: 20 })).reason).toBe('not-focusable');
+    expect(await pressKeyOnElement({ ref: hiddenRef, key: 'a', waitTimeoutMs: 20 })).toMatchObject({
       success: false,
       reason: 'hidden',
     });
-    const disabled = pressKeyOnElement({ ref: disabledRef, key: 'a' });
+    const disabled = await pressKeyOnElement({ ref: disabledRef, key: 'a', waitTimeoutMs: 20 });
     expect(disabled.reason).toBe('disabled');
     expect(disabled.error).toContain('未发送键盘事件');
   });
 
-  it('支持 Space/Escape、contenteditable 与 tabindex 元素，并记录事件序列', () => {
+  it('支持 Space/Escape、contenteditable 与 tabindex 元素，并记录事件序列', async () => {
     document.body.innerHTML = `
       <button id="btn">Go</button>
       <div id="edit" contenteditable="true" tabindex="0">Edit</div>
@@ -137,19 +137,19 @@ describe('page_press_key 边界与可聚焦分支', () => {
     btn.addEventListener('keypress', () => events.push('press'));
     btn.addEventListener('keyup', () => events.push('up'));
 
-    const space = pressKeyOnElement({ ref: btnRef, key: 'Space' });
+    const space = await pressKeyOnElement({ ref: btnRef, key: 'Space' });
     expect(space.success).toBe(true);
     expect(space.data).toMatchObject({ key: ' ', modifiers: [], escalated: false });
     expect(events).toEqual(['down: :Space', 'press', 'up']);
     events.length = 0;
-    expect(pressKeyOnElement({ ref: btnRef, key: 'Escape' }).success).toBe(true);
+    expect((await pressKeyOnElement({ ref: btnRef, key: 'Escape' })).success).toBe(true);
     expect(events).toEqual(['down:Escape:Escape', 'up']);
 
-    expect(pressKeyOnElement({ ref: editRef, key: 'a' }).success).toBe(true);
-    expect(pressKeyOnElement({ ref: plainRef, key: 'Tab' }).success).toBe(true);
+    expect((await pressKeyOnElement({ ref: editRef, key: 'a' })).success).toBe(true);
+    expect((await pressKeyOnElement({ ref: plainRef, key: 'Tab' })).success).toBe(true);
   });
 
-  it('聚焦抛错或未获得焦点时返回 not-focusable', () => {
+  it('聚焦抛错或未获得焦点时返回 not-focusable', async () => {
     document.body.innerHTML = '<button id="btn">Go</button>';
     const btn = document.querySelector('#btn') as HTMLButtonElement;
     const ref = captureElementSnapshot().items[0]!.ref;
@@ -157,18 +157,18 @@ describe('page_press_key 边界与可聚焦分支', () => {
     vi.spyOn(btn, 'focus').mockImplementationOnce(() => {
       throw new Error('focus blocked');
     });
-    const thrown = pressKeyOnElement({ ref, key: 'a' });
+    const thrown = await pressKeyOnElement({ ref, key: 'a' });
     expect(thrown.reason).toBe('not-focusable');
     expect(thrown.error).toContain('聚焦失败');
 
     vi.spyOn(btn, 'focus').mockImplementationOnce(() => {});
-    const notFocused = pressKeyOnElement({ ref, key: 'a' });
+    const notFocused = await pressKeyOnElement({ ref, key: 'a' });
     expect(notFocused.reason).toBe('not-focusable');
     expect(notFocused.error).toContain('未能获得焦点');
   });
 });
 
-describe('page_press_key 可聚焦特殊分支', () => {
+describe('page_press_key 可聚焦特殊分支', async () => {
   beforeEach(() => {
     resetElementSnapshotState();
     document.body.innerHTML = '';
@@ -180,14 +180,14 @@ describe('page_press_key 可聚焦特殊分支', () => {
     vi.restoreAllMocks();
   });
 
-  it('isContentEditable 为 true 与 open shadow root 内元素可聚焦发送按键', () => {
+  it('isContentEditable 为 true 与 open shadow root 内元素可聚焦发送按键', async () => {
     const edit = document.createElement('div');
     edit.setAttribute('contenteditable', 'true');
     edit.textContent = 'x';
     Object.defineProperty(edit, 'isContentEditable', { value: true, configurable: true });
     document.body.appendChild(edit);
     const editRef = captureElementSnapshot().items.find((item) => item.tag === 'div')!.ref;
-    expect(pressKeyOnElement({ ref: editRef, key: 'a' }).success).toBe(true);
+    expect((await pressKeyOnElement({ ref: editRef, key: 'a' })).success).toBe(true);
 
     resetElementSnapshotState();
     document.body.innerHTML = '';
@@ -197,12 +197,12 @@ describe('page_press_key 可聚焦特殊分支', () => {
     document.body.appendChild(host);
     const inner = shadow.querySelector('#inner') as HTMLButtonElement;
     const innerRef = captureElementSnapshot().items.find((item) => item.tag === 'button')!.ref;
-    expect(pressKeyOnElement({ ref: innerRef, key: 'Tab' }).success).toBe(true);
+    expect((await pressKeyOnElement({ ref: innerRef, key: 'Tab' })).success).toBe(true);
     expect(shadow.activeElement).toBe(inner);
   });
 });
 
-describe('page_hover content action', () => {
+describe('page_hover content action', async () => {
   beforeEach(() => {
     resetElementSnapshotState();
     document.body.innerHTML = '';
@@ -214,7 +214,7 @@ describe('page_hover content action', () => {
     vi.restoreAllMocks();
   });
 
-  it('触发悬停事件并返回 ref 摘要', () => {
+  it('触发悬停事件并返回 ref 摘要', async () => {
     document.body.innerHTML = '<button id="menu">菜单</button>';
     const button = document.querySelector('#menu')!;
     const types: string[] = [];
@@ -229,7 +229,7 @@ describe('page_hover content action', () => {
       button.addEventListener(type, () => types.push(type));
     }
     const ref = captureElementSnapshot().items[0]!.ref;
-    const result = hoverElement({ ref });
+    const result = await hoverElement({ ref });
     expect(result.success).toBe(true);
     expect(result.data?.ref).toBe(ref);
     expect(types).toEqual(
@@ -243,16 +243,16 @@ describe('page_hover content action', () => {
     );
   });
 
-  it('ref 无对应元素/无效/隐藏返回结构化原因', () => {
-    expect(hoverElement({}).reason).toBe('invalid-ref');
-    expect(hoverElement({ ref: 'bad' }).reason).toBe('no-snapshot');
+  it('ref 无对应元素/无效/隐藏返回结构化原因', async () => {
+    expect((await hoverElement({})).reason).toBe('invalid-ref');
+    expect((await hoverElement({ ref: 'bad' })).reason).toBe('no-snapshot');
     document.body.innerHTML = '<button id="hidden" style="display:none">Hidden</button>';
     const ref = captureElementSnapshot().items[0]!.ref;
-    expect(hoverElement({ ref })).toMatchObject({ success: false, reason: 'hidden' });
+    expect(await hoverElement({ ref, waitTimeoutMs: 20 })).toMatchObject({ success: false, reason: 'hidden' });
   });
 });
 
-describe('page_wait content action', () => {
+describe('page_wait content action', async () => {
   beforeEach(() => {
     resetElementSnapshotState();
     document.body.innerHTML = '';
@@ -395,5 +395,102 @@ describe('page_wait content action', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+
+describe('page_wait 语义定位（只读）', () => {
+  beforeEach(() => {
+    resetElementSnapshotState();
+    document.body.innerHTML = '';
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(RECT);
+  });
+  afterEach(() => {
+    resetElementSnapshotState();
+    vi.restoreAllMocks();
+  });
+
+  it('按 role + name 等待元素出现/可见', async () => {
+    setTimeout(() => {
+      document.body.innerHTML = '<button aria-label="稍后出现">x</button>';
+    }, 20);
+    const appeared = await waitForCondition({
+      role: 'button',
+      name: '稍后出现',
+      condition: 'visible',
+      timeoutMs: 500,
+    });
+    expect(appeared.success).toBe(true);
+    expect(appeared.data).toMatchObject({ condition: 'visible' });
+  });
+
+
+  it('语义等待跳过 iframe，可命中 open shadow root 内唯一目标', async () => {
+    document.body.innerHTML = '<iframe></iframe><div id="host"></div>';
+    const iframe = document.querySelector('iframe')!;
+    iframe.contentDocument!.body.innerHTML = '<button aria-label="影子按钮">X</button>';
+    const host = document.querySelector('#host')!;
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = '<button aria-label="影子按钮">Y</button>';
+
+    const result = await waitForCondition({
+      role: 'button',
+      name: '影子按钮',
+      condition: 'visible',
+      timeoutMs: 300,
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('多个匹配时明确返回 ambiguous-target，不猜测目标', async () => {
+    document.body.innerHTML =
+      '<button aria-label="保存">A</button><button aria-label="保存">B</button>';
+    const result = await waitForCondition({
+      role: 'button',
+      name: '保存',
+      condition: 'appear',
+      timeoutMs: 300,
+    });
+    expect(result.success).toBe(false);
+    expect(result.reason).toBe('ambiguous-target');
+    expect(result.error).toContain('多个');
+  });
+
+  it('零匹配时等待到超时；disappear 在零匹配时满足；参数不完整返回 invalid-argument', async () => {
+    const timeout = await waitForCondition({
+      role: 'button',
+      name: '不存在',
+      condition: 'appear',
+      timeoutMs: 80,
+    });
+    expect(timeout.success).toBe(false);
+    expect(timeout.reason).toBe('timeout');
+
+    const absent = await waitForCondition({
+      role: 'button',
+      name: '不存在',
+      condition: 'disappear',
+      timeoutMs: 200,
+    });
+    expect(absent.success).toBe(true);
+
+    document.body.innerHTML = '<button aria-label="稍后消失">x</button>';
+    setTimeout(() => {
+      document.body.innerHTML = '';
+    }, 30);
+    const disappeared = await waitForCondition({
+      role: 'button',
+      name: '稍后消失',
+      condition: 'disappear',
+      timeoutMs: 500,
+    });
+    expect(disappeared.success).toBe(true);
+
+    expect(
+      (await waitForCondition({ role: 'button', condition: 'appear', timeoutMs: 100 })).reason,
+    ).toBe('invalid-argument');
+    expect(
+      (await waitForCondition({ name: '保存', condition: 'appear', timeoutMs: 100 })).reason,
+    ).toBe('invalid-argument');
   });
 });

@@ -28,7 +28,7 @@ function firstRef(): string {
   return captureElementSnapshot().items[0]!.ref;
 }
 
-describe('page_click by snapshot ref', () => {
+describe('page_click by snapshot ref', async () => {
   beforeEach(() => {
     resetElementSnapshotState();
     document.body.innerHTML = '';
@@ -43,7 +43,7 @@ describe('page_click by snapshot ref', () => {
     window.history.replaceState({}, '', '/');
   });
 
-  it('点击 ref 命中的元素并返回 ref 与元素标签', () => {
+  it('点击 ref 命中的元素并返回 ref 与元素标签', async () => {
     document.body.innerHTML = '<button id="save" class="primary">Save</button>';
     const button = document.querySelector('button')!;
     const click = vi.fn();
@@ -51,7 +51,7 @@ describe('page_click by snapshot ref', () => {
     setElementFromPoint(button);
     const ref = firstRef();
 
-    const result = simulateClick({ ref });
+    const result = await simulateClick({ ref });
 
     expect(result).toEqual({
       success: true,
@@ -65,7 +65,7 @@ describe('page_click by snapshot ref', () => {
     });
   });
 
-  it('ref 优先于 selector / text', () => {
+  it('ref 优先于 selector / text', async () => {
     document.body.innerHTML = `
       <button id="other">Other</button>
       <button id="target">Target</button>
@@ -77,39 +77,39 @@ describe('page_click by snapshot ref', () => {
     const snapshot = captureElementSnapshot();
     const targetRef = snapshot.items.find((item) => item.name === 'Target')!.ref;
 
-    const result = simulateClick({ ref: targetRef, selector: '#other', text: 'Other' });
+    const result = await simulateClick({ ref: targetRef, selector: '#other', text: 'Other' });
 
     expect(result.success).toBe(true);
     expect(result.ref).toBe(targetRef);
     expect(click).toHaveBeenCalledTimes(1);
   });
 
-  it('环境不支持 elementFromPoint 时跳过遮挡判定（interface 降级）', () => {
+  it('环境不支持 elementFromPoint 时跳过遮挡判定（interface 降级）', async () => {
     document.body.innerHTML = '<button>Save</button>';
     const button = document.querySelector('button')!;
     const click = vi.fn();
     button.addEventListener('click', click);
     const ref = firstRef();
 
-    const result = simulateClick({ ref });
+    const result = await simulateClick({ ref });
 
     expect(result.success).toBe(true);
     expect(click).toHaveBeenCalledTimes(1);
   });
 
-  it('空白 ref 回退到 selector 定位', () => {
+  it('空白 ref 回退到 selector 定位', async () => {
     document.body.innerHTML = '<button>Save</button>';
     const button = document.querySelector('button')!;
     const click = vi.fn();
     button.addEventListener('click', click);
 
-    const result = simulateClick({ ref: '   ', selector: 'button' });
+    const result = await simulateClick({ ref: '   ', selector: 'button' });
 
     expect(result.success).toBe(true);
     expect(click).toHaveBeenCalledTimes(1);
   });
 
-  it('元素在滚动后变为不可见时仍拒绝点击', () => {
+  it('元素在滚动后变为不可见时仍拒绝点击', async () => {
     document.body.innerHTML = '<button>Save</button>';
     const button = document.querySelector('button')!;
     button.scrollIntoView = vi.fn(() => {
@@ -118,21 +118,21 @@ describe('page_click by snapshot ref', () => {
     setElementFromPoint(button);
     const ref = firstRef();
 
-    const result = simulateClick({ ref });
+    const result = await simulateClick({ ref, waitTimeoutMs: 20 });
 
     expect(result.success).toBe(false);
     expect(result.reason).toBe('hidden');
     expect(result.error).toContain('display: none');
   });
 
-  it('没有任何定位参数时返回明确失败', () => {
-    const result = simulateClick({});
+  it('没有任何定位参数时返回明确失败', async () => {
+    const result = await simulateClick({});
 
     expect(result.success).toBe(false);
     expect(result.element).toContain('未提供 selector / xpath / text');
   });
 
-  it('被其它元素遮挡时拒绝点击并给出 occluded', () => {
+  it('被其它元素遮挡时拒绝点击并给出 occluded', async () => {
     document.body.innerHTML = '<button>Save</button><div class="overlay">Mask</div>';
     const button = document.querySelector('button')!;
     const overlay = document.querySelector('.overlay')!;
@@ -141,7 +141,7 @@ describe('page_click by snapshot ref', () => {
     setElementFromPoint(overlay);
     const ref = firstRef();
 
-    const result = simulateClick({ ref });
+    const result = await simulateClick({ ref, waitTimeoutMs: 20 });
 
     expect(result.success).toBe(false);
     expect(result.reason).toBe('occluded');
@@ -150,7 +150,7 @@ describe('page_click by snapshot ref', () => {
     expect(click).not.toHaveBeenCalled();
   });
 
-  it('命中位置没有元素时按遮挡处理', () => {
+  it('命中位置没有元素时按遮挡处理', async () => {
     document.body.innerHTML = '<button>Save</button>';
     const button = document.querySelector('button')!;
     const click = vi.fn();
@@ -158,7 +158,7 @@ describe('page_click by snapshot ref', () => {
     setElementFromPoint(null);
     const ref = firstRef();
 
-    const result = simulateClick({ ref });
+    const result = await simulateClick({ ref, waitTimeoutMs: 20 });
 
     expect(result.success).toBe(false);
     expect(result.reason).toBe('occluded');
@@ -166,29 +166,29 @@ describe('page_click by snapshot ref', () => {
     expect(click).not.toHaveBeenCalled();
   });
 
-  it('隐藏元素拒绝点击并给出 hidden', () => {
+  it('隐藏元素拒绝点击并给出 hidden', async () => {
     document.body.innerHTML = '<button style="display: none">Hidden</button>';
     const ref = firstRef();
 
-    const result = simulateClick({ ref });
+    const result = await simulateClick({ ref, waitTimeoutMs: 20 });
 
     expect(result.success).toBe(false);
     expect(result.reason).toBe('hidden');
     expect(result.error).toContain('display: none');
   });
 
-  it('禁用元素拒绝点击并给出 disabled', () => {
+  it('禁用元素拒绝点击并给出 disabled', async () => {
     document.body.innerHTML = '<button disabled>Disabled</button>';
     const ref = firstRef();
 
-    const result = simulateClick({ ref });
+    const result = await simulateClick({ ref, waitTimeoutMs: 20 });
 
     expect(result.success).toBe(false);
     expect(result.reason).toBe('disabled');
     expect(result.error).toContain('已禁用');
   });
 
-  it('祖先 fieldset/aria-disabled 也会拒绝点击', () => {
+  it('祖先 fieldset/aria-disabled 也会拒绝点击', async () => {
     document.body.innerHTML = `
       <fieldset disabled><button id="fieldset">In fieldset</button></fieldset>
       <div aria-disabled="true"><button id="aria">In aria</button></div>
@@ -197,8 +197,8 @@ describe('page_click by snapshot ref', () => {
     const fieldsetRef = snapshot.items.find((item) => item.name === 'In fieldset')!.ref;
     const ariaRef = snapshot.items.find((item) => item.name === 'In aria')!.ref;
 
-    expect(simulateClick({ ref: fieldsetRef }).reason).toBe('disabled');
-    expect(simulateClick({ ref: ariaRef }).reason).toBe('disabled');
+    expect((await simulateClick({ ref: fieldsetRef, waitTimeoutMs: 20 })).reason).toBe('disabled');
+    expect((await simulateClick({ ref: ariaRef, waitTimeoutMs: 20 })).reason).toBe('disabled');
   });
 
   it('元素身份原地变化后拒绝旧 ref，不点击替代目标', async () => {
@@ -211,7 +211,7 @@ describe('page_click by snapshot ref', () => {
     button.textContent = '删除';
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    const result = simulateClick({ ref });
+    const result = await simulateClick({ ref });
 
     expect(result.success).toBe(false);
     expect(result.reason).toBe('identity-changed');
@@ -219,18 +219,18 @@ describe('page_click by snapshot ref', () => {
     expect(click).not.toHaveBeenCalled();
   });
 
-  it('pointer-events: none 拒绝点击', () => {
+  it('pointer-events: none 拒绝点击', async () => {
     document.body.innerHTML = '<button style="pointer-events: none">No pointer</button>';
     const ref = firstRef();
 
-    const result = simulateClick({ ref });
+    const result = await simulateClick({ ref, waitTimeoutMs: 20 });
 
     expect(result.success).toBe(false);
     expect(result.reason).toBe('pointer-events');
     expect(result.error).toContain('pointer-events');
   });
 
-  it('旧快照 ref 返回 stale-ref，不点击任何替代元素', () => {
+  it('元素被移除后旧 ref 返回 detached，不点击同名/新元素', async () => {
     document.body.innerHTML = '<button id="first">First</button>';
     const first = captureElementSnapshot().items[0]!.ref;
     document.body.innerHTML = '<button id="second">Second</button>';
@@ -238,15 +238,15 @@ describe('page_click by snapshot ref', () => {
     document.querySelector('button')!.addEventListener('click', secondClick);
     captureElementSnapshot();
 
-    const result = simulateClick({ ref: first });
+    const result = await simulateClick({ ref: first });
 
     expect(result.success).toBe(false);
-    expect(result.reason).toBe('stale-ref');
+    expect(result.reason).toBe('detached');
     expect(result.error).toContain('请重新快照');
     expect(secondClick).not.toHaveBeenCalled();
   });
 
-  it('open shadow root 内的元素可以点击（穿透 host 定位）', () => {
+  it('open shadow root 内的元素可以点击（穿透 host 定位）', async () => {
     const host = document.createElement('div');
     const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = '<button>Shadow button</button>';
@@ -262,7 +262,7 @@ describe('page_click by snapshot ref', () => {
       root as unknown as { elementFromPoint: (x: number, y: number) => Element | null }
     ).elementFromPoint = vi.fn(() => button);
 
-    const result = simulateClick({ ref });
+    const result = await simulateClick({ ref });
 
     expect(result.success).toBe(true);
     expect(result.ref).toBe(ref);

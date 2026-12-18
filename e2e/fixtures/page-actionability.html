@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>页面交互测试</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        padding: 16px;
+      }
+      button,
+      input {
+        display: block;
+        margin: 8px 0;
+        padding: 8px 12px;
+      }
+      #covered-wrap {
+        position: relative;
+        display: inline-block;
+      }
+      #mask {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.45);
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>页面交互测试 · 动作等待</h1>
+    <div id="covered-wrap">
+      <button id="covered" type="button">临时遮挡按钮</button>
+      <div id="mask">加载中</div>
+    </div>
+    <button id="delayed" type="button" disabled>延迟启用按钮</button>
+    <button id="moving" type="button">移动按钮</button>
+    <input id="late-input" type="text" disabled aria-label="延迟输入框" />
+    <button id="stuck" type="button" disabled>永久禁用按钮</button>
+    <pre id="events"></pre>
+    <script>
+      const events = [];
+      const record = (name) => {
+        events.push(name);
+        document.getElementById('events').textContent = events.join('|');
+      };
+
+      const covered = document.getElementById('covered');
+      const mask = document.getElementById('mask');
+      const delayed = document.getElementById('delayed');
+      const moving = document.getElementById('moving');
+      const lateInput = document.getElementById('late-input');
+      const stuck = document.getElementById('stuck');
+
+      window.__delayedEnabledAt = 0;
+      window.__delayedClickedAt = 0;
+      window.__lateInputEnabledAt = 0;
+      window.__movingClickedAt = 0;
+      window.__movingStoppedAt = 0;
+
+      for (const [id, el] of [
+        ['covered', covered],
+        ['delayed', delayed],
+        ['moving', moving],
+        ['stuck', stuck],
+      ]) {
+        el.addEventListener('click', () => {
+          record(id + '-click');
+          if (id === 'delayed') window.__delayedClickedAt = Date.now();
+          if (id === 'moving') window.__movingClickedAt = Date.now();
+        });
+      }
+      lateInput.addEventListener('input', () => record('late-input:' + lateInput.value));
+
+      let armed = false;
+      window.__armActionability = () => {
+        if (armed) return;
+        armed = true;
+
+        // 600ms 后解除临时遮挡；1000ms 后延迟按钮启用；1900ms 后延迟输入框启用。
+        setTimeout(() => mask.remove(), 600);
+        setTimeout(() => {
+          delayed.disabled = false;
+          window.__delayedEnabledAt = Date.now();
+        }, 1000);
+        setTimeout(() => {
+          lateInput.disabled = false;
+          window.__lateInputEnabledAt = Date.now();
+        }, 1900);
+      };
+    </script>
+  </body>
+</html>

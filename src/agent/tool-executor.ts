@@ -184,9 +184,9 @@ export class ToolExecutor {
       ? maxSensitivity(baseSensitivity, 'sensitive')
       : baseSensitivity;
     if (scan.suspicious) this.deps.onSuspiciousResult?.(scan);
-    const filterTool = scan.suspicious
-      ? { ...tool, resultSensitivity: effectiveSensitivity }
-      : tool;
+    // 结果内含更高敏感字段（如 includeSnapshot 附带的页面快照）或命中可疑内容时，
+    // 必须用提升后的敏感级参与外发过滤，而不能只看工具静态默认级别。
+    const filterTool = { ...tool, resultSensitivity: effectiveSensitivity };
     let filtered = this.deps.guardrail.filterResultForRemote(filterTool, result, context);
 
     // 远程 Provider 下敏感结果需要授权：先触发一次授权流程，批准后用新上下文重试。

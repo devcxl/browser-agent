@@ -5,11 +5,13 @@
  * - 顶层文档 + 所有 **open** shadow root（closed shadow root 不可访问，自然跳过）；
  * - **排除 iframe / frame**（同源与跨域都不进入快照内容，iframe 元素本身也不列出）。
  *
- * ref 生命周期（与 ADR `2026-12-13-element-snapshot-refs.md` 一致）：
- * - 形如 `s<snapshotId>:<index>`，snapshotId 单调递增；
- * - 新快照会立即让旧 ref 失效；
- * - 页面导航、或 DOM 节点增删累计超过阈值时失效；
- * - 失效后 `page_click` 只返回明确错误，不猜测替代元素。
+ * ref 生命周期（与 ADR `2026-12-13-element-snapshot-refs.md` 修订版一致）：
+ * - 同一文档内每个元素分配稳定 ref（s<文档编号>:<元素序号>），后续快照复用；
+ * - 新快照、无关 DOM 增删不再使全部 ref 失效；
+ * - 每次使用按目标校验：连接性、身份（tag/role/name）、导航；移除返回 detached，
+ *   身份变化返回 identity-changed，导航返回 navigated，不猜测替代元素。
+ * - 首次快照返回全量；同文档后续默认返回增量（新增/语义变化项 + removed refs），
+ *   仅 bbox 抖动不算语义变化；传 full=true 可恢复全量。
  */
 
 import { isElementDisabled, isElementVisible } from './click-safety';
@@ -44,18 +46,28 @@ export interface SnapshotItem {
   hasValue: boolean;
   checked?: boolean;
   selected?: boolean;
+  expanded?: boolean;
   /** select/listbox 的选项摘要，限制数量与长度 */
   options?: SnapshotOption[];
   optionsTruncated?: boolean;
 }
 
 export interface SnapshotResult {
+  /** 当前文档的 ref 标识空间（同一文档内稳定） */
   snapshotId: number;
+  /** 同一文档内每次快照递增的修订号 */
+  revision: number;
+  /** true=本次返回完整清单；false=本次仅返回新增/语义变化项与 removed */
+  full: boolean;
+  /** 当前文档本次捕获到的交互元素总数（最多 200） */
   itemCount: number;
   truncated: boolean;
   /** 是否因节点预算提前结束 */
   nodeLimitReached: boolean;
+  /** 全量时包含全部当前项；增量时仅包含新增或语义变化项 */
   items: SnapshotItem[];
+  /** 增量模式下从上一份清单移除的 ref（全量模式为空） */
+  removed: string[];
   /** 坐标口径 / 覆盖范围说明，直接交给模型 */
   note: string;
 }
@@ -63,20 +75,27 @@ export interface SnapshotResult {
 /** 遍历时的节点预算，避免超大页面同步阻塞内容脚本 */
 export interface SnapshotOptions {
   nodeBudget?: number;
+  /** true 强制返回全量清单；默认首次全量、后续增量 */
+  full?: boolean;
 }
 
 export type SnapshotRefFailureReason =
   | 'no-snapshot'
   | 'invalid-ref'
   | 'stale-ref'
-  | 'dom-changed'
   | 'navigated'
   | 'not-found'
   | 'detached'
   | 'identity-changed';
 
 export type SnapshotRefResolution =
-  | { ok: true; ref: string; snapshotId: number; element: Element }
+  | {
+      ok: true;
+      ref: string;
+      snapshotId: number;
+      element: Element;
+      identity: SnapshotElementIdentity;
+    }
   | { ok: false; reason: SnapshotRefFailureReason; message: string };
 
 export const MAX_SNAPSHOT_ITEMS = 200;
@@ -85,9 +104,8 @@ export const MAX_SNAPSHOT_OPTIONS = 50;
 const MAX_OPTION_LABEL_LENGTH = 100;
 /** 单次快照最多遍历的 DOM 节点数；超出后提前结束，避免大页面长时间阻塞主线程 */
 export const MAX_SNAPSHOT_NODES = 20_000;
-/** DOM 节点增删累计超过该阈值即视为“大变更”，旧 ref 失效 */
-export const SNAPSHOT_MUTATION_THRESHOLD = 50;
-
+/** 快照条目 JSON 总长度预算；与工具 maxResultChars 配套，避免结果被全局截断成字符串后增量基线失真 */
+export const MAX_SNAPSHOT_OUTPUT_CHARS = 48_000;
 const REF_PATTERN = /^s(\d+):(\d+)$/;
 
 const INTERACTIVE_ROLES = new Set([
@@ -130,14 +148,14 @@ const INPUT_ROLE: Record<string, string> = {
 interface ActiveSnapshot {
   id: number;
   href: string;
-  refs: Map<string, SnapshotRefRecord>;
-  observer: MutationObserver | null;
-  mutationCount: number;
-  invalidReason: string | null;
+  revision: number;
+  records: Map<string, SnapshotRefRecord>;
+  elementRefs: WeakMap<Element, string>;
+  lastItems: Map<string, SnapshotItem>;
 }
 
 /** 快照时的元素身份；点击前重新推导并比对，防止 DOM 原地复用导致语义漂移 */
-interface SnapshotElementIdentity {
+export interface SnapshotElementIdentity {
   role: string;
   name: string;
   tag: string;
@@ -146,6 +164,10 @@ interface SnapshotElementIdentity {
 interface SnapshotRefRecord {
   element: Element;
   identity: SnapshotElementIdentity;
+}
+
+function semanticSignature(item: SnapshotItem): string {
+  return JSON.stringify({ ...item, bbox: undefined });
 }
 
 /** 每文档随机种子，避免新文档从 1 重新编号导致旧 ref 在另页/新文档 coincidentally 可用 */
@@ -162,6 +184,7 @@ function createDocumentSnapshotSeed(): number {
 }
 
 let nextSnapshotId = createDocumentSnapshotSeed();
+let nextElementOrdinal = 0;
 let activeSnapshot: ActiveSnapshot | null = null;
 
 function isIframeTag(el: Element): boolean {
@@ -208,25 +231,40 @@ export function isInteractiveElement(el: Element): boolean {
   return hasRole(el);
 }
 
+function isContentEditableElement(el: Element): boolean {
+  // contenteditable 可继承；沿祖先链找到最近显式声明，false 可截断可编辑状态。
+  let node: Element | null = el;
+  while (node) {
+    const value = node.getAttribute('contenteditable');
+    if (value !== null) return value.toLowerCase() !== 'false';
+    node = node.parentElement;
+  }
+  return false;
+}
+
 function inferRole(el: Element): string {
   const explicit = el.getAttribute('role')?.trim().split(/\s+/)[0];
-  if (explicit) return explicit;
+  if (explicit) return explicit.toLowerCase();
 
   const tag = el.tagName.toLowerCase();
   switch (tag) {
     case 'a':
-      return 'link';
+      return el.hasAttribute('href') ? 'link' : 'generic';
     case 'button':
     case 'summary':
       return 'button';
-    case 'select':
-      return 'combobox';
+    case 'select': {
+      const select = el as HTMLSelectElement;
+      return select.multiple || select.size > 1 ? 'listbox' : 'combobox';
+    }
     case 'textarea':
       return 'textbox';
     case 'label':
       return 'label';
+    case 'option':
+      return 'option';
     case 'input': {
-      const type = (el as HTMLInputElement).type;
+      const type = ((el as HTMLInputElement).type || 'text').toLowerCase();
       return INPUT_ROLE[type] ?? 'textbox';
     }
     case 'audio':
@@ -238,16 +276,98 @@ function inferRole(el: Element): string {
   }
 }
 
+/** 可编辑控件/区域承载用户输入，不得把其内容当作可访问名称来源 */
+function isValueBearingElement(el: Element): boolean {
+  const tag = el.tagName.toLowerCase();
+  return tag === 'input' || tag === 'textarea' || tag === 'select' || isContentEditableElement(el);
+}
+
+function textFromContents(el: Element): string {
+  let out = '';
+  const visit = (node: Node): void => {
+    if (node.nodeType === 3) {
+      out += ` ${node.textContent ?? ''}`;
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const element = node as Element;
+    const tag = element.tagName.toLowerCase();
+    if (tag === 'script' || tag === 'style' || tag === 'template') return;
+    if (element.getAttribute('aria-hidden') === 'true') return;
+    if (tag === 'img' || tag === 'area') {
+      out += ` ${element.getAttribute('alt') ?? ''}`;
+      return;
+    }
+    if (isValueBearingElement(element)) return;
+    for (const child of Array.from(element.childNodes)) visit(child);
+  };
+  for (const child of Array.from(el.childNodes)) visit(child);
+  return out;
+}
+
+interface NodeSearchBudget {
+  remaining: number;
+}
+
+function findByIdInTree(root: ParentNode, id: string, budget: NodeSearchBudget): Element | null {
+  const withGetById = root as ParentNode & { getElementById?: (value: string) => Element | null };
+  if (typeof withGetById.getElementById === 'function') {
+    const direct = withGetById.getElementById(id);
+    if (direct) return direct;
+  }
+  if (budget.remaining <= 0) return null;
+  const doc = (root as { ownerDocument?: Document | null }).ownerDocument ?? document;
+  const walker = doc.createTreeWalker(root as unknown as Node, 1 /* NodeFilter.SHOW_ELEMENT */);
+  let current = walker.nextNode();
+  while (current && budget.remaining > 0) {
+    budget.remaining -= 1;
+    const candidate = current as Element;
+    if (candidate.id === id) return candidate;
+    if (candidate.shadowRoot) {
+      const nested = findByIdInTree(candidate.shadowRoot, id, budget);
+      if (nested) return nested;
+    }
+    current = walker.nextNode();
+  }
+  return null;
+}
+
+function findReferencedElement(el: Element, id: string): Element | null {
+  const budget: NodeSearchBudget = { remaining: MAX_SNAPSHOT_NODES };
+  const ownRoot = el.getRootNode();
+  if (ownRoot instanceof Document || ownRoot instanceof ShadowRoot) {
+    const own = findByIdInTree(ownRoot, id, budget);
+    if (own) return own;
+  }
+  const doc = el.ownerDocument ?? document;
+  if (ownRoot !== doc) {
+    const inDoc = findByIdInTree(doc, id, budget);
+    if (inDoc) return inDoc;
+  }
+  return null;
+}
+
+function textFromReferencedElement(target: Element): string {
+  if (isValueBearingElement(target)) return '';
+  const ariaLabel = target.getAttribute('aria-label')?.trim();
+  if (ariaLabel) return ariaLabel;
+  const alt = target.getAttribute('alt')?.trim();
+  if (alt) return alt;
+  return textFromContents(target);
+}
+
 function textFromLabelledBy(el: Element): string {
   const labelledBy = el.getAttribute('aria-labelledby');
   if (!labelledBy) return '';
 
-  const root = el.getRootNode() as Document | ShadowRoot;
-
   return labelledBy
     .trim()
     .split(/\s+/)
-    .map((id) => root.getElementById(id)?.textContent ?? '')
+    .filter(Boolean)
+    .map((id) => {
+      const target = findReferencedElement(el, id);
+      return target ? textFromReferencedElement(target) : '';
+    })
     .join(' ');
 }
 
@@ -255,39 +375,55 @@ function textFromLabels(el: Element): string {
   const labels = (el as HTMLInputElement).labels;
   if (!labels) return '';
   return Array.from(labels)
-    .map((label) => label.textContent ?? '')
+    .map((label) => textFromContents(label))
     .join(' ');
 }
 
-/** 可访问名称的保守推导；不读取文本输入框的 value，避免把用户输入带回对话 */
+/** 可访问名称的保守推导；不读取文本输入框/可编辑区域的当前值或用户输入内容。 */
 export function accessibleName(el: Element): string {
-  const candidates = [
-    el.getAttribute('aria-label') ?? '',
-    textFromLabelledBy(el),
-    el.getAttribute('alt') ?? '',
-    el.getAttribute('title') ?? '',
-    textFromLabels(el),
-    el.getAttribute('placeholder') ?? '',
-  ];
-
   const tag = el.tagName.toLowerCase();
-  if (tag === 'input') {
-    const type = (el as HTMLInputElement).type;
-    if (type === 'button' || type === 'submit' || type === 'reset') {
-      candidates.push((el as HTMLInputElement).value);
-    }
-  }
+  const inputType = tag === 'input' ? ((el as HTMLInputElement).type || 'text').toLowerCase() : '';
+  const editableLike = tag === 'input' || tag === 'textarea' || isContentEditableElement(el);
 
-  // 可编辑控件不把 textContent 当作可访问名称：textarea/contenteditable 的文本属于用户内容/现值，不能进入快照。
-  const tagName = el.tagName.toLowerCase();
-  const editableLike =
-    tagName === 'input' ||
-    tagName === 'textarea' ||
-    (el.getAttribute('contenteditable') !== null && el.getAttribute('contenteditable') !== 'false');
-  if (!editableLike) candidates.push(el.textContent ?? '');
+  const candidates: string[] = [
+    textFromLabelledBy(el),
+    el.getAttribute('aria-label') ?? '',
+    textFromLabels(el),
+    el.getAttribute('alt') ?? '',
+  ];
+  if (
+    tag === 'input' &&
+    (inputType === 'button' || inputType === 'submit' || inputType === 'reset')
+  ) {
+    candidates.push((el as HTMLInputElement).value);
+  }
+  if (!editableLike) candidates.push(textFromContents(el));
+  candidates.push(el.getAttribute('title') ?? '', el.getAttribute('placeholder') ?? '');
 
   const first = candidates.find((text) => text.trim().length > 0) ?? '';
   return first.replace(/\s+/g, ' ').trim().slice(0, MAX_SNAPSHOT_NAME_LENGTH);
+}
+
+/**
+ * 只读语义等待使用：按推导 role 与可访问名称在顶层文档 + open shadow root 中查找匹配元素。
+ * 不访问 iframe 与 closed shadow root；调用方负责唯一性/歧义判断。
+ */
+export function findElementsByRoleAndName(role: string, name: string): Element[] {
+  const targetRole = role.trim().toLowerCase();
+  const normalizedName = name.replace(/\s+/g, ' ').trim().slice(0, MAX_SNAPSHOT_NAME_LENGTH);
+  if (!targetRole || !normalizedName) return [];
+  const matches: Element[] = [];
+  const visitRoot = (root: ParentNode): void => {
+    for (const el of Array.from(root.querySelectorAll('*'))) {
+      if (isIframeTag(el)) continue;
+      if (inferRole(el) === targetRole && accessibleName(el) === normalizedName) {
+        matches.push(el);
+      }
+      if (el.shadowRoot) visitRoot(el.shadowRoot);
+    }
+  };
+  visitRoot(document);
+  return matches;
 }
 
 function elementIdentity(el: Element): SnapshotElementIdentity {
@@ -311,11 +447,6 @@ const NON_EDITABLE_INPUT_TYPES = new Set([
   'image',
 ]);
 
-function isContentEditable(el: Element): boolean {
-  const value = el.getAttribute('contenteditable');
-  return value !== null && value !== 'false';
-}
-
 function isReadOnlyControl(el: Element): boolean {
   if (el.getAttribute('aria-readonly') === 'true') return true;
   const tag = el.tagName.toLowerCase();
@@ -330,7 +461,7 @@ function hasCurrentValue(el: Element): boolean {
   if (tag === 'input' || tag === 'textarea') {
     return (el as HTMLInputElement | HTMLTextAreaElement).value.length > 0;
   }
-  if (isContentEditable(el)) return (el.textContent ?? '').length > 0;
+  if (isContentEditableElement(el)) return (el.textContent ?? '').length > 0;
   return false;
 }
 
@@ -379,7 +510,7 @@ function buildItem(
     tag === 'input' ? ((el as HTMLInputElement).type || 'text').toLowerCase() : undefined;
   const editable =
     tag === 'textarea' ||
-    isContentEditable(el) ||
+    isContentEditableElement(el) ||
     (tag === 'input' && !NON_EDITABLE_INPUT_TYPES.has(inputType!));
   const checkedAttr = el.getAttribute('aria-checked');
   const checked =
@@ -395,6 +526,9 @@ function buildItem(
       : ariaSelected === 'true' || ariaSelected === 'false'
         ? ariaSelected === 'true'
         : undefined;
+  const ariaExpanded = el.getAttribute('aria-expanded');
+  const expanded =
+    ariaExpanded === 'true' || ariaExpanded === 'false' ? ariaExpanded === 'true' : undefined;
   const { options, truncated } = collectOptions(el);
   return {
     ref,
@@ -415,6 +549,7 @@ function buildItem(
     hasValue: hasCurrentValue(el),
     ...(checked !== undefined ? { checked } : {}),
     ...(selected !== undefined ? { selected } : {}),
+    ...(expanded !== undefined ? { expanded } : {}),
     ...(options ? { options } : {}),
     ...(truncated ? { optionsTruncated: true } : {}),
   };
@@ -425,19 +560,39 @@ function describeIdentity(identity: SnapshotElementIdentity): string {
 }
 
 /**
- * 创建新快照并使旧 ref 失效。
- * 遍历顺序为组合树文档顺序：宿主元素之后紧跟其 open shadow root 内容。
+ * 创建或刷新当前文档的元素快照：
+ * - 首次或 full=true 返回全量；后续默认返回增量（added/changed + removed refs）
+ * - 同一文档内元素 ref 稳定；移除返回 detached、身份变化返回 identity-changed
  */
 export function captureElementSnapshot(options: SnapshotOptions = {}): SnapshotResult {
-  activeSnapshot?.observer?.disconnect();
-  activeSnapshot = null;
+  const href = window.location.href;
+  let doc = activeSnapshot;
+  if (doc && doc.href !== href) {
+    // SPA 导航到新 URL：开启新的文档级 ref 标识空间，旧 ref 自然失效。
+    doc = null;
+  }
+  if (!doc) {
+    doc = {
+      id: nextSnapshotId++,
+      href,
+      revision: 0,
+      records: new Map(),
+      elementRefs: new WeakMap(),
+      lastItems: new Map(),
+    };
+    activeSnapshot = doc;
+    nextElementOrdinal = 0;
+  }
 
-  const snapshotId = nextSnapshotId++;
+  const isFirstForDocument = doc.revision === 0;
+  const revision = ++doc.revision;
+  const full = options.full === true || isFirstForDocument;
+
   const nodeBudget = options.nodeBudget ?? MAX_SNAPSHOT_NODES;
-  const refs = new Map<string, SnapshotRefRecord>();
-  const items: SnapshotItem[] = [];
-  const shadowRoots: ShadowRoot[] = [];
+  const currentItems: SnapshotItem[] = [];
+  const currentMap = new Map<string, SnapshotItem>();
   let visitedNodes = 0;
+  let outputChars = 0;
   let truncated = false;
   let nodeLimitReached = false;
 
@@ -454,19 +609,29 @@ export function captureElementSnapshot(options: SnapshotOptions = {}): SnapshotR
       if (isIframeTag(el)) continue;
 
       if (isInteractiveElement(el)) {
-        if (items.length >= MAX_SNAPSHOT_ITEMS) {
+        if (currentItems.length >= MAX_SNAPSHOT_ITEMS) {
           truncated = true;
           return false;
         }
-        const ref = `s${snapshotId}:${items.length}`;
+        let ref = doc.elementRefs.get(el);
+        if (!ref) {
+          ref = `s${doc.id}:${nextElementOrdinal++}`;
+          doc.elementRefs.set(el, ref);
+        }
         const identity = elementIdentity(el);
-        items.push(buildItem(el, ref, identity));
-        refs.set(ref, { element: el, identity });
+        const item = buildItem(el, ref, identity);
+        const itemChars = JSON.stringify(item).length + 1;
+        if (currentItems.length > 0 && outputChars + itemChars > MAX_SNAPSHOT_OUTPUT_CHARS) {
+          truncated = true;
+          return false;
+        }
+        outputChars += itemChars;
+        doc.records.set(ref, { element: el, identity });
+        currentItems.push(item);
+        currentMap.set(ref, item);
       }
 
       if (el.shadowRoot) {
-        // MutationObserver 不跨 shadow 边界，需要逐个观察 open shadow root。
-        shadowRoots.push(el.shadowRoot);
         if (!visitRoot(el.shadowRoot)) return false;
       }
     }
@@ -475,52 +640,53 @@ export function captureElementSnapshot(options: SnapshotOptions = {}): SnapshotR
 
   visitRoot(document);
 
-  const snapshot: ActiveSnapshot = {
-    id: snapshotId,
-    href: window.location.href,
-    refs,
-    observer: null,
-    mutationCount: 0,
-    invalidReason: null,
-  };
-
-  // 只观察子节点增删，不观察属性变化：样式/类名切换不应轻易作废旧 ref。
-  const observer = new MutationObserver((records) => {
-    let changedNodes = 0;
-    for (const record of records) {
-      changedNodes += record.addedNodes.length + record.removedNodes.length;
-    }
-    snapshot.mutationCount += changedNodes;
-
-    if (snapshot.mutationCount > SNAPSHOT_MUTATION_THRESHOLD) {
-      snapshot.invalidReason = `页面 DOM 已发生较大变化（累计 ${snapshot.mutationCount} 个节点增删）`;
-      observer.disconnect();
-    }
-  });
-  observer.observe(document.documentElement, { childList: true, subtree: true });
-  for (const root of shadowRoots) {
-    observer.observe(root, { childList: true, subtree: true });
+  const removed: string[] = [];
+  for (const ref of doc.lastItems.keys()) {
+    if (!currentMap.has(ref)) removed.push(ref);
   }
-  snapshot.observer = observer;
 
-  activeSnapshot = snapshot;
+  const diffItems: SnapshotItem[] = [];
+  if (!full) {
+    for (const item of currentItems) {
+      const previous = doc.lastItems.get(item.ref);
+      if (!previous || semanticSignature(previous) !== semanticSignature(item)) {
+        diffItems.push(item);
+      }
+    }
+  }
+  doc.lastItems = currentMap;
+
+  const items = full ? currentItems : diffItems;
+  const modeNote = full
+    ? '本次为全量快照（full=true）。'
+    : '本次为增量快照（full=false）：items 仅包含新增或语义变化项，removed 为移除的 ref，其余旧 ref 保持有效；必要时可传 full=true 恢复全量。';
 
   return {
-    snapshotId,
-    itemCount: items.length,
+    snapshotId: doc.id,
+    revision,
+    full,
+    itemCount: currentItems.length,
     truncated,
     nodeLimitReached,
     items,
+    removed: full ? [] : removed,
     note:
       'bbox 为视口坐标（getBoundingClientRect，单位 px）；仅覆盖顶层文档与 open Shadow DOM；' +
-      'iframe/frame 已整体排除。ref 会在重新快照、页面导航、DOM 较大变化或元素身份变化后失效；' +
+      'iframe/frame 已整体排除。同一文档内每个元素 ref 稳定（s<文档编号>:<元素序号>），' +
+      '无关 DOM 增删不会令全部 ref 失效；元素移除返回 detached、身份变化返回 identity-changed、' +
+      '页面导航返回 navigated；写操作仍只接受具体 ref，失败时请重新快照且不猜测替代元素。' +
+      modeNote +
+      '仅滚动/动画造成的 bbox 抖动不作为语义变化逐项重发。' +
       'editable/inputType/readOnly/hasValue/checked/selected/options 为表单元数据，绝不读取或返回输入框当前值。' +
       `单次快照最多遍历 ${nodeBudget} 个节点，超出时提前结束并标记 truncated。`,
   };
 }
 
 /** 解析 ref 并返回仍有效的元素；失效时给出明确原因，绝不回退到其它元素 */
-export function resolveSnapshotRef(ref: string): SnapshotRefResolution {
+export function resolveSnapshotRef(
+  ref: string,
+  expectedIdentity?: SnapshotElementIdentity,
+): SnapshotRefResolution {
   const normalized = ref.trim();
   const match = REF_PATTERN.exec(normalized);
 
@@ -536,15 +702,7 @@ export function resolveSnapshotRef(ref: string): SnapshotRefResolution {
     return {
       ok: false,
       reason: 'invalid-ref',
-      message: `ref 格式无效（期望 s<snapshotId>:<index>），请重新快照`,
-    };
-  }
-
-  if (activeSnapshot.invalidReason) {
-    return {
-      ok: false,
-      reason: 'dom-changed',
-      message: `${activeSnapshot.invalidReason}，快照已失效，请重新快照`,
+      message: `ref 格式无效（期望 s<文档编号>:<元素序号>），请重新快照`,
     };
   }
 
@@ -556,51 +714,52 @@ export function resolveSnapshotRef(ref: string): SnapshotRefResolution {
     };
   }
 
-  const snapshotId = Number(match[1]);
-  const index = Number(match[2]);
-  if (snapshotId !== activeSnapshot.id) {
+  const docId = Number(match[1]);
+  if (docId !== activeSnapshot.id) {
     return {
       ok: false,
       reason: 'stale-ref',
-      message: `快照已失效：ref 来自 s${snapshotId}，当前快照为 s${activeSnapshot.id}，请重新快照`,
+      message: `快照已失效：ref 来自旧文档 s${docId}，当前文档为 s${activeSnapshot.id}，请重新快照`,
     };
   }
 
-  const record = activeSnapshot.refs.get(`s${snapshotId}:${index}`);
+  const record = activeSnapshot.records.get(normalized);
   if (!record) {
     return {
       ok: false,
       reason: 'not-found',
-      message: `ref "${normalized}" 不在当前快照中，请重新快照`,
+      message: `ref "${normalized}" 不在当前页面快照中，请重新快照`,
     };
   }
 
   const { element, identity } = record;
-  if (!element.isConnected) {
+  if (!element.isConnected || element.ownerDocument !== document) {
     return {
       ok: false,
       reason: 'detached',
-      message: '快照中的元素已从页面移除，快照已失效，请重新快照',
+      message: '快照中的元素已不在当前文档（detached），请重新快照',
     };
   }
 
-  // 页面可能原地复用 DOM：属性/文本变化不计入 childList 阈值，必须比对身份。
+  // 页面可能原地复用 DOM：属性/文本变化不触发节点增删，必须比对身份；
+  // 动作等待可传入开始时冻结的身份，避免并发快照覆盖基线。
+  const baseline = expectedIdentity ?? identity;
   const currentIdentity = elementIdentity(element);
   if (
-    currentIdentity.role !== identity.role ||
-    currentIdentity.name !== identity.name ||
-    currentIdentity.tag !== identity.tag
+    currentIdentity.role !== baseline.role ||
+    currentIdentity.name !== baseline.name ||
+    currentIdentity.tag !== baseline.tag
   ) {
     return {
       ok: false,
       reason: 'identity-changed',
       message:
-        `元素身份已变化（快照时 ${describeIdentity(identity)}，现在 ${describeIdentity(currentIdentity)}），` +
-        '快照已失效，请重新快照',
+        `元素身份已变化（快照时 ${describeIdentity(baseline)}，现在 ${describeIdentity(currentIdentity)}），` +
+        '请重新快照',
     };
   }
 
-  return { ok: true, ref: normalized, snapshotId, element };
+  return { ok: true, ref: normalized, snapshotId: docId, element, identity: currentIdentity };
 }
 
 /**
@@ -608,7 +767,7 @@ export function resolveSnapshotRef(ref: string): SnapshotRefResolution {
  * 生产代码不需要调用；content script 导航重建时模块状态自然重置。
  */
 export function resetElementSnapshotState(): void {
-  activeSnapshot?.observer?.disconnect();
   activeSnapshot = null;
   nextSnapshotId = 1;
+  nextElementOrdinal = 0;
 }

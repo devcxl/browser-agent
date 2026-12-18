@@ -93,10 +93,16 @@ describe('引用要求', () => {
     expect(content).toContain('every entry in allowedTools must appear as some step');
   });
 
-  it('页面交互指引覆盖 ref-only、敏感字段硬拒绝、导航/等待与高级交互降级', () => {
+  it('页面交互指引覆盖稳定 ref、自动等待、增量快照、语义等待、敏感字段与降级边界', () => {
     const content = buildSystemMessageContent('persona');
     expect(content).toContain('## Page interactions');
-    expect(content).toContain('latest page_snapshot');
+    expect(content).toContain('concrete refs returned by page_snapshot');
+    expect(content).toContain('stable for the same element');
+    expect(content).toContain('incremental');
+    expect(content).toContain('ambiguous-target');
+    expect(content).toContain('waitTimeoutMs');
+    expect(content).toContain('timeout=true and elapsedMs');
+    expect(content).toContain('includeSnapshot=true');
     expect(content).toContain('sensitive-field');
     expect(content).toContain('task_request_handover');
     expect(content).toContain('navigation-timeout');

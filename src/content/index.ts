@@ -53,25 +53,25 @@ export default defineContentScript({
               result = convertToMarkdown(document);
               break;
             case 'page.simulateClick':
-              result = simulateClick(params);
+              result = await simulateClick(params);
               break;
             case 'page.snapshot':
-              result = captureElementSnapshot();
+              result = captureElementSnapshot({ full: params?.full === true });
               break;
             case 'page.scroll':
               result = scrollPage(params);
               break;
             case 'page.type':
-              result = typeIntoElement(params);
+              result = await typeIntoElement(params);
               break;
             case 'page.select':
-              result = selectElement(params);
+              result = await selectElement(params);
               break;
             case 'page.pressKey':
-              result = pressKeyOnElement(params);
+              result = await pressKeyOnElement(params);
               break;
             case 'page.hover':
-              result = hoverElement(params);
+              result = await hoverElement(params);
               break;
             case 'page.wait':
               result = await waitForCondition(params);
@@ -112,6 +112,24 @@ export default defineContentScript({
               break;
             default:
               throw new Error(`未知方法: ${method}`);
+          }
+
+          // 写交互动作可选附带动作后的增量快照（默认关闭）；快照按 sensitive 处理。
+          if (
+            result &&
+            typeof result === 'object' &&
+            (result as { success?: unknown }).success === true &&
+            params?.includeSnapshot === true &&
+            (method === 'page.simulateClick' ||
+              method === 'page.type' ||
+              method === 'page.select' ||
+              method === 'page.pressKey')
+          ) {
+            result = {
+              ...(result as Record<string, unknown>),
+              snapshot: captureElementSnapshot(),
+              sensitivityMap: { snapshot: 'sensitive' },
+            };
           }
 
           port.postMessage({ jsonrpc: '2.0', id, result });

@@ -88,6 +88,11 @@ describe('Storage types', () => {
       expect(DEFAULT_SYSTEM_PROMPT).toContain('task_request_handover');
       expect(DEFAULT_SYSTEM_PROMPT).toContain('navigation-timeout');
       expect(DEFAULT_SYSTEM_PROMPT).toContain('unsupported-interaction');
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('stable for the same element');
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('incremental');
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('waitTimeoutMs');
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('includeSnapshot');
+      expect(DEFAULT_SYSTEM_PROMPT).toContain('ambiguous-target');
     });
   });
 

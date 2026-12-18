@@ -26,6 +26,14 @@ describe('page_click tool', () => {
     );
     expect(tool.description).toContain('重新快照');
     expect(tool.description).toContain('identity-changed');
+    expect(tool.description).toContain('2000ms');
+    expect(tool.description).toContain('5000ms');
+    expect(tool.description).toContain('waitTimeoutMs');
+    expect(tool.description).toContain('timeout/elapsedMs');
+    expect(tool.schema.properties.waitTimeoutMs).toBeDefined();
+    expect(tool.schema.properties.includeSnapshot).toBeDefined();
+    expect(tool.description).toContain('includeSnapshot');
+    expect(tool.description).toContain('data.snapshot');
   });
 
   it('should execute with selector and passthrough tabId', async () => {
@@ -52,6 +60,30 @@ describe('page_click tool', () => {
       tabId: undefined,
       method: 'page.simulateClick',
       params: { tabId: undefined, xpath: '//button[contains(text(), "提交")]', text: '提交' },
+    });
+  });
+
+  it('waits with waitTimeoutMs passthrough', async () => {
+    const executeFn = vi.fn().mockResolvedValue({ success: true });
+    const tool = createPageSimulateClickTool(executeFn);
+
+    await tool.execute({ tabId: 3, ref: 's2:17', waitTimeoutMs: 250 });
+
+    expect(executeFn).toHaveBeenCalledWith({
+      tabId: 3,
+      method: 'page.simulateClick',
+      params: { tabId: 3, ref: 's2:17', waitTimeoutMs: 250 },
+    });
+  });
+
+  it('forwards includeSnapshot option', async () => {
+    const executeFn = vi.fn().mockResolvedValue({ success: true });
+    const tool = createPageSimulateClickTool(executeFn);
+    await tool.execute({ tabId: 3, ref: 's2:17', includeSnapshot: true });
+    expect(executeFn).toHaveBeenCalledWith({
+      tabId: 3,
+      method: 'page.simulateClick',
+      params: { tabId: 3, ref: 's2:17', includeSnapshot: true },
     });
   });
 
