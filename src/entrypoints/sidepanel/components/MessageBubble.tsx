@@ -82,11 +82,6 @@ function partsToReasoning(parts: UIMessage['parts']): string {
     .join('');
 }
 
-function partsHasTool(parts: UIMessage['parts']): boolean {
-  if (!parts) return false;
-  return parts.some(isToolUIPart);
-}
-
 function partsIsStreaming(parts: UIMessage['parts']): boolean {
   if (!parts) return false;
   return parts.some(
@@ -104,8 +99,6 @@ export function MessageBubble({
   onPlanChange,
   onOpenSource,
 }: Props) {
-  const { t } = useI18n();
-
   if (message.plan) {
     return (
       <div className="flex justify-start">
@@ -117,85 +110,10 @@ export function MessageBubble({
     );
   }
 
-  // AI SDK 格式：message.parts 存在时走 SDK 渲染路径
-  if (message.parts) {
-    return (
-      <MessageBubbleSDK
-        message={message}
-        detailLevel={detailLevel}
-        t={t}
-        onOpenSource={onOpenSource}
-      />
-    );
-  }
-
-  // 旧格式路径
-  return (
-    <MessageBubbleLegacy
-      message={message}
-      detailLevel={detailLevel}
-      t={t}
-      onOpenSource={onOpenSource}
-    />
-  );
-}
-
-// ─── 旧格式渲染 ──────────────────────────────────────────
-
-function MessageBubbleLegacy({
-  message,
-  detailLevel,
-  t,
-  onOpenSource,
-}: {
-  message: UIMessage;
-  detailLevel: ChatDetailLevel;
-  t: ReturnType<typeof useI18n>['t'];
-  onOpenSource?: Props['onOpenSource'];
-}) {
-  const [showReasoning, setShowReasoning] = useState(detailLevel === 'detailed');
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    setShowReasoning(detailLevel === 'detailed');
-  }, [detailLevel]);
-
-  const isStreaming = message.status === 'streaming';
-  const showTools = detailLevel !== 'minimal';
-  const hasReasoning =
-    message.role === 'assistant' && detailLevel !== 'minimal' && !!message.reasoningContent;
-
-  // 空占位气泡（如工具调用先于文本时残留的 streaming 占位）不渲染；
-  // 带运行摘要时保留，让中止/出错后的摘要仍有落点
-  if (
-    !isStreaming &&
-    !message.content &&
-    !hasReasoning &&
-    !message.runSummary &&
-    message.role === 'assistant'
-  ) {
-    return null;
-  }
-
   // 最简档位只保留对话回复，隐藏工具执行记录
-  if (message.role === 'tool' && !showTools) {
-    return null;
-  }
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(message.content ?? '');
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // clipboard API not available
-    }
-  };
-
   if (message.role === 'tool') {
-    if (message.toolCallDisplay) {
-      return <ToolBubble call={message.toolCallDisplay} />;
-    }
+    if (detailLevel === 'minimal') return null;
+    if (message.toolCallDisplay) return <ToolBubble call={message.toolCallDisplay} />;
     return (
       <div className="flex justify-center my-1">
         <div className="bg-surface-soft border border-hairline rounded-lg px-3 py-1.5 text-xs text-mute max-w-[80%]">
@@ -205,9 +123,105 @@ function MessageBubbleLegacy({
     );
   }
 
+  const isSdk = message.parts !== undefined;
   const isUser = message.role === 'user';
+  const content = isSdk ? partsToText(message.parts) : (message.content ?? '');
+  const reasoningContent = isSdk ? partsToReasoning(message.parts) : message.reasoningContent;
+  const isStreaming = isSdk ? partsIsStreaming(message.parts) : message.status === 'streaming';
+  const showReasoning = detailLevel !== 'minimal';
+  const hasReasoning = message.role === 'assistant' && showReasoning && !!reasoningContent;
+  const toolParts = isSdk ? message.parts!.filter(isToolUIPart) : [];
 
-  const bubble = (
+  const hasBubble =
+    isUser ||
+    isStreaming ||
+    Boolean(content) ||
+    hasReasoning ||
+    Boolean(message.runSummary && message.role === 'assistant');
+  const bubble = hasBubble ? (
+    <BubbleShell
+      role={message.role}
+      content={content}
+      reasoningContent={reasoningContent}
+      hasReasoning={hasReasoning}
+      isStreaming={isStreaming}
+      detailLevel={detailLevel}
+      timestamp={message.timestamp}
+      sources={message.sources}
+      runStatus={message.runStatus}
+      onOpenSource={onOpenSource}
+    />
+  ) : null;
+
+  const body =
+    message.role === 'assistant' && message.runSummary ? (
+      <div className="flex flex-col gap-1.5" data-testid="assistant-with-run-summary">
+        {bubble}
+        <RunSummaryCard summary={message.runSummary} detailLevel={detailLevel} />
+      </div>
+    ) : (
+      bubble
+    );
+
+  const toolBubbles =
+    isSdk && showReasoning && toolParts.length > 0
+      ? toolParts.map((part) => <SDKToolBubble key={part.toolCallId} part={part} />)
+      : null;
+
+  return (
+    <>
+      {toolBubbles}
+      {body}
+    </>
+  );
+}
+
+// ─── 共享气泡外壳（legacy 与 AI SDK parts 两条路径共用） ────
+
+function BubbleShell({
+  role,
+  content,
+  reasoningContent,
+  hasReasoning,
+  isStreaming,
+  detailLevel,
+  timestamp,
+  sources,
+  runStatus,
+  onOpenSource,
+}: {
+  role: UIMessage['role'];
+  content: string;
+  reasoningContent?: string;
+  hasReasoning: boolean;
+  isStreaming: boolean;
+  detailLevel: ChatDetailLevel;
+  timestamp?: number;
+  sources?: CitationSource[];
+  runStatus?: UIMessage['runStatus'];
+  onOpenSource?: Props['onOpenSource'];
+}) {
+  const { t } = useI18n();
+  const [showReasoning, setShowReasoning] = useState(detailLevel === 'detailed');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setShowReasoning(detailLevel === 'detailed');
+  }, [detailLevel]);
+
+  const isUser = role === 'user';
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // clipboard API not available
+    }
+  };
+
+  return (
     <motion.div
       data-testid="message-bubble"
       className={cn('flex', isUser ? 'justify-end' : 'justify-start')}
@@ -223,7 +237,7 @@ function MessageBubbleLegacy({
             : 'max-w-[92%] bg-surface-soft text-ink rounded-2xl rounded-bl',
         )}
       >
-        {message.content && (
+        {content && (
           <button
             type="button"
             onClick={handleCopy}
@@ -280,7 +294,7 @@ function MessageBubbleLegacy({
             </button>
             {showReasoning && (
               <div className="mt-1.5 pl-2.5 border-l-2 border-hairline text-xs text-mute italic whitespace-pre-wrap break-words leading-relaxed">
-                {message.reasoningContent}
+                {reasoningContent}
               </div>
             )}
           </div>
@@ -288,8 +302,8 @@ function MessageBubbleLegacy({
 
         <div className="text-[13.5px] leading-relaxed">
           {isUser ? (
-            <div className="whitespace-pre-wrap break-words">{message.content}</div>
-          ) : isStreaming && !message.content ? (
+            <div className="whitespace-pre-wrap break-words">{content}</div>
+          ) : isStreaming && !content ? (
             <div className="flex items-center gap-1.5 text-mute">
               <span
                 className="inline-block w-1.5 h-1.5 bg-mute rounded-full animate-bounce"
@@ -308,216 +322,32 @@ function MessageBubbleLegacy({
           ) : (
             <div className="markdown-body break-words [&_h1]:text-lg [&_h1]:font-semibold [&_h1]:mt-2 [&_h1]:mb-1 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:mt-2 [&_h2]:mb-1 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:mt-1.5 [&_h3]:mb-1 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-1 [&_li]:my-0.5 [&_blockquote]:border-l-2 [&_blockquote]:border-hairline-strong [&_blockquote]:pl-2 [&_blockquote]:text-mute [&_table]:my-2 [&_table]:border-collapse [&_th]:border [&_th]:border-hairline-strong [&_th]:px-2 [&_th]:py-1 [&_th]:bg-surface-card [&_td]:border [&_td]:border-hairline-strong [&_td]:px-2 [&_td]:py-1 [&_hr]:my-2 [&_hr]:border-hairline">
               <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                {message.content!}
+                {content}
               </ReactMarkdown>
             </div>
           )}
-          {isStreaming && message.content && (
+          {isStreaming && content && (
             <span className="block h-0.5 w-2/5 mt-2 bg-primary rounded-full animate-breathe" />
           )}
-          {message.role === 'assistant' &&
-          (message.runStatus === 'interrupted' || message.runStatus === 'resultUnknown') ? (
+          {role === 'assistant' &&
+          (runStatus === 'interrupted' || runStatus === 'resultUnknown') ? (
             <div
               data-testid="message-interrupted"
               className="mt-1.5 text-[11px] font-medium text-warning"
             >
-              {message.runStatus === 'resultUnknown'
+              {runStatus === 'resultUnknown'
                 ? t('chat.message.resultUnknown')
                 : t('chat.message.interrupted')}
             </div>
           ) : null}
         </div>
-        {message.role === 'assistant' && !isStreaming && message.sources?.length ? (
-          <SourceCard sources={message.sources} onOpen={onOpenSource} />
+        {role === 'assistant' && !isStreaming && sources?.length ? (
+          <SourceCard sources={sources} onOpen={onOpenSource} />
         ) : null}
         <div className={cn('text-[10px] mt-1', isUser ? 'text-on-primary/60' : 'text-mute')}>
-          {formatTime(message.timestamp ?? Date.now())}
+          {formatTime(timestamp ?? Date.now())}
         </div>
       </div>
     </motion.div>
-  );
-
-  // 最终 assistant 消息附运行摘要卡；无摘要的消息保持原有单一气泡结构
-  if (message.role === 'assistant' && message.runSummary) {
-    return (
-      <div className="flex flex-col gap-1.5" data-testid="assistant-with-run-summary">
-        {bubble}
-        <RunSummaryCard summary={message.runSummary} detailLevel={detailLevel} />
-      </div>
-    );
-  }
-
-  return bubble;
-}
-
-// ─── AI SDK parts 渲染 ────────────────────────────────────
-
-function MessageBubbleSDK({
-  message,
-  detailLevel,
-  t,
-  onOpenSource,
-}: {
-  message: UIMessage;
-  detailLevel: ChatDetailLevel;
-  t: ReturnType<typeof useI18n>['t'];
-  onOpenSource?: Props['onOpenSource'];
-}) {
-  const parts = message.parts!;
-  const textContent = partsToText(parts);
-  const reasoningContent = partsToReasoning(parts);
-  const hasTools = partsHasTool(parts);
-  const isStreaming = partsIsStreaming(parts);
-  const toolParts = parts.filter(isToolUIPart);
-
-  const [reasoningOpen, setReasoningOpen] = useState(detailLevel === 'detailed');
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    setReasoningOpen(detailLevel === 'detailed');
-  }, [detailLevel]);
-
-  const showTools = detailLevel !== 'minimal';
-  const showReasoning = detailLevel !== 'minimal';
-  const hasReasoning = message.role === 'assistant' && showReasoning && !!reasoningContent;
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(textContent);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // clipboard API not available
-    }
-  };
-
-  const isUser = message.role === 'user';
-
-  return (
-    <>
-      {/* 工具调用：每个 tool part 作为独立卡片 */}
-      {showTools &&
-        hasTools &&
-        toolParts.map((part) => <SDKToolBubble key={part.toolCallId} part={part} t={t} />)}
-
-      {/* 文本/推理内容气泡 */}
-      {(textContent || (showReasoning && reasoningContent) || isStreaming) && (
-        <div
-          data-testid="message-bubble"
-          className={cn('flex', isUser ? 'justify-end' : 'justify-start')}
-        >
-          <div
-            className={cn(
-              'px-3.5 py-2.5 relative shadow-sm',
-              isUser
-                ? 'max-w-[85%] bg-primary text-on-primary rounded-2xl rounded-br'
-                : 'max-w-[92%] bg-surface-soft text-ink rounded-2xl rounded-bl',
-            )}
-          >
-            {textContent && (
-              <button
-                type="button"
-                onClick={handleCopy}
-                className={cn(
-                  'absolute top-1.5 right-1.5 p-1 rounded-md transition-all duration-200',
-                  'opacity-40 hover:opacity-100',
-                  isUser
-                    ? 'text-on-primary hover:bg-white/20'
-                    : 'text-mute hover:text-ink hover:bg-surface-card',
-                )}
-                title={t('chat.message.copy')}
-              >
-                {copied ? (
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                ) : (
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                  </svg>
-                )}
-              </button>
-            )}
-            {hasReasoning && (
-              <div className="mb-2">
-                <button
-                  type="button"
-                  onClick={() => setReasoningOpen(!reasoningOpen)}
-                  className="flex items-center gap-1.5 text-[11px] font-medium text-mute hover:text-ink transition-colors"
-                >
-                  <span>{reasoningOpen ? '▾' : '▸'}</span>
-                  <span>
-                    {reasoningOpen
-                      ? t('chat.message.hideReasoning')
-                      : t('chat.message.showReasoning')}
-                  </span>
-                </button>
-                {reasoningOpen && (
-                  <div className="mt-1.5 pl-2.5 border-l-2 border-hairline text-xs text-mute italic whitespace-pre-wrap break-words leading-relaxed">
-                    {reasoningContent}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="text-[13.5px] leading-relaxed">
-              {isUser ? (
-                <div className="whitespace-pre-wrap break-words">{textContent}</div>
-              ) : isStreaming && !textContent ? (
-                <div className="flex items-center gap-1.5 text-mute">
-                  <span
-                    className="inline-block w-1.5 h-1.5 bg-mute rounded-full animate-bounce"
-                    style={{ animationDelay: '0ms' }}
-                  />
-                  <span
-                    className="inline-block w-1.5 h-1.5 bg-mute rounded-full animate-bounce"
-                    style={{ animationDelay: '150ms' }}
-                  />
-                  <span
-                    className="inline-block w-1.5 h-1.5 bg-mute rounded-full animate-bounce"
-                    style={{ animationDelay: '300ms' }}
-                  />
-                  <span className="ml-0.5 text-xs">{t('chat.message.thinking')}</span>
-                </div>
-              ) : (
-                <div className="markdown-body break-words [&_h1]:text-lg [&_h1]:font-semibold [&_h1]:mt-2 [&_h1]:mb-1 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:mt-2 [&_h2]:mb-1 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:mt-1.5 [&_h3]:mb-1 [&_p]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-1 [&_li]:my-0.5 [&_blockquote]:border-l-2 [&_blockquote]:border-hairline-strong [&_blockquote]:pl-2 [&_blockquote]:text-mute [&_table]:my-2 [&_table]:border-collapse [&_th]:border [&_th]:border-hairline-strong [&_th]:px-2 [&_th]:py-1 [&_th]:bg-surface-card [&_td]:border [&_td]:border-hairline-strong [&_td]:px-2 [&_td]:py-1 [&_hr]:my-2 [&_hr]:border-hairline">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                    {textContent}
-                  </ReactMarkdown>
-                </div>
-              )}
-              {isStreaming && textContent && (
-                <span className="block h-0.5 w-2/5 mt-2 bg-primary rounded-full animate-breathe" />
-              )}
-            </div>
-            {message.role === 'assistant' && !isStreaming && message.sources?.length ? (
-              <SourceCard sources={message.sources} onOpen={onOpenSource} />
-            ) : null}
-            <div className={cn('text-[10px] mt-1', isUser ? 'text-on-primary/60' : 'text-mute')}>
-              {formatTime(message.timestamp ?? Date.now())}
-            </div>
-          </div>
-        </div>
-      )}
-    </>
   );
 }
