@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ToolCallDisplay } from '../types';
 import { cn, truncate } from '../utils';
 import { useI18n } from '../i18n/useI18n';
@@ -35,7 +35,7 @@ export function StatusDot({ status }: { status: ToolCallDisplay['status'] }) {
 }
 
 /** 风险等级 badge */
-export function RiskBadge({ level }: { level: ToolCallDisplay['riskLevel'] }) {
+export function RiskBadge({ level }: { level?: ToolCallDisplay['riskLevel'] }) {
   switch (level) {
     case 'high':
       return (
@@ -75,106 +75,25 @@ function suspiciousInfo(result: unknown): { rules: string[]; url?: string } | un
   return { rules, url };
 }
 
-// ─── 旧格式 ToolBubble ────────────────────────────────────
+// ─── 共享工具气泡外壳（legacy 与 AI SDK parts 两条路径共用） ────
 
-export function ToolBubble({ call }: { call: ToolCallDisplay }) {
+function ToolBubbleFrame({
+  name,
+  status,
+  riskLevel,
+  stateLabel,
+  suspicious,
+  children,
+}: {
+  name: string;
+  status: ToolCallDisplay['status'];
+  riskLevel?: ToolCallDisplay['riskLevel'];
+  stateLabel?: ReactNode;
+  suspicious?: { rules: string[]; url?: string };
+  children: ReactNode;
+}) {
   const [expanded, setExpanded] = useState(false);
   const { t } = useI18n();
-  const suspicious = suspiciousInfo(call.result);
-
-  return (
-    <div className="flex justify-start">
-      <div className="w-fit min-w-[13rem] max-w-[92%] sm:max-w-[34rem] bg-surface-card rounded-xl border border-hairline shadow-sm overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setExpanded(!expanded)}
-          className="flex items-center gap-2 w-full px-3 py-2 text-left hover:bg-surface-soft transition-colors"
-        >
-          <StatusDot status={call.status} />
-          <span className="font-mono text-xs font-medium text-ink flex-1 truncate">
-            {call.name}
-          </span>
-          {suspicious && (
-            <span
-              data-testid="tool-suspicious-badge"
-              className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-warning border border-warning"
-            >
-              ⚠ {t('tool.suspiciousBadge')}
-            </span>
-          )}
-          {call.status === 'unknown' && (
-            <span className="text-[10px] font-medium text-mute shrink-0">状态未知</span>
-          )}
-          <RiskBadge level={call.riskLevel} />
-          <svg
-            className={cn(
-              'w-3.5 h-3.5 text-mute transition-transform duration-150',
-              expanded && 'rotate-180',
-            )}
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-          >
-            <path strokeLinecap="round" d="M6 9l6 6 6-6" />
-          </svg>
-        </button>
-        {expanded && (
-          <div className="px-3 py-2.5 bg-surface-card border-t border-hairline space-y-2 font-mono text-xs max-h-[120px] overflow-auto">
-            {suspicious && (
-              <div
-                data-testid="tool-suspicious-detail"
-                className="rounded-lg border border-warning/40 bg-warning/10 p-2 font-sans text-[11px] leading-relaxed text-warning space-y-0.5"
-              >
-                <p>{t('tool.suspiciousHint')}</p>
-                <p>{t('tool.suspiciousRules', { rules: suspicious.rules.join(', ') })}</p>
-                {suspicious.url && (
-                  <p className="truncate" title={suspicious.url}>
-                    {t('tool.suspiciousSource', { url: suspicious.url })}
-                  </p>
-                )}
-              </div>
-            )}
-            <div>
-              <div className="text-[10px] uppercase tracking-wider text-mute mb-0.5">参数</div>
-              <code className="text-body break-all whitespace-pre-wrap">
-                {truncate(JSON.stringify(call.params, null, 2), 400)}
-              </code>
-            </div>
-            {call.status === 'unknown' ? (
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-mute mb-0.5">结果</div>
-                <p className="text-xs text-mute font-sans leading-relaxed">
-                  执行结果未保存，状态未知。该操作可能已在浏览器中生效，请先核实当前页面或标签页状态，切勿盲目重试。
-                </p>
-              </div>
-            ) : call.result ? (
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-mute mb-0.5">结果</div>
-                <code className="text-body break-all whitespace-pre-wrap">
-                  {call.result.success
-                    ? truncate(JSON.stringify(call.result.data ?? 'ok', null, 2), 400)
-                    : call.result.error}
-                </code>
-              </div>
-            ) : null}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ─── AI SDK 工具调用气泡 ──────────────────────────────────
-
-export function SDKToolBubble({ part, t }: { part: any; t: ReturnType<typeof useI18n>['t'] }) {
-  const [expanded, setExpanded] = useState(false);
-
-  const toolName = 'toolName' in part ? part.toolName : (part.type?.replace('tool-', '') ?? 'tool');
-  const status = sdkStateToStatus(part.state);
-  const input = part.input ?? part.args;
-  const output = part.output;
-  const suspicious = suspiciousInfo(output);
 
   return (
     <div className="flex justify-start">
@@ -185,7 +104,7 @@ export function SDKToolBubble({ part, t }: { part: any; t: ReturnType<typeof use
           className="flex items-center gap-2 w-full px-3 py-2 text-left hover:bg-surface-soft transition-colors"
         >
           <StatusDot status={status} />
-          <span className="font-mono text-xs font-medium text-ink flex-1 truncate">{toolName}</span>
+          <span className="font-mono text-xs font-medium text-ink flex-1 truncate">{name}</span>
           {suspicious && (
             <span
               data-testid="tool-suspicious-badge"
@@ -194,7 +113,8 @@ export function SDKToolBubble({ part, t }: { part: any; t: ReturnType<typeof use
               ⚠ {t('tool.suspiciousBadge')}
             </span>
           )}
-          <span className="text-[10px] font-medium text-mute">{part.state}</span>
+          {stateLabel}
+          <RiskBadge level={riskLevel} />
           <svg
             className={cn(
               'w-3.5 h-3.5 text-mute transition-transform duration-150',
@@ -224,37 +144,100 @@ export function SDKToolBubble({ part, t }: { part: any; t: ReturnType<typeof use
                 )}
               </div>
             )}
-            {input != null && (
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-mute mb-0.5">
-                  {t('chat.message.params')}
-                </div>
-                <code className="text-body break-all whitespace-pre-wrap">
-                  {truncate(JSON.stringify(input, null, 2), 400)}
-                </code>
-              </div>
-            )}
-            {output != null && (
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-mute mb-0.5">
-                  {t('chat.message.result')}
-                </div>
-                <code className="text-body break-all whitespace-pre-wrap">
-                  {truncate(JSON.stringify(output, null, 2), 400)}
-                </code>
-              </div>
-            )}
-            {part.errorText && (
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-mute mb-0.5">
-                  {t('chat.message.result')}
-                </div>
-                <code className="text-danger break-all whitespace-pre-wrap">{part.errorText}</code>
-              </div>
-            )}
+            {children}
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+function ToolSection({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <div className="text-[10px] uppercase tracking-wider text-mute mb-0.5">{label}</div>
+      {children}
+    </div>
+  );
+}
+
+// ─── 旧格式 ToolBubble ────────────────────────────────────
+
+export function ToolBubble({ call }: { call: ToolCallDisplay }) {
+  const suspicious = suspiciousInfo(call.result);
+
+  return (
+    <ToolBubbleFrame
+      name={call.name}
+      status={call.status}
+      riskLevel={call.riskLevel}
+      suspicious={suspicious}
+      stateLabel={
+        call.status === 'unknown' ? (
+          <span className="text-[10px] font-medium text-mute shrink-0">状态未知</span>
+        ) : undefined
+      }
+    >
+      <ToolSection label="参数">
+        <code className="text-body break-all whitespace-pre-wrap">
+          {truncate(JSON.stringify(call.params, null, 2), 400)}
+        </code>
+      </ToolSection>
+      {call.status === 'unknown' ? (
+        <ToolSection label="结果">
+          <p className="text-xs text-mute font-sans leading-relaxed">
+            执行结果未保存，状态未知。该操作可能已在浏览器中生效，请先核实当前页面或标签页状态，切勿盲目重试。
+          </p>
+        </ToolSection>
+      ) : call.result ? (
+        <ToolSection label="结果">
+          <code className="text-body break-all whitespace-pre-wrap">
+            {call.result.success
+              ? truncate(JSON.stringify(call.result.data ?? 'ok', null, 2), 400)
+              : call.result.error}
+          </code>
+        </ToolSection>
+      ) : null}
+    </ToolBubbleFrame>
+  );
+}
+
+// ─── AI SDK 工具调用气泡 ──────────────────────────────────
+
+export function SDKToolBubble({ part }: { part: any }) {
+  const { t } = useI18n();
+  const toolName = 'toolName' in part ? part.toolName : (part.type?.replace('tool-', '') ?? 'tool');
+  const status = sdkStateToStatus(part.state);
+  const input = part.input ?? part.args;
+  const output = part.output;
+  const suspicious = suspiciousInfo(output);
+
+  return (
+    <ToolBubbleFrame
+      name={toolName}
+      status={status}
+      suspicious={suspicious}
+      stateLabel={<span className="text-[10px] font-medium text-mute">{part.state}</span>}
+    >
+      {input != null && (
+        <ToolSection label={t('chat.message.params')}>
+          <code className="text-body break-all whitespace-pre-wrap">
+            {truncate(JSON.stringify(input, null, 2), 400)}
+          </code>
+        </ToolSection>
+      )}
+      {output != null && (
+        <ToolSection label={t('chat.message.result')}>
+          <code className="text-body break-all whitespace-pre-wrap">
+            {truncate(JSON.stringify(output, null, 2), 400)}
+          </code>
+        </ToolSection>
+      )}
+      {part.errorText && (
+        <ToolSection label={t('chat.message.result')}>
+          <code className="text-danger break-all whitespace-pre-wrap">{part.errorText}</code>
+        </ToolSection>
+      )}
+    </ToolBubbleFrame>
   );
 }

@@ -743,6 +743,24 @@ describe('MessageBubble 运行摘要', () => {
     expect(wrapper!.lastElementChild?.getAttribute('data-testid')).toBe('run-summary');
   });
 
+  it('AI SDK parts 路径同样渲染 runSummary 摘要卡', () => {
+    render(
+      <MessageBubble
+        message={{
+          id: 'a-sdk',
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'SDK 完成' }],
+          runSummary,
+          timestamp: Date.now(),
+          status: 'complete',
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId('run-summary')).toBeDefined();
+    expect(screen.getByText('SDK 完成')).toBeDefined();
+  });
+
   it('没有 runSummary 的历史消息不渲染摘要卡', () => {
     render(
       <MessageBubble
