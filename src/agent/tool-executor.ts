@@ -161,6 +161,10 @@ export class ToolExecutor {
       return { success: false, error: check.reason };
     }
 
+    // 最终 preflight 必须在 applyBoundTab 后的 effectiveParams 上执行：
+    // 审批弹窗阶段（tool-approval.ts）的 preflight 只用于展示受影响对象，参数与时点
+    // 都可能与最终执行不同，因此确认过的高风险操作会调用两次是刻意保留的时效边界；
+    // 无需确认的路径（含 YOLO）只在这里调用一次。
     if (check.requiresPreflight && tool.preflight) {
       await tool.preflight(effectiveParams);
     }

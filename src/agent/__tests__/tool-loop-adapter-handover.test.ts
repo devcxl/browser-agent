@@ -424,6 +424,22 @@ describe('ToolLoopAdapter 接管请求', () => {
     );
   });
 
+  it('接管取消状态只影响当前运行，不泄漏到下一轮运行', async () => {
+    const gated = createGatedAdapter();
+    await runWithHandoverFor(gated.adapter, async () => 'cancelled');
+    gated.adapter.setApprovedPlan(APPROVED_WRITE_PLAN);
+    await gated
+      .tools()
+      [TASK_REQUEST_HANDOVER_TOOL_NAME]!.execute({ reason: '2fa', instructions: '请完成验证' }, {});
+    const blocked = await gated.tools()['bookmark_add']!.execute({ tabId: 5 }, {});
+    expect(blocked.success).toBe(false);
+
+    await runWithHandoverFor(gated.adapter, async () => 'completed');
+    gated.adapter.setApprovedPlan(APPROVED_WRITE_PLAN);
+    const allowed = await gated.tools()['bookmark_add']!.execute({ tabId: 5 }, {});
+    expect(allowed.success).toBe(true);
+  });
+
   it('用户取消后返回结构化失败，并拒绝后续变更类工具', async () => {
     const gated = createGatedAdapter();
     await runWithHandoverFor(gated.adapter, async () => 'cancelled');
