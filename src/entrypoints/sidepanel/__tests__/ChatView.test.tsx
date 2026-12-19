@@ -137,6 +137,39 @@ describe('ChatView', () => {
   });
 });
 
+describe('ChatView 嵌入浮窗留白与气泡复用', () => {
+  it('嵌入模式仅收紧消息外层留白，气泡结构与配色继续复用 MessageBubble', () => {
+    const { container, unmount } = render(<ChatView messages={MESSAGES} embedded />);
+    const embeddedScroll = screen.getByTestId('chat-scroll-container');
+    expect(embeddedScroll.className).toContain('px-2.5');
+    expect(embeddedScroll.className).toContain('pt-3');
+    expect(embeddedScroll.className).toContain('pb-2');
+    expect(embeddedScroll.className).not.toContain('sm:px-7');
+
+    const bubbles = screen.getAllByTestId('message-bubble');
+    expect(bubbles).toHaveLength(2);
+    expect(bubbles[0]!.className).toContain('justify-end');
+    expect(bubbles[1]!.className).toContain('justify-start');
+    // 气泡本体沿用既有 MessageBubble 配色/圆角（未另做嵌入气泡样式）
+    const userBubbleText = screen.getByText('你好');
+    const userBubble = userBubbleText.closest('.rounded-2xl') as HTMLElement;
+    expect(userBubble.className).toContain('bg-primary');
+    expect(userBubble.className).toContain('text-on-primary');
+    const assistantBubbleText = screen.getByText('你好，有什么可以帮你？');
+    const assistantBubble = assistantBubbleText.closest('.rounded-2xl') as HTMLElement;
+    expect(assistantBubble.className).toContain('bg-surface-soft');
+    expect(assistantBubble.className).toContain('text-ink');
+    unmount();
+
+    render(<ChatView messages={MESSAGES} />);
+    const normalScroll = screen.getByTestId('chat-scroll-container');
+    expect(normalScroll.className).toContain('px-4');
+    expect(normalScroll.className).toContain('sm:px-7');
+    expect(normalScroll.className).toContain('pt-5');
+    expect(container).toBeDefined();
+  });
+});
+
 // ── 会话级阅读位置 ──────────────────────────────────
 
 describe('ChatView 阅读位置', () => {

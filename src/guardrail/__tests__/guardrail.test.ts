@@ -388,6 +388,52 @@ describe('Guardrail', () => {
       expect(writeResult.sitePolicy).toMatchObject({ axis: 'act', decision: 'ask' });
     });
 
+    it('includeSnapshot 需要同站点 read 轴显式允许，act=allow 不能夹带读取', async () => {
+      const tool = makeTool({
+        name: 'page_click',
+        sideEffect: 'write',
+        riskLevel: 'low',
+        siteScoped: true,
+      });
+      const guardrail = new Guardrail(createMockRegistry(() => tool));
+      const plan = approvedPlan(['page_click'], ['example.com']);
+      const checkWith = (read: 'allow' | 'ask' | 'block') =>
+        guardrail.check(
+          'page_click',
+          { includeSnapshot: true },
+          makeContext({
+            site,
+            approvedPlan: plan,
+            sitePolicy: {
+              version: 1,
+              sites: { 'example.com': { read, act: 'allow', updatedAt: 1 } },
+            },
+          }),
+        );
+
+      const blocked = await checkWith('block');
+      expect(blocked.allowed).toBe(false);
+      expect(blocked.reason).toContain('includeSnapshot');
+      expect(blocked.reason).toContain('阻止');
+
+      const asked = await checkWith('ask');
+      expect(asked.allowed).toBe(false);
+      expect(asked.reason).toContain('显式允许读取');
+
+      const allowed = await checkWith('allow');
+      expect(allowed.allowed).toBe(true);
+
+      // 没有站点上下文时读取策略无法允许（fail closed），提示不能拼接出伪造站点键
+      const unresolved = await guardrail.check(
+        'page_click',
+        { includeSnapshot: true },
+        makeContext({ sitePolicy: { version: 1, sites: {} } }),
+      );
+      expect(unresolved.allowed).toBe(false);
+      expect(unresolved.reason).toContain('includeSnapshot');
+      expect(unresolved.reason).toContain('未知');
+    });
+
     it('站点 block 直接拒绝，即使风险等级只是 low', async () => {
       const tool = makeTool({ siteScoped: true, riskLevel: 'low' });
       const guardrail = new Guardrail(createMockRegistry(() => tool));

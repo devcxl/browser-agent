@@ -1,4 +1,11 @@
-import { test as base, expect, chromium, type Page, type BrowserContext } from '@playwright/test';
+import {
+  test as base,
+  expect,
+  chromium,
+  type Page,
+  type BrowserContext,
+  type CDPSession,
+} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -12,6 +19,15 @@ const SIDEPANEL_PATH = 'sidepanel.html';
 const FIXTURE_DIR = path.resolve(import.meta.dirname, 'fixtures');
 const FORM_HTML = fs.readFileSync(path.join(FIXTURE_DIR, 'page-interaction.html'), 'utf8');
 const NEXT_HTML = fs.readFileSync(path.join(FIXTURE_DIR, 'page-next.html'), 'utf8');
+const ACTIONABILITY_HTML = fs.readFileSync(
+  path.join(FIXTURE_DIR, 'page-actionability.html'),
+  'utf8',
+);
+const SEMANTICS_HTML = fs.readFileSync(path.join(FIXTURE_DIR, 'page-semantics.html'), 'utf8');
+const STABLE_REFS_HTML = fs.readFileSync(
+  path.join(FIXTURE_DIR, 'page-stable-refs.html'),
+  'utf8',
+);
 
 const MOCK_PROVIDER = {
   id: 'mock-provider',
@@ -92,7 +108,15 @@ async function seedStorage(
 async function routeFixtures(context: BrowserContext): Promise<void> {
   await context.route('https://page-tools.test/**', async (route) => {
     const url = route.request().url();
-    const html = url.includes('/next') ? NEXT_HTML : FORM_HTML;
+    const html = url.includes('/semantics')
+      ? SEMANTICS_HTML
+      : url.includes('/stable-refs')
+        ? STABLE_REFS_HTML
+        : url.includes('/actionability')
+          ? ACTIONABILITY_HTML
+          : url.includes('/next')
+            ? NEXT_HTML
+            : FORM_HTML;
     await route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html });
   });
 }
@@ -125,6 +149,71 @@ async function selectFixturePageTarget(sidepanel: Page): Promise<void> {
   });
 }
 
+interface CdpNode {
+  nodeName: string;
+  nodeId: number;
+  attributes?: string[];
+  children?: CdpNode[];
+  shadowRoots?: CdpNode[];
+  contentDocument?: CdpNode;
+}
+
+function cdpNodeAttributes(node: CdpNode): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const list = node.attributes ?? [];
+  for (let i = 0; i < list.length; i += 2) attrs[list[i]!] = list[i + 1]!;
+  return attrs;
+}
+
+function cdpHasClass(node: CdpNode, name: string): boolean {
+  return (cdpNodeAttributes(node)['class'] ?? '').split(/\s+/).includes(name);
+}
+
+function findCdpNode(root: CdpNode, predicate: (node: CdpNode) => boolean): CdpNode | null {
+  if (predicate(root)) return root;
+  for (const child of root.children ?? []) {
+    const hit = findCdpNode(child, predicate);
+    if (hit) return hit;
+  }
+  for (const shadow of root.shadowRoots ?? []) {
+    const hit = findCdpNode(shadow, predicate);
+    if (hit) return hit;
+  }
+  if (root.contentDocument) {
+    const hit = findCdpNode(root.contentDocument, predicate);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** 穿透 closed shadow root 点击悬浮球 */
+async function clickFloatingBall(page: Page, cdp: CDPSession): Promise<void> {
+  const { root } = (await cdp.send('DOM.getDocument', { depth: -1, pierce: true })) as {
+    root: CdpNode;
+  };
+  const button = findCdpNode(
+    root,
+    (node) => node.nodeName === 'BUTTON' && cdpHasClass(node, 'float-btn'),
+  );
+  if (!button) throw new Error('未找到悬浮球按钮');
+  const box = (await cdp.send('DOM.getBoxModel', { nodeId: button.nodeId })) as {
+    model: { content: number[] };
+  };
+  const quad = box.model.content;
+  const centerX = (quad[0]! + quad[2]! + quad[4]! + quad[6]!) / 4;
+  const centerY = (quad[1]! + quad[3]! + quad[5]! + quad[7]!) / 4;
+  await page.mouse.click(centerX, centerY);
+}
+
+async function waitForFloatingFrame(page: Page) {
+  await expect
+    .poll(() => page.frames().filter((frame) => frame.url().includes('/sidepanel.html')).length, {
+      timeout: 15000,
+    })
+    .toBeGreaterThan(0);
+  return page.frames().find((frame) => frame.url().includes('/sidepanel.html'))!;
+}
+
 interface SnapshotItemLite {
   ref: string;
   role: string;
@@ -150,22 +239,44 @@ function lastUserText(body: MockBody): string {
   return '';
 }
 
+interface SnapshotPayload {
+  full?: boolean;
+  items?: SnapshotItemLite[];
+  removed?: string[];
+  snapshot?: SnapshotPayload;
+}
+
 function snapshotItems(body: MockBody): SnapshotItemLite[] {
   const results = extractLatestToolResultTexts(body);
-  for (let index = results.length - 1; index >= 0; index -= 1) {
-    const text = results[index]!.text.trim();
+  let items = new Map<string, SnapshotItemLite>();
+  for (const result of results) {
+    const text = result.text.trim();
     try {
       const parsed = JSON.parse(text) as {
-        data?: { items?: unknown };
+        data?: SnapshotPayload & { items?: unknown };
         items?: unknown;
+        full?: boolean;
+        removed?: unknown;
       };
-      const items = parsed?.data?.items ?? parsed?.items;
-      if (Array.isArray(items)) return items as SnapshotItemLite[];
+      const outer = parsed?.data ?? parsed;
+      const payload: SnapshotPayload | undefined =
+        outer && typeof outer === 'object'
+          ? outer.snapshot && typeof outer.snapshot === 'object'
+            ? outer.snapshot
+            : (outer as SnapshotPayload)
+          : undefined;
+      if (!payload || !Array.isArray(payload.items)) continue;
+      if (payload.full === false) {
+        for (const ref of payload.removed ?? []) items.delete(ref);
+        for (const item of payload.items) items.set(item.ref, item);
+      } else {
+        items = new Map(payload.items.map((item) => [item.ref, item]));
+      }
     } catch {
       // 非 JSON 结果或失败结果跳过
     }
   }
-  return [];
+  return [...items.values()];
 }
 
 function pickRef(
@@ -374,6 +485,329 @@ test.describe('页面交互工具端到端旅程', () => {
     await expect(fixture.locator('#events')).not.toContainText('confirm-clicked');
   });
 
+  test('稳定 ref 与增量快照：无关 DOM 变化不作废、增量增删改、full 恢复与 detached 失败', async ({
+    extensionContext,
+    extensionId,
+  }) => {
+    await routeFixtures(extensionContext);
+    await seedStorage(extensionContext, extensionId, {
+      providers: [MOCK_PROVIDER],
+      preferences: { theme: 'system', sidebarExpanded: true, reasoningAutoExpand: false },
+      agentSettings: YOLO_SETTINGS,
+    });
+
+    const fixture = await openFixture(extensionContext, '/stable-refs');
+    const sidepanel = await openSidepanel(extensionContext, extensionId);
+    await selectFixturePageTarget(sidepanel);
+
+    const captured: string[] = [];
+    const state = { step: 0 };
+    let callSeq = 0;
+    let saveRef = '';
+    let removeRef = '';
+    let addedRef = '';
+    let firstFullResult = '';
+    let firstIncrementalResult = '';
+    let secondIncrementalResult = '';
+    let includeSnapshotResult = '';
+    let detachedResult = '';
+    let fullResult = '';
+    const call = (name: string, args: Record<string, unknown>) => ({
+      id: `stable_${callSeq++}`,
+      name,
+      args,
+    });
+
+    await installDynamicMockLlm(
+      extensionContext,
+      async (body) => {
+        const step = state.step++;
+        if (step === 0) return { toolCalls: [call('page_snapshot', {})] };
+        if (step === 1) {
+          firstFullResult = extractLatestToolResultTexts(body).at(-1)?.text ?? '';
+          const items = snapshotItems(body);
+          saveRef = pickRef(items, (i) => i.name === '保存', '保存按钮');
+          removeRef = pickRef(items, (i) => i.name === '移除我', '移除我按钮');
+          // 超过原 50 节点阈值的无关 DOM 变化发生在快照之后、点击之前
+          await fixture.evaluate(() => {
+            const fragment = document.createDocumentFragment();
+            for (let i = 0; i < 120; i++) {
+              const div = document.createElement('div');
+              div.textContent = `noise-${i}`;
+              fragment.appendChild(div);
+            }
+            document.body.appendChild(fragment);
+          });
+          return { toolCalls: [call('page_click', { ref: saveRef })] };
+        }
+        if (step === 2) {
+          return { toolCalls: [call('page_snapshot', {})] };
+        }
+        if (step === 3) {
+          firstIncrementalResult = extractLatestToolResultTexts(body).at(-1)?.text ?? '';
+          await fixture.evaluate(() => {
+            const save = document.getElementById('save')!;
+            save.textContent = '保存草稿';
+            document.getElementById('remove-me')!.remove();
+            const added = document.createElement('button');
+            added.type = 'button';
+            added.textContent = '新增按钮';
+            added.addEventListener('click', () => {
+              const events = document.getElementById('events')!;
+              events.textContent = `${events.textContent ?? ''}|added-clicked`;
+            });
+            document.body.appendChild(added);
+          });
+          return { toolCalls: [call('page_snapshot', {})] };
+        }
+        if (step === 4) {
+          secondIncrementalResult = extractLatestToolResultTexts(body).at(-1)?.text ?? '';
+          const items = snapshotItems(body);
+          addedRef = pickRef(items, (i) => i.name === '新增按钮', '新增按钮');
+          // 改名后的同一元素仍使用稳定 ref，且在被移除按钮之后继续点击
+          return { toolCalls: [call('page_click', { ref: saveRef, includeSnapshot: true })] };
+        }
+        if (step === 5) {
+          includeSnapshotResult = extractLatestToolResultTexts(body).at(-1)?.text ?? '';
+          return { toolCalls: [call('page_click', { ref: removeRef, includeSnapshot: true })] };
+        }
+        if (step === 6) {
+          detachedResult = extractLatestToolResultTexts(body).at(-1)?.text ?? '';
+          return { toolCalls: [call('page_snapshot', { full: true })] };
+        }
+        if (step === 7) {
+          fullResult = extractLatestToolResultTexts(body).at(-1)?.text ?? '';
+          return { text: '稳定 ref 旅程完成' };
+        }
+        return { text: '稳定 ref 旅程完成' };
+      },
+      captured,
+    );
+
+    const input = sidepanel.getByTestId('message-input');
+    await input.fill('请验证稳定 ref 与增量快照');
+    await input.press('Enter');
+
+    await expect(sidepanel.getByTestId('message-bubble').last()).toContainText(
+      '稳定 ref 旅程完成',
+      { timeout: 30000 },
+    );
+    await expect(fixture.locator('#events')).toContainText('save-clicked');
+    await expect(fixture.locator('#events')).not.toContainText('remove-clicked');
+    await expect(fixture.locator('#events')).not.toContainText('added-clicked');
+    expect(firstFullResult).toContain('"full":true');
+    expect(firstIncrementalResult).toContain('"full":false');
+    expect(firstIncrementalResult).toContain('"items":[]');
+    expect(firstIncrementalResult).toContain('"removed":[]');
+    expect(secondIncrementalResult).toContain('保存草稿');
+    expect(secondIncrementalResult).toContain(removeRef);
+    expect(secondIncrementalResult).toContain('新增按钮');
+    expect(addedRef).not.toBe(saveRef);
+    expect(addedRef).not.toBe(removeRef);
+    expect(includeSnapshotResult).toContain('"snapshot"');
+    expect(includeSnapshotResult).toContain('"full":false');
+    expect(detachedResult).toContain('detached');
+    expect(detachedResult).toContain('"success":false');
+    expect(detachedResult).not.toContain('"snapshot"');
+    expect(fullResult).toContain('"full":true');
+    expect(fullResult).toContain('保存草稿');
+    expect(fullResult).toContain('新增按钮');
+    expect(captured.join('\n')).toContain('page_snapshot');
+  });
+
+  test('快照语义修正与只读 role/name 语义等待：名称优先级、影子标签与唯一匹配', async ({
+    extensionContext,
+    extensionId,
+  }) => {
+    await routeFixtures(extensionContext);
+    await seedStorage(extensionContext, extensionId, {
+      providers: [MOCK_PROVIDER],
+      preferences: { theme: 'system', sidebarExpanded: true, reasoningAutoExpand: false },
+      agentSettings: YOLO_SETTINGS,
+    });
+
+    const fixture = await openFixture(extensionContext, '/semantics');
+    const sidepanel = await openSidepanel(extensionContext, extensionId);
+    await selectFixturePageTarget(sidepanel);
+
+    const captured: string[] = [];
+    const state = { step: 0 };
+    let callSeq = 0;
+    let snapshotItemsSeen: SnapshotItemLite[] = [];
+    let waitResultText = '';
+    const call = (name: string, args: Record<string, unknown>) => ({
+      id: `sem_${callSeq++}`,
+      name,
+      args,
+    });
+
+    await installDynamicMockLlm(
+      extensionContext,
+      (body) => {
+        const step = state.step++;
+        if (step === 0) return { toolCalls: [call('page_snapshot', {})] };
+        if (step === 1) {
+          snapshotItemsSeen = snapshotItems(body);
+          return {
+            toolCalls: [
+              call('page_wait', {
+                role: 'button',
+                name: '稍后按钮',
+                condition: 'appear',
+                timeoutMs: 1500,
+              }),
+            ],
+          };
+        }
+        if (step === 2) {
+          waitResultText = extractLatestToolResultTexts(body).at(-1)?.text ?? '';
+          return { text: '语义旅程完成' };
+        }
+        return { text: '语义旅程完成' };
+      },
+      captured,
+    );
+
+    await fixture.evaluate(() => (window as any).__armSemantics());
+    const input = sidepanel.getByTestId('message-input');
+    await input.fill('请验证页面语义');
+    await input.press('Enter');
+
+    await expect(sidepanel.getByTestId('message-bubble').last()).toContainText('语义旅程完成', {
+      timeout: 20000,
+    });
+    expect(snapshotItemsSeen.some((item) => item.name === '引用名称')).toBe(true);
+    expect(snapshotItemsSeen.some((item) => item.name === '影子标签')).toBe(true);
+    expect(snapshotItemsSeen.some((item) => item.name === '同意条款')).toBe(true);
+    expect(snapshotItemsSeen.some((item) => item.name === '错误名称')).toBe(false);
+    expect(snapshotItemsSeen.some((item) => item.name === '错误内容')).toBe(false);
+    expect(waitResultText).toContain('"success":true');
+    expect(waitResultText).toContain('appear');
+  });
+
+  test('动作可操作性自动等待：延迟启用、移动稳定、临时遮挡成功且永久禁用超时', async ({
+    extensionContext,
+    extensionId,
+  }) => {
+    await routeFixtures(extensionContext);
+    await seedStorage(extensionContext, extensionId, {
+      providers: [MOCK_PROVIDER],
+      preferences: { theme: 'system', sidebarExpanded: true, reasoningAutoExpand: false },
+      agentSettings: YOLO_SETTINGS,
+    });
+
+    const fixture = await openFixture(extensionContext, '/actionability');
+    const sidepanel = await openSidepanel(extensionContext, extensionId);
+    await selectFixturePageTarget(sidepanel);
+
+    const captured: string[] = [];
+    const state = { step: 0 };
+    let callSeq = 0;
+    let stuckResultText = '';
+    const call = (name: string, args: Record<string, unknown>) => ({
+      id: `wait_${callSeq++}`,
+      name,
+      args,
+    });
+
+    await installDynamicMockLlm(
+      extensionContext,
+      (body) => {
+        const step = state.step++;
+        if (step === 0) return { toolCalls: [call('page_snapshot', {})] };
+        const items = snapshotItems(body);
+        if (step === 1) {
+          const ref = pickRef(items, (i) => i.name === '临时遮挡按钮', '临时遮挡按钮');
+          return { toolCalls: [call('page_click', { ref })] };
+        }
+        if (step === 2) {
+          const ref = pickRef(items, (i) => i.name === '延迟启用按钮', '延迟启用按钮');
+          return { toolCalls: [call('page_click', { ref })] };
+        }
+        if (step === 3) {
+          const ref = pickRef(items, (i) => i.name === '移动按钮', '移动按钮');
+          // 在动作等待期间持续移动目标，验证必须等 bbox 稳定后才派发
+          let offset = 3;
+          let moveTimer: ReturnType<typeof setInterval> | null = setInterval(() => {
+            offset = offset >= 24 ? 3 : offset + 3;
+            void fixture
+              .evaluate((x) => {
+                document.getElementById('moving')!.style.transform = `translateX(${x}px)`;
+              }, offset)
+              .catch(() => {});
+          }, 10);
+          void fixture
+            .evaluate((x) => {
+              document.getElementById('moving')!.style.transform = `translateX(${x}px)`;
+            }, offset)
+            .catch(() => {});
+          setTimeout(() => {
+            if (moveTimer) clearInterval(moveTimer);
+            moveTimer = null;
+            void fixture
+              .evaluate(() => {
+                document.getElementById('moving')!.style.transform = '';
+                (window as any).__movingStoppedAt = Date.now();
+              })
+              .catch(() => {});
+          }, 260);
+          return { toolCalls: [call('page_click', { ref })] };
+        }
+        if (step === 4) {
+          const ref = pickRef(items, (i) => i.name === '延迟输入框', '延迟输入框');
+          return {
+            toolCalls: [call('page_type', { ref, text: '等待后输入', mode: 'replace' })],
+          };
+        }
+        if (step === 5) {
+          const ref = pickRef(items, (i) => i.name === '永久禁用按钮', '永久禁用按钮');
+          return {
+            toolCalls: [call('page_click', { ref, waitTimeoutMs: 250 })],
+          };
+        }
+        if (step === 6) {
+          stuckResultText = extractLatestToolResultTexts(body).at(-1)?.text ?? '';
+          return { text: '动作等待旅程完成' };
+        }
+        return { text: '动作等待旅程完成' };
+      },
+      captured,
+    );
+
+    await fixture.evaluate(() => (window as any).__armActionability());
+    const input = sidepanel.getByTestId('message-input');
+    await input.fill('请验证动作自动等待');
+    await input.press('Enter');
+
+    await expect(sidepanel.getByTestId('message-bubble').last()).toContainText('动作等待旅程完成', {
+      timeout: 30000,
+    });
+
+    await expect(fixture.locator('#events')).toContainText('covered-click');
+    await expect(fixture.locator('#events')).toContainText('delayed-click');
+    await expect(fixture.locator('#events')).toContainText('moving-click');
+    await expect(fixture.locator('#events')).toContainText('late-input:等待后输入');
+    await expect(fixture.locator('#events')).not.toContainText('stuck-click');
+    await expect(fixture.locator('#late-input')).toHaveValue('等待后输入');
+    const timing = await fixture.evaluate(() => ({
+      delayedEnabledAt: (window as any).__delayedEnabledAt as number,
+      delayedClickedAt: (window as any).__delayedClickedAt as number,
+    }));
+    expect(timing.delayedEnabledAt).toBeGreaterThan(0);
+    expect(timing.delayedClickedAt).toBeGreaterThanOrEqual(timing.delayedEnabledAt);
+    await expect(fixture.locator('#events')).not.toContainText('stuck-click');
+    const movingTiming = await fixture.evaluate(() => ({
+      stoppedAt: (window as any).__movingStoppedAt as number,
+      clickedAt: (window as any).__movingClickedAt as number,
+    }));
+    expect(movingTiming.stoppedAt).toBeGreaterThan(0);
+    expect(movingTiming.clickedAt).toBeGreaterThanOrEqual(movingTiming.stoppedAt);
+    expect(stuckResultText).toContain('disabled');
+    expect(stuckResultText).toContain('timeout');
+    expect(stuckResultText).toContain('elapsedMs');
+    expect(captured.join('\n')).toContain('page_click');
+  });
+
   test('页面导航等待完成、旧 ref 失效与 page_history 返回/刷新', async ({
     extensionContext,
     extensionId,
@@ -559,5 +993,85 @@ test.describe('页面交互工具端到端旅程', () => {
     });
     await expect(fixture.locator('#events')).toContainText('key:Enter');
     expect(captured.length).toBeGreaterThan(0);
+  });
+
+  test('浮窗单页选择器与页面交互工具联合验证', async ({
+    extensionContext,
+    extensionId,
+  }) => {
+    await routeFixtures(extensionContext);
+    await seedStorage(extensionContext, extensionId, {
+      providers: [MOCK_PROVIDER],
+      preferences: { theme: 'system', sidebarExpanded: true, reasoningAutoExpand: false },
+      agentSettings: YOLO_SETTINGS,
+      floatingButtonSettings: { enabled: true, position: null, blacklist: [] },
+    });
+
+    const fixture = await openFixture(extensionContext, '/form');
+    await expect(fixture.locator('#ba-floating-host')).toHaveCount(1, { timeout: 15000 });
+    const cdp = await extensionContext.newCDPSession(fixture);
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    await clickFloatingBall(fixture, cdp);
+    const floatingFrame = await waitForFloatingFrame(fixture);
+    await expect(floatingFrame.getByTestId('message-input')).toBeVisible({ timeout: 15000 });
+
+    // 在浮窗单页选择器中显式选择当前网页作为操作目标
+    const trigger = floatingFrame.getByTestId('page-target-trigger');
+    await expect(trigger).toHaveText('操作目标 · 未选择');
+    await trigger.click();
+    await expect(floatingFrame.getByTestId('page-target-sheet')).toBeVisible();
+    await expect(floatingFrame.getByTestId('page-target-current-card')).toContainText(
+      '页面交互测试',
+    );
+    await floatingFrame.getByTestId('page-target-use-current').click();
+    await expect(floatingFrame.getByTestId('page-target-sheet')).toHaveCount(0);
+    await expect(trigger).toHaveText('操作目标 · 页面交互测试');
+    await expect(trigger).toHaveAttribute('data-state', 'valid');
+
+    // 页面交互工具按显式目标工作：#483 的 page_snapshot → page_type 联合验证
+    const captured: string[] = [];
+    const state = { step: 0 };
+    let callSeq = 0;
+    const call = (name: string, args: Record<string, unknown>) => ({
+      id: `joint_${callSeq++}`,
+      name,
+      args,
+    });
+    await installDynamicMockLlm(
+      extensionContext,
+      (body) => {
+        const step = state.step++;
+        if (step === 0) return { toolCalls: [call('page_snapshot', {})] };
+        const items = snapshotItems(body);
+        if (step === 1) {
+          const ref = pickRef(
+            items,
+            (i) => i.tag === 'input' && i.name === '姓名',
+            '姓名输入框',
+          );
+          return {
+            toolCalls: [call('page_type', { ref, text: '联合验证', mode: 'replace' })],
+          };
+        }
+        return { text: '联合验证完成' };
+      },
+      captured,
+    );
+
+    const input = floatingFrame.getByTestId('message-input');
+    await input.fill('请填写页面上的姓名');
+    await input.press('Enter');
+
+    await expect(floatingFrame.getByTestId('message-bubble').last()).toContainText(
+      '联合验证完成',
+      { timeout: 30000 },
+    );
+    await expect(fixture.locator('#name')).toHaveValue('联合验证');
+    await expect(fixture.locator('#events')).toContainText('name:联合验证');
+    await expect(trigger).toHaveText('操作目标 · 页面交互测试');
+    const joined = captured.join('\n');
+    expect(joined).toContain('page_snapshot');
+    expect(joined).toContain('page_type');
   });
 });

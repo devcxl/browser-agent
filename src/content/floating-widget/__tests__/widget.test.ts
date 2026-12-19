@@ -14,16 +14,29 @@ import {
 } from './helpers/widget-harness';
 
 // ChatPanel 通过动态 import 延迟加载；用 mock 隔离 iframe 依赖并记录调用。
-const { toggleMock, ctorMock, destroyMock, setWidthMock, markReloadMock } = vi.hoisted(() => ({
-  toggleMock: vi.fn(),
-  ctorMock: vi.fn(),
-  destroyMock: vi.fn(),
-  setWidthMock: vi.fn(),
-  markReloadMock: vi.fn(),
-}));
+const { toggleMock, ctorMock, destroyMock, setSizeMock, resetLayoutMock, markReloadMock, setAnchorMock } =
+  vi.hoisted(() => ({
+    toggleMock: vi.fn(),
+    ctorMock: vi.fn(),
+    destroyMock: vi.fn(),
+    setSizeMock: vi.fn(),
+    resetLayoutMock: vi.fn(),
+    markReloadMock: vi.fn(),
+    setAnchorMock: vi.fn(),
+  }));
 
 let panelIsOpen = false;
 let panelCloseCallback: (() => void) | null = null;
+
+interface PanelOptionsStub {
+  panelSize?: { width: number; height: number };
+  ballTop?: number;
+  sessionToken?: string;
+  onSizeChange?: (size: { width: number; height: number }) => void;
+  onResetLayout?: () => void;
+}
+
+let panelOptions: PanelOptionsStub | null = null;
 
 vi.mock('../panel', () => ({
   ChatPanel: class {
@@ -32,17 +45,19 @@ vi.mock('../panel', () => ({
       side: 'left' | 'right',
       _onStatus?: unknown,
       onClose?: () => void,
-      width?: number,
+      options: PanelOptionsStub = {},
     ) {
       panelIsOpen = false;
       panelCloseCallback = onClose ?? null;
-      ctorMock(container, side, width);
+      panelOptions = options;
+      ctorMock(container, side, options);
     }
     get isOpen(): boolean {
       return panelIsOpen;
     }
-    setAnchor(): void {
-      /* no-op */
+    setAnchor(side: 'left' | 'right', top: number, ballLeft?: number | null): void {
+      if (ballLeft === undefined) setAnchorMock(side, top);
+      else setAnchorMock(side, top, ballLeft);
     }
     markReloadOnNextOpen(): void {
       markReloadMock();
@@ -51,8 +66,11 @@ vi.mock('../panel', () => ({
       toggleMock();
       panelIsOpen = !panelIsOpen;
     }
-    setWidth(width: number): void {
-      setWidthMock(width);
+    setSize(size?: { width: number; height: number }): void {
+      setSizeMock(size);
+    }
+    resetLayout(): void {
+      resetLayoutMock();
     }
     destroy(): void {
       panelIsOpen = false;
@@ -82,11 +100,14 @@ describe('FloatingWidget', () => {
     toggleMock.mockClear();
     ctorMock.mockClear();
     destroyMock.mockClear();
-    setWidthMock.mockClear();
+    setSizeMock.mockClear();
+    resetLayoutMock.mockClear();
     markReloadMock.mockClear();
+    setAnchorMock.mockClear();
     widget = null;
     panelIsOpen = false;
     panelCloseCallback = null;
+    panelOptions = null;
     currentBrowser = createBrowserStub();
     vi.stubGlobal('browser', currentBrowser.browser);
     ConfigStore.resetInstance();
@@ -178,6 +199,19 @@ describe('FloatingWidget', () => {
       expect(reduceBlock).toContain('transform: none');
     });
 
+    it('浮窗按球侧滑入：28px 位移 + 淡入，球在左时方向相反', () => {
+      const shadow = mountWithShadow();
+      const css = shadow.querySelector('style')?.textContent ?? '';
+      const panelRule = /\.panel-container\s*\{([^}]*)\}/s.exec(css)?.[1] ?? '';
+      const leftRule =
+        /\.panel-container\[data-ball-side="left"\]\s*\{([^}]*)\}/s.exec(css)?.[1] ?? '';
+
+      expect(panelRule).toMatch(/--panel-enter-x:\s*28px/);
+      expect(panelRule).toMatch(/transform:\s*translateX\(var\(--panel-enter-x\)\)/);
+      expect(panelRule).toMatch(/opacity:\s*0/);
+      expect(leftRule).toMatch(/--panel-enter-x:\s*-28px/);
+    });
+
     it('Canvas 2D 不可用时安全降级：按钮仍可点击', async () => {
       // 覆盖无 Canvas 实现的宿主环境（引擎构造函数会抛错）
       vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null);
@@ -205,7 +239,7 @@ describe('FloatingWidget', () => {
     it('settings.position 为 null 时使用默认值（右侧、top=200）', () => {
       const shadow = mountWithShadow(baseSettings);
       const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
-      expect(btn.style.right).toBe('0px'); // jsdom 将 0 序列化为 0px
+      expect(btn.style.right).toBe('12px'); // 球停靠边缘基准统一 12px
       expect(btn.style.left).toBe('auto');
       expect(btn.style.top).toBe('200px');
     });
@@ -216,7 +250,7 @@ describe('FloatingWidget', () => {
         position: { side: 'left', top: 120 },
       });
       const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
-      expect(btn.style.left).toBe('0px');
+      expect(btn.style.left).toBe('12px');
       expect(btn.style.right).toBe('auto');
       expect(btn.style.top).toBe('120px');
     });
@@ -230,7 +264,7 @@ describe('FloatingWidget', () => {
         position: { side: 'left', top: 88 },
       });
       expect(alive).toBe(true);
-      expect(btn.style.left).toBe('0px');
+      expect(btn.style.left).toBe('12px');
       expect(btn.style.top).toBe('88px');
     });
 
@@ -244,9 +278,9 @@ describe('FloatingWidget', () => {
       });
       const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
 
-      // 720 - 60（按钮高）- 8（边距）
-      expect(btn.style.top).toBe('652px');
-      expect(btn.style.right).toBe('0px');
+      // 720 - 60（按钮高）- 12（边距）
+      expect(btn.style.top).toBe('648px');
+      expect(btn.style.right).toBe('12px');
       // 仅修正渲染位置，不静默改写持久化设置
       expect(currentBrowser.local.set).not.toHaveBeenCalled();
     });
@@ -265,7 +299,7 @@ describe('FloatingWidget', () => {
       });
 
       expect(alive).toBe(true);
-      expect(btn.style.top).toBe('652px');
+      expect(btn.style.top).toBe('648px');
       expect(currentBrowser.local.set).not.toHaveBeenCalled();
     });
 
@@ -281,11 +315,11 @@ describe('FloatingWidget', () => {
       firePointer(btn, 'pointermove', 120, 130);
 
       // 基准 top 不得回落到越界的 2000，否则拖拽中按钮会跳出视口
-      expect(btn.style.top).toBe('652px');
+      expect(btn.style.top).toBe('648px');
       expect(btn.style.transform).toBe('translate(20px, 30px)');
     });
 
-    it('apply 位置为 null（清除保存位置）时保持当前定位返回 true', () => {
+    it('apply 位置为 null（设置页重置位置与大小）时恢复默认定位', () => {
       const shadow = mountWithShadow({
         ...baseSettings,
         position: { side: 'left', top: 120 },
@@ -294,7 +328,9 @@ describe('FloatingWidget', () => {
 
       const alive = widget?.apply(baseSettings);
       expect(alive).toBe(true);
-      expect(btn.style.left).toBe('0px'); // 未重置，仍为上次定位
+      expect(btn.style.left).toBe('auto');
+      expect(btn.style.right).toBe('12px');
+      expect(btn.style.top).toBe('200px');
     });
 
     it('apply 禁用/命中黑名单时销毁 widget 并返回 false', () => {
@@ -434,8 +470,12 @@ describe('FloatingWidget', () => {
       expect(side).toBe('left');
     });
 
-    it('创建面板时传入当前配置的面板宽度', async () => {
-      const shadow = mountWithShadow({ ...baseSettings, panelWidth: 600 });
+    it('创建面板时传入当前 panelSize；旧 panelWidth 被忽略', async () => {
+      const shadow = mountWithShadow({
+        ...baseSettings,
+        panelSize: { width: 500, height: 560 },
+        panelWidth: 600,
+      });
       const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
 
       firePointer(btn, 'pointerdown', 100, 100);
@@ -443,12 +483,17 @@ describe('FloatingWidget', () => {
       await flush();
 
       expect(ctorMock).toHaveBeenCalledTimes(1);
-      const [, side, width] = ctorMock.mock.calls[0] as [HTMLDivElement, 'left' | 'right', number];
+      const [, side, options] = ctorMock.mock.calls[0] as [
+        HTMLDivElement,
+        'left' | 'right',
+        PanelOptionsStub,
+      ];
       expect(side).toBe('right');
-      expect(width).toBe(600);
+      expect(options.panelSize).toEqual({ width: 500, height: 560 });
+      expect(options).not.toHaveProperty('width', 600);
     });
 
-    it('未配置面板宽度时向 ChatPanel 传入默认 420', async () => {
+    it('未配置 panelSize 时向 ChatPanel 传入 undefined（由其使用默认 380×640）', async () => {
       const shadow = mountWithShadow();
       const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
 
@@ -456,12 +501,52 @@ describe('FloatingWidget', () => {
       firePointer(btn, 'pointerup', 100, 100);
       await flush();
 
-      const [, , width] = ctorMock.mock.calls[0] as [HTMLDivElement, 'left' | 'right', number];
-      expect(width).toBe(420);
+      const [, , options] = ctorMock.mock.calls[0] as [
+        HTMLDivElement,
+        'left' | 'right',
+        PanelOptionsStub,
+      ];
+      expect(options.panelSize).toBeUndefined();
     });
 
-    it('apply() 宽度变化且面板已创建 → 调用 setWidth 热更新', async () => {
-      const shadow = mountWithShadow({ ...baseSettings, panelWidth: 420 });
+    it('面板 onSizeChange 回调转发给 widget 的监听者（用于持久化尺寸）', async () => {
+      const onSizeChange = vi.fn();
+      const shadow = mountWithShadow();
+      widget?.setOnSizeChange(onSizeChange);
+      const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
+      firePointer(btn, 'pointerdown', 100, 100);
+      firePointer(btn, 'pointerup', 100, 100);
+      await flush();
+
+      panelOptions?.onSizeChange?.({ width: 480, height: 520 });
+      expect(onSizeChange).toHaveBeenCalledWith({ width: 480, height: 520 });
+    });
+
+    it('面板 onResetLayout 回调恢复默认位置并通知外部重置布局', async () => {
+      const onLayoutReset = vi.fn();
+      const shadow = mountWithShadow({
+        ...baseSettings,
+        position: { side: 'left', top: 120 },
+      });
+      widget?.setOnLayoutReset(onLayoutReset);
+      const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
+      firePointer(btn, 'pointerdown', 100, 100);
+      firePointer(btn, 'pointerup', 100, 100);
+      await flush();
+
+      panelOptions?.onResetLayout?.();
+      expect(resetLayoutMock).toHaveBeenCalledTimes(1);
+      expect(btn.style.right).toBe('12px');
+      expect(btn.style.left).toBe('auto');
+      expect(btn.style.top).toBe('200px');
+      expect(onLayoutReset).toHaveBeenCalledTimes(1);
+    });
+
+    it('apply() panelSize 变化且面板已创建 → 调用 setSize 热更新', async () => {
+      const shadow = mountWithShadow({
+        ...baseSettings,
+        panelSize: { width: 380, height: 640 },
+      });
       const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
 
       firePointer(btn, 'pointerdown', 100, 100);
@@ -469,40 +554,54 @@ describe('FloatingWidget', () => {
       await flush();
       expect(ctorMock).toHaveBeenCalledTimes(1);
 
-      const alive = widget?.apply({ ...baseSettings, panelWidth: 680 });
+      const alive = widget?.apply({
+        ...baseSettings,
+        panelSize: { width: 500, height: 600 },
+      });
 
       expect(alive).toBe(true);
-      expect(setWidthMock).toHaveBeenCalledWith(680);
+      expect(setSizeMock).toHaveBeenCalledWith({ width: 500, height: 600 });
       expect(ctorMock).toHaveBeenCalledTimes(1); // 不重建面板
     });
 
-    it('apply() 宽度被移除（undefined）时回退默认 420', async () => {
-      const shadow = mountWithShadow({ ...baseSettings, panelWidth: 600 });
+    it('apply() panelSize 被移除（重置）时回退默认尺寸', async () => {
+      const shadow = mountWithShadow({
+        ...baseSettings,
+        panelSize: { width: 500, height: 600 },
+      });
       const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
 
       firePointer(btn, 'pointerdown', 100, 100);
       firePointer(btn, 'pointerup', 100, 100);
       await flush();
 
-      widget?.apply({ ...baseSettings, panelWidth: undefined });
+      widget?.apply({ ...baseSettings, panelSize: undefined });
 
-      expect(setWidthMock).toHaveBeenCalledWith(420);
+      expect(setSizeMock).toHaveBeenCalledWith(undefined);
     });
 
-    it('apply() 宽度未变化时不调用 setWidth', () => {
-      mountWithShadow({ ...baseSettings, panelWidth: 520 });
+    it('apply() panelSize 未变化时不调用 setSize', () => {
+      mountWithShadow({ ...baseSettings, panelSize: { width: 500, height: 600 } });
 
-      widget?.apply({ ...baseSettings, panelWidth: 520 });
+      widget?.apply({ ...baseSettings, panelSize: { width: 500, height: 600 } });
 
-      expect(setWidthMock).not.toHaveBeenCalled();
+      expect(setSizeMock).not.toHaveBeenCalled();
     });
 
-    it('apply() 宽度变化但面板尚未创建时不调用 setWidth（下次创建生效）', () => {
+    it('apply() 旧 panelWidth 变化不触发任何面板尺寸调用', () => {
       mountWithShadow({ ...baseSettings, panelWidth: 420 });
 
-      widget?.apply({ ...baseSettings, panelWidth: 640 });
+      widget?.apply({ ...baseSettings, panelWidth: 620 });
 
-      expect(setWidthMock).not.toHaveBeenCalled();
+      expect(setSizeMock).not.toHaveBeenCalled();
+    });
+
+    it('apply() panelSize 变化但面板尚未创建时不调用 setSize（下次创建生效）', () => {
+      mountWithShadow({ ...baseSettings, panelSize: { width: 380, height: 640 } });
+
+      widget?.apply({ ...baseSettings, panelSize: { width: 500, height: 600 } });
+
+      expect(setSizeMock).not.toHaveBeenCalled();
     });
 
     it('销毁后再次挂载可重新创建面板', async () => {
@@ -537,15 +636,18 @@ describe('FloatingWidget', () => {
       const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
 
       firePointer(btn, 'pointerdown', 200, 100);
-      expect(btn.classList.contains('dragging')).toBe(true);
+      // 未超过 5px 阈值前不进入拖拽态
+      expect(btn.classList.contains('dragging')).toBe(false);
       // 移动超过点击阈值 → 取消长按，进入拖拽
       firePointer(btn, 'pointermove', 900, 400);
+      expect(btn.classList.contains('dragging')).toBe(true);
       firePointer(btn, 'pointerup', 900, 400);
       await flush();
 
       expect(onPositionChange).toHaveBeenCalledWith({ side: 'right', top: 370 });
-      expect(btn.style.right).toBe('0px');
+      expect(btn.style.right).toBe('12px');
       expect(btn.style.top).toBe('370px');
+      expect(btn.classList.contains('dragging')).toBe(false);
       expect(toggleMock).not.toHaveBeenCalled();
     });
 
@@ -560,7 +662,7 @@ describe('FloatingWidget', () => {
       firePointer(btn, 'pointerup', 100, 400);
 
       expect(onPositionChange).toHaveBeenCalledWith({ side: 'left', top: 370 });
-      expect(btn.style.left).toBe('0px');
+      expect(btn.style.left).toBe('12px');
       expect(btn.style.top).toBe('370px');
       expect(btn.classList.contains('dragging')).toBe(false);
       expect(toggleMock).not.toHaveBeenCalled();
@@ -575,14 +677,104 @@ describe('FloatingWidget', () => {
 
       firePointer(btn, 'pointerdown', 100, 100);
       firePointer(btn, 'pointermove', 150, 130);
-      expect(btn.style.left).toBe('0px');
+      expect(btn.style.left).toBe('12px');
       expect(btn.style.top).toBe('200px');
       expect(btn.style.transform).toBe('translate(50px, 30px)');
 
-      // 拖拽结束切回吸附态（左侧 → left=0）
+      // 拖拽结束切回吸附态（左侧 → left=12px）
       firePointer(btn, 'pointerup', 150, 130);
-      expect(btn.style.left).toBe('0px');
+      expect(btn.style.left).toBe('12px');
       expect(btn.style.transform).toBe('none');
+    });
+
+    it('位移未超过 5px 时视为点击：不驱动浮窗跟随、不产生瞬时位移', async () => {
+      const shadow = mountWithShadow();
+      const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
+      const onPositionChange = vi.fn();
+      widget?.setOnPositionChange(onPositionChange);
+
+      firePointer(btn, 'pointerdown', 100, 100);
+      firePointer(btn, 'pointermove', 104, 100);
+      expect(btn.classList.contains('dragging')).toBe(false);
+      expect(btn.style.transform).toBe('none');
+      firePointer(btn, 'pointerup', 104, 100);
+      await flush();
+
+      // 仍按点击处理（首次点击打开面板），不算拖拽
+      expect(toggleMock).toHaveBeenCalledTimes(1);
+      expect(onPositionChange).not.toHaveBeenCalled();
+    });
+
+    it('拖拽时已打开浮窗实时跟随，并在跨中线时带 ±16px 迟滞换边', async () => {
+      const shadow = mountWithShadow();
+      const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
+      // 打开面板（mock 实例）
+      firePointer(btn, 'pointerdown', 100, 100);
+      firePointer(btn, 'pointerup', 100, 100);
+      await flush();
+      expect(panelIsOpen).toBe(true);
+      setAnchorMock.mockClear();
+
+      // jsdom 视口 1024×768，中线 512，迟滞带 496–528；球在右中心 x=1024-12-30=982
+      firePointer(btn, 'pointerdown', 982, 230);
+      // 位移 200px：球中心 782 仍在右半区 → 保持右侧，浮窗跟随纵向/横向进度
+      firePointer(btn, 'pointermove', 782, 280);
+      expect(setAnchorMock).toHaveBeenLastCalledWith('right', 250, 752);
+
+      // 球中心到 512（中线，但未越过 496）→ 保持右侧
+      firePointer(btn, 'pointermove', 512, 230);
+      expect(setAnchorMock).toHaveBeenLastCalledWith('right', 200, 482);
+
+      // 球中心 490 < 496 → 切到左侧
+      firePointer(btn, 'pointermove', 490, 230);
+      expect(setAnchorMock).toHaveBeenLastCalledWith('left', 200, 460);
+
+      // 回到 515（在中线右侧但未超过 528）→ 保持左侧（迟滞）
+      firePointer(btn, 'pointermove', 515, 230);
+      expect(setAnchorMock).toHaveBeenLastCalledWith('left', 200, 485);
+
+      // 535 > 528 → 切回右侧
+      firePointer(btn, 'pointermove', 535, 230);
+      expect(setAnchorMock).toHaveBeenLastCalledWith('right', 200, 505);
+      firePointer(btn, 'pointerup', 535, 230);
+    });
+
+    it('pointercancel 取消拖拽并恢复按钮与浮窗锚点，不触发吸附', async () => {
+      const shadow = mountWithShadow();
+      const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
+      firePointer(btn, 'pointerdown', 100, 100);
+      firePointer(btn, 'pointerup', 100, 100);
+      await flush();
+      setAnchorMock.mockClear();
+      const onPositionChange = vi.fn();
+      widget?.setOnPositionChange(onPositionChange);
+
+      firePointer(btn, 'pointerdown', 982, 230);
+      firePointer(btn, 'pointermove', 700, 300);
+      expect(btn.style.transform).toBe('translate(-282px, 70px)');
+      expect(btn.classList.contains('dragging')).toBe(true);
+
+      btn.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, composed: true, pointerId: 1 }));
+      expect(btn.style.transform).toBe('none');
+      expect(btn.classList.contains('dragging')).toBe(false);
+      expect(setAnchorMock).toHaveBeenLastCalledWith('right', 200);
+      expect(onPositionChange).not.toHaveBeenCalled();
+      // 取消后不触发点击开合
+      expect(toggleMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('lostpointercapture 同样收尾恢复，不卡在拖拽态', async () => {
+      const shadow = mountWithShadow();
+      const btn = shadow.querySelector('button.float-btn') as HTMLButtonElement;
+
+      firePointer(btn, 'pointerdown', 100, 100);
+      firePointer(btn, 'pointermove', 700, 300);
+      expect(btn.classList.contains('dragging')).toBe(true);
+
+      btn.dispatchEvent(new Event('lostpointercapture'));
+      expect(btn.style.transform).toBe('none');
+      expect(btn.classList.contains('dragging')).toBe(false);
+      expect(toggleMock).not.toHaveBeenCalled();
     });
   });
 
@@ -679,8 +871,6 @@ describe('FloatingWidget', () => {
           enabled: true,
           position: { side: 'right', top: 100 },
           blacklist: ['already.com', HOSTNAME],
-          // ConfigStore.set 统一归一化：旧数据缺省宽度补齐为默认值
-          panelWidth: 420,
         },
       });
       expect(document.getElementById('ba-floating-host')).toBeNull();

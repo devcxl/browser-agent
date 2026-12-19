@@ -214,7 +214,9 @@ function ChatLayout({
   /** 首次发送的同一文本在创建会话期间只受理一次，避免双击重复发送。 */
   const firstSendRef = useRef<{ key: string; promise: Promise<boolean> } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const { mode: navMode } = useNavMode();
+  const { mode: measuredNavMode } = useNavMode();
+  // 嵌入浮窗显式锁定抽屉导航：不依赖视口宽度阈值（jsdom 1024px / 浮窗拉宽也保持抽屉）
+  const navMode = isEmbedded ? 'drawer' : measuredNavMode;
   const [showSettings, setShowSettings] = useState(false);
   /** 设置分类与聊天会话相互独立：切换分类不改变当前会话 */
   const [settingsTab, setSettingsTab] = useState<SettingsTabKey>(DEFAULT_SETTINGS_TAB);
@@ -244,6 +246,8 @@ function ChatLayout({
   }, [agent, hasControl, takeControlPending]);
   const [readOnlyMode, setReadOnlyMode] = useReadOnlyMode();
   const pageTarget = usePageTarget(conversations.activeId);
+  const pageTargetVerifyingRef = useRef(false);
+  pageTargetVerifyingRef.current = pageTarget.verifying === true;
   // 原生分屏入口：只在主界面（非内嵌）展示，创建/复用与退出都由后台核验。
   const splitView = useSplitView(
     pageTarget.target,
@@ -317,6 +321,17 @@ function ChatLayout({
   useEffect(() => {
     if (navMode === 'persistent') setDrawerOpen(false);
   }, [navMode]);
+  /** Esc 只关闭当前导航抽屉，不关闭整个悬浮聊天窗口 */
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [drawerOpen]);
   /** 上次已记录的站点线索键，避免重复写入同一会话/站点 */
   const recordedSiteHintRef = useRef<string | null>(null);
   // 站点线索只来自显式选页或运行绑定；浏览网页本身不创建会话、不按域名合并会话。
@@ -600,6 +615,8 @@ function ChatLayout({
     (conversationId: string, text: string, tabs?: MentionableTab[]): boolean => {
       if (!activeProvider || !activeModel) return false;
       if (!hasControlRef.current) return false;
+      // 目标核验中不启动新运行，避免短暂回落到旧目标
+      if (pageTargetVerifyingRef.current) return false;
       // 分屏交接尚未完成（会话/页面目标/操作端未就绪）时不启动新运行。
       if (splitHandoff.pending) return false;
 
@@ -643,8 +660,10 @@ function ChatLayout({
       creatingConversationRef.current = conversations
         .create()
         .then((id) => {
-          // 首次发送会新建会话：这是用户操作，可更新本标签记录
+          // 首次发送会新建会话：这是用户操作，可更新本标签记录；
+          // 首页暂存目标显式迁移到该新会话，避免被其他已有会话继承。
           reportWidgetConversation(id);
+          pageTarget.promoteDraftTarget?.(id);
           return id;
         })
         .finally(() => {
@@ -652,12 +671,13 @@ function ChatLayout({
         });
     }
     return creatingConversationRef.current;
-  }, [conversations, reportWidgetConversation]);
+  }, [conversations, reportWidgetConversation, pageTarget.promoteDraftTarget]);
 
   const handleSend = useCallback(
     (text: string, tabs?: MentionableTab[]): boolean | Promise<boolean> => {
       if (!activeProvider || !activeModel) return false;
       if (!hasControlRef.current) return false;
+      if (pageTarget.verifying === true) return false;
       if (splitHandoff.pending) return false;
 
       // 首次发送：先创建会话再派发。返回 Promise 让输入框等到受理成功才清空草稿，
@@ -715,6 +735,7 @@ function ChatLayout({
       isDispatching,
       ensureConversation,
       splitHandoff.pending,
+      pageTarget.verifying,
     ],
   );
 
@@ -727,6 +748,7 @@ function ChatLayout({
     }
     if (!hasControlRef.current) return;
     if (dispatching || isDispatching()) return;
+    if (pageTargetVerifyingRef.current) return;
     if (pendingQueue.length === 0 || dequeueLockRef.current) return;
 
     const next = pendingQueue[0]!;
@@ -744,6 +766,7 @@ function ChatLayout({
     runMessage,
     dispatching,
     isDispatching,
+    pageTarget.verifying,
   ]);
 
   const handleTestConnection = useCallback(
@@ -960,7 +983,8 @@ function ChatLayout({
   const inputProps = {
     onSend: handleSend,
     onAbort: agent.abort,
-    disabled: !activeProvider || isOtherConversationRunning || splitHandoff.pending,
+    disabled:
+      !activeProvider || isOtherConversationRunning || splitHandoff.pending || pageTarget.verifying === true,
     otherRunning: isOtherConversationRunning,
     canControl: hasControl,
     queuedCount: pendingQueue.filter((item) => item.conversationId === conversations.activeId)
@@ -1007,6 +1031,28 @@ function ChatLayout({
     showCurrentPage: isEmbedded,
     showLocate: isEmbedded,
   };
+
+  const pageTargetSelectorProps = isEmbedded
+    ? {
+        currentPage: pageTarget.currentPage,
+        target: pageTarget.target,
+        verification: pageTarget.verification,
+        verifying: pageTarget.verifying,
+        runTarget: agent.runningConversationId === conversations.activeId ? agent.runPageTarget : null,
+        isRunning:
+          agent.status !== 'idle' && agent.runningConversationId === conversations.activeId,
+        candidates: pageTarget.candidates,
+        loading: pageTarget.loading,
+        errorKey: pageTarget.errorKey,
+        onRefresh: () => {
+          void pageTarget.refresh();
+        },
+        onSelectTab: (tabId: number) => pageTarget.selectTab(tabId),
+        onUseCurrentPage: () => pageTarget.useCurrentPage(),
+        onLocate: () => pageTarget.locate(),
+        onClear: pageTarget.clearTarget,
+      }
+    : undefined;
 
   const dialogHandoffBase = isEmbedded
     ? widgetExpand.canExpand
@@ -1170,6 +1216,8 @@ function ChatLayout({
                   onCollapseWorkspaceGroup={collapseWorkspaceGroup}
                   onOpenSource={openSource}
                   pageTargetProps={pageTargetBarProps}
+                  pageTargetSelectorProps={pageTargetSelectorProps}
+                  embedded={isEmbedded}
                 />
               </div>
 

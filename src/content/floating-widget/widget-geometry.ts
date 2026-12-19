@@ -1,5 +1,7 @@
 /** 按钮尺寸（px），与 drag.ts 中 clampTop 的 buttonSize 保持一致 */
 export const BUTTON_SIZE = 60;
+/** 悬浮球停靠视口边缘的统一安全边距（px） */
+export const WIDGET_VIEWPORT_MARGIN = 12;
 /** 长按判定阈值（ms） */
 export const LONG_PRESS_DURATION = 500;
 /** 眼睛追踪：归一化变化低于该值视为抖动，跳过重建帧（约 0.5% 满程） */

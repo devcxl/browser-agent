@@ -80,7 +80,6 @@ const ENABLED_SETTINGS = {
   enabled: true,
   position: null,
   blacklist: [] as string[],
-  panelWidth: 420,
 };
 
 async function flush(): Promise<void> {

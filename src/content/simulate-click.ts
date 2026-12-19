@@ -1,23 +1,22 @@
 import type { SnapshotRefFailureReason } from './element-snapshot';
-import { describeElement } from './click-safety';
-import {
-  dispatchSyntheticClick,
-  resolveRefOrFailure,
-  validateElementInteraction,
-} from './interaction-utils';
+import { describeElement, type ClickBlockReason } from './click-safety';
+import { dispatchSyntheticClick, resolveRefOrFailure } from './interaction-utils';
+import { isSensitiveField } from './sensitive-fields';
 import {
   checkInteractionBoundary,
   isRightClickRequest,
   isShadowPiercingSelector,
 } from './interaction-boundaries';
+import { waitForActionable, type ActionabilityFailure } from './actionability';
 
 /** ref 失败原因：需要重新快照，或目标当前不可点击 */
 export type ClickFailureReason =
   | SnapshotRefFailureReason
-  | 'disabled'
-  | 'hidden'
-  | 'pointer-events'
-  | 'occluded'
+  | ClickBlockReason
+  | 'unstable'
+  | 'not-editable'
+  | 'not-focusable'
+  | 'sensitive-field'
   | 'not-found'
   | 'unsupported-interaction'
   | 'unsupported-control'
@@ -35,29 +34,67 @@ export interface SimulateClickResult {
   ref?: string;
   /** 是否通过 selector/xpath/text 遗留兼容路径定位 */
   legacy?: boolean;
+  /** 可操作性等待超时标记与耗时 */
+  timeout?: boolean;
+  elapsedMs?: number;
 }
 
-function clickByRef(ref: string): SimulateClickResult {
+function mapWaitFailure(failure: ActionabilityFailure, legacy = false): SimulateClickResult {
+  return {
+    success: false,
+    error: failure.error.replace('未执行操作', '未执行点击'),
+    reason: failure.reason,
+    ...(failure.ref ? { ref: failure.ref } : {}),
+    ...(legacy ? { legacy: true } : {}),
+    ...(failure.timeout ? { timeout: true } : {}),
+    ...(failure.elapsedMs !== undefined ? { elapsedMs: failure.elapsedMs } : {}),
+  };
+}
+
+async function clickByRef(ref: string, waitTimeoutMs: unknown): Promise<SimulateClickResult> {
   const resolved = resolveRefOrFailure(ref);
   if (!resolved.ok) {
     return { success: false, error: resolved.error, reason: resolved.reason };
   }
-  const boundary = checkInteractionBoundary(resolved.element, {
+  const validateClickSecurity = (
+    element: Element,
+    targetRef: string,
+  ): SimulateClickResult | null => {
+    if (isSensitiveField(element)) {
+      return {
+        success: false,
+        error: '目标是密码/验证码/支付等敏感字段，已拒绝点击；请调用任务接管请求或由用户手动操作',
+        reason: 'sensitive-field',
+        ref: targetRef,
+      };
+    }
+    const boundary = checkInteractionBoundary(element, {
+      action: 'click',
+      ref: targetRef,
+    });
+    return boundary ? { ...boundary, ref: targetRef } : null;
+  };
+  const initialFailure = validateClickSecurity(resolved.element, resolved.ref);
+  if (initialFailure) return initialFailure;
+
+  const waited = await waitForActionable({
     action: 'click',
     ref: resolved.ref,
+    waitTimeoutMs,
+    expectedIdentity: resolved.identity,
   });
-  if (boundary) return boundary;
-  const check = validateElementInteraction(resolved.element, resolved.ref);
-  if (!check.ok) {
-    return {
-      success: false,
-      error: check.error.replace('未执行操作', '未执行点击'),
-      reason: check.reason,
-      ref: resolved.ref,
-    };
+  if (!waited.ok) return mapWaitFailure(waited);
+
+  // 等待结束后再次解析并复验身份/边界，派发前同步完成，避免等待期间被替换。
+  const final = resolveRefOrFailure(resolved.ref, resolved.identity);
+  if (!final.ok) {
+    return { success: false, error: final.error, reason: final.reason };
   }
-  dispatchSyntheticClick(resolved.element);
-  return { success: true, element: describeElement(resolved.element), ref: resolved.ref };
+  const finalFailure = validateClickSecurity(final.element, final.ref);
+  if (finalFailure) return finalFailure;
+
+  dispatchSyntheticClick(final.element);
+  return { success: true, element: describeElement(final.element), ref: final.ref };
 }
 
 function findLegacyTarget(params: Record<string, unknown>): {
@@ -136,7 +173,7 @@ function unsupportedLegacyQuery(
   return null;
 }
 
-export function simulateClick(params: Record<string, unknown>): SimulateClickResult {
+export async function simulateClick(params: Record<string, unknown>): Promise<SimulateClickResult> {
   if (isRightClickRequest(params)) {
     return {
       success: false,
@@ -147,7 +184,7 @@ export function simulateClick(params: Record<string, unknown>): SimulateClickRes
   }
 
   const ref = typeof params.ref === 'string' ? params.ref.trim() : '';
-  if (ref) return clickByRef(ref);
+  if (ref) return clickByRef(ref, params.waitTimeoutMs);
 
   const { element: el, hint } = findLegacyTarget(params);
   if (!el) {
@@ -155,18 +192,32 @@ export function simulateClick(params: Record<string, unknown>): SimulateClickRes
     if (unsupported) return unsupported;
     return { success: false, element: `未找到元素: ${hint}`, legacy: true };
   }
-  // 遗留 selector/xpath/text 路径补齐与 ref 一致的交互边界与可交互前安全检查
-  const boundary = checkInteractionBoundary(el, { action: 'click' });
-  if (boundary) return { ...boundary, legacy: true };
-  const check = validateElementInteraction(el);
-  if (!check.ok) {
-    return {
-      success: false,
-      error: check.error.replace('未执行操作', '未执行点击'),
-      reason: check.reason,
-      legacy: true,
-    };
-  }
+  // 遗留 selector/xpath/text 路径补齐与 ref 一致的交互边界与动作前等待/安全检查
+  const validateLegacySecurity = (): SimulateClickResult | null => {
+    if (isSensitiveField(el)) {
+      return {
+        success: false,
+        error: '目标是密码/验证码/支付等敏感字段，已拒绝点击；请调用任务接管请求或由用户手动操作',
+        reason: 'sensitive-field',
+        legacy: true,
+      };
+    }
+    const boundary = checkInteractionBoundary(el, { action: 'click' });
+    return boundary ? { ...boundary, legacy: true } : null;
+  };
+  const boundary = validateLegacySecurity();
+  if (boundary) return boundary;
+
+  const waited = await waitForActionable({
+    action: 'click',
+    element: el,
+    waitTimeoutMs: params.waitTimeoutMs,
+  });
+  if (!waited.ok) return mapWaitFailure(waited, true);
+
+  const finalBoundary = validateLegacySecurity();
+  if (finalBoundary) return finalBoundary;
+
   dispatchSyntheticClick(el);
   return { success: true, element: describeElement(el), legacy: true };
 }

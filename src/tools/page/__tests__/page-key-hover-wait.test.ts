@@ -41,11 +41,36 @@ describe('page_press_key / page_hover / page_wait tools', () => {
     expect(tool.confirmationRequired).toBe(false);
     expect(tool.description).toContain('上限 30 秒');
     expect(tool.description).toContain('不做网络空闲等待');
+    expect(tool.description).toContain('role + name');
+    expect(tool.description).toContain('ambiguous-target');
+    expect(tool.schema.properties.role).toBeDefined();
+    expect(tool.schema.properties.name).toBeDefined();
     await tool.execute({ tabId: 3, selector: '#a', condition: 'visible', timeoutMs: 1000 });
     expect(executeFn).toHaveBeenCalledWith({
       tabId: 3,
       method: 'page.wait',
       params: { condition: 'visible', ref: undefined, selector: '#a', timeoutMs: 1000 },
+    });
+
+    executeFn.mockClear();
+    await tool.execute({
+      tabId: 3,
+      role: 'button',
+      name: '保存',
+      condition: 'appear',
+      timeoutMs: 800,
+    });
+    expect(executeFn).toHaveBeenCalledWith({
+      tabId: 3,
+      method: 'page.wait',
+      params: {
+        condition: 'appear',
+        ref: undefined,
+        selector: undefined,
+        timeoutMs: 800,
+        role: 'button',
+        name: '保存',
+      },
     });
   });
 
@@ -57,6 +82,46 @@ describe('page_press_key / page_hover / page_wait tools', () => {
       tabId: 2,
       method: 'page.pressKey',
       params: { ref: 's1:0', key: 'Enter', modifiers: ['Shift'] },
+    });
+  });
+
+  it('page_hover 与 page_press_key 透传 waitTimeoutMs 并声明 schema', async () => {
+    const hoverExecute = vi.fn().mockResolvedValue({ success: true });
+    const hoverTool = createPageHoverTool(hoverExecute);
+    expect(hoverTool.schema.properties.waitTimeoutMs).toBeDefined();
+    expect(hoverTool.description).toContain('2000ms');
+    await hoverTool.execute({ tabId: 1, ref: 's1:2', waitTimeoutMs: 120 });
+    expect(hoverExecute).toHaveBeenCalledWith({
+      tabId: 1,
+      method: 'page.hover',
+      params: { ref: 's1:2', waitTimeoutMs: 120 },
+    });
+
+    const pressExecute = vi.fn().mockResolvedValue({ success: true });
+    const pressTool = createPagePressKeyTool(pressExecute);
+    expect(pressTool.schema.properties.waitTimeoutMs).toBeDefined();
+    expect(pressTool.description).toContain('timeout/elapsedMs');
+    await pressTool.execute({ tabId: 2, ref: 's1:0', key: 'a', waitTimeoutMs: 180 });
+    expect(pressExecute).toHaveBeenCalledWith({
+      tabId: 2,
+      method: 'page.pressKey',
+      params: { ref: 's1:0', key: 'a', modifiers: undefined, waitTimeoutMs: 180 },
+    });
+    expect(pressTool.schema.properties.includeSnapshot).toBeDefined();
+    expect(pressTool.description).toContain('includeSnapshot');
+    expect(pressTool.description).toContain('data.snapshot');
+
+    pressExecute.mockClear();
+    await pressTool.execute({
+      tabId: 2,
+      ref: 's1:0',
+      key: 'a',
+      includeSnapshot: true,
+    });
+    expect(pressExecute).toHaveBeenCalledWith({
+      tabId: 2,
+      method: 'page.pressKey',
+      params: { ref: 's1:0', key: 'a', modifiers: undefined, includeSnapshot: true },
     });
   });
 

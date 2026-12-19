@@ -1384,3 +1384,138 @@ describe('MessageInput 会话草稿', () => {
     expect(inputValue()).toBe('第一段补充');
   });
 });
+
+
+// ── 与单页选择器互斥的 closeSignal / onMenuOpen ────────
+
+describe('MessageInput 菜单互斥协调', () => {
+  const TABS = [{ id: 1, title: 'Tab One', url: 'https://one.test/' }];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUseVoiceInput.mockReturnValue(defaultMock());
+  });
+
+  function renderCoordinated(
+    overrides: Partial<React.ComponentProps<typeof MessageInput>> = {},
+  ) {
+    const base: React.ComponentProps<typeof MessageInput> = {
+      onSend: vi.fn(),
+      onAbort: vi.fn(),
+      disabled: false,
+      isRunning: false,
+      providers: [PROVIDER_NO_CONTEXT_LIMIT],
+      selectedProviderId: PROVIDER_NO_CONTEXT_LIMIT.id,
+      selectedModelId: 'chat',
+      availableTabs: TABS,
+      onOpenVoiceConversation: vi.fn(),
+      closeSignal: 0,
+      ...overrides,
+    };
+    return { base, ...render(<MessageInput {...base} />) };
+  }
+
+  it('打开 @ 标签选择器时通知外层；closeSignal 递增时关闭选择器', async () => {
+    const onMenuOpen = vi.fn();
+    const { base, rerender } = renderCoordinated({ onMenuOpen });
+    await userEvent.click(screen.getByTestId('add-context-button'));
+    expect(onMenuOpen).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('mention-tab-picker')).toBeInTheDocument();
+
+    rerender(<MessageInput {...base} onMenuOpen={onMenuOpen} closeSignal={1} />);
+    expect(screen.queryByTestId('mention-tab-picker')).toBeNull();
+  });
+
+  it('打开模型菜单时通知外层；closeSignal 递增时关闭模型弹层', async () => {
+    const onMenuOpen = vi.fn();
+    const { base, rerender } = renderCoordinated({ onMenuOpen });
+    await userEvent.click(screen.getByTestId('model-picker-trigger'));
+    expect(screen.getByTestId('model-picker-popover')).toBeInTheDocument();
+    expect(onMenuOpen).toHaveBeenCalledOnce();
+
+    rerender(<MessageInput {...base} onMenuOpen={onMenuOpen} closeSignal={1} />);
+    expect(screen.queryByTestId('model-picker-popover')).toBeNull();
+  });
+
+  it('打开语音菜单时通知外层；closeSignal 递增时关闭语音菜单', async () => {
+    const onMenuOpen = vi.fn();
+    const { base, rerender } = renderCoordinated({ onMenuOpen });
+    await userEvent.click(screen.getByTestId('voice-menu-button'));
+    expect(screen.getByTestId('voice-menu')).toBeInTheDocument();
+    expect(onMenuOpen).toHaveBeenCalledOnce();
+
+    rerender(<MessageInput {...base} onMenuOpen={onMenuOpen} closeSignal={1} />);
+    expect(screen.queryByTestId('voice-menu')).toBeNull();
+  });
+});
+
+
+// ── 嵌入浮窗输入区增高与触控空间 ───────────────────────
+
+describe('MessageInput 嵌入浮窗尺寸', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUseVoiceInput.mockReturnValue(defaultMock());
+  });
+
+  function renderSized(overrides: Partial<React.ComponentProps<typeof MessageInput>> = {}) {
+    return render(
+      <MessageInput
+        onSend={vi.fn()}
+        onAbort={vi.fn()}
+        disabled={false}
+        isRunning={false}
+        providers={[PROVIDER_NO_CONTEXT_LIMIT]}
+        selectedProviderId={PROVIDER_NO_CONTEXT_LIMIT.id}
+        selectedModelId="chat"
+        variant="chat"
+        onOpenVoiceConversation={vi.fn()}
+        {...overrides}
+      />,
+    );
+  }
+
+  it('嵌入浮窗：输入框最低两行并增大上下内边距，底部工具与发送按钮 ≥40px', () => {
+    const { container } = renderSized({ embedded: true });
+    const input = screen.getByTestId('message-input');
+    expect(input).toHaveAttribute('rows', '2');
+    expect(input.className).toContain('min-h-[54px]');
+    expect(input.className).toContain('py-2');
+    expect(input.className).not.toContain('pt-1');
+
+    const add = screen.getByTestId('add-context-button');
+    expect(add.className).toContain('w-10');
+    expect(add.className).toContain('h-10');
+    const send = screen.getByTestId('send-button');
+    expect(send.className).toContain('w-10');
+    expect(send.className).toContain('h-10');
+    const mic = screen.getByTestId('mic-button');
+    expect(mic.className).toContain('w-10');
+    expect(mic.className).toContain('h-10');
+    const model = screen.getByTestId('model-picker-trigger');
+    expect(model.className).toContain('min-h-[40px]');
+
+    // 底部工具栏顺序不变：+ 仍在左侧
+    const toolbar = add.parentElement!;
+    expect(toolbar.contains(add)).toBe(true);
+    expect(toolbar.firstElementChild).toBe(add);
+    expect(container).toBeDefined();
+  });
+
+  it('嵌入手运行中中止按钮同样 ≥40px', () => {
+    renderSized({ embedded: true, isRunning: true, disabled: true });
+    const abort = screen.getByTestId('abort-button');
+    expect(abort.className).toContain('w-10');
+    expect(abort.className).toContain('h-10');
+  });
+
+  it('非嵌入普通侧边栏/主界面保持现状：chat 一行、按钮 30/28px', () => {
+    renderSized();
+    const input = screen.getByTestId('message-input');
+    expect(input).toHaveAttribute('rows', '1');
+    expect(input.className).toContain('px-1.5');
+    expect(screen.getByTestId('add-context-button').className).toContain('w-7');
+    expect(screen.getByTestId('send-button').className).toContain('w-[30px]');
+    expect(screen.getByTestId('model-picker-trigger').className).not.toContain('min-h-[40px]');
+  });
+});

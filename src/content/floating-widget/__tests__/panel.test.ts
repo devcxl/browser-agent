@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { ChatPanel } from '../panel';
+import { ChatPanel, type ChatPanelOptions } from '../panel';
 import { createI18nMock } from '@/test/i18n-mock';
 import { extensionOrigin } from '@/shared/extension-url';
 
@@ -19,12 +19,11 @@ function setupPanel(
   side: 'left' | 'right' = 'right',
   onStatus?: (state: string, reason?: 'complete' | 'error' | 'abort') => void,
   onClose?: () => void,
-  width?: number,
-  ballTop?: number,
+  options: ChatPanelOptions = {},
 ) {
   const container = document.createElement('div');
   document.body.appendChild(container);
-  const panel = new ChatPanel(container, side, onStatus, onClose, width, ballTop);
+  const panel = new ChatPanel(container, side, onStatus, onClose, options);
   return { container, panel };
 }
 
@@ -65,11 +64,11 @@ describe('ChatPanel', () => {
       expect(container.style.position).toBe('fixed');
       // 必须低于 .float-btn（2147483647），否则悬浮球无法作为收起入口
       expect(container.style.zIndex).toBe('2147483646');
-      expect(container.style.width).toBe('420px');
-      expect(container.style.height).toBe('548px');
-      // 默认右下角，与视口边缘留 12px
-      expect(container.style.left).toBe('592px');
-      expect(container.style.top).toBe('208px');
+      expect(container.style.width).toBe('380px');
+      expect(container.style.height).toBe('640px');
+      // 默认球在右（top=0）：浮窗贴球左侧（1024 - 12 - 60 - 14 - 380 = 558），顶部夹在 12px 边距
+      expect(container.style.left).toBe('558px');
+      expect(container.style.top).toBe('12px');
       expect(container.style.right).toBe('auto');
       expect(container.style.bottom).toBe('auto');
       expect(container.classList.contains('open')).toBe(true);
@@ -223,104 +222,438 @@ describe('ChatPanel', () => {
     });
   });
 
-  describe('面板宽度', () => {
-    it('未传宽度时使用默认 420px', () => {
+  describe('面板尺寸与边框缩放', () => {
+    it('未传尺寸时默认 380×640', () => {
       const { container, panel } = setupPanel();
       panel.open();
-      expect(container.style.width).toBe('420px');
+      expect(container.style.width).toBe('380px');
+      expect(container.style.height).toBe('640px');
     });
 
-    it('构造时传入宽度 → open 时应用该宽度', () => {
-      const { container, panel } = setupPanel('right', undefined, undefined, 620);
+    it('构造传入 panelSize → open 时应用该尺寸', () => {
+      const { container, panel } = setupPanel('right', undefined, undefined, {
+        panelSize: { width: 500, height: 600 },
+      });
       panel.open();
-      expect(container.style.width).toBe('620px');
+      expect(container.style.width).toBe('500px');
+      expect(container.style.height).toBe('600px');
     });
 
-    it('构造宽度被钳制到 320–720 且按 10 步进', () => {
-      const low = setupPanel('right', undefined, undefined, 100);
+    it('尺寸归一化：宽 340–560，高不低于 420；非法值回退默认', () => {
+      const low = setupPanel('right', undefined, undefined, {
+        panelSize: { width: 100, height: 100 },
+      });
       low.panel.open();
-      expect(low.container.style.width).toBe('320px');
+      expect(low.container.style.width).toBe('340px');
+      expect(low.container.style.height).toBe('420px');
 
-      const high = setupPanel('right', undefined, undefined, 1000);
+      const high = setupPanel('right', undefined, undefined, {
+        panelSize: { width: 1000, height: 1000 },
+      });
       high.panel.open();
-      expect(high.container.style.width).toBe('720px');
+      expect(high.container.style.width).toBe('560px');
+      // 1024×768 下高度上限为 768 - 24 = 744
+      expect(high.container.style.height).toBe('744px');
 
-      const stepped = setupPanel('right', undefined, undefined, 424);
-      stepped.panel.open();
-      expect(stepped.container.style.width).toBe('420px');
+      const invalid = setupPanel('right', undefined, undefined, {
+        panelSize: { width: Number.NaN, height: 600 },
+      });
+      invalid.panel.open();
+      expect(invalid.container.style.width).toBe('380px');
+      expect(invalid.container.style.height).toBe('640px');
     });
 
-    it('视口宽度小于配置宽度时收敛到视口减去两侧间距', () => {
+    it('视口宽度不足时按视口减去两侧 12px 收敛', () => {
       const spy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(400);
-      const { container, panel } = setupPanel('right', undefined, undefined, 620);
+      const { container, panel } = setupPanel('right', undefined, undefined, {
+        panelSize: { width: 560, height: 640 },
+      });
       panel.open();
       expect(container.style.width).toBe('376px');
       spy.mockRestore();
     });
 
-    it('setWidth() 只更新容器样式，不重建 iframe', () => {
+    it('setSize() 只更新容器样式，不重建 iframe', () => {
       const { container, panel } = setupPanel();
       panel.open();
       const iframe = container.querySelector('iframe');
 
-      panel.setWidth(600);
+      panel.setSize({ width: 480, height: 500 });
 
-      expect(container.style.width).toBe('600px');
+      expect(container.style.width).toBe('480px');
+      expect(container.style.height).toBe('500px');
       expect(container.querySelector('iframe')).toBe(iframe);
       expect(container.querySelectorAll('iframe').length).toBe(1);
     });
 
-    it('setWidth() 在面板首次打开前生效', () => {
+    it('setSize() 在面板首次打开前生效', () => {
       const { container, panel } = setupPanel();
-      panel.setWidth(560);
+      panel.setSize({ width: 460, height: 520 });
       // 尚未创建 iframe，不触碰 DOM
       expect(container.style.width).toBe('');
 
       panel.open();
-      expect(container.style.width).toBe('560px');
+      expect(container.style.width).toBe('460px');
+      expect(container.style.height).toBe('520px');
     });
 
-    it('setWidth() 同样经过钳制与视口上限', () => {
+    it('setSize() 经过归一化与视口上限；传 undefined 恢复默认', () => {
       const { container, panel } = setupPanel();
       panel.open();
 
-      panel.setWidth(2000);
-      expect(container.style.width).toBe('720px');
+      panel.setSize({ width: 2000, height: 1000 });
+      expect(container.style.width).toBe('560px');
+      expect(container.style.height).toBe('744px');
+
+      panel.setSize(undefined);
+      expect(container.style.width).toBe('380px');
+      expect(container.style.height).toBe('640px');
 
       const spy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(500);
-      panel.setWidth(700);
-      expect(container.style.width).toBe('476px');
+      panel.setSize({ width: 560, height: 640 });
+      // 视口 500 放不下 560+球：优先压缩到并排上限 500-24-60-14=402（不低于 340）
+      expect(container.style.width).toBe('402px');
       spy.mockRestore();
+    });
+
+    it('球在右时仅允许左/上/下及左侧角缩放；向右拖左边界扩大宽度且右缘固定', () => {
+      const onSizeChange = vi.fn();
+      const { container, panel } = setupPanel('right', undefined, undefined, {
+        ballTop: 0,
+        onSizeChange,
+      });
+      panel.open();
+      const leftHandle = container.querySelector(
+        '.resize-handle[data-edge="left"]',
+      ) as HTMLElement;
+      const rightHandle = container.querySelector(
+        '.resize-handle[data-edge="right"]',
+      ) as HTMLElement;
+
+      // 右侧（贴球侧）handle 不响应
+      rightHandle.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          button: 0,
+          clientX: 1012,
+          clientY: 300,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: 900, clientY: 300 }),
+      );
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
+      expect(container.style.width).toBe('380px');
+
+      // 左边界向左拖 100px：宽度 480，右缘保持 938 → left=458
+      leftHandle.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 2,
+          button: 0,
+          clientX: 558,
+          clientY: 300,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, pointerId: 2, clientX: 458, clientY: 300 }),
+      );
+      expect(container.style.width).toBe('480px');
+      expect(container.style.left).toBe('458px');
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2 }));
+
+      expect(onSizeChange).toHaveBeenCalledWith({ width: 480, height: 640 });
+    });
+
+    it('球在左时仅允许右/上/下及右侧角缩放；向右拖右边界扩大宽度且左缘固定', () => {
+      const onSizeChange = vi.fn();
+      const { container, panel } = setupPanel('left', undefined, undefined, {
+        ballTop: 0,
+        onSizeChange,
+      });
+      panel.open();
+      expect(container.dataset.ballSide).toBe('left');
+      // 球贴左边距 12–72，浮窗在球右侧留 14px 间距 → left=86
+      expect(container.style.left).toBe('86px');
+
+      const leftHandle = container.querySelector(
+        '.resize-handle[data-edge="left"]',
+      ) as HTMLElement;
+      const rightHandle = container.querySelector(
+        '.resize-handle[data-edge="right"]',
+      ) as HTMLElement;
+
+      // 左侧（贴球侧）handle 不响应
+      leftHandle.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          button: 0,
+          clientX: 12,
+          clientY: 300,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: 120, clientY: 300 }),
+      );
+      expect(container.style.width).toBe('380px');
+
+      rightHandle.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 2,
+          button: 0,
+          clientX: 466,
+          clientY: 300,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, pointerId: 2, clientX: 516, clientY: 300 }),
+      );
+      expect(container.style.width).toBe('430px');
+      expect(container.style.left).toBe('86px');
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2 }));
+      expect(onSizeChange).toHaveBeenCalledWith({ width: 430, height: 640 });
+    });
+
+    it('缩放遵守宽 340–560、高 420–viewportHeight-24 边界', () => {
+      const { container, panel } = setupPanel('right', undefined, undefined, { ballTop: 0 });
+      panel.open();
+
+      const leftHandle = container.querySelector(
+        '.resize-handle[data-edge="left"]',
+      ) as HTMLElement;
+      const topHandle = container.querySelector(
+        '.resize-handle[data-edge="top"]',
+      ) as HTMLElement;
+      const bottomHandle = container.querySelector(
+        '.resize-handle[data-edge="bottom"]',
+      ) as HTMLElement;
+
+      // 左边界向右缩到最小 340
+      leftHandle.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          button: 0,
+          clientX: 558,
+          clientY: 300,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: 900, clientY: 300 }),
+      );
+      expect(container.style.width).toBe('340px');
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
+
+      // 左边界向左拖超过最大 560
+      leftHandle.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 2,
+          button: 0,
+          clientX: 598,
+          clientY: 300,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, pointerId: 2, clientX: -500, clientY: 300 }),
+      );
+      expect(container.style.width).toBe('560px');
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2 }));
+
+      // 下边界向下拖到视口上限 744，再从上边界压回最小高度 420
+      bottomHandle.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 3,
+          button: 0,
+          clientX: 800,
+          clientY: 652,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, pointerId: 3, clientX: 800, clientY: 900 }),
+      );
+      expect(container.style.height).toBe('744px');
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 3 }));
+
+      topHandle.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 4,
+          button: 0,
+          clientX: 800,
+          clientY: 12,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, pointerId: 4, clientX: 800, clientY: 900 }),
+      );
+      expect(container.style.height).toBe('420px');
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 4 }));
+    });
+
+    it('pointercancel 与 lostpointercapture 取消本次缩放并恢复原尺寸', () => {
+      const onSizeChange = vi.fn();
+      const { container, panel } = setupPanel('right', undefined, undefined, {
+        ballTop: 0,
+        onSizeChange,
+      });
+      panel.open();
+      const leftHandle = container.querySelector(
+        '.resize-handle[data-edge="left"]',
+      ) as HTMLElement;
+
+      leftHandle.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          button: 0,
+          clientX: 558,
+          clientY: 300,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: 458, clientY: 300 }),
+      );
+      expect(container.style.width).toBe('480px');
+      window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 1 }));
+      expect(container.style.width).toBe('380px');
+      expect(container.style.left).toBe('558px');
+      expect(onSizeChange).not.toHaveBeenCalled();
+
+      leftHandle.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 2,
+          button: 0,
+          clientX: 558,
+          clientY: 300,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, pointerId: 2, clientX: 458, clientY: 300 }),
+      );
+      leftHandle.dispatchEvent(new Event('lostpointercapture'));
+      expect(container.style.width).toBe('380px');
+      expect(onSizeChange).not.toHaveBeenCalled();
+    });
+
+    it('双击边框触发重置布局回调；未提供回调时自行恢复默认尺寸', () => {
+      const onResetLayout = vi.fn();
+      const first = setupPanel('right', undefined, undefined, {
+        panelSize: { width: 500, height: 500 },
+        onResetLayout,
+      });
+      first.panel.open();
+      const handle = first.container.querySelector(
+        '.resize-handle[data-edge="left"]',
+      ) as HTMLElement;
+      handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+      expect(onResetLayout).toHaveBeenCalledOnce();
+
+      const second = setupPanel('right', undefined, undefined, {
+        panelSize: { width: 500, height: 500 },
+      });
+      second.panel.open();
+      const border = second.container.querySelector(
+        '.resize-handle[data-edge="left"]',
+      ) as HTMLElement;
+      border.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+      expect(second.container.style.width).toBe('380px');
+      expect(second.container.style.height).toBe('640px');
+    });
+
+    it('球换边后 handle 方向随之切换', () => {
+      const { container, panel } = setupPanel('right', undefined, undefined, { ballTop: 0 });
+      panel.open();
+      expect(container.dataset.ballSide).toBe('right');
+
+      panel.setAnchor('left', 0);
+      expect(container.dataset.ballSide).toBe('left');
+
+      // 换边后原左边界（贴球侧）不再响应，右边界可向外扩
+      const leftHandle = container.querySelector(
+        '.resize-handle[data-edge="left"]',
+      ) as HTMLElement;
+      const rightHandle = container.querySelector(
+        '.resize-handle[data-edge="right"]',
+      ) as HTMLElement;
+      const widthBefore = container.style.width;
+      leftHandle.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          button: 0,
+          clientX: 12,
+          clientY: 300,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: 120, clientY: 300 }),
+      );
+      expect(container.style.width).toBe(widthBefore);
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
+
+      rightHandle.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 2,
+          button: 0,
+          clientX: 466,
+          clientY: 300,
+        }),
+      );
+      window.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, pointerId: 2, clientX: 494, clientY: 300 }),
+      );
+      expect(container.style.width).toBe('408px');
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2 }));
     });
   });
 
-  describe('避开悬浮球', () => {
-    it('右侧停靠且球在默认 top=200 时，卡片下移避免压住标题栏', () => {
-      const { container, panel } = setupPanel('right', undefined, undefined, undefined, 200);
+  describe('球窗定位与窄屏避让', () => {
+    it('球在右 top=200：浮窗贴球左侧并保持 380×640，顶部受 12px 边距收敛', () => {
+      const { container, panel } = setupPanel('right', undefined, undefined, { ballTop: 200 });
       panel.open();
 
-      // 1024×768：默认底部 top=208 会与球 200–260 重叠；移到球下方
-      expect(container.style.left).toBe('592px');
-      expect(container.style.top).toBe('272px');
-      expect(container.style.height).toBe('484px');
+      // 球 952–1012；浮窗右缘 938（间距 14），左 558；球中心 230 在上半区对齐球顶 200，再夹到最大 top 116
+      expect(container.style.left).toBe('558px');
+      expect(container.style.top).toBe('116px');
+      expect(container.style.width).toBe('380px');
+      expect(container.style.height).toBe('640px');
     });
 
-    it('左侧停靠时同样避开标题栏', () => {
-      const { container, panel } = setupPanel('left', undefined, undefined, undefined, 200);
+    it('球在左时浮窗贴在球右侧并保持完整尺寸', () => {
+      const { container, panel } = setupPanel('left', undefined, undefined, { ballTop: 200 });
       panel.open();
 
-      expect(container.style.left).toBe('12px');
-      expect(container.style.top).toBe('272px');
-      expect(container.style.height).toBe('484px');
+      expect(container.style.left).toBe('86px');
+      expect(container.style.top).toBe('116px');
+      expect(container.style.height).toBe('640px');
     });
 
-    it('窄屏且球靠近顶部时缩小卡片，但仍保留完整标题栏', () => {
+    it('窄屏且球靠近顶部时缩小卡片并下移，保留完整头部', () => {
       const widthSpy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(360);
       const heightSpy = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(480);
-      const { container, panel } = setupPanel('right', undefined, undefined, undefined, 20);
+      const { container, panel } = setupPanel('right', undefined, undefined, { ballTop: 20 });
       panel.open();
 
-      // 球 20–80；标题栏必须整体在球下方
+      // 球 20–80；标题栏整体在球下方
       expect(container.style.top).toBe('92px');
       expect(container.style.height).toBe('376px');
       expect(container.style.width).toBe('336px');
@@ -332,7 +665,7 @@ describe('ChatPanel', () => {
     it('窄屏球在中部时保留完整高度，只让球覆盖消息区而非标题栏', () => {
       const widthSpy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(360);
       const heightSpy = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(480);
-      const { container, panel } = setupPanel('right', undefined, undefined, undefined, 200);
+      const { container, panel } = setupPanel('right', undefined, undefined, { ballTop: 200 });
       panel.open();
 
       expect(container.style.top).toBe('12px');
@@ -342,44 +675,100 @@ describe('ChatPanel', () => {
       heightSpy.mockRestore();
     });
 
-    it('已打开时悬浮球换边并移到标题栏高度，卡片随即避让且不重建会话', () => {
-      const { container, panel } = setupPanel('right', undefined, undefined, undefined, 0);
+    it('已打开时悬浮球换边，卡片随即贴到另一侧且不重建会话', () => {
+      const { container, panel } = setupPanel('right', undefined, undefined, { ballTop: 0 });
       panel.open();
       const iframe = container.querySelector('iframe');
-      const top = parseFloat(container.style.top);
-      panel.setAnchor('left', top);
-      expect(container.style.left).toBe('12px');
-      expect(parseFloat(container.style.top)).toBeGreaterThanOrEqual(top + 60);
+      expect(container.style.left).toBe('558px');
+      panel.setAnchor('left', 0);
+      expect(container.style.left).toBe('86px');
       expect(container.querySelector('iframe')).toBe(iframe);
     });
 
-    it('加宽后重新收敛卡片位置，避免右缘越出视口', () => {
-      const { container, panel } = setupPanel('right', undefined, undefined, undefined, 0);
+    it('拖球传入实际 ballLeft 时浮窗横向实时贴球（间距 14px）', () => {
+      const { container, panel } = setupPanel('right', undefined, undefined, { ballTop: 200 });
       panel.open();
-      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
 
-      // 模拟用户把卡片拖到最右侧
-      dispatchFromIframe(iframe, {
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'start',
-        screenX: 100,
-        screenY: 100,
+      // 球移到 x=700（中心 730 仍在右半区）：浮窗贴在球左侧，右缘 686，左缘 306
+      panel.setAnchor('right', 200, 700);
+      expect(container.style.left).toBe('306px');
+      expect(container.style.top).toBe('116px');
+
+      // 球拖到左半区（ballLeft=350，中心 380）切换为左侧锚点：浮窗贴球右侧 → left = 350+60+14 = 424
+      panel.setAnchor('left', 200, 350);
+      expect(container.style.left).toBe('424px');
+
+      // 回到边缘锚点（不带 ballLeft）恢复 12px 停靠基准
+      panel.setAnchor('right', 200);
+      expect(container.style.left).toBe('558px');
+    });
+
+    it('窄屏关闭后重新打开仍重新计算避让，头部不会被球遮挡', () => {
+      const wSpy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(360);
+      const hSpy = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(480);
+      const { container, panel } = setupPanel('right', undefined, undefined, { ballTop: 20 });
+      panel.open();
+      expect(container.style.top).toBe('92px');
+      expect(container.style.height).toBe('376px');
+
+      panel.close();
+      container.dispatchEvent(new Event('transitionend'));
+      panel.open();
+
+      expect(container.style.top).toBe('92px');
+      expect(container.style.height).toBe('376px');
+      expect(container.style.width).toBe('336px');
+
+      wSpy.mockRestore();
+      hSpy.mockRestore();
+    });
+
+    it('视口 478px 以下优先压缩浮窗宽度且不低于 340px；不足 438px 再按视口收敛并垂直避让', () => {
+      const wSpy = vi.spyOn(window, 'innerWidth', 'get');
+      const hSpy = vi.spyOn(window, 'innerHeight', 'get');
+      hSpy.mockReturnValue(600);
+
+      // 宽 460：并排上限 460-24-60-14=362（≥340），压缩到 362 并保持并排
+      wSpy.mockReturnValue(460);
+      const compressed = setupPanel('right', undefined, undefined, { ballTop: 200 });
+      compressed.panel.open();
+      expect(compressed.container.style.width).toBe('362px');
+      expect(compressed.container.style.left).toBe('12px');
+      expect(compressed.container.style.height).toBe('576px');
+
+      // 宽 430：并排上限 332 < 340，无法并排 → 按视口水平收敛为 430-24=406，垂直避开顶部球
+      wSpy.mockReturnValue(430);
+      const stacked = setupPanel('right', undefined, undefined, { ballTop: 20 });
+      stacked.panel.open();
+      expect(stacked.container.style.width).toBe('406px');
+      expect(stacked.container.style.left).toBe('12px');
+      expect(stacked.container.style.top).toBe('92px');
+
+      wSpy.mockRestore();
+      hSpy.mockRestore();
+    });
+
+    it('球中心在下半区时浮窗底部对齐球底，并夹在 12px 边距内', () => {
+      const { container, panel } = setupPanel('right', undefined, undefined, {
+        ballTop: 500,
+        panelSize: { width: 380, height: 420 },
       });
-      dispatchFromIframe(iframe, {
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'move',
-        screenX: 1000,
-        screenY: 100,
-      });
-      expect(container.style.left).toBe('592px');
+      panel.open();
 
-      panel.setWidth(720);
+      // 球 500–560，中心 530 > 384（下半区）：浮窗 bottom 对齐 560 → top=140
+      expect(container.style.top).toBe('140px');
+      expect(container.style.height).toBe('420px');
+    });
 
-      // 1024 - 720 - 12 = 292
-      expect(container.style.width).toBe('720px');
-      expect(container.style.left).toBe('292px');
+    it('加宽后重新贴球收敛位置，避免右缘越出视口', () => {
+      const { container, panel } = setupPanel('right', undefined, undefined, { ballTop: 0 });
+      panel.open();
+
+      panel.setSize({ width: 560, height: 640 });
+
+      // 球 952–1012；浮窗右缘保持 938 → 左 378
+      expect(container.style.width).toBe('560px');
+      expect(container.style.left).toBe('378px');
     });
   });
 
@@ -403,7 +792,9 @@ describe('ChatPanel', () => {
     it('携带标签令牌时把令牌拼进地址，供 iframe 跨站后认领同一标签会话', () => {
       const container = document.createElement('div');
       document.body.appendChild(container);
-      const panel = new ChatPanel(container, 'right', undefined, undefined, 420, 0, 'tab-token');
+      const panel = new ChatPanel(container, 'right', undefined, undefined, {
+        sessionToken: 'tab-token',
+      });
 
       panel.open();
 
@@ -520,132 +911,9 @@ describe('ChatPanel', () => {
     });
   });
 
-  describe('标题栏拖动', () => {
-    it('start/move 按屏幕坐标移动卡片，end 只做收敛', () => {
-      const { container, panel } = setupPanel();
-      panel.open();
-      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
-
-      dispatchFromIframe(iframe, {
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'start',
-        screenX: 800,
-        screenY: 300,
-      });
-      dispatchFromIframe(iframe, {
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'move',
-        screenX: 700,
-        screenY: 250,
-      });
-
-      expect(container.style.left).toBe('492px');
-      expect(container.style.top).toBe('158px');
-
-      // end 只收敛，不使用坐标
-      dispatchFromIframe(iframe, {
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'end',
-        screenX: 0,
-        screenY: 0,
-      });
-      expect(container.style.left).toBe('492px');
-      expect(container.style.top).toBe('158px');
-    });
-
-    it('拖动被视口边界收敛，标题栏不会移出视口', () => {
-      const { container, panel } = setupPanel();
-      panel.open();
-      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
-
-      dispatchFromIframe(iframe, {
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'start',
-        screenX: 800,
-        screenY: 300,
-      });
-      dispatchFromIframe(iframe, {
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'move',
-        screenX: -5000,
-        screenY: -5000,
-      });
-      expect(container.style.left).toBe('12px');
-      expect(container.style.top).toBe('12px');
-
-      dispatchFromIframe(iframe, {
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'move',
-        screenX: 5000,
-        screenY: 5000,
-      });
-      // 1024 - 420 - 12 = 592；768 - 548 - 12 = 208
-      expect(container.style.left).toBe('592px');
-      expect(container.style.top).toBe('208px');
-    });
-
-    it('没有 start 的 move 被忽略', () => {
-      const { container, panel } = setupPanel();
-      panel.open();
-      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
-      const beforeLeft = container.style.left;
-
-      dispatchFromIframe(iframe, {
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'move',
-        screenX: 100,
-        screenY: 100,
-      });
-
-      expect(container.style.left).toBe(beforeLeft);
-    });
-
-    it('非有限坐标/未知阶段/伪造来源被忽略', () => {
-      const { container, panel } = setupPanel();
-      panel.open();
-      const iframe = container.querySelector('iframe') as HTMLIFrameElement;
-      const before = { left: container.style.left, top: container.style.top };
-
-      dispatchFromIframe(iframe, {
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'start',
-        screenX: 1,
-        screenY: 1,
-      });
-      dispatchFromIframe(iframe, {
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'move',
-        screenX: Number.NaN,
-        screenY: 2,
-      });
-      dispatchFromIframe(iframe, {
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'explode',
-        screenX: 2,
-        screenY: 2,
-      });
-      dispatchFromIframe(
-        iframe,
-        { source: 'ba-floating-widget', type: 'panel-drag', phase: 'move', screenX: 2, screenY: 2 },
-        window as unknown as Window,
-      );
-
-      expect(container.style.left).toBe(before.left);
-      expect(container.style.top).toBe(before.top);
-    });
-
+  describe('窗口 resize 重排', () => {
     it('窗口缩小时 resize 重新收敛尺寸与位置', () => {
-      const { container, panel } = setupPanel('right', undefined, undefined, undefined, 200);
+      const { container, panel } = setupPanel('right', undefined, undefined, { ballTop: 200 });
       panel.open();
       const widthSpy = vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(360);
       const heightSpy = vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(480);
@@ -674,7 +942,7 @@ describe('ChatPanel', () => {
       iframe.dispatchEvent(new Event('load'));
       vi.advanceTimersByTime(6000);
       expect(container.textContent).not.toContain('加载失败，请稍后重试');
-      expect(container.querySelectorAll('div').length).toBe(0);
+      expect(container.querySelectorAll('div:not(.resize-handle)').length).toBe(0);
     });
 
     it('超时未加载时降级：插入错误提示并标记 loaded，仅一次', () => {
@@ -684,14 +952,14 @@ describe('ChatPanel', () => {
 
       // 仅推进 4999ms：尚未到超时，无降级提示
       vi.advanceTimersByTime(4999);
-      expect(container.querySelectorAll('div').length).toBe(0);
+      expect(container.querySelectorAll('div:not(.resize-handle)').length).toBe(0);
 
       vi.advanceTimersByTime(1);
       expect(container.textContent).toContain('加载失败，请稍后重试');
 
       // 再次推进不会重复插入（loaded 已被标记）
       vi.advanceTimersByTime(LOAD_TIMEOUT_GUARD);
-      expect(container.querySelectorAll('div').length).toBe(1);
+      expect(container.querySelectorAll('div:not(.resize-handle)').length).toBe(1);
     });
 
     it('destroy 清除超时定时器：destroy 后超时不再降级', () => {
@@ -743,13 +1011,6 @@ describe('ChatPanel', () => {
 
       dispatchForged({ source: 'ba-floating-widget', type: 'close-request' });
       dispatchForged({ source: 'ba-floating-widget', type: 'status', state: 'running' });
-      dispatchForged({
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'start',
-        screenX: 10,
-        screenY: 10,
-      });
       dispatchForged({ source: 'ba-floating-widget', type: 'host-info-request' });
 
       expect(panel.isOpen).toBe(true);

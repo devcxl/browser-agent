@@ -5,8 +5,8 @@
  * - 加载扩展后，测试页出现浮动按钮 host 与按钮
  * - 点击按钮展开浮动聊天卡片（不再挤压页面宽度），球变为收起入口
  * - 再次点击按钮只收起（iframe 常驻，草稿保留）
- * - 标题栏可拖动；窄窗口下标题栏与收起入口仍可达
- * - 内嵌标题栏展示会话标题/当前网页；主界面展开不可用时禁用并解释
+ * - 悬浮球与浮窗联动、边框缩放与窄屏可达性；单行嵌入头部展示标题/当前网页与关键入口
+ * - 内嵌单页选择器、抽屉设置流程与页面交互工具联合验证
  * - 宿主 status 消息驱动头像状态；黑名单站点不注入
  *
  * 前置条件：
@@ -23,7 +23,7 @@
  * - host 是零尺寸容器（`pointer-events: none`，内部按钮为 `auto`），断言必须用
  *   attached 而非 visible。
  * - 不能用 `window.frames` 检测 iframe：sandbox 属性使 JS 无法枚举该 frame。
- *   改用 Playwright 的 page.frames()；标题栏操作则直接使用 Frame locator。
+ *   改用 Playwright 的 page.frames()；嵌入头部操作则直接使用 Frame locator。
  * - 扩展 UI 语言跟随浏览器 UI 语言（标准 _locales），故断言文案取 zh_CN 语言包。
  */
 
@@ -155,8 +155,17 @@ async function inspectShadow(cdp: CDPSession): Promise<ShadowSnapshot> {
     const box = (await cdp.send('DOM.getBoxModel', { nodeId: button.nodeId })) as {
       model: { content: number[] };
     };
-    const [x1, y1, x2, y2] = box.model.content as [number, number, number, number];
-    buttonCenter = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+    const quad = box.model.content;
+    if (quad.length >= 8) {
+      // DOM.BoxModel Quad: [x1,y1,x2,y2,x3,y3,x4,y4]（左上/右上/右下/左下）
+      buttonCenter = {
+        x: (quad[0]! + quad[2]! + quad[4]! + quad[6]!) / 4,
+        y: (quad[1]! + quad[3]! + quad[5]! + quad[7]!) / 4,
+      };
+    } else {
+      const [x1, y1, x2, y2] = quad as [number, number, number, number];
+      buttonCenter = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+    }
   }
 
   let panelDisplay: string | null = null;
@@ -204,7 +213,7 @@ function panelFrames(page: Page) {
   return page.frames().filter((f) => f.url().includes('sidepanel.html'));
 }
 
-/** 等待嵌入 iframe 并返回 Frame，用于操作内嵌标题栏 */
+/** 等待嵌入 iframe 并返回 Frame，用于操作浮窗内界面 */
 async function waitForEmbeddedFrame(page: Page): Promise<Frame> {
   await expect.poll(() => panelFrames(page).length, { timeout: 15000 }).toBeGreaterThan(0);
   return panelFrames(page)[0]!;
@@ -239,7 +248,96 @@ async function seedFloatingButtonSettings(
   await seedStorage(context, extensionId, { floatingButtonSettings: settings });
 }
 
-/** 打开浮窗并等待内嵌标题栏渲染 */
+/** 读取当前浮窗存储设置（用于验证 resize/reset 持久化） */
+async function readFloatingButtonSettings(
+  context: BrowserContext,
+  extensionId: string,
+): Promise<Record<string, unknown>> {
+  if (!extensionId) throw new Error('未能获取扩展 ID，无法读取 chrome.storage');
+  const extensionPage = await context.newPage();
+  try {
+    await extensionPage.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    await extensionPage.waitForLoadState('domcontentloaded');
+    return (await extensionPage.evaluate(
+      () =>
+        new Promise<Record<string, unknown>>((resolve) => {
+          chrome.storage.local.get('floatingButtonSettings', (result) => {
+            resolve((result.floatingButtonSettings as Record<string, unknown>) ?? {});
+          });
+        }),
+    )) as Record<string, unknown>;
+  } finally {
+    await extensionPage.close();
+  }
+}
+
+/** 读取任意 chrome.storage 键（用于测试后恢复偏好） */
+async function readStorageKey(
+  context: BrowserContext,
+  extensionId: string,
+  key: string,
+): Promise<unknown> {
+  if (!extensionId) throw new Error('未能获取扩展 ID，无法读取 chrome.storage');
+  const extensionPage = await context.newPage();
+  try {
+    await extensionPage.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    await extensionPage.waitForLoadState('domcontentloaded');
+    return await extensionPage.evaluate(
+      (storageKey) =>
+        new Promise<unknown>((resolve) => {
+          chrome.storage.local.get(storageKey, (result) => resolve(result[storageKey]));
+        }),
+      key,
+    );
+  } finally {
+    await extensionPage.close();
+  }
+}
+
+/** 找到当前浮窗某个边框/边角 handle 的中心坐标（closed shadow 经 CDP 定位） */
+async function handleCenter(
+  cdp: CDPSession,
+  edge: 'left' | 'right' | 'top' | 'bottom' | 'nw' | 'ne' | 'sw' | 'se',
+): Promise<{ x: number; y: number }> {
+  const { root } = (await cdp.send('DOM.getDocument', { depth: -1, pierce: true })) as {
+    root: CdpNode;
+  };
+  const handle = findNode(
+    root,
+    (node) =>
+      hasClass(node, 'resize-handle') && nodeAttributes(node)['data-edge'] === edge,
+  );
+  if (!handle) throw new Error(`未找到 resize handle: ${edge}`);
+  const box = (await cdp.send('DOM.getBoxModel', { nodeId: handle.nodeId })) as {
+    model: { content: number[] };
+  };
+  const quad = box.model.content;
+  if (quad.length >= 8) {
+    return {
+      x: (quad[0]! + quad[2]! + quad[4]! + quad[6]!) / 4,
+      y: (quad[1]! + quad[3]! + quad[5]! + quad[7]!) / 4,
+    };
+  }
+  const [x1, y1, x2, y2] = quad as [number, number, number, number];
+  return { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
+}
+
+/** 拖拽浮窗边框/边角（相对位移 dx/dy） */
+async function dragResizeHandle(
+  page: Page,
+  cdp: CDPSession,
+  edge: 'left' | 'right' | 'top' | 'bottom' | 'nw' | 'ne' | 'sw' | 'se',
+  dx: number,
+  dy: number,
+): Promise<void> {
+  const center = await handleCenter(cdp, edge);
+  await page.mouse.move(center.x, center.y);
+  await page.mouse.down();
+  await page.mouse.move(center.x + dx, center.y + dy, { steps: 8 });
+  await page.mouse.up();
+}
+
+/** 打开浮窗并等待嵌入头部渲染 */
 async function openPanel(page: Page, cdp: CDPSession): Promise<Frame> {
   await clickFloatingButton(page, cdp);
   await expect
@@ -459,7 +557,7 @@ test.describe('浮动按钮 E2E', () => {
     await expect.poll(async () => (await inspectShadow(cdp)).buttonClass).not.toContain('is-open');
   });
 
-  test('标题栏展示会话标题与当前网页，展开入口按运行时能力启用或解释不可用原因', async () => {
+  test('嵌入头部展示会话标题与当前网页，展开入口按运行时能力启用或解释不可用原因', async () => {
     const frame = await openPanel(page, cdp);
 
     await expect(frame.getByTestId('embedded-title')).toHaveText('BrowserAgent');
@@ -489,28 +587,36 @@ test.describe('浮动按钮 E2E', () => {
     }
   });
 
-  test('左右两侧停靠时浮窗避开悬浮球，标题栏操作可点击', async () => {
+  test('左右两侧停靠时浮窗位于球的另一侧，嵌入头部操作可点击', async () => {
     for (const side of ['right', 'left'] as const) {
       await seedFloatingButtonSettings(context, extensionId, {
         enabled: true,
         position: { side, top: 200 },
         blacklist: [],
-        panelWidth: 420,
       });
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
 
       const frame = await openPanel(page, cdp);
       const headerBox = await frame.getByTestId('embedded-header').boundingBox();
-      const { buttonCenter } = await inspectShadow(cdp);
+      const { buttonCenter, panelLeft, panelWidth } = await inspectShadow(cdp);
       expect(headerBox).not.toBeNull();
       expect(buttonCenter).not.toBeNull();
+      expect(panelLeft).not.toBeNull();
+      expect(panelWidth).not.toBeNull();
 
-      // 默认球 200–260；卡片必须整体下移，标题栏不能被球遮住
-      expect(buttonCenter!.y + 30).toBeLessThanOrEqual(headerBox!.y);
+      const left = parseFloat(panelLeft!);
+      const width = parseFloat(panelWidth!);
+      if (side === 'right') {
+        // 球在右 → 浮窗整体位于球左侧（不重叠）
+        expect(left + width).toBeLessThanOrEqual(buttonCenter!.x - 30);
+      } else {
+        // 球在左 → 浮窗整体位于球右侧（不重叠）
+        expect(left).toBeGreaterThanOrEqual(buttonCenter!.x + 30);
+      }
       expect(await frame.getByTestId('embedded-title').isVisible()).toBe(true);
 
-      // 真实点击标题栏收起按钮：若被悬浮球拦截，Playwright 的可点击性检查会失败
+      // 真实点击头部收起按钮：若被悬浮球拦截，Playwright 的可点击性检查会失败
       await frame.getByTestId('embedded-collapse-button').click();
       await expect
         .poll(async () => (await inspectShadow(cdp)).panelDisplay, { timeout: 10000 })
@@ -518,12 +624,11 @@ test.describe('浮动按钮 E2E', () => {
     }
   });
 
-  test('窄屏且球靠近顶部时，标题栏与收起按钮仍可点击', async () => {
+  test('窄屏且球靠近顶部时，嵌入头部与收起按钮仍可点击', async () => {
     await seedFloatingButtonSettings(context, extensionId, {
       enabled: true,
       position: { side: 'right', top: 20 },
       blacklist: [],
-      panelWidth: 420,
     });
     await page.setViewportSize({ width: 360, height: 480 });
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -535,12 +640,26 @@ test.describe('浮动按钮 E2E', () => {
     expect(headerBox).not.toBeNull();
     expect(buttonCenter).not.toBeNull();
 
-    // 球 20–80；标题栏被移动到球下方，按钮可直接命中
+    // 球 20–80；浮窗头部被移动到球下方，按钮可直接命中
     expect(buttonCenter!.y + 30).toBeLessThanOrEqual(headerBox!.y);
     expect(headerBox!.x).toBeGreaterThanOrEqual(0);
     expect(headerBox!.y).toBeGreaterThanOrEqual(0);
     expect(headerBox!.x + headerBox!.width).toBeLessThanOrEqual(360);
     expect(headerBox!.y + headerBox!.height).toBeLessThanOrEqual(480);
+    for (const testId of ['embedded-expand-button', 'embedded-collapse-button']) {
+      const buttonBox = await frame.getByTestId(testId).boundingBox();
+      expect(buttonBox).not.toBeNull();
+      expect(buttonBox!.x).toBeGreaterThanOrEqual(0);
+      expect(buttonBox!.y).toBeGreaterThanOrEqual(0);
+      expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(360);
+      expect(buttonBox!.y + buttonBox!.height).toBeLessThanOrEqual(480);
+      // 与球（60×60）不重叠
+      const overlapsX =
+        buttonBox!.x < buttonCenter!.x + 30 && buttonBox!.x + buttonBox!.width > buttonCenter!.x - 30;
+      const overlapsY =
+        buttonBox!.y < buttonCenter!.y + 30 && buttonBox!.y + buttonBox!.height > buttonCenter!.y - 30;
+      expect(overlapsX && overlapsY).toBe(false);
+    }
 
     await frame.getByTestId('embedded-collapse-button').click();
     await expect
@@ -549,49 +668,306 @@ test.describe('浮动按钮 E2E', () => {
     await expect.poll(async () => (await inspectShadow(cdp)).buttonAriaLabel).toBe(BUTTON_LABEL);
   });
 
-  test('拖动标题栏移动浮窗，松开不触发展开', async () => {
+  test('悬浮球保留 12px 停靠边距，拖球时浮窗实时跟随并带 ±16px 迟滞换边', async () => {
     await seedFloatingButtonSettings(context, extensionId, {
       enabled: true,
       position: null,
       blacklist: [],
-      panelWidth: 420,
     });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
 
-    const frame = await openPanel(page, cdp);
-    const header = frame.getByTestId('embedded-header');
-    // 等待打开过渡结束，避免在卡片仍缩放/位移时取样
+    await openPanel(page, cdp);
     await page.waitForTimeout(250);
-    const box = await header.boundingBox();
-    expect(box).not.toBeNull();
-    const before = await inspectShadow(cdp);
 
-    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    // 默认球在右侧，距视口右缘 12px：球中心 x = 1280 - 12 - 30 = 1238
+    let snapshot = await inspectShadow(cdp);
+    expect(snapshot.buttonCenter).not.toBeNull();
+    expect(snapshot.buttonCenter!.x).toBeCloseTo(1238, 0);
+    // 浮窗在球左侧，间距 14px：左缘 = 1208 - 14 - 380 = 814
+    expect(snapshot.panelLeft).toBe('814px');
+
+    const start = snapshot.buttonCenter!;
+    await page.mouse.move(start.x, start.y);
     await page.mouse.down();
-    await page.mouse.move(box!.x + box!.width / 2 - 160, box!.y + box!.height / 2 - 120, {
-      steps: 10,
-    });
+
+    // 拖到 x=600（球中心 600 < 中线 640 - 16）：切到左侧锚点，浮窗贴球右侧（14px 间距）
+    await page.mouse.move(600, start.y, { steps: 10 });
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelLeft, { timeout: 5000 })
+      .toBe('644px');
+
+    // 回到中线 640：仍在迟滞带内（当前左侧，未超过 640+16），继续留在左侧
+    await page.mouse.move(640, start.y, { steps: 5 });
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelLeft, { timeout: 5000 })
+      .toBe('684px');
+
+    // 越过迟滞带上沿 656 到 670：切到右侧锚点，浮窗回到球左侧
+    await page.mouse.move(670, start.y, { steps: 5 });
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelLeft, { timeout: 5000 })
+      .toBe('246px');
+
+    // 松手在 x=600（左半区）：球吸附左侧 12px 边距，浮窗贴球右侧（86px），位置持久化
+    await page.mouse.move(600, start.y, { steps: 5 });
     await page.mouse.up();
 
     await expect
       .poll(async () => (await inspectShadow(cdp)).panelLeft, { timeout: 5000 })
-      .not.toBe(before.panelLeft);
+      .toBe('86px');
+    snapshot = await inspectShadow(cdp);
+    expect(snapshot.panelDisplay).toBe('block');
+    expect(snapshot.buttonAriaLabel).toBe(COLLAPSE_LABEL);
+    // 吸附动画完成后球停在左缘 12px 基准（中心 x=12+30=42）
     await expect
-      .poll(async () => (await inspectShadow(cdp)).panelTop, { timeout: 5000 })
-      .not.toBe(before.panelTop);
+      .poll(async () => (await inspectShadow(cdp)).buttonCenter?.x ?? -1, { timeout: 5000 })
+      .toBeCloseTo(42, 0);
 
-    // 仍是同一个打开态浮窗，未误触展开
-    expect((await inspectShadow(cdp)).panelDisplay).toBe('block');
-    expect((await inspectShadow(cdp)).buttonAriaLabel).toBe(COLLAPSE_LABEL);
+    await expect
+      .poll(async () => (await readFloatingButtonSettings(context, extensionId)).position, {
+        timeout: 5000,
+      })
+      .toEqual({ side: 'left', top: 200 });
   });
 
-  test('窄窗口下标题栏与收起入口仍可达', async () => {
+  test('拖球位移未超过 5px 阈值视为点击，不驱动浮窗移动', async () => {
     await seedFloatingButtonSettings(context, extensionId, {
       enabled: true,
       position: null,
       blacklist: [],
-      panelWidth: 420,
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+
+    await openPanel(page, cdp);
+    await page.waitForTimeout(250);
+    const before = await inspectShadow(cdp);
+    expect(before.buttonCenter).not.toBeNull();
+
+    await page.mouse.move(before.buttonCenter!.x, before.buttonCenter!.y);
+    await page.mouse.down();
+    await page.mouse.move(before.buttonCenter!.x + 4, before.buttonCenter!.y, { steps: 1 });
+
+    // 阈值内：不进入拖拽态，浮窗位置不变
+    const during = await inspectShadow(cdp);
+    expect(during.panelLeft).toBe(before.panelLeft);
+    expect(during.panelTop).toBe(before.panelTop);
+    expect(during.buttonClass ?? '').not.toContain('dragging');
+
+    // 松手仍按点击处理：关闭已打开的浮窗
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelDisplay, { timeout: 10000 })
+      .toBe('none');
+    await expect.poll(async () => (await inspectShadow(cdp)).buttonAriaLabel).toBe(BUTTON_LABEL);
+  });
+
+  test('嵌入单行头部、标签与徽标、抽屉设置流程及 Esc 只关抽屉', async () => {
+    const previousPreferences = await readStorageKey(context, extensionId, 'preferences');
+    await seedFloatingButtonSettings(context, extensionId, {
+      enabled: true,
+      position: null,
+      blacklist: [],
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+
+    try {
+      const frame = await openPanel(page, cdp);
+      const headerBox = await frame.getByTestId('embedded-header').boundingBox();
+      expect(headerBox).not.toBeNull();
+      expect(headerBox!.height).toBeCloseTo(42, 0);
+
+      // 单行嵌入头部：无第二行桌面头部、无上下文环/导出按钮、标准模式无徽标
+      expect(await frame.getByTestId('chat-header').count()).toBe(0);
+      expect(await frame.getByTestId('context-usage-ring').count()).toBe(0);
+      expect(await frame.getByTestId('export-button').count()).toBe(0);
+      expect(await frame.getByTestId('mode-status-standard').count()).toBe(0);
+      await expect(frame.getByTestId('embedded-title')).toHaveText('BrowserAgent');
+      await expect(frame.getByTestId('embedded-page')).toHaveText('当前网页：example.com');
+      await expect(frame.getByTestId('drawer-toggle')).toBeVisible();
+
+      // 左侧抽屉；Esc 只关闭抽屉，不关闭整个浮窗
+      await frame.getByTestId('drawer-toggle').click();
+      const conversationNav = frame.getByTestId('conversation-nav');
+      await expect(conversationNav).toHaveAttribute('data-mode', 'drawer');
+      await expect(conversationNav).not.toHaveAttribute('aria-hidden', 'true');
+      await frame.getByTestId('drawer-toggle').press('Escape');
+      await expect(conversationNav).toHaveAttribute('aria-hidden', 'true');
+      expect((await inspectShadow(cdp)).panelDisplay).toBe('block');
+      await expect(frame.getByTestId('embedded-header')).toBeVisible();
+
+      // 打开抽屉进入设置：原地切为分类列表，抽屉保持打开
+      await frame.getByTestId('drawer-toggle').click();
+      await frame.getByTestId('settings-button').click();
+      const settingsNav = frame.getByTestId('settings-nav-shell');
+      await expect(settingsNav).toHaveAttribute('data-mode', 'drawer');
+      await expect(settingsNav).not.toHaveAttribute('aria-hidden', 'true');
+      await expect(frame.getByTestId('embedded-title')).toHaveText('外观');
+      expect(await frame.getByTestId('embedded-page').count()).toBe(0);
+      expect(await frame.getByTestId('embedded-expand-button').count()).toBe(0);
+      await expect(frame.getByTestId('settings-save-button')).toBeVisible();
+
+      // 选择分类后抽屉收起，单行头部切换为分类标题
+      await frame.getByTestId('settings-agent-tab').click();
+      await expect(settingsNav).toHaveAttribute('aria-hidden', 'true');
+      await expect(frame.getByTestId('embedded-title')).toHaveText('Agent');
+
+      const returnToChat = async () => {
+        await frame.getByTestId('drawer-toggle').click();
+        await frame.getByTestId('settings-return-button').click();
+        await expect(frame.getByTestId('settings-panel')).toHaveCount(0);
+        await expect(conversationNav).toHaveAttribute('aria-hidden', 'true');
+        await expect(frame.getByTestId('embedded-title')).toHaveText('BrowserAgent');
+        expect((await inspectShadow(cdp)).panelDisplay).toBe('block');
+      };
+      const openAgentSettings = async () => {
+        await frame.getByTestId('drawer-toggle').click();
+        await frame.getByTestId('settings-button').click();
+        await frame.getByTestId('settings-agent-tab').click();
+        await expect(settingsNav).toHaveAttribute('aria-hidden', 'true');
+        await expect(frame.getByTestId('embedded-title')).toHaveText('Agent');
+      };
+
+      // 设置未保存时展示保存/放弃入口；放弃恢复草稿
+      await frame.getByTestId('read-only-mode-switch').click();
+      await expect(frame.getByTestId('settings-save-unsaved')).toBeVisible();
+      await expect(frame.getByTestId('settings-discard-button')).toBeVisible();
+      await frame.getByTestId('settings-discard-button').click();
+      await expect(frame.getByTestId('read-only-mode-switch')).toHaveAttribute(
+        'aria-checked',
+        'false',
+      );
+      await expect(frame.getByTestId('settings-save-unsaved')).toHaveCount(0);
+
+      // 同时开启只读与 YOLO 并保存：回到聊天后只读徽标优先，仅显示紧凑「只读」
+      await frame.getByTestId('read-only-mode-switch').click();
+      await frame.getByTestId('yolo-mode-switch').click();
+      await frame.getByTestId('settings-save-button').click();
+      await expect(frame.getByTestId('settings-save-indicator')).toHaveText('已保存');
+      await returnToChat();
+      await expect(frame.getByTestId('mode-status-read-only')).toHaveText('只读');
+      expect(await frame.getByTestId('mode-status-yolo').count()).toBe(0);
+
+      // 关闭只读（YOLO 仍开启）保存：显示红色 YOLO 徽标
+      await openAgentSettings();
+      await frame.getByTestId('read-only-mode-switch').click();
+      await frame.getByTestId('settings-save-button').click();
+      await returnToChat();
+      await expect(frame.getByTestId('mode-status-yolo')).toHaveText('YOLO');
+      expect(await frame.getByTestId('mode-status-read-only').count()).toBe(0);
+
+      // 恢复默认模式（关闭 YOLO）：标准模式无徽标
+      await openAgentSettings();
+      await frame.getByTestId('yolo-mode-switch').click();
+      await frame.getByTestId('settings-save-button').click();
+      await returnToChat();
+      await expect(frame.getByTestId('mode-status-yolo')).toHaveCount(0);
+      await expect(frame.getByTestId('mode-status-read-only')).toHaveCount(0);
+    } finally {
+      await seedStorage(context, extensionId, { preferences: previousPreferences });
+    }
+  });
+
+  test('嵌入单页选择器：折叠态、底部弹层、当前页/候选互斥、选择与清除', async () => {
+    await seedStorage(context, extensionId, {
+      providers: [MOCK_PROVIDER],
+      floatingButtonSettings: {
+        enabled: true,
+        position: null,
+        blacklist: [],
+      },
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+
+    const otherPage = await context.newPage();
+    try {
+      await otherPage.goto(RESTORE_SITE_A, { waitUntil: 'domcontentloaded' });
+      await page.bringToFront();
+
+      const frame = await openPanel(page, cdp);
+      const trigger = frame.getByTestId('page-target-trigger');
+      await expect(trigger).toHaveText('操作目标 · 未选择');
+
+      // 选择器位于输入框顶部，+ 仍在底部工具栏
+      const triggerBox = await trigger.boundingBox();
+      const inputBox = await frame.getByTestId('message-input').boundingBox();
+      const addBox = await frame.getByTestId('add-context-button').boundingBox();
+      expect(triggerBox).not.toBeNull();
+      expect(inputBox).not.toBeNull();
+      expect(addBox).not.toBeNull();
+      expect(triggerBox!.y).toBeLessThan(inputBox!.y);
+      expect(addBox!.y).toBeGreaterThanOrEqual(inputBox!.y);
+      // #501 嵌入输入区增高：输入框至少两行高度，底部工具栏/发送按钮触控 ≥40px
+      expect(inputBox!.height).toBeGreaterThanOrEqual(54);
+      expect(addBox!.width).toBeGreaterThanOrEqual(40);
+      expect(addBox!.height).toBeGreaterThanOrEqual(40);
+      const sendBox = await frame.getByTestId('send-button').boundingBox();
+      expect(sendBox).not.toBeNull();
+      expect(sendBox!.width).toBeGreaterThanOrEqual(40);
+      expect(sendBox!.height).toBeGreaterThanOrEqual(40);
+      expect(await frame.getByTestId('page-target-bar').count()).toBe(0);
+      expect(await frame.getByTestId('chat-header').count()).toBe(0);
+
+      // 打开 @ 标签选择器，再打开单页选择器：@ 菜单被互斥关闭，弹层出现
+      await frame.getByTestId('add-context-button').click();
+      await expect(frame.getByTestId('mention-tab-picker')).toBeVisible();
+      await trigger.click();
+      await expect(frame.getByTestId('mention-tab-picker')).toHaveCount(0);
+      const sheet = frame.getByTestId('page-target-sheet');
+      await expect(sheet).toBeVisible();
+      await expect(sheet).toContainText('选择操作网页');
+      await expect(frame.getByTestId('page-target-current-card')).toContainText('Example Domain');
+
+      // 候选只列当前窗口其他可操作网页，不重复当前页
+      const picker = frame.getByTestId('page-target-picker');
+      await expect(picker).toBeVisible();
+      await expect(picker).toContainText('站点 A');
+      expect(await picker.textContent()).not.toContain('Example Domain');
+
+      // 选择候选：核验通过后关闭弹层并更新折叠态
+      await picker.getByRole('button', { name: /站点 A/ }).click();
+      await expect(sheet).toHaveCount(0);
+      await expect(trigger).toHaveText('操作目标 · 站点 A');
+      await expect(trigger).toHaveAttribute('data-state', 'valid');
+
+      // 重新打开：已选目标带勾选，定位可用；清除立即关闭并清空目标
+      await trigger.click();
+      await expect(frame.getByTestId('page-target-option-selected')).toHaveText('已选');
+      await expect(frame.getByTestId('page-target-locate')).toBeEnabled();
+      await frame.getByTestId('page-target-clear').click();
+      await expect(sheet).toHaveCount(0);
+      await expect(trigger).toHaveText('操作目标 · 未选择');
+
+      // 使用当前页：核验成功关闭；再次打开显示已选态；Esc 仅关闭弹层不关浮窗
+      await trigger.click();
+      await frame.getByTestId('page-target-use-current').click();
+      await expect(sheet).toHaveCount(0);
+      await expect(trigger).toHaveText('操作目标 · Example Domain');
+      await trigger.click();
+      await expect(frame.getByTestId('page-target-use-current')).toBeDisabled();
+      await expect(frame.getByTestId('page-target-use-current')).toContainText('已选为操作目标');
+      await frame.getByTestId('page-target-sheet-close').press('Escape');
+      await expect(sheet).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      expect((await inspectShadow(cdp)).panelDisplay).toBe('block');
+      await expect(frame.getByTestId('embedded-header')).toBeVisible();
+    } finally {
+      await otherPage.close();
+      await seedStorage(context, extensionId, {
+        providers: [],
+        floatingButtonSettings: { enabled: true, position: null, blacklist: [] },
+      });
+    }
+  });
+
+  test('窄窗口下嵌入头部与收起入口仍可达', async () => {
+    await seedFloatingButtonSettings(context, extensionId, {
+      enabled: true,
+      position: null,
+      blacklist: [],
     });
     await page.setViewportSize({ width: 360, height: 480 });
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -610,16 +986,29 @@ test.describe('浮动按钮 E2E', () => {
     expect(headerBox!.y).toBeGreaterThanOrEqual(0);
     expect(headerBox!.x + headerBox!.width).toBeLessThanOrEqual(360);
     expect(headerBox!.y + headerBox!.height).toBeLessThanOrEqual(480);
+    const { buttonCenter } = await inspectShadow(cdp);
+    expect(buttonCenter).not.toBeNull();
+    for (const testId of ['embedded-expand-button', 'embedded-collapse-button']) {
+      const buttonBox = await frame.getByTestId(testId).boundingBox();
+      expect(buttonBox).not.toBeNull();
+      expect(buttonBox!.x).toBeGreaterThanOrEqual(0);
+      expect(buttonBox!.y).toBeGreaterThanOrEqual(0);
+      expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(360);
+      expect(buttonBox!.y + buttonBox!.height).toBeLessThanOrEqual(480);
+      const overlapsX =
+        buttonBox!.x < buttonCenter!.x + 30 && buttonBox!.x + buttonBox!.width > buttonCenter!.x - 30;
+      const overlapsY =
+        buttonBox!.y < buttonCenter!.y + 30 && buttonBox!.y + buttonBox!.height > buttonCenter!.y - 30;
+      expect(overlapsX && overlapsY).toBe(false);
+    }
 
-    // 标题栏内的收起入口可点击；球也回到「打开聊天」
+    // 头部内的收起入口可点击；球也回到「打开聊天」
     await frame.getByTestId('embedded-collapse-button').click();
     await expect
       .poll(async () => (await inspectShadow(cdp)).panelDisplay, { timeout: 10000 })
       .toBe('none');
     await expect.poll(async () => (await inspectShadow(cdp)).buttonAriaLabel).toBe(BUTTON_LABEL);
 
-    const { buttonCenter } = await inspectShadow(cdp);
-    expect(buttonCenter).not.toBeNull();
     expect(buttonCenter!.x).toBeGreaterThanOrEqual(0);
     expect(buttonCenter!.x).toBeLessThanOrEqual(360);
     expect(buttonCenter!.y).toBeGreaterThanOrEqual(0);
@@ -633,7 +1022,6 @@ test.describe('浮动按钮 E2E', () => {
         enabled: true,
         position: null,
         blacklist: [],
-        panelWidth: 420,
       },
     });
 
@@ -660,7 +1048,6 @@ test.describe('浮动按钮 E2E', () => {
           enabled: true,
           position: null,
           blacklist: [],
-          panelWidth: 420,
         },
       });
     }
@@ -687,7 +1074,6 @@ test.describe('浮动按钮 E2E', () => {
       enabled: true,
       position: null,
       blacklist: ['example.com'],
-      panelWidth: 420,
     });
 
     try {
@@ -698,12 +1084,11 @@ test.describe('浮动按钮 E2E', () => {
         enabled: true,
         position: null,
         blacklist: [],
-        panelWidth: 420,
       });
     }
   });
 
-  test('配置面板宽度后打开浮窗，容器宽度等于配置值', async () => {
+  test('旧 panelWidth 过宽值被忽略，默认以 380×640 打开', async () => {
     await seedFloatingButtonSettings(context, extensionId, {
       enabled: true,
       position: null,
@@ -720,10 +1105,88 @@ test.describe('浮动按钮 E2E', () => {
     await expect
       .poll(async () => (await inspectShadow(cdp)).panelDisplay, { timeout: 10000 })
       .toBe('block');
-    // 视口 1280 > 620，配置值直接生效
+    // 旧 panelWidth:620 不再生效，回到默认手机尺寸
     await expect
       .poll(async () => (await inspectShadow(cdp)).panelWidth, { timeout: 10000 })
-      .toBe('620px');
+      .toBe('380px');
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelHeight, { timeout: 10000 })
+      .toBe('640px');
+  });
+
+  test('拖拽边框缩放所见即所得，松手持久化 panelSize，刷新后保持', async () => {
+    await seedFloatingButtonSettings(context, extensionId, {
+      enabled: true,
+      position: null,
+      blacklist: [],
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+    await openPanel(page, cdp);
+
+    const before = await inspectShadow(cdp);
+    expect(before.panelWidth).toBe('380px');
+    expect(before.panelHeight).toBe('640px');
+
+    // 球在右：拖动左边界向左 100px → 宽度 480，右缘固定
+    await dragResizeHandle(page, cdp, 'left', -100, 0);
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelWidth, { timeout: 5000 })
+      .toBe('480px');
+    const after = await inspectShadow(cdp);
+    expect(parseFloat(after.panelLeft!)).toBeCloseTo(parseFloat(before.panelLeft!) - 100, 0);
+
+    await expect
+      .poll(async () => (await readFloatingButtonSettings(context, extensionId)).panelSize, {
+        timeout: 5000,
+      })
+      .toEqual({ width: 480, height: 640 });
+
+    // 刷新后重新打开仍保持持久化尺寸
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+    if ((await inspectShadow(cdp)).panelDisplay !== 'block') {
+      await clickFloatingButton(page, cdp);
+    }
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelWidth, { timeout: 10000 })
+      .toBe('480px');
+    expect((await inspectShadow(cdp)).panelHeight).toBe('640px');
+  });
+
+  test('双击浮窗边框恢复默认 380×640 与默认位置，并清理 panelSize', async () => {
+    await seedFloatingButtonSettings(context, extensionId, {
+      enabled: true,
+      position: { side: 'left', top: 240 },
+      panelSize: { width: 500, height: 520 },
+      blacklist: [],
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator(HOST_ID).waitFor({ state: 'attached', timeout: 15000 });
+    await openPanel(page, cdp);
+
+    expect((await inspectShadow(cdp)).panelWidth).toBe('500px');
+    expect((await inspectShadow(cdp)).panelHeight).toBe('520px');
+
+    // 球在左：可拖右边界；双击边框重置位置与大小
+    const handle = await handleCenter(cdp, 'right');
+    await page.mouse.dblclick(handle.x, handle.y);
+
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelWidth, { timeout: 5000 })
+      .toBe('380px');
+    await expect
+      .poll(async () => (await inspectShadow(cdp)).panelHeight, { timeout: 5000 })
+      .toBe('640px');
+    await expect
+      .poll(async () => {
+        const stored = await readFloatingButtonSettings(context, extensionId);
+        return {
+          position: stored.position ?? null,
+          panelSize: stored.panelSize ?? null,
+        };
+      }, { timeout: 5000 })
+      .toEqual({ position: null, panelSize: null });
   });
 
   test('刷新后保存的位置仍使浮动按钮位于视口内', async () => {
@@ -731,7 +1194,6 @@ test.describe('浮动按钮 E2E', () => {
       enabled: true,
       position: { side: 'right', top: 2000 },
       blacklist: [],
-      panelWidth: 420,
     });
 
     try {
@@ -746,7 +1208,6 @@ test.describe('浮动按钮 E2E', () => {
         enabled: true,
         position: null,
         blacklist: [],
-        panelWidth: 420,
       });
     }
   });
@@ -759,7 +1220,6 @@ test.describe('浮动按钮 E2E', () => {
         enabled: true,
         position: null,
         blacklist: [],
-        panelWidth: 420,
       },
     });
     const tracker = await mockWidgetChat(page);
@@ -852,7 +1312,6 @@ test.describe('浮动按钮 E2E', () => {
         enabled: true,
         position: null,
         blacklist: [],
-        panelWidth: 420,
       },
     });
     await mockWidgetChat(page);
@@ -897,7 +1356,6 @@ test.describe('浮动按钮 E2E', () => {
         enabled: true,
         position: null,
         blacklist: ['widget-blocked.example.test'],
-        panelWidth: 420,
       },
     });
     await mockWidgetChat(page);
@@ -936,7 +1394,6 @@ test.describe('浮动按钮 E2E', () => {
         enabled: true,
         position: null,
         blacklist: [],
-        panelWidth: 420,
       });
     }
   });

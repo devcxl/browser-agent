@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>页面交互测试</title>
+  </head>
+  <body>
+    <h1>页面稳定 ref 测试</h1>
+    <button id="save" type="button">保存</button>
+    <button id="remove-me" type="button">移除我</button>
+    <pre id="events"></pre>
+    <script>
+      const events = [];
+      document.getElementById('save').addEventListener('click', () => {
+        events.push('save-clicked');
+        document.getElementById('events').textContent = events.join('|');
+      });
+      document.getElementById('remove-me').addEventListener('click', () => {
+        events.push('remove-clicked');
+        document.getElementById('events').textContent = events.join('|');
+      });
+    </script>
+  </body>
+</html>

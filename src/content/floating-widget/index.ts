@@ -21,6 +21,7 @@ import {
   type WidgetTabSessionSnapshot,
 } from '@/shared/widget-session';
 import type { FloatingButtonSettings, UserPreferences } from '@/shared/types/storage';
+import type { PanelSize } from '@/shared/panel-size';
 
 /** 全局唯一实例引用 */
 let activeWidget: FloatingWidget | null = null;
@@ -28,6 +29,27 @@ let activeWidget: FloatingWidget | null = null;
 let unsubscribe: (() => void) | null = null;
 /** 位置写入防抖 timer */
 let positionDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+/**
+ * floatingButtonSettings 的串行写入链：
+ * 位置、尺寸与重置都会读改写整份配置；串行执行避免并发读旧值后互相覆盖字段。
+ */
+let floatingSettingsWriteChain: Promise<void> = Promise.resolve();
+
+/** 串行更新 floatingButtonSettings：执行时读取最新值，再交给 mutator 生成完整设置。 */
+function queueFloatingSettingsUpdate(
+  mutator: (current: FloatingButtonSettings) => FloatingButtonSettings,
+): void {
+  floatingSettingsWriteChain = floatingSettingsWriteChain.then(async () => {
+    try {
+      const store = ConfigStore.getInstance();
+      const current = await store.get<FloatingButtonSettings>('floatingButtonSettings');
+      await store.set('floatingButtonSettings', mutator(current));
+    } catch (error) {
+      // storage 不可用/配额受限时不向页面抛错，但保留低噪诊断线索
+      console.warn('[BA] Floating widget settings write failed:', error);
+    }
+  });
+}
 /**
  * 最近一次读到的主色，供黑名单开关后重建实例时沿用；
  * 运行中的头像热更新由 FloatingWidget 自己订阅 preferences，避免 content 入口承担渲染职责。
@@ -145,19 +167,36 @@ function mountWidget(settings: FloatingButtonSettings, hostname: string): void {
   // 位置变更回调：防抖写入 storage
   activeWidget.setOnPositionChange((pos) => {
     if (positionDebounceTimer) clearTimeout(positionDebounceTimer);
-    positionDebounceTimer = setTimeout(async () => {
-      try {
-        const current =
-          await ConfigStore.getInstance().get<FloatingButtonSettings>('floatingButtonSettings');
-        await ConfigStore.getInstance().set('floatingButtonSettings', {
-          ...current,
-          position: { side: pos.side, top: pos.top },
-        });
-      } catch {
-        // 静默忽略写入错误（如 storage 不可用）
-      }
+    positionDebounceTimer = setTimeout(() => {
+      queueFloatingSettingsUpdate((current) => ({
+        ...current,
+        position: { side: pos.side, top: pos.top },
+      }));
     }, 300);
   });
+
+  // 拖拽边框缩放松手 → 只更新 panelSize，保留其它设置（含旧 panelWidth 原值）
+  if (typeof activeWidget.setOnSizeChange === 'function') {
+    activeWidget.setOnSizeChange((size: PanelSize) => {
+      queueFloatingSettingsUpdate((current) => ({ ...current, panelSize: size }));
+    });
+  }
+
+  // 双击边框重置布局 → 清除 panelSize 并恢复默认位置
+  if (typeof activeWidget.setOnLayoutReset === 'function') {
+    activeWidget.setOnLayoutReset(() => {
+      // 取消尚未执行的拖拽位置防抖写入，避免重置后又被旧位置覆盖
+      if (positionDebounceTimer) {
+        clearTimeout(positionDebounceTimer);
+        positionDebounceTimer = null;
+      }
+      queueFloatingSettingsUpdate((current) => {
+        const next: FloatingButtonSettings = { ...current, position: null };
+        delete next.panelSize;
+        return next;
+      });
+    });
+  }
 
   // 点球打开前询问后台：主界面存活时只定位聊天标签，不重复展开浮窗。
   if (typeof activeWidget.setOnOpenRequest === 'function') {

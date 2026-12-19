@@ -1,5 +1,5 @@
 import { getVisibilityIssue, isElementDisabled } from './click-safety';
-import { resolveSnapshotRef } from './element-snapshot';
+import { findElementsByRoleAndName, resolveSnapshotRef } from './element-snapshot';
 
 export type WaitCondition = 'appear' | 'disappear' | 'visible' | 'enabled' | 'stable';
 
@@ -24,6 +24,8 @@ function evaluateTarget(
 ): { met: boolean; failure?: WaitResult } {
   const ref = typeof params.ref === 'string' ? params.ref.trim() : '';
   const selector = typeof params.selector === 'string' ? params.selector.trim() : '';
+  const role = typeof params.role === 'string' ? params.role.trim() : '';
+  const name = typeof params.name === 'string' ? params.name.trim() : '';
   let el: Element | null = null;
   if (ref) {
     const resolved = resolveSnapshotRef(ref);
@@ -39,6 +41,19 @@ function evaluateTarget(
     el = resolved.element;
   } else if (selector) {
     el = document.querySelector(selector);
+  } else if (role && name) {
+    const matches = findElementsByRoleAndName(role, name);
+    if (matches.length > 1) {
+      return {
+        met: false,
+        failure: {
+          success: false,
+          error: `语义定位匹配到多个元素（role=${role}，name=${name}），存在歧义；请改用 ref 或更精确的名称`,
+          reason: 'ambiguous-target',
+        },
+      };
+    }
+    el = matches[0] ?? null;
   }
 
   switch (condition) {
@@ -70,14 +85,21 @@ export function waitForCondition(params: Record<string, unknown>): Promise<WaitR
     });
   }
   const condition = rawCondition as WaitCondition;
-  if (
-    condition !== 'stable' &&
-    !(typeof params.ref === 'string' && params.ref.trim()) &&
-    !(typeof params.selector === 'string' && params.selector.trim())
-  ) {
+  const hasRef = typeof params.ref === 'string' && params.ref.trim().length > 0;
+  const hasSelector = typeof params.selector === 'string' && params.selector.trim().length > 0;
+  const hasRole = typeof params.role === 'string' && params.role.trim().length > 0;
+  const hasName = typeof params.name === 'string' && params.name.trim().length > 0;
+  if (hasRole !== hasName) {
     return Promise.resolve({
       success: false,
-      error: `${condition} 条件需要提供 ref 或 selector`,
+      error: '语义定位需要同时提供 role 与 name',
+      reason: 'invalid-argument',
+    });
+  }
+  if (condition !== 'stable' && !hasRef && !hasSelector && !(hasRole && hasName)) {
+    return Promise.resolve({
+      success: false,
+      error: `${condition} 条件需要提供 ref、selector 或 role + name`,
       reason: 'invalid-argument',
     });
   }

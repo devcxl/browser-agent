@@ -1,4 +1,8 @@
-import { resolveSnapshotRef, type SnapshotRefFailureReason } from './element-snapshot';
+import {
+  resolveSnapshotRef,
+  type SnapshotElementIdentity,
+  type SnapshotRefFailureReason,
+} from './element-snapshot';
 import {
   checkOcclusion,
   describeElement,
@@ -66,12 +70,20 @@ export function validateElementInteraction(
 
 export function resolveRefOrFailure(
   ref: string,
-): { ok: true; ref: string; element: Element } | ({ ok: false } & ElementActionFailure) {
-  const resolved = resolveSnapshotRef(ref);
+  expectedIdentity?: SnapshotElementIdentity,
+):
+  | { ok: true; ref: string; element: Element; identity: SnapshotElementIdentity }
+  | ({ ok: false } & ElementActionFailure) {
+  const resolved = resolveSnapshotRef(ref, expectedIdentity);
   if (!resolved.ok) {
     return { success: false, ok: false, error: resolved.message, reason: resolved.reason };
   }
-  return { ok: true, ref: resolved.ref, element: resolved.element };
+  return {
+    ok: true,
+    ref: resolved.ref,
+    element: resolved.element,
+    identity: resolved.identity,
+  };
 }
 
 export function elementCenter(el: Element): { clientX: number; clientY: number } {

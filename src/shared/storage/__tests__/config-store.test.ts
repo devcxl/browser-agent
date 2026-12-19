@@ -286,7 +286,13 @@ describe('ConfigStore', () => {
     const change: Record<string, chrome.storage.StorageChange> = {
       preferences: { newValue: { theme: 'dark' } },
       floatingButtonSettings: {
-        newValue: { enabled: true, position: null, blacklist: [], panelWidth: 9999 },
+        newValue: {
+          enabled: true,
+          position: null,
+          blacklist: [],
+          panelWidth: 9999,
+          panelSize: { width: 999, height: 100 },
+        },
       },
     };
     for (const listener of browserMock.listeners) {
@@ -295,10 +301,16 @@ describe('ConfigStore', () => {
 
     const delivered = callback.mock.calls[0]![0] as {
       preferences: { accentColor: string };
-      floatingButtonSettings: { panelWidth: number };
+      floatingButtonSettings: {
+        panelWidth?: number;
+        panelSize?: { width: number; height: number };
+      };
     };
     expect(delivered.preferences.accentColor).toBe('#c2410c');
-    expect(delivered.floatingButtonSettings.panelWidth).toBe(720);
+    // 旧 panelWidth 保留兼容但不读取、不迁移、不清理
+    expect(delivered.floatingButtonSettings.panelWidth).toBe(9999);
+    // 新 panelSize 归一化到合法范围
+    expect(delivered.floatingButtonSettings.panelSize).toEqual({ width: 560, height: 420 });
   });
 
   // #8 onChange 取消
@@ -350,7 +362,7 @@ describe('ConfigStore', () => {
     const store = ConfigStore.getInstance();
     browserMock.mock.get.mockResolvedValueOnce({});
     const result = await store.get('floatingButtonSettings');
-    expect(result).toEqual({ enabled: true, position: null, blacklist: [], panelWidth: 420 });
+    expect(result).toEqual({ enabled: true, position: null, blacklist: [] });
   });
 
   it('should keep Jev disabled and unconfigured by default', async () => {
@@ -366,26 +378,33 @@ describe('ConfigStore', () => {
       enabled: false,
       position: { side: 'left' as const, top: 100 },
       blacklist: ['example.com'],
-      panelWidth: 600,
+      panelSize: { width: 480, height: 600 },
     };
     await store.set('floatingButtonSettings', settings);
     expect(browserMock.mock.set).toHaveBeenCalledWith({ floatingButtonSettings: settings });
   });
 
-  it('should clamp panelWidth on write', async () => {
+  it('should normalize panelSize on write and preserve deprecated panelWidth untouched', async () => {
     const store = ConfigStore.getInstance();
     await store.set('floatingButtonSettings', {
       enabled: true,
       position: null,
       blacklist: [],
       panelWidth: 999,
+      panelSize: { width: 9999, height: 100 },
     });
     expect(browserMock.mock.set).toHaveBeenCalledWith({
-      floatingButtonSettings: { enabled: true, position: null, blacklist: [], panelWidth: 720 },
+      floatingButtonSettings: {
+        enabled: true,
+        position: null,
+        blacklist: [],
+        panelWidth: 999,
+        panelSize: { width: 560, height: 420 },
+      },
     });
   });
 
-  it('should fill default panelWidth when writing settings without it', async () => {
+  it('should not fill default panelWidth when writing settings without it', async () => {
     const store = ConfigStore.getInstance();
     await store.set('floatingButtonSettings', {
       enabled: true,
@@ -393,17 +412,41 @@ describe('ConfigStore', () => {
       blacklist: [],
     });
     expect(browserMock.mock.set).toHaveBeenCalledWith({
-      floatingButtonSettings: { enabled: true, position: null, blacklist: [], panelWidth: 420 },
+      floatingButtonSettings: { enabled: true, position: null, blacklist: [] },
     });
   });
 
-  it('should clamp panelWidth on read', async () => {
+  it('should ignore legacy panelWidth on read and normalize panelSize', async () => {
     const store = ConfigStore.getInstance();
     browserMock.mock.get.mockResolvedValueOnce({
-      floatingButtonSettings: { enabled: true, position: null, blacklist: [], panelWidth: 424 },
+      floatingButtonSettings: {
+        enabled: true,
+        position: null,
+        blacklist: [],
+        panelWidth: 620,
+        panelSize: { width: 340, height: 1000 },
+      },
     });
-    const result = await store.get<{ panelWidth?: number }>('floatingButtonSettings');
-    expect(result.panelWidth).toBe(420);
+    const result = await store.get<{
+      panelWidth?: number;
+      panelSize?: { width: number; height: number };
+    }>('floatingButtonSettings');
+    expect(result.panelWidth).toBe(620);
+    expect(result.panelSize).toEqual({ width: 340, height: 1000 });
+  });
+
+  it('should drop invalid panelSize on read', async () => {
+    const store = ConfigStore.getInstance();
+    browserMock.mock.get.mockResolvedValueOnce({
+      floatingButtonSettings: {
+        enabled: true,
+        position: null,
+        blacklist: [],
+        panelSize: { width: 'bad', height: 500 },
+      },
+    });
+    const result = await store.get<{ panelSize?: unknown }>('floatingButtonSettings');
+    expect(result.panelSize).toBeUndefined();
   });
 
   // #14 getAll 包含 floatingButtonSettings 默认值
@@ -415,7 +458,6 @@ describe('ConfigStore', () => {
       enabled: true,
       position: null,
       blacklist: [],
-      panelWidth: 420,
     });
   });
 

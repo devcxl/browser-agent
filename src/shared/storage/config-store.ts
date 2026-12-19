@@ -9,11 +9,13 @@ import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from '@/shared/accent-pale
 import { DEFAULT_ASR_SETTINGS, normalizeAsrSettings } from '@/shared/asr-settings';
 import { DEFAULT_SITE_POLICY, normalizeSitePolicy } from '@/shared/site-policy';
 import { DEFAULT_WEBMCP_SETTINGS, normalizeWebMcpSettings } from '@/shared/webmcp-settings';
-import { PANEL_WIDTH_DEFAULT, clampPanelWidth } from '@/shared/panel-width';
+import { normalizePanelSize } from '@/shared/panel-size';
 
-/** 读/写共用的浮窗设置归一化：补齐缺省 panelWidth 并钳制到合法区间 */
+/** 读/写共用的浮窗设置归一化：仅校验新 panelSize；不再补齐或读取旧 panelWidth。 */
 function normalizeFloatingButtonSettings(settings: FloatingButtonSettings): FloatingButtonSettings {
-  return { ...settings, panelWidth: clampPanelWidth(settings.panelWidth) };
+  const { panelSize: rawPanelSize, ...rest } = settings;
+  const panelSize = normalizePanelSize(rawPanelSize);
+  return panelSize ? { ...rest, panelSize } : rest;
 }
 
 /**
@@ -51,7 +53,6 @@ const DEFAULTS: StorageSchema = {
     enabled: true,
     position: null,
     blacklist: [],
-    panelWidth: PANEL_WIDTH_DEFAULT,
   },
 };
 

@@ -30,13 +30,15 @@ const PLAN_GUIDANCE = `## Execution plans
  * 编号本身由运行层动态注入（`buildSourceReferencesMessage`），这里只规定规则。
  */
 const PAGE_INTERACTION_GUIDANCE = `## Page interactions
-- Page tools act only on the explicit page target, tabs the user selected for this turn, or tabs this run opened; never fall back to the active tab or guess a target.
-- Write/interaction tools (page_type, page_select, page_press_key, page_click) accept only refs from the latest page_snapshot result when using refs; legacy selector/XPath/text click is compatibility only. After navigation, a new snapshot, a large DOM change, or stale-ref/identity-changed failure, call page_snapshot again instead of guessing substitutes.
-- Never fill or retry password, OTP, payment/card, ID and other sensitive fields. A sensitive-field failure is a hard block (YOLO mode cannot override it): call task_request_handover or ask the user to enter it manually.
-- page_press_key Enter/submit-like keys are high-risk and require per-call confirmation; browser-reserved shortcuts are rejected. Synthetic keyboard events do not trigger browser default actions.
-- page_navigate and page_history wait for load or return navigation-timeout (never treat timeout as loaded) and invalidate old snapshot refs. Only a read-only next step without stale refs may continue automatically after a cross-site navigation; otherwise pause for the user to re-verify.
-- page_wait waits for DOM conditions with a 5s default and 30s max timeout; it never waits for network idle.
-- Native alert/confirm/prompt/beforeunload dialogs are never auto-accepted or cancelled. File upload, drag/right-click, complex rich-text editors, Canvas, iframe targets and closed shadow roots return structured unsupported/sensitive boundaries; report them and use task_request_handover or ask the user to complete the step manually instead of constructing workarounds.`;
+- Act only on the explicit page target, tabs selected this turn, or tabs opened by this run; never fall back to the active tab or guess a target.
+- page_click/page_type/page_select/page_press_key accept only concrete refs returned by page_snapshot. Refs are stable for the same element within a document; unrelated DOM changes or snapshots do not invalidate them. Re-snapshot after navigation or detached/identity-changed/invalid-ref/stale-ref failures instead of guessing substitutes. Legacy selector/XPath/text click is compatibility only.
+- page_snapshot: first call or full=true returns full; later calls are incremental (items = added/semantic changes, removed = invalidated refs; bbox-only jitter ignored). page_wait (5s default/30s max, never network idle) accepts ref, selector, or read-only role + name unique locator (ambiguous-target if multiple); writes never accept role/name.
+- Write actions wait up to 2000ms (waitTimeoutMs overrides up to 5000ms) after security/preflight checks for targets to be visible, stable, enabled, not inert, unoccluded and hit-testable (editable/non-readonly for typing, focusable for keys). Timeout returns last blocking reason with timeout=true and elapsedMs without dispatch; not success. Legacy click resolves its target once.
+- page_click/page_type/page_select/page_press_key accept includeSnapshot=true (default false) to append the post-action incremental snapshot under data.snapshot; it stays sensitive/untrusted and does not change risk, confirmation, or preflight.
+- Never fill or retry password/OTP/payment/card/ID or other sensitive fields: sensitive-field is a hard block even in YOLO; call task_request_handover or ask the user to enter manually.
+- page_press_key Enter/submit keys need per-call confirmation; reserved shortcuts rejected; synthetic keys don't trigger default actions.
+- page_navigate/page_history wait for load or return navigation-timeout (never success on timeout) and invalidate old refs. Only a read-only next step may continue automatically after cross-site navigation.
+- Native alert/confirm/prompt/beforeunload dialogs are never auto-accepted or cancelled. File upload, drag/right-click, complex editors, Canvas, iframe and closed shadow roots return structured boundaries; use task_request_handover or ask the user to complete manually.`;
 
 const CITATION_GUIDANCE = `## Source references
 - Facts taken from tool results must carry the source number shown in the "Source references" list, written as [n] (for example [1], or [1][2] for multiple sources).

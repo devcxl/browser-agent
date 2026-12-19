@@ -15,7 +15,7 @@ import { BotStateController } from './bot-state-controller';
 import { mapAgentStatusToBotState } from './status-map';
 import { translate } from '@/shared/i18n';
 import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from '@/shared/accent-palette';
-import { PANEL_WIDTH_DEFAULT } from '@/shared/panel-width';
+import type { PanelSize } from '@/shared/panel-size';
 import type { FloatingButtonSettings } from '@/shared/types/storage';
 import type { WidgetTabSessionSnapshot } from '@/shared/widget-session';
 import { ConfigStore } from '@/shared/storage/config-store';
@@ -24,9 +24,11 @@ import {
   DEFAULT_SIDE,
   DEFAULT_TOP,
   EYE_COLOR,
+  WIDGET_VIEWPORT_MARGIN,
   resolveRestingTurn,
   type ButtonPosition,
 } from './widget-geometry';
+import { resolveDragSide } from './drag';
 import { SHADOW_CSS } from './widget-styles';
 import {
   applyButtonTransform,
@@ -41,10 +43,11 @@ import { GazeTracker } from './widget-gaze';
 interface ChatPanelHandle {
   readonly isOpen: boolean;
   markReloadOnNextOpen(): void;
-  setAnchor(side: 'left' | 'right', top: number): void;
+  setAnchor(side: 'left' | 'right', top: number, ballLeft?: number | null): void;
   toggle(): void;
   destroy(): void;
-  setWidth(width: number): void;
+  setSize(panelSize?: PanelSize): void;
+  resetLayout(): void;
 }
 
 export class FloatingWidget {
@@ -75,12 +78,18 @@ export class FloatingWidget {
   private panelPromise: Promise<ChatPanelHandle> | null = null;
 
   private position: ButtonPosition;
+  /** 拖拽过程中实时换边后的当前侧（用于迟滞判断；结束后清空） */
+  private dragSide: 'left' | 'right' | null = null;
   private readonly dragController: DragController;
 
   private readonly gazeTracker: GazeTracker;
 
   /** 位置变更回调（防抖写入 storage） */
   private onPositionChange: ((pos: ButtonPosition) => void) | null = null;
+  /** 尺寸变化回调（拖拽缩放松手后写入 storage） */
+  private onSizeChange: ((size: PanelSize) => void) | null = null;
+  /** 双击边框重置布局回调（写入默认位置并清理 panelSize） */
+  private onLayoutReset: (() => void) | null = null;
 
   /** 浮窗开合变化回调（用户操作触发，用于按标签持久化） */
   private onPanelToggle: ((open: boolean) => void) | null = null;
@@ -108,8 +117,7 @@ export class FloatingWidget {
 
   // 绑定的事件处理器引用（用于移除）
   private boundPointerDown: (e: PointerEvent) => void;
-  private boundPointerMove: (e: PointerEvent) => void;
-  private boundPointerUp: (e: PointerEvent) => void;
+  private boundLostPointerCapture: () => void;
   private boundContextMenu: (e: Event) => void;
   private boundDocClick: (e: Event) => void;
   private boundWindowPointerMove: (e: PointerEvent) => void;
@@ -136,10 +144,16 @@ export class FloatingWidget {
       getButton: () => this.btn,
       applyDrag: (offset) => this.applyDragTransform(offset),
       onTap: () => {
+        this.setPanelPassthrough(false);
         void this.handleTogglePanel();
       },
       onLongPress: () => this.showMenuAtButton(),
       onSnap: (clientX, clientY) => this.snapToSide(clientX, clientY),
+      onCancel: () => {
+        this.setPanelPassthrough(false);
+        this.dragSide = null;
+        this.applyButtonTransform();
+      },
     });
 
     this.gazeTracker = new GazeTracker({
@@ -148,9 +162,12 @@ export class FloatingWidget {
     });
 
     // 绑定方法，确保 this 指向正确
-    this.boundPointerDown = (e) => this.dragController.pointerDown(e);
-    this.boundPointerMove = (e) => this.dragController.pointerMove(e);
-    this.boundPointerUp = (e) => this.dragController.pointerUp(e);
+    this.boundPointerDown = (e) => {
+      // 手势期间让面板不拦截指针，快速拖动经过面板/iframe 也能持续收到 move
+      this.setPanelPassthrough(true);
+      this.dragController.pointerDown(e);
+    };
+    this.boundLostPointerCapture = () => this.dragController.cancel();
     this.boundContextMenu = this.onContextMenu.bind(this);
     this.boundDocClick = this.onDocClick.bind(this);
     this.boundWindowPointerMove = (e) => this.gazeTracker.handlePointerMove(e);
@@ -167,6 +184,16 @@ export class FloatingWidget {
   /** 设置浮窗开合回调；只上报用户主动的开合，不包含恢复动作 */
   setOnPanelToggle(fn: (open: boolean) => void): void {
     this.onPanelToggle = fn;
+  }
+
+  /** 设置面板尺寸变化回调 */
+  setOnSizeChange(fn: (size: PanelSize) => void): void {
+    this.onSizeChange = fn;
+  }
+
+  /** 设置布局重置回调 */
+  setOnLayoutReset(fn: () => void): void {
+    this.onLayoutReset = fn;
   }
 
   /** 设置点球打开前的后台意图回调（主界面存在时只聚焦；失败回退本地打开） */
@@ -227,7 +254,8 @@ export class FloatingWidget {
 
   /** 响应设置变更。返回 false 表示 widget 已被销毁（如 enabled 关闭或命中黑名单） */
   apply(nextSettings: FloatingButtonSettings): boolean {
-    const prevPanelWidth = this.settings.panelWidth;
+    const prevPanelSize = this.settings.panelSize;
+    const prevPosition = this.settings.position;
     this.settings = nextSettings;
 
     // enabled 关闭 → 销毁
@@ -236,19 +264,31 @@ export class FloatingWidget {
       return false;
     }
 
-    // 面板已创建且宽度变化 → 实时改样式（不重建 iframe）
-    if (this.chatPanel && prevPanelWidth !== nextSettings.panelWidth) {
-      this.chatPanel.setWidth(nextSettings.panelWidth ?? PANEL_WIDTH_DEFAULT);
+    // 面板已创建且尺寸变化 → 实时改样式（不重建 iframe）
+    if (this.chatPanel && !samePanelSize(prevPanelSize, nextSettings.panelSize)) {
+      this.chatPanel.setSize(nextSettings.panelSize);
     }
 
-    // 位置更新
+    // 位置更新；设置为 null 代表恢复默认位置
     const nextPos = nextSettings.position;
     if (nextPos) {
+      if (
+        nextPos.side !== this.position.side ||
+        nextPos.top !== this.position.top
+      ) {
+        const prevSide = this.position.side;
+        this.position = { side: nextPos.side, top: nextPos.top };
+        this.applyButtonTransform();
+        if (prevSide !== nextPos.side && this.bot) {
+          this.bot.update({ turn: resolveRestingTurn(nextPos.side) });
+        }
+      }
+    } else if (prevPosition) {
       const prevSide = this.position.side;
-      this.position = { side: nextPos.side, top: nextPos.top };
+      this.position = { side: DEFAULT_SIDE, top: DEFAULT_TOP };
       this.applyButtonTransform();
-      if (prevSide !== nextPos.side && this.bot) {
-        this.bot.update({ turn: resolveRestingTurn(nextPos.side) });
+      if (prevSide !== this.position.side && this.bot) {
+        this.bot.update({ turn: resolveRestingTurn(this.position.side) });
       }
     }
 
@@ -422,8 +462,7 @@ export class FloatingWidget {
     if (!this.btn) return;
 
     this.btn.addEventListener('pointerdown', this.boundPointerDown);
-    this.btn.addEventListener('pointermove', this.boundPointerMove);
-    this.btn.addEventListener('pointerup', this.boundPointerUp);
+    this.btn.addEventListener('lostpointercapture', this.boundLostPointerCapture);
     this.btn.addEventListener('contextmenu', this.boundContextMenu);
 
     // 全局点击关闭菜单
@@ -443,8 +482,7 @@ export class FloatingWidget {
   private unbindEvents(): void {
     if (this.btn) {
       this.btn.removeEventListener('pointerdown', this.boundPointerDown);
-      this.btn.removeEventListener('pointermove', this.boundPointerMove);
-      this.btn.removeEventListener('pointerup', this.boundPointerUp);
+      this.btn.removeEventListener('lostpointercapture', this.boundLostPointerCapture);
       this.btn.removeEventListener('contextmenu', this.boundContextMenu);
     }
     document.removeEventListener('click', this.boundDocClick, true);
@@ -535,9 +573,13 @@ export class FloatingWidget {
               this.syncToggleState(false);
               this.reportOpen(false);
             },
-            this.settings.panelWidth ?? PANEL_WIDTH_DEFAULT,
-            effectiveTop(this.position.top, window.innerHeight),
-            this.tabSession?.token,
+            {
+              panelSize: this.settings.panelSize,
+              ballTop: effectiveTop(this.position.top, window.innerHeight),
+              sessionToken: this.tabSession?.token,
+              onSizeChange: (size) => this.onSizeChange?.(size),
+              onResetLayout: () => this.handleResetLayout(),
+            },
           );
           if (this.pendingReloadOnOpen) {
             panel.markReloadOnNextOpen();
@@ -565,6 +607,22 @@ export class FloatingWidget {
       .catch(() => {
         // 面板加载失败：球保持可用，用户可稍后重试
       });
+  }
+
+  /** 双击边框或外部重置：恢复默认 380×640 与默认球位置，并写回存储 */
+  private handleResetLayout(): void {
+    const prevSide = this.position.side;
+    this.position = { side: DEFAULT_SIDE, top: DEFAULT_TOP };
+    this.applyButtonTransform();
+    if (prevSide !== this.position.side && this.bot) {
+      this.bot.update({ turn: resolveRestingTurn(this.position.side) });
+    }
+    this.chatPanel?.resetLayout();
+    if (this.onLayoutReset) {
+      this.onLayoutReset();
+    } else {
+      this.onPositionChange?.(this.position);
+    }
   }
 
   private applyPanelOpen(panel: ChatPanelHandle, open: boolean): void {
@@ -637,6 +695,7 @@ export class FloatingWidget {
 
   /** 应用吸附定位（无拖拽状态） */
   private applyButtonTransform(): void {
+    this.dragSide = null;
     if (this.btn) applyButtonTransform(this.btn, this.position, window.innerHeight);
     this.chatPanel?.setAnchor(
       this.position.side,
@@ -644,15 +703,38 @@ export class FloatingWidget {
     );
   }
 
-  /** 应用拖拽期间的瞬时 transform */
+  /** 应用拖拽期间的瞬时 transform，并实时联动已打开浮窗（含中线 ±16px 迟滞换边） */
   private applyDragTransform(offset: { x: number; y: number }): void {
     if (this.btn) {
       applyDragTransform(this.btn, this.position, offset, window.innerHeight);
     }
+
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const baseBallLeft =
+      this.position.side === 'left'
+        ? WIDGET_VIEWPORT_MARGIN
+        : viewportWidth - WIDGET_VIEWPORT_MARGIN - BUTTON_SIZE;
+    const currentSide = this.dragSide ?? this.position.side;
+    const liveBallLeft = baseBallLeft + offset.x;
+    const nextSide = resolveDragSide(
+      liveBallLeft + BUTTON_SIZE / 2,
+      viewportWidth,
+      currentSide,
+    );
+    this.dragSide = nextSide;
+    const baseTop = effectiveTop(this.position.top, viewportHeight);
+    this.chatPanel?.setAnchor(nextSide, baseTop + offset.y, liveBallLeft);
+  }
+
+  /** 拖拽手势期间临时让浮窗不拦截指针（避免经过 iframe 时丢失 move 事件） */
+  private setPanelPassthrough(active: boolean): void {
+    this.panelContainer?.classList.toggle('drag-passthrough', active);
   }
 
   /** 松手后计算吸附位置 */
   private snapToSide(clientX: number, clientY: number): void {
+    this.setPanelPassthrough(false);
     const prevSide = this.position.side;
     this.position = computeSnapPosition(clientX, clientY, window.innerWidth, window.innerHeight);
     this.applyButtonTransform();
@@ -663,4 +745,11 @@ export class FloatingWidget {
     // 通知外部（延迟写入 storage）
     this.onPositionChange?.(this.position);
   }
+}
+
+/** 比较两个可选面板尺寸是否一致 */
+function samePanelSize(a: PanelSize | undefined, b: PanelSize | undefined): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return a.width === b.width && a.height === b.height;
 }

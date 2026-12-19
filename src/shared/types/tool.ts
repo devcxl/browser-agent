@@ -80,6 +80,10 @@ export interface ToolResult {
   error?: string;
   /** 结构化失败原因（工具/内容脚本可返回，便于模型决定重新快照、接管或放弃） */
   reason?: string;
+  /** 动作可操作性等待超时标记 */
+  timeout?: boolean;
+  /** 动作等待/执行耗时（毫秒） */
+  elapsedMs?: number;
   /** 返回数据中每个字段的敏感级别，用于过滤外发给 LLM 的内容 */
   sensitivityMap?: Record<string, SensitivityLevel>;
   /** 结果的计算敏感级；用于历史回放与发送时策略 */

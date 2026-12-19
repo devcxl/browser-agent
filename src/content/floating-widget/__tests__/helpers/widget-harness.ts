@@ -116,6 +116,7 @@ export function firePointer(el: Element, type: string, clientX: number, clientY:
     new PointerEvent(type, {
       bubbles: true,
       cancelable: true,
+      composed: true,
       pointerId: 1,
       clientX,
       clientY,

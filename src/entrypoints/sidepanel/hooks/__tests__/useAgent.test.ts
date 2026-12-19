@@ -1093,6 +1093,61 @@ describe('useAgent', () => {
       success: true,
       data: { text: '页面正文' },
     });
+
+    // 内容结果带 sensitivityMap 时保留给执行层做动态敏感级外发过滤
+    mockRpcRequest.mockResolvedValueOnce({
+      success: true,
+      ref: 's1:0',
+      snapshot: { full: false, items: [] },
+      sensitivityMap: { snapshot: 'sensitive' },
+    });
+    await expect(executeFn({ action: 'page.type' })).resolves.toEqual({
+      success: true,
+      data: {
+        success: true,
+        ref: 's1:0',
+        snapshot: { full: false, items: [] },
+        sensitivityMap: { snapshot: 'sensitive' },
+      },
+      sensitivityMap: { snapshot: 'sensitive' },
+    });
+  });
+
+  it('页面动作失败时保留 timeout/elapsedMs/reason 供模型判断自动等待超时', async () => {
+    const provider = {
+      id: 'test',
+      name: 'Test',
+      endpoint: 'https://api.test.com',
+      apiKey: 'key',
+      models: { 'gpt-4o': { id: 'gpt-4o', name: 'gpt-4o' } },
+      isLocal: false,
+    };
+    const { result } = renderHook(() => useAgent());
+    await act(async () => {
+      await result.current.run('conv-1', '读取页面内容', provider, 'gpt-4o');
+    });
+    const executeFn = state.capturedPageExecuteFn;
+    mockRpcRequest.mockResolvedValueOnce({
+      success: false,
+      error: '元素已禁用，未执行点击（等待 2000ms 后仍无法操作）',
+      reason: 'disabled',
+      timeout: true,
+      elapsedMs: 2003,
+    });
+    await expect(executeFn({ action: 'page.click' })).resolves.toEqual({
+      success: false,
+      error: '元素已禁用，未执行点击（等待 2000ms 后仍无法操作）',
+      reason: 'disabled',
+      timeout: true,
+      elapsedMs: 2003,
+    });
+
+    // 缺少可选字段时只保留最小失败结构，不补造 timeout/elapsedMs/data
+    mockRpcRequest.mockResolvedValueOnce({ success: false });
+    await expect(executeFn({ action: 'page.click' })).resolves.toEqual({
+      success: false,
+      error: '页面操作失败',
+    });
   });
 
   it('工具执行期间状态为 running，供头像映射为 working', async () => {

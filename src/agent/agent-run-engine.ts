@@ -206,15 +206,37 @@ export async function buildAgentDeps(rpc: IJsonRpcClient): Promise<AgentDeps> {
           typeof result === 'object' &&
           (result as { success?: unknown }).success === false
         ) {
-          const inner = result as { error?: unknown; reason?: unknown; data?: unknown };
+          const inner = result as {
+            error?: unknown;
+            reason?: unknown;
+            data?: unknown;
+            timeout?: unknown;
+            elapsedMs?: unknown;
+          };
           return {
             success: false,
             error: typeof inner.error === 'string' ? inner.error : '页面操作失败',
             ...(typeof inner.reason === 'string' ? { reason: inner.reason } : {}),
+            ...(inner.timeout === true ? { timeout: true } : {}),
+            ...(typeof inner.elapsedMs === 'number' && Number.isFinite(inner.elapsedMs)
+              ? { elapsedMs: inner.elapsedMs }
+              : {}),
             ...(inner.data !== undefined ? { data: inner.data } : {}),
           };
         }
-        return { success: true, data: result };
+        const innerSensitivityMap =
+          result &&
+          typeof result === 'object' &&
+          (result as { sensitivityMap?: unknown }).sensitivityMap &&
+          typeof (result as { sensitivityMap?: unknown }).sensitivityMap === 'object'
+            ? (result as { sensitivityMap: Record<string, 'low' | 'sensitive' | 'critical'> })
+                .sensitivityMap
+            : undefined;
+        return {
+          success: true,
+          data: result,
+          ...(innerSensitivityMap ? { sensitivityMap: innerSensitivityMap } : {}),
+        };
       } catch (err) {
         // 内容脚本缺失、受限页面（about:blank / chrome:// 设置页）、端口断开等都会在此抛出，
         // 统一转成结构化失败结果，避免未捕获拒绝导致整轮工具执行崩溃。

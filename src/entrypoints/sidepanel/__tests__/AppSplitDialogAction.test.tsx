@@ -380,21 +380,27 @@ describe('App 分屏交接与审批弹窗协作（#450 审查修复）', () => {
     );
   });
 
-  it('浮窗设置页存在未保存 Provider 草稿时，展开前被离开校验阻止并保留界面', async () => {
+  it('浮窗设置页存在未保存 Provider 草稿时，离开设置前被离开校验阻止并保留界面', async () => {
     window.history.replaceState(null, '', '/?embedded=1&ws=tok');
     const user = userEvent.setup();
     render(<App />);
+    // 嵌入模式锁定抽屉：先打开抽屉再进入设置
+    await user.click(await screen.findByTestId('drawer-toggle'));
     await user.click(await screen.findByTestId('settings-button'));
     expect(await screen.findByTestId('mock-settings-panel')).toBeDefined();
+    // 设置模式单行头部保留分类标题与保存操作，隐藏展开按钮
+    expect(screen.getByTestId('embedded-title')).toHaveTextContent('外观');
+    expect(screen.queryByTestId('embedded-expand-button')).toBeNull();
+
     await user.click(screen.getByTestId('mock-provider-draft'));
-    await user.click(screen.getByTestId('embedded-expand-button'));
+    await user.click(screen.getByTestId('settings-return-button'));
     await waitFor(() =>
       expect(screen.getByTestId('mock-leave-blocked').textContent).toBe('providerDraft'),
     );
-    expect(holders.widgetExpand.expand).not.toHaveBeenCalled();
+    expect(screen.getByTestId('mock-settings-panel')).toBeDefined();
 
     await user.click(screen.getByTestId('mock-provider-clear'));
-    await user.click(screen.getByTestId('embedded-expand-button'));
-    await waitFor(() => expect(holders.widgetExpand.expand).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByTestId('settings-return-button'));
+    await waitFor(() => expect(screen.queryByTestId('mock-settings-panel')).toBeNull());
   });
 });

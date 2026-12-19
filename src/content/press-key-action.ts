@@ -1,7 +1,8 @@
-import { describeElement, getVisibilityIssue } from './click-safety';
-import { resolveRefOrFailure, validateElementInteraction } from './interaction-utils';
+import { describeElement } from './click-safety';
+import { resolveRefOrFailure } from './interaction-utils';
 import { isSensitiveField } from './sensitive-fields';
 import { checkInteractionBoundary } from './interaction-boundaries';
+import { waitForActionable } from './actionability';
 import { checkPageKey } from '@/shared/page-key-rules';
 
 export interface PressKeyResult {
@@ -9,6 +10,8 @@ export interface PressKeyResult {
   error?: string;
   reason?: string;
   ref?: string;
+  timeout?: boolean;
+  elapsedMs?: number;
   data?: {
     ref: string;
     element: string;
@@ -18,21 +21,29 @@ export interface PressKeyResult {
   };
 }
 
-function isFocusable(el: Element): boolean {
-  if (!(el instanceof HTMLElement) || typeof el.focus !== 'function') return false;
-  const tag = el.tagName.toLowerCase();
-  if (['input', 'textarea', 'select', 'button', 'a'].includes(tag)) return true;
-  if (el.isContentEditable) return true;
-  if (
-    el.getAttribute('contenteditable') !== null &&
-    el.getAttribute('contenteditable') !== 'false'
-  ) {
-    return true;
+function validatePressTarget(
+  el: Element,
+  ref: string,
+  submitLikeKey: boolean,
+): PressKeyResult | null {
+  if (isSensitiveField(el)) {
+    return {
+      success: false,
+      error: '目标是密码/验证码/支付等敏感字段，已拒绝键盘操作；请调用任务接管请求或由用户手动操作',
+      reason: 'sensitive-field',
+      ref,
+    };
   }
-  return el.tabIndex >= 0;
+  const boundary = checkInteractionBoundary(el, {
+    action: 'pressKey',
+    ref,
+    submitLikeKey,
+  });
+  if (boundary) return boundary;
+  return null;
 }
 
-export function pressKeyOnElement(params: Record<string, unknown>): PressKeyResult {
+export async function pressKeyOnElement(params: Record<string, unknown>): Promise<PressKeyResult> {
   const ref = typeof params.ref === 'string' ? params.ref.trim() : '';
   if (!ref) {
     return {
@@ -45,52 +56,39 @@ export function pressKeyOnElement(params: Record<string, unknown>): PressKeyResu
   if (!keyCheck.ok) {
     return { success: false, error: keyCheck.message, reason: keyCheck.reason };
   }
+  const submitLikeKey = keyCheck.key === 'Enter';
 
   const resolved = resolveRefOrFailure(ref);
   if (!resolved.ok) return { success: false, error: resolved.error, reason: resolved.reason };
-  const el = resolved.element;
 
-  if (isSensitiveField(el)) {
-    return {
-      success: false,
-      error: '目标是密码/验证码/支付等敏感字段，已拒绝键盘操作；请调用任务接管请求或由用户手动操作',
-      reason: 'sensitive-field',
-      ref: resolved.ref,
-    };
-  }
-  const boundary = checkInteractionBoundary(el, {
+  const initialFailure = validatePressTarget(resolved.element, resolved.ref, submitLikeKey);
+  if (initialFailure) return initialFailure;
+
+  const waited = await waitForActionable({
     action: 'pressKey',
     ref: resolved.ref,
-    submitLikeKey: keyCheck.key === 'Enter',
+    waitTimeoutMs: params.waitTimeoutMs,
+    expectedIdentity: resolved.identity,
   });
-  if (boundary) return boundary;
-  if (!isFocusable(el)) {
+  if (!waited.ok) {
     return {
       success: false,
-      error: `${describeElement(el)} 不可聚焦，无法发送键盘事件`,
-      reason: 'not-focusable',
-      ref: resolved.ref,
-    };
-  }
-  const visibility = getVisibilityIssue(el);
-  if (visibility) {
-    return {
-      success: false,
-      error: `元素不可见（${visibility}），未发送键盘事件`,
-      reason: 'hidden',
-      ref: resolved.ref,
-    };
-  }
-  const safety = validateElementInteraction(el, resolved.ref);
-  if (!safety.ok) {
-    return {
-      success: false,
-      error: safety.error.replace('未执行操作', '未发送键盘事件'),
-      reason: safety.reason,
-      ref: resolved.ref,
+      error: waited.error.replace('未执行操作', '未发送键盘事件'),
+      reason: waited.reason,
+      ref: waited.ref ?? resolved.ref,
+      ...(waited.timeout ? { timeout: true } : {}),
+      ...(waited.elapsedMs !== undefined ? { elapsedMs: waited.elapsedMs } : {}),
     };
   }
 
+  const final = resolveRefOrFailure(resolved.ref, resolved.identity);
+  if (!final.ok) {
+    return { success: false, error: final.error, reason: final.reason };
+  }
+  const finalFailure = validatePressTarget(final.element, final.ref, submitLikeKey);
+  if (finalFailure) return finalFailure;
+
+  const el = final.element;
   const focusTarget = el as HTMLElement;
   try {
     focusTarget.focus({ preventScroll: true });
@@ -99,7 +97,7 @@ export function pressKeyOnElement(params: Record<string, unknown>): PressKeyResu
       success: false,
       error: `${describeElement(el)} 聚焦失败，无法发送键盘事件`,
       reason: 'not-focusable',
-      ref: resolved.ref,
+      ref: final.ref,
     };
   }
   const active =
@@ -111,7 +109,7 @@ export function pressKeyOnElement(params: Record<string, unknown>): PressKeyResu
       success: false,
       error: `${describeElement(el)} 未能获得焦点，无法发送键盘事件`,
       reason: 'not-focusable',
-      ref: resolved.ref,
+      ref: final.ref,
     } as PressKeyResult;
   }
 
@@ -140,9 +138,9 @@ export function pressKeyOnElement(params: Record<string, unknown>): PressKeyResu
 
   return {
     success: true,
-    ref: resolved.ref,
+    ref: final.ref,
     data: {
-      ref: resolved.ref,
+      ref: final.ref,
       element: describeElement(el),
       key: keyCheck.key,
       modifiers: mods,

@@ -26,7 +26,7 @@ describe('page_select content action', () => {
     vi.restoreAllMocks();
   });
 
-  it('原生 select 按 value/label 选中并触发 input/change', () => {
+  it('原生 select 按 value/label 选中并触发 input/change', async () => {
     document.body.innerHTML =
       '<select id="city"><option value="bj">北京</option><option value="sh">上海</option></select>';
     const select = document.querySelector('#city') as HTMLSelectElement;
@@ -35,23 +35,23 @@ describe('page_select content action', () => {
     select.addEventListener('change', () => events.push('change'));
     const ref = captureElementSnapshot().items[0]!.ref;
 
-    const byValue = selectElement({ ref, value: 'sh' });
+    const byValue = await selectElement({ ref, value: 'sh' });
     expect(byValue.success).toBe(true);
     expect(select.value).toBe('sh');
     expect(byValue.data?.control).toBe('select');
     expect(JSON.stringify(byValue)).not.toContain('上海');
 
-    const byLabel = selectElement({ ref, label: '北京' });
+    const byLabel = await selectElement({ ref, label: '北京' });
     expect(byLabel.success).toBe(true);
     expect(select.value).toBe('bj');
     expect(events).toEqual(['input', 'change', 'input', 'change']);
 
-    const missing = selectElement({ ref, value: 'gz' });
+    const missing = await selectElement({ ref, value: 'gz' });
     expect(missing.success).toBe(false);
     expect(missing.reason).toBe('option-not-found');
   });
 
-  it('checkbox/radio 设置 checked 并触发事件；缺少 checked 返回 invalid-argument', () => {
+  it('checkbox/radio 设置 checked 并触发事件；缺少 checked 返回 invalid-argument', async () => {
     document.body.innerHTML =
       '<input id="agree" type="checkbox" /><input id="radio" type="radio" />';
     const snapshot = captureElementSnapshot();
@@ -61,17 +61,17 @@ describe('page_select content action', () => {
     const change = vi.fn();
     agree.addEventListener('change', change);
 
-    expect(selectElement({ ref: checkboxItem.ref, checked: true }).success).toBe(true);
+    expect((await selectElement({ ref: checkboxItem.ref, checked: true })).success).toBe(true);
     expect(agree.checked).toBe(true);
     expect(change).toHaveBeenCalledOnce();
-    expect(selectElement({ ref: checkboxItem.ref, checked: false }).success).toBe(true);
+    expect((await selectElement({ ref: checkboxItem.ref, checked: false })).success).toBe(true);
     expect(agree.checked).toBe(false);
-    expect(selectElement({ ref: checkboxItem.ref }).reason).toBe('invalid-argument');
-    expect(selectElement({ ref: radioItem.ref, checked: true }).success).toBe(true);
+    expect((await selectElement({ ref: checkboxItem.ref })).reason).toBe('invalid-argument');
+    expect((await selectElement({ ref: radioItem.ref, checked: true })).success).toBe(true);
     expect((document.querySelector('#radio') as HTMLInputElement).checked).toBe(true);
   });
 
-  it('自定义 combobox/file input 返回 unsupported-control；敏感字段拒绝', () => {
+  it('自定义 combobox/file input 返回 unsupported-control；敏感字段拒绝', async () => {
     document.body.innerHTML = `
       <div role="combobox" aria-label="城市"></div>
       <input id="file" type="file" />
@@ -82,27 +82,27 @@ describe('page_select content action', () => {
     const file = snapshot.items.find((item) => item.inputType === 'file')!;
     const pw = snapshot.items.find((item) => item.inputType === 'password')!;
 
-    const comboResult = selectElement({ ref: combo.ref, value: 'x' });
+    const comboResult = await selectElement({ ref: combo.ref, value: 'x' });
     expect(comboResult.success).toBe(false);
     expect(comboResult.reason).toBe('unsupported-control');
     expect(comboResult.error).toContain('page_click');
-    const fileResult = selectElement({ ref: file.ref, value: 'x' });
+    const fileResult = await selectElement({ ref: file.ref, value: 'x' });
     expect(fileResult.success).toBe(false);
     expect(fileResult.reason).toBe('unsupported-control');
     expect(fileResult.error).toContain('接管');
-    const pwResult = selectElement({ ref: pw.ref, value: 'x' });
+    const pwResult = await selectElement({ ref: pw.ref, value: 'x' });
     expect(pwResult.success).toBe(false);
     expect(pwResult.reason).toBe('sensitive-field');
   });
 
-  it('参数缺失、未快照 ref、校验失败与 setter/InputEvent 回退路径', () => {
+  it('参数缺失、未快照 ref、校验失败与 setter/InputEvent 回退路径', async () => {
     document.body.innerHTML = `
       <select id="city"><option value="bj">北京</option><option value="sh">上海</option></select>
       <input id="agree" type="checkbox" />
       <input id="off" type="checkbox" disabled />
     `;
-    expect(selectElement({ value: 'bj' }).reason).toBe('invalid-ref');
-    expect(selectElement({ ref: 's1:0', value: 'bj' }).reason).toBe('no-snapshot');
+    expect((await selectElement({ value: 'bj' })).reason).toBe('invalid-ref');
+    expect((await selectElement({ ref: 's1:0', value: 'bj' })).reason).toBe('no-snapshot');
     const snapshot = captureElementSnapshot();
     const selectRef = snapshot.items.find((item) => item.tag === 'select')!.ref;
     const checkboxRef = snapshot.items.find(
@@ -112,15 +112,17 @@ describe('page_select content action', () => {
       (item) => item.inputType === 'checkbox' && item.disabled,
     )!.ref;
 
-    expect(selectElement({ ref: selectRef }).reason).toBe('invalid-argument');
-    expect(selectElement({ ref: selectRef, label: '不存在' }).reason).toBe('option-not-found');
-    const off = selectElement({ ref: offRef, checked: true });
+    expect((await selectElement({ ref: selectRef })).reason).toBe('invalid-argument');
+    expect((await selectElement({ ref: selectRef, label: '不存在' })).reason).toBe(
+      'option-not-found',
+    );
+    const off = await selectElement({ ref: offRef, checked: true, waitTimeoutMs: 20 });
     expect(off.reason).toBe('disabled');
     expect(off.error).toContain('未设置选中状态');
 
     vi.stubGlobal('InputEvent', undefined);
     const select = document.querySelector('#city') as HTMLSelectElement;
-    expect(selectElement({ ref: selectRef, value: 'sh' }).success).toBe(true);
+    expect((await selectElement({ ref: selectRef, value: 'sh' })).success).toBe(true);
     vi.unstubAllGlobals();
     expect(select.value).toBe('sh');
 
@@ -133,20 +135,36 @@ describe('page_select content action', () => {
         if (obj === HTMLInputElement.prototype && prop === 'checked') return undefined;
         return original(obj, prop);
       });
-    expect(selectElement({ ref: selectRef, value: 'bj' }).success).toBe(true);
+    expect((await selectElement({ ref: selectRef, value: 'bj' })).success).toBe(true);
     expect(select.value).toBe('bj');
     const checkbox = document.querySelector('#agree') as HTMLInputElement;
-    expect(selectElement({ ref: checkboxRef, checked: true }).success).toBe(true);
+    expect((await selectElement({ ref: checkboxRef, checked: true })).success).toBe(true);
     expect(checkbox.checked).toBe(true);
     descriptorSpy.mockRestore();
   });
 
-  it('input type 为空时不识别为 checkbox/radio', () => {
+  it('禁用控件缺少必要参数时立即返回 invalid-argument 而不是等待超时', async () => {
+    document.body.innerHTML =
+      '<input id="off" type="checkbox" disabled /><select id="sel" disabled><option value="a">A</option></select>';
+    const snapshot = captureElementSnapshot();
+    const offRef = snapshot.items.find((item) => item.tag === 'input')!.ref;
+    const selRef = snapshot.items.find((item) => item.tag === 'select')!.ref;
+
+    const missingChecked = await selectElement({ ref: offRef, waitTimeoutMs: 500 });
+    expect(missingChecked.reason).toBe('invalid-argument');
+    expect(missingChecked.timeout).toBeUndefined();
+
+    const missingValue = await selectElement({ ref: selRef, waitTimeoutMs: 500 });
+    expect(missingValue.reason).toBe('invalid-argument');
+    expect(missingValue.timeout).toBeUndefined();
+  });
+
+  it('input type 为空时不识别为 checkbox/radio', async () => {
     document.body.innerHTML = '<input id="empty" />';
     const input = document.querySelector('#empty') as HTMLInputElement;
     Object.defineProperty(input, 'type', { value: '', configurable: true });
     const ref = captureElementSnapshot().items[0]!.ref;
-    expect(selectElement({ ref, checked: true })).toMatchObject({
+    expect(await selectElement({ ref, checked: true })).toMatchObject({
       success: false,
       reason: 'unsupported-control',
     });

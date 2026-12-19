@@ -14,9 +14,6 @@
   "widget_currentPage": {
     "message": "Current page: {host}"
   },
-  "widget_dragHandle": {
-    "message": "Drag the title bar to move this chat"
-  },
   "widget_expand": {
     "message": "Expand to main view"
   },
@@ -684,16 +681,7 @@
     "message": "Remove"
   },
   "settings_floatingButton_resetPosition": {
-    "message": "Reset Button Position"
-  },
-  "settings_floatingButton_panelWidth": {
-    "message": "Chat panel width"
-  },
-  "settings_floatingButton_panelWidthDesc": {
-    "message": "Width of the chat panel opened on web pages"
-  },
-  "settings_floatingButton_panelWidthValue": {
-    "message": "{width} px"
+    "message": "Reset position and size"
   },
   "dialog_confirmTitle": {
     "message": "Confirm Action"
@@ -1972,5 +1960,59 @@
   },
   "chat_mode_yoloTitle": {
     "message": "High-risk YOLO mode: all permissions are auto-approved with no interception"
+  },
+  "widget_controlLostHint": {
+    "message": "Control is in another view"
+  },
+  "widget_modeReadOnly": {
+    "message": "Read-only"
+  },
+  "widget_modeYolo": {
+    "message": "YOLO"
+  },
+  "pageTarget_selector_none": {
+    "message": "Operation target · None"
+  },
+  "pageTarget_selector_selected": {
+    "message": "Operation target · {name}"
+  },
+  "pageTarget_selector_verifying": {
+    "message": "Verifying…"
+  },
+  "pageTarget_selector_invalid": {
+    "message": "Target invalid · Choose again"
+  },
+  "pageTarget_selector_title": {
+    "message": "Choose operation page"
+  },
+  "pageTarget_selector_currentPageTitle": {
+    "message": "Current page"
+  },
+  "pageTarget_selector_currentSelected": {
+    "message": "Selected as operation target"
+  },
+  "pageTarget_selector_currentUnsupported": {
+    "message": "This page cannot be an operation target; only regular http(s) pages are supported"
+  },
+  "pageTarget_selector_candidatesTitle": {
+    "message": "Operable pages in this window"
+  },
+  "pageTarget_selector_emptyHint": {
+    "message": "Refresh the page or switch to another tab and try again"
+  },
+  "pageTarget_selector_retry": {
+    "message": "Retry"
+  },
+  "pageTarget_selector_selectedBadge": {
+    "message": "Selected"
+  },
+  "pageTarget_selector_locate": {
+    "message": "Locate page"
+  },
+  "pageTarget_selector_clear": {
+    "message": "Clear target"
+  },
+  "pageTarget_selector_runBindingHint": {
+    "message": "Changing or clearing the conversation target only affects the next run, not the current run binding"
   }
 }

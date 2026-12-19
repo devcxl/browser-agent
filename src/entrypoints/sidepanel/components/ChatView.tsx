@@ -20,6 +20,8 @@ interface Props {
   messagesLoading?: boolean;
   /** 用户滚动时上报位置（按会话持久化） */
   onReadPositionChange?: (position: ChatReadPosition) => void;
+  /** 嵌入浮窗：仅收紧消息外层留白，不改变气泡样式 */
+  embedded?: boolean;
 }
 
 const OVERSCAN = 10;
@@ -42,6 +44,7 @@ function ChatViewComponent({
   readPositionReady = true,
   messagesLoading = false,
   onReadPositionChange,
+  embedded = false,
 }: Props) {
   const { t } = useI18n();
   const detailLevel = useChatDetailLevel();
@@ -133,7 +136,11 @@ function ChatViewComponent({
       ref={containerRef}
       data-testid="chat-scroll-container"
       onScroll={handleScroll}
-      className="flex-1 overflow-y-auto w-full max-w-[720px] mx-auto px-4 sm:px-7 pt-5 pb-3 scroll-smooth"
+      className={
+        embedded
+          ? 'flex-1 overflow-y-auto w-full max-w-[720px] mx-auto px-2.5 pt-3 pb-2 scroll-smooth'
+          : 'flex-1 overflow-y-auto w-full max-w-[720px] mx-auto px-4 sm:px-7 pt-5 pb-3 scroll-smooth'
+      }
     >
       <div className="w-full mx-auto flex flex-col gap-3">
         {useVirtual ? (

@@ -15,8 +15,9 @@ describe('page_snapshot tool', () => {
     expect(tool.requireContentScript).toBe(true);
   });
 
-  it('description 明确 iframe 排除、bbox 口径与 ref 失效', () => {
-    const { description } = createPageSnapshotTool(vi.fn());
+  it('description 明确 iframe 排除、bbox 口径、稳定 ref 与增量快照契约', () => {
+    const tool = createPageSnapshotTool(vi.fn());
+    const { description } = tool;
 
     expect(description).toContain('iframe');
     expect(description).toContain('open Shadow DOM');
@@ -26,6 +27,25 @@ describe('page_snapshot tool', () => {
     expect(description).toContain('重新快照');
     expect(description).toContain('身份变化');
     expect(description).toContain('nodeLimitReached');
+    expect(description).toContain('full=true');
+    expect(description).toContain('增量');
+    expect(description).toContain('removed');
+    expect(description).not.toContain('DOM 较大变化');
+    expect(tool.schema.properties.full).toBeDefined();
+    expect(tool.maxResultChars).toBeGreaterThanOrEqual(60_000);
+  });
+
+  it('透传 full=true 请求全量快照', async () => {
+    const executeFn = vi.fn().mockResolvedValue({ success: true, data: {} });
+    const tool = createPageSnapshotTool(executeFn);
+
+    await tool.execute({ tabId: 7, full: true });
+
+    expect(executeFn).toHaveBeenCalledWith({
+      tabId: 7,
+      method: 'page.snapshot',
+      params: { full: true },
+    });
   });
 
   it('通过 content.execute 调用 page.snapshot 并透传 tabId', async () => {

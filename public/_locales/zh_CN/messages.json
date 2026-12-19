@@ -14,9 +14,6 @@
   "widget_currentPage": {
     "message": "当前网页：{host}"
   },
-  "widget_dragHandle": {
-    "message": "拖动标题栏移动聊天框"
-  },
   "widget_expand": {
     "message": "展开到主界面"
   },
@@ -684,16 +681,7 @@
     "message": "移除"
   },
   "settings_floatingButton_resetPosition": {
-    "message": "重置按钮位置"
-  },
-  "settings_floatingButton_panelWidth": {
-    "message": "聊天面板宽度"
-  },
-  "settings_floatingButton_panelWidthDesc": {
-    "message": "调整在网页上打开聊天面板时的宽度"
-  },
-  "settings_floatingButton_panelWidthValue": {
-    "message": "{width} px"
+    "message": "重置位置与大小"
   },
   "dialog_confirmTitle": {
     "message": "确认操作"
@@ -1972,5 +1960,59 @@
   },
   "chat_mode_yoloTitle": {
     "message": "高风险 YOLO 模式：所有权限默认同意，不再拦截"
+  },
+  "widget_controlLostHint": {
+    "message": "运行控制权不在当前浮窗"
+  },
+  "widget_modeReadOnly": {
+    "message": "只读"
+  },
+  "widget_modeYolo": {
+    "message": "YOLO"
+  },
+  "pageTarget_selector_none": {
+    "message": "操作目标 · 未选择"
+  },
+  "pageTarget_selector_selected": {
+    "message": "操作目标 · {name}"
+  },
+  "pageTarget_selector_verifying": {
+    "message": "核验中…"
+  },
+  "pageTarget_selector_invalid": {
+    "message": "目标失效 · 重新选择"
+  },
+  "pageTarget_selector_title": {
+    "message": "选择操作网页"
+  },
+  "pageTarget_selector_currentPageTitle": {
+    "message": "当前页"
+  },
+  "pageTarget_selector_currentSelected": {
+    "message": "已选为操作目标"
+  },
+  "pageTarget_selector_currentUnsupported": {
+    "message": "当前页不可作为操作目标，仅支持普通 http(s) 网页"
+  },
+  "pageTarget_selector_candidatesTitle": {
+    "message": "当前窗口可操作网页"
+  },
+  "pageTarget_selector_emptyHint": {
+    "message": "请刷新页面或切换到其他标签页后重试"
+  },
+  "pageTarget_selector_retry": {
+    "message": "重试"
+  },
+  "pageTarget_selector_selectedBadge": {
+    "message": "已选"
+  },
+  "pageTarget_selector_locate": {
+    "message": "定位网页"
+  },
+  "pageTarget_selector_clear": {
+    "message": "清除目标"
+  },
+  "pageTarget_selector_runBindingHint": {
+    "message": "切换或清除对话目标只影响下一次运行，不改变当前运行绑定"
   }
 }

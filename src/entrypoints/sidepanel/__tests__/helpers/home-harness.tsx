@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react';
 import { vi } from 'vitest';
 import type { ChatReadPosition, ProviderConfig } from '@/shared/types';
 import { HomeContent } from '../../components/HomeContent';
+import type { PageTargetSelectorProps } from '../../components/PageTargetSelector';
 import type { UIMessage } from '../../types';
 
 interface Props {
@@ -15,6 +16,8 @@ interface Props {
   readPositionReady?: boolean;
   activeProvider?: ProviderConfig | null;
   inputProps?: Partial<ComponentProps<typeof HomeContent>['inputProps']>;
+  pageTargetSelectorProps?: PageTargetSelectorProps;
+  embedded?: boolean;
   onReadPositionChange?: (position: ChatReadPosition) => void;
 }
 
@@ -30,6 +33,8 @@ export function HomeHarness({
   readPositionReady = true,
   activeProvider = null,
   inputProps,
+  pageTargetSelectorProps,
+  embedded = false,
   onReadPositionChange,
 }: Props) {
   return (
@@ -72,6 +77,8 @@ export function HomeHarness({
         onLocate: () => {},
         onClear: () => {},
       }}
+      pageTargetSelectorProps={pageTargetSelectorProps}
+      embedded={embedded}
     />
   );
 }

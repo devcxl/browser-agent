@@ -1,7 +1,8 @@
-import { resolveRefOrFailure, validateElementInteraction } from './interaction-utils';
+import { resolveRefOrFailure } from './interaction-utils';
 import { isFileInput, isSensitiveField } from './sensitive-fields';
 import { checkInteractionBoundary } from './interaction-boundaries';
 import { describeElement } from './click-safety';
+import { isReadOnlyEditable, waitForActionable } from './actionability';
 
 export type TypeMode = 'replace' | 'append' | 'clear';
 
@@ -10,6 +11,8 @@ export interface TypeActionResult {
   error?: string;
   reason?: string;
   ref?: string;
+  timeout?: boolean;
+  elapsedMs?: number;
   data?: {
     ref: string;
     element: string;
@@ -44,6 +47,36 @@ function isEditableTarget(el: Element): boolean {
   return isContentEditable(el);
 }
 
+function validateTypeTarget(el: Element, ref: string): TypeActionResult | null {
+  if (isFileInput(el)) {
+    return {
+      success: false,
+      error: '文件上传控件不支持由模型填写，请调用任务接管请求或由用户手动选择文件',
+      reason: 'unsupported-control',
+      ref,
+    };
+  }
+  if (isSensitiveField(el)) {
+    return {
+      success: false,
+      error: '目标是密码/验证码/支付等敏感字段，已拒绝填写；请调用任务接管请求或由用户手动输入',
+      reason: 'sensitive-field',
+      ref,
+    };
+  }
+  const boundary = checkInteractionBoundary(el, { action: 'type', ref });
+  if (boundary) return boundary;
+  if (!isEditableTarget(el)) {
+    return {
+      success: false,
+      error: `${describeElement(el)} 不是可编辑的输入控件`,
+      reason: 'not-editable',
+      ref,
+    };
+  }
+  return null;
+}
+
 function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   const prototype =
     el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -60,7 +93,7 @@ function dispatchInputEvents(el: Element, inputType: string): void {
   el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
 }
 
-export function typeIntoElement(params: Record<string, unknown>): TypeActionResult {
+export async function typeIntoElement(params: Record<string, unknown>): Promise<TypeActionResult> {
   const ref = typeof params.ref === 'string' ? params.ref.trim() : '';
   if (!ref) {
     return {
@@ -88,44 +121,43 @@ export function typeIntoElement(params: Record<string, unknown>): TypeActionResu
 
   const resolved = resolveRefOrFailure(ref);
   if (!resolved.ok) return { success: false, error: resolved.error, reason: resolved.reason };
-  const el = resolved.element;
 
-  if (isFileInput(el)) {
+  const initialFailure = validateTypeTarget(resolved.element, resolved.ref);
+  if (initialFailure) return initialFailure;
+
+  const waited = await waitForActionable({
+    action: 'type',
+    ref: resolved.ref,
+    waitTimeoutMs: params.waitTimeoutMs,
+    expectedIdentity: resolved.identity,
+  });
+  if (!waited.ok) {
     return {
       success: false,
-      error: '文件上传控件不支持由模型填写，请调用任务接管请求或由用户手动选择文件',
-      reason: 'unsupported-control',
-      ref: resolved.ref,
+      error: waited.error.replace('未执行操作', '未填写文本'),
+      reason: waited.reason,
+      ref: waited.ref ?? resolved.ref,
+      ...(waited.timeout ? { timeout: true } : {}),
+      ...(waited.elapsedMs !== undefined ? { elapsedMs: waited.elapsedMs } : {}),
     };
   }
-  if (isSensitiveField(el)) {
-    return {
-      success: false,
-      error: '目标是密码/验证码/支付等敏感字段，已拒绝填写；请调用任务接管请求或由用户手动输入',
-      reason: 'sensitive-field',
-      ref: resolved.ref,
-    };
+
+  const final = resolveRefOrFailure(resolved.ref, resolved.identity);
+  if (!final.ok) {
+    return { success: false, error: final.error, reason: final.reason };
   }
-  const boundary = checkInteractionBoundary(el, { action: 'type', ref: resolved.ref });
-  if (boundary) return boundary;
-  if (!isEditableTarget(el)) {
+  const finalFailure = validateTypeTarget(final.element, final.ref);
+  if (finalFailure) return finalFailure;
+  if (isReadOnlyEditable(final.element)) {
     return {
       success: false,
-      error: `${describeElement(el)} 不是可编辑的输入控件`,
+      error: `${describeElement(final.element)} 是只读控件，无法填写`,
       reason: 'not-editable',
-      ref: resolved.ref,
-    };
-  }
-  const safety = validateElementInteraction(el, resolved.ref);
-  if (!safety.ok) {
-    return {
-      success: false,
-      error: safety.error.replace('未执行操作', '未填写文本'),
-      reason: safety.reason,
-      ref: resolved.ref,
+      ref: final.ref,
     };
   }
 
+  const el = final.element;
   const tag = el.tagName.toLowerCase();
   if (tag === 'input' || tag === 'textarea') {
     const control = el as HTMLInputElement | HTMLTextAreaElement;
@@ -142,9 +174,9 @@ export function typeIntoElement(params: Record<string, unknown>): TypeActionResu
 
   return {
     success: true,
-    ref: resolved.ref,
+    ref: final.ref,
     data: {
-      ref: resolved.ref,
+      ref: final.ref,
       element: describeElement(el),
       mode,
       length: mode === 'clear' ? 0 : text.length,

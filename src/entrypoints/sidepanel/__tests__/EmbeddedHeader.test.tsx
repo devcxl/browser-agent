@@ -85,7 +85,49 @@ describe('EmbeddedHeader', () => {
     expect(onExpand).toHaveBeenCalledOnce();
   });
 
-  it('拖动标题栏发送 start/move/end 消息，使用屏幕坐标', () => {
+  it('左侧抽屉按钮可访问并触发 onOpenDrawer', async () => {
+    const user = userEvent.setup();
+    const onOpenDrawer = vi.fn();
+    render(<EmbeddedHeader onOpenDrawer={onOpenDrawer} />);
+
+    const toggle = screen.getByTestId('drawer-toggle');
+    expect(toggle).toHaveAttribute('aria-label', '打开会话导航');
+    await user.click(toggle);
+    expect(onOpenDrawer).toHaveBeenCalledOnce();
+  });
+
+  it('设置模式显示分类标题与保存操作，隐藏当前网页与展开按钮', () => {
+    render(
+      <EmbeddedHeader
+        mode="settings"
+        settingsTitle="数据"
+        hostname="camera.example"
+        readOnlyMode
+        yoloMode
+        settingsActions={<span data-testid="settings-save-slot">未保存</span>}
+      />,
+    );
+
+    expect(screen.getByTestId('embedded-title')).toHaveTextContent('数据');
+    expect(screen.getByTestId('settings-save-slot')).toBeInTheDocument();
+    expect(screen.queryByTestId('embedded-page')).toBeNull();
+    expect(screen.queryByTestId('mode-status-read-only')).toBeNull();
+    expect(screen.queryByTestId('mode-status-yolo')).toBeNull();
+    expect(screen.queryByTestId('embedded-expand-button')).toBeNull();
+  });
+
+  it('常规模式标准状态不显示模式徽标；只读优先于 YOLO', () => {
+    const { unmount } = render(<EmbeddedHeader hostname="camera.example" />);
+    expect(screen.queryByTestId('mode-status-read-only')).toBeNull();
+    expect(screen.queryByTestId('mode-status-yolo')).toBeNull();
+    unmount();
+
+    render(<EmbeddedHeader hostname="camera.example" readOnlyMode yoloMode />);
+    expect(screen.getByTestId('mode-status-read-only')).toHaveTextContent('只读');
+    expect(screen.queryByTestId('mode-status-yolo')).toBeNull();
+  });
+
+  it('嵌入头部不发送父窗口拖动协议消息（位置仅由悬浮球联动）', () => {
     const post = vi.spyOn(window.parent, 'postMessage');
     render(<EmbeddedHeader />);
     const header = screen.getByTestId('embedded-header');
@@ -94,43 +136,10 @@ describe('EmbeddedHeader', () => {
     firePointer(header, 'pointermove', { screenX: 90, screenY: 70 });
     firePointer(header, 'pointerup', { screenX: 90, screenY: 70 });
 
-    expect(post).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        source: 'ba-floating-widget',
-        type: 'panel-drag',
-        phase: 'start',
-        screenX: 120,
-        screenY: 90,
-      }),
-      '*',
-    );
-    expect(post).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ phase: 'move', screenX: 90, screenY: 70 }),
-      '*',
-    );
-    expect(post).toHaveBeenNthCalledWith(
-      3,
-      expect.objectContaining({ phase: 'end', screenX: 90, screenY: 70 }),
-      '*',
-    );
-  });
-
-  it('在按钮上按下不启动拖动（不误触发标题栏移动）', async () => {
-    const post = vi.spyOn(window.parent, 'postMessage');
-    const onExpand = vi.fn();
-    render(<EmbeddedHeader canExpand onExpand={onExpand} />);
-
-    const expand = screen.getByTestId('embedded-expand-button');
-    firePointer(expand, 'pointerdown', { screenX: 10, screenY: 10 });
-    firePointer(expand, 'pointerup', { screenX: 10, screenY: 10 });
-
     expect(post).not.toHaveBeenCalled();
-    expect(onExpand).not.toHaveBeenCalled();
   });
 
-  it('普通点击标题栏空白处不触发展开', () => {
+  it('普通点击头部空白处不触发展开', () => {
     const onExpand = vi.fn();
     render(<EmbeddedHeader canExpand onExpand={onExpand} />);
     const header = screen.getByTestId('embedded-header');

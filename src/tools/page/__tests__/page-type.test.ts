@@ -16,6 +16,12 @@ describe('page_type tool', () => {
     expect(tool.description).toContain('sensitive-field');
     expect(tool.description).toContain('不提供 selector/xpath/text');
     expect(tool.schema.properties).not.toHaveProperty('selector');
+    expect(tool.schema.properties.waitTimeoutMs).toBeDefined();
+    expect(tool.description).toContain('2000ms');
+    expect(tool.description).toContain('不填写');
+    expect(tool.schema.properties.includeSnapshot).toBeDefined();
+    expect(tool.description).toContain('includeSnapshot');
+    expect(tool.description).toContain('data.snapshot');
   });
 
   it('通过 content.execute 调用 page.type 并只传必要参数', async () => {
@@ -26,6 +32,28 @@ describe('page_type tool', () => {
       tabId: 5,
       method: 'page.type',
       params: { ref: 's1:0', text: 'abc', mode: 'append' },
+    });
+  });
+
+  it('透传 waitTimeoutMs 到 page.type', async () => {
+    const executeFn = vi.fn().mockResolvedValue({ success: true });
+    const tool = createPageTypeTool(executeFn);
+    await tool.execute({ tabId: 5, ref: 's1:0', text: 'abc', waitTimeoutMs: 300 });
+    expect(executeFn).toHaveBeenCalledWith({
+      tabId: 5,
+      method: 'page.type',
+      params: { ref: 's1:0', text: 'abc', mode: undefined, waitTimeoutMs: 300 },
+    });
+  });
+
+  it('透传 includeSnapshot 到 page.type', async () => {
+    const executeFn = vi.fn().mockResolvedValue({ success: true });
+    const tool = createPageTypeTool(executeFn);
+    await tool.execute({ tabId: 5, ref: 's1:0', text: 'abc', includeSnapshot: true });
+    expect(executeFn).toHaveBeenCalledWith({
+      tabId: 5,
+      method: 'page.type',
+      params: { ref: 's1:0', text: 'abc', mode: undefined, includeSnapshot: true },
     });
   });
 

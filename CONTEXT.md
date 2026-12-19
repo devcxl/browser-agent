@@ -9,12 +9,20 @@ A named group of browser capabilities that may be made available to the agent fo
 _Avoid_: 工具组, when referring to the codebase's `ToolCategory` concept.
 
 **元素快照**:
-The `page_snapshot` result: a bounded list of interactive elements from the top-level document and open shadow roots, excluding iframes.
+The `page_snapshot` result: a bounded list of interactive elements from the top-level document and open shadow roots, excluding iframes. The first call in a document (or `full: true`) returns the full inventory; later calls return an incremental diff of added/semantically changed items and `removed` refs, ignoring bbox-only jitter.
 _Avoid_: DOM dump, when it implies the full page structure.
 
 **快照 ref**:
-The stable per-snapshot identifier (`s<snapshotId>:<index>`) used by `page_click`; it becomes invalid after a new snapshot, navigation, a large DOM change, or a change in the element's tag/role/name.
-_Avoid_: selector, when the target came from a snapshot.
+The stable within-document identifier (`s<documentId>:<elementOrdinal>`) used by page interaction actions; unrelated DOM changes and later snapshots do not invalidate unchanged refs. A ref fails closed with `navigated`, `stale-ref`, `detached`, `identity-changed` or `not-found` when the document, element connection or tag/role/name identity no longer matches; it is never auto-resolved by name.
+_Avoid_: selector, old/shorter-lived snapshot-local numbering, or treating a new snapshot as global invalidation.
+
+**可操作性等待**:
+The bounded pre-dispatch wait for write page actions after security/preflight checks: default 2000ms (`waitTimeoutMs`, max 5000ms) for the same target ref to remain connected/identified, be visible, stable for two frames, enabled, not inert, unoccluded, hit-testable and action-appropriate (editable/non-readonly for typing, focusable for keys). Timeout returns the last blocking reason with `timeout: true` and `elapsedMs`, never dispatches, and never switches targets.
+_Avoid_: unbounded retry, silently clicking a same-name replacement, or treating timeout as success.
+
+**动作附带快照**:
+The optional `includeSnapshot: true` (default false) on `page_click`/`page_type`/`page_select`/`page_press_key`: a successful action appends the post-action incremental snapshot under `data.snapshot`. It remains sensitive page content with the same untrusted wrapping and data-egress rules, and non-YOLO runs require the site's explicit `read` policy allow (act=allow cannot smuggle a snapshot read). Failures never include it and risk/confirmation/preflight do not change.
+_Avoid_: enabling it by default, using act permission as read permission, or treating the appended snapshot as low-sensitivity tool metadata.
 
 **页面交互动作分级**:
 The static risk and side-effect defaults of page interaction tools: `page_hover`/`page_wait`/`page_scroll` are low/none; `page_type`/`page_select`/`page_press_key` are medium/write except Enter or submit-like keys escalate per call to high and per-call confirmation; `page_click` stays high/write; `page_navigate`/`page_history` are medium/navigation; read tools are low/none while keeping sensitive result filtering. A plan approval only covers non-escalated medium actions and never covers high/critical actions.

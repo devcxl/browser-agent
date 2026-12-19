@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isClick, resolveSide, clampTop } from '../drag';
+import { isClick, resolveSide, clampTop, resolveDragSide } from '../drag';
 
 describe('isClick', () => {
   it('当移动距离小于默认阈值(5px)时，返回 true', () => {
@@ -63,35 +63,58 @@ describe('resolveSide', () => {
 describe('clampTop', () => {
   it('当 pointerY 在有效范围内，返回原始值', () => {
     const result = clampTop(200, 48, 800);
-    // vh - buttonSize - 8 = 800 - 48 - 8 = 744
+    // vh - buttonSize - 12 = 800 - 48 - 12 = 740
     expect(result).toBe(200);
   });
 
-  it('当 pointerY 小于下界(8px)时，clamp 到 8', () => {
-    expect(clampTop(0, 48, 800)).toBe(8);
-    expect(clampTop(-10, 48, 800)).toBe(8);
-    expect(clampTop(7, 48, 800)).toBe(8);
+  it('当 pointerY 小于下界(12px)时，clamp 到 12', () => {
+    expect(clampTop(0, 48, 800)).toBe(12);
+    expect(clampTop(-10, 48, 800)).toBe(12);
+    expect(clampTop(11, 48, 800)).toBe(12);
   });
 
-  it('当 pointerY 大于上界时，clamp 到 vh - buttonSize - 8', () => {
-    // vh=800, buttonSize=48 → 800-48-8=744
-    expect(clampTop(800, 48, 800)).toBe(744);
-    expect(clampTop(1000, 48, 800)).toBe(744);
-    expect(clampTop(745, 48, 800)).toBe(744);
+  it('当 pointerY 大于上界时，clamp 到 vh - buttonSize - 12', () => {
+    // vh=800, buttonSize=48 → 800-48-12=740
+    expect(clampTop(800, 48, 800)).toBe(740);
+    expect(clampTop(1000, 48, 800)).toBe(740);
+    expect(clampTop(741, 48, 800)).toBe(740);
   });
 
   it('上边界刚好等于 pointerY 时，返回 pointerY', () => {
-    expect(clampTop(744, 48, 800)).toBe(744);
+    expect(clampTop(740, 48, 800)).toBe(740);
   });
 
   it('下边界刚好等于 pointerY 时，返回 pointerY', () => {
-    expect(clampTop(8, 48, 800)).toBe(8);
+    expect(clampTop(12, 48, 800)).toBe(12);
   });
 
   it('不同 buttonSize 和 vh 的边界计算', () => {
-    // vh=600, buttonSize=32 → 600-32-8=560
-    expect(clampTop(0, 32, 600)).toBe(8);
-    expect(clampTop(600, 32, 600)).toBe(560);
+    // vh=600, buttonSize=32 → 600-32-12=556
+    expect(clampTop(0, 32, 600)).toBe(12);
+    expect(clampTop(600, 32, 600)).toBe(556);
     expect(clampTop(300, 32, 600)).toBe(300);
+  });
+});
+
+describe('resolveDragSide', () => {
+  it('远离中线时正常换边', () => {
+    expect(resolveDragSide(100, 1000, 'right')).toBe('left');
+    expect(resolveDragSide(900, 1000, 'left')).toBe('right');
+  });
+
+  it('中线附近保留原侧（±16px 迟滞带）', () => {
+    // 当前在左：center=515 尚未超过 500+16，保持左侧
+    expect(resolveDragSide(515, 1000, 'left')).toBe('left');
+    expect(resolveDragSide(516, 1000, 'left')).toBe('left');
+    expect(resolveDragSide(517, 1000, 'left')).toBe('right');
+    // 当前在右：center=485 尚未低于 500-16，保持右侧
+    expect(resolveDragSide(485, 1000, 'right')).toBe('right');
+    expect(resolveDragSide(484, 1000, 'right')).toBe('right');
+    expect(resolveDragSide(483, 1000, 'right')).toBe('left');
+  });
+
+  it('支持自定义迟滞带宽度', () => {
+    expect(resolveDragSide(510, 1000, 'left', 5)).toBe('right');
+    expect(resolveDragSide(510, 1000, 'left', 20)).toBe('left');
   });
 });

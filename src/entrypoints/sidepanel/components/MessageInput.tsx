@@ -37,6 +37,8 @@ interface Props {
   onVoiceInputStart?: () => void;
   /** home: 居中大输入框；chat: 底部紧凑输入框 */
   variant?: 'home' | 'chat';
+  /** 嵌入悬浮浮窗：仅在此形态增高输入区并加大底部工具栏触控空间 */
+  embedded?: boolean;
   /** 排队中的消息数（agent 运行期间发送的消息；>0 时显示排队提示） */
   queuedCount?: number;
   /** 当前查看的不是正在运行的会话：输入禁用并提示稍后发送 */
@@ -49,6 +51,10 @@ interface Props {
   availableTabs?: MentionableTab[];
   /** 打开 @ 选择器时刷新标签列表 */
   onMentionOpen?: () => void;
+  /** 外层其他弹层打开时递增，关闭 @ 标签、模型与语音菜单 */
+  closeSignal?: number;
+  /** 任意输入区菜单（@/模型/语音）打开时通知外层（用于与单页选择器互斥） */
+  onMenuOpen?: () => void;
   /** @ 最多可选标签数，默认 5 */
   maxMentionTabs?: number;
   /**
@@ -108,9 +114,12 @@ export function MessageInput({
   onOpenVoiceConversation,
   onVoiceInputStart,
   variant = 'chat',
+  embedded = false,
   asrSettings = DEFAULT_ASR_SETTINGS,
   availableTabs = [],
   onMentionOpen = () => {},
+  closeSignal,
+  onMenuOpen,
   maxMentionTabs = 5,
   draft,
   onDraftChange,
@@ -190,6 +199,19 @@ export function MessageInput({
   const voiceMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const voiceMenuRef = useRef<HTMLDivElement>(null);
   const [voiceMenuStyle, setVoiceMenuStyle] = useState<React.CSSProperties>({});
+  const closeSignalRef = useRef(closeSignal);
+
+  useEffect(() => {
+    if (closeSignal === undefined || closeSignal === closeSignalRef.current) return;
+    closeSignalRef.current = closeSignal;
+    setMentionOpen(false);
+    setVoiceMenuOpen(false);
+  }, [closeSignal]);
+
+  const toggleVoiceMenu = () => {
+    if (!voiceMenuOpen) onMenuOpen?.();
+    setVoiceMenuOpen(!voiceMenuOpen);
+  };
 
   const updateVoiceMenuPosition = useCallback(() => {
     if (!voiceMenuTriggerRef.current) return;
@@ -318,6 +340,7 @@ export function MessageInput({
     const openedByAt = next.length > text.length && next.endsWith('@');
     if (openedByAt) {
       onMentionOpen();
+      onMenuOpen?.();
       setMentionOpen(true);
     } else if (mentionOpen && !next.endsWith('@')) {
       setMentionOpen(false);
@@ -350,8 +373,9 @@ export function MessageInput({
     }
   }, [text]);
 
-  const baseMicClass =
-    'shrink-0 w-7 h-7 flex items-center justify-center rounded-lg transition-colors';
+  const baseMicClass = embedded
+    ? 'shrink-0 w-10 h-10 flex items-center justify-center rounded-xl transition-colors'
+    : 'shrink-0 w-7 h-7 flex items-center justify-center rounded-lg transition-colors';
 
   const voiceProviderLabel = transcriptionProvider
     ? t('chat.input.voiceUsing', {
@@ -501,10 +525,11 @@ export function MessageInput({
       aria-expanded={voiceMenuOpen}
       aria-label={t('chat.input.voiceOptions')}
       title={t('chat.input.voiceConversation')}
-      onClick={() => setVoiceMenuOpen((prev) => !prev)}
+      onClick={toggleVoiceMenu}
       disabled={voiceEntryDisabled}
       className={cn(
-        'shrink-0 w-4 h-7 flex items-center justify-center rounded-lg text-mute transition-colors hover:bg-surface-soft hover:text-ink',
+        'shrink-0 flex items-center justify-center rounded-lg text-mute transition-colors hover:bg-surface-soft hover:text-ink',
+        embedded ? 'w-5 h-10' : 'w-4 h-7',
         voiceEntryDisabled && 'opacity-40 cursor-not-allowed',
       )}
     >
@@ -535,10 +560,11 @@ export function MessageInput({
           aria-expanded={voiceMenuOpen}
           aria-label={t('chat.input.voiceConversation')}
           title={t('chat.input.voiceConversation')}
-          onClick={() => setVoiceMenuOpen((prev) => !prev)}
+          onClick={toggleVoiceMenu}
           disabled={voiceEntryDisabled}
           className={cn(
-            'inline-flex h-7 shrink-0 items-center justify-center gap-0 rounded-lg px-1 text-mute transition-colors hover:bg-surface-soft hover:text-ink',
+            'inline-flex shrink-0 items-center justify-center gap-0 rounded-lg text-mute transition-colors hover:bg-surface-soft hover:text-ink',
+            embedded ? 'h-10 px-2' : 'h-7 px-1',
             voiceEntryDisabled && 'opacity-40 cursor-not-allowed',
           )}
         >
@@ -796,10 +822,12 @@ export function MessageInput({
                     ? t('chat.input.queuedPlaceholder')
                     : t('chat.input.placeholder')
           }
-          rows={isHome ? 2 : 1}
+          rows={embedded ? 2 : isHome ? 2 : 1}
           className={cn(
-            'block w-full resize-none bg-transparent text-ink text-[13px] leading-relaxed',
-            'px-1.5 pt-1 pb-0.5 placeholder:text-mute',
+            'block w-full resize-none bg-transparent text-ink leading-relaxed',
+            embedded
+              ? 'text-[13.5px] px-2 py-2 min-h-[54px] placeholder:text-mute'
+              : 'text-[13px] px-1.5 pt-1 pb-0.5 placeholder:text-mute',
             'focus:outline-none disabled:text-mute',
           )}
         />
@@ -815,12 +843,16 @@ export function MessageInput({
             onClick={() => {
               if (!canControl) return;
               const next = !mentionOpen;
-              if (next) onMentionOpen();
+              if (next) {
+                onMentionOpen();
+                onMenuOpen?.();
+              }
               setMentionOpen(next);
             }}
             disabled={disabled || !canControl}
             className={cn(
-              'w-7 h-7 shrink-0 flex items-center justify-center rounded-lg transition-colors',
+              'shrink-0 flex items-center justify-center transition-colors',
+              embedded ? 'w-10 h-10 rounded-xl' : 'w-7 h-7 rounded-lg',
               mentionOpen
                 ? 'bg-accent-soft text-primary'
                 : 'text-mute hover:text-ink hover:bg-surface-soft',
@@ -851,6 +883,9 @@ export function MessageInput({
             onSelectModel={onSelectModel}
             onSelectProviderModel={onSelectProviderModel}
             onReasoningEffortChange={onReasoningEffortChange}
+            closeSignal={closeSignal}
+            onOpen={() => onMenuOpen?.()}
+            embedded={embedded}
           />
 
           <div className="ml-auto flex shrink-0 items-center gap-1">
@@ -863,7 +898,10 @@ export function MessageInput({
                   data-testid="abort-button"
                   onClick={onAbort}
                   disabled={!canControl}
-                  className="w-[30px] h-[30px] rounded-[10px] bg-danger-solid text-on-danger flex items-center justify-center hover:bg-danger-solid-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className={cn(
+                    'bg-danger-solid text-on-danger flex items-center justify-center hover:bg-danger-solid-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
+                    embedded ? 'w-10 h-10 rounded-xl' : 'w-[30px] h-[30px]',
+                  )}
                   title={canControl ? t('chat.input.abort') : t('chat.input.controlPlaceholder')}
                   initial={{ opacity: 0, scale: 0.7, rotate: -90 }}
                   animate={{ opacity: 1, scale: 1, rotate: 0 }}
@@ -886,7 +924,8 @@ export function MessageInput({
                   disabled={!canSend}
                   aria-label={t('chat.input.send')}
                   className={cn(
-                    'w-[30px] h-[30px] rounded-[10px] flex items-center justify-center transition-all',
+                    'flex items-center justify-center transition-all',
+                    embedded ? 'w-10 h-10 rounded-xl' : 'w-[30px] h-[30px] rounded-[10px]',
                     canSend
                       ? 'bg-primary text-on-primary hover:bg-primary-active active:scale-95'
                       : 'bg-surface-soft text-mute cursor-not-allowed',

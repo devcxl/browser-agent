@@ -1558,9 +1558,9 @@ describe('ToolLoopAdapter', () => {
       ]),
     );
     expect(JSON.stringify(sentMessages)).not.toContain('old-0-');
-    // 上限 = 静态 system message（默认英文操作指南 + 不可信内容/计划/页面交互/引用边界，约 5KB）
-    // + 摘要 + 最近 4 轮原始上下文。F7/F11 与页面交互指引补充后略高于旧上限。
-    expect(estimateTokens(JSON.stringify(sentMessages))).toBeLessThanOrEqual(5_000);
+    // 上限 = 静态 system message（默认英文操作指南 + 不可信内容/计划/页面交互/引用边界，约 5.5KB）
+    // + 摘要 + 最近 4 轮原始上下文。页面交互指引补充稳定 ref/自动等待/增量快照后同步调整上限。
+    expect(estimateTokens(JSON.stringify(sentMessages))).toBeLessThanOrEqual(5_500);
 
     await compactingAdapter.run({ ...basicInput, userMessage: '继续' });
     expect(mockGenerateText).toHaveBeenCalledTimes(1);
@@ -5168,6 +5168,47 @@ describe('数据外发发送时策略', () => {
     });
     expect(mockConversationManager.update).toHaveBeenCalledWith('conv-1', {
       sensitiveDataGrants: { 'test-provider': { grantedAt: expect.any(Number) } },
+    });
+  });
+
+  it('结果 sensitivityMap 会提升外发过滤使用的敏感级（includeSnapshot 附带快照场景）', async () => {
+    const conversation = makeConversation({ messages: [] });
+    useConversation(conversation);
+    const lowWithSnapshot: ToolDefinition = {
+      ...createMockTool('page_type', {
+        success: true,
+        data: { snapshot: { full: false, items: [] } },
+        sensitivityMap: { snapshot: 'sensitive' },
+      }),
+      category: 'page',
+      resultSensitivity: 'low',
+    };
+    mockToolRegistry = createMockToolRegistry([lowWithSnapshot]);
+    const seenSensitivities: string[] = [];
+    vi.mocked(mockGuardrail.filterResultForRemote).mockImplementation((tool, result) => {
+      seenSensitivities.push(tool.resultSensitivity);
+      return result;
+    });
+    const executorAdapter = new ToolLoopAdapter(
+      mockToolRegistry,
+      mockGuardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+    );
+    await executorAdapter.run({ ...basicInput });
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: Record<string, unknown>, options: unknown) => Promise<ToolResult> }
+    >;
+    const result = await tools['page_type']!.execute({}, {});
+
+    expect(seenSensitivities).toContain('sensitive');
+    expect(result.sensitivity).toBe('sensitive');
+    expect(result).toMatchObject({
+      success: true,
+      data: { snapshot: { full: false, items: [] } },
     });
   });
 
