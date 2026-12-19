@@ -135,12 +135,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private toolSelector: ToolSelector;
   /** 本次运行（run）的熔断状态；每次 run 前重置 */
   private circuitBreaker = new CircuitBreaker();
-  /** 本次运行是否已出现可疑页面内容；出现后 write/destructive 强制确认 */
-  private suspiciousContentSeen = false;
   /** 本次运行的来源编号表；生命周期跟随一次 run，用于 [n] 注入与最终文本校验 */
   private sourceRegistry = new SourceRegistry();
-  /** 本次运行的用户批准计划（run 级；不写回站点策略） */
-  private approvedPlan: AgentPlan | null = null;
   /** 缺少计划时变更动作被拦截的次数；达到上限后停止运行 */
   private planGateFailures = 0;
   /** 本次运行的步数/耗时硬预算停止原因；每次 run 前重置 */
@@ -159,8 +155,6 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private dataGrantCallback?: OnRequestDataGrant;
   /** 本次运行的接管回调；缺失时接管工具直接返回失败 */
   private handoverCallback?: OnRequestHandover;
-  /** 本次运行是否出现过被取消/超时的接管；置位后拒绝变更类工具 */
-  private handoverCancelled = false;
   private boundTabId?: number;
   /** 运行起点显式选定并核验的网页目标；未选择时保持 undefined。 */
   private pageTarget?: PageTargetBinding;
@@ -202,7 +196,11 @@ export class ToolLoopAdapter implements IAgentRuntime {
   /** 当前缓存的 LanguageModel 绑定的会话 ID（x-session-id） */
   private _modelSessionId = '';
   private readonly modelConfig: ProviderModelConfig | undefined;
-  /** 缓存的 guardrail 上下文，由 run() 入口构建，executeTool/filterResult 复用 */
+  /**
+   * 缓存的 guardrail 上下文，由 run() 重置并在 ensureAgentCreated() 构建，
+   * executeTool/filterResult 复用；suspiciousContentSeen / approvedPlan / handoverCancelled
+   * 等运行级可变状态也以此处为唯一权威，不再维护同名 class 镜像字段。
+   */
   private guardrailContext: GuardrailContext = {
     providerId: '',
     isLocal: false,
@@ -246,7 +244,6 @@ export class ToolLoopAdapter implements IAgentRuntime {
       resolveSites: (tool, params) => this.resolveSitesForTool(tool, params),
       resolveSource: (tool, params) => this.resolveSourceForTool(tool, params),
       onSuspiciousResult: () => {
-        this.suspiciousContentSeen = true;
         this.guardrailContext = { ...this.guardrailContext, suspiciousContentSeen: true };
       },
       onPlanRequired: () => {
@@ -1131,7 +1128,6 @@ export class ToolLoopAdapter implements IAgentRuntime {
 
   /** 接管取消/超时后关闭本次运行的变更类工具；只读路径仍可继续。 */
   private markHandoverCancelled(): void {
-    this.handoverCancelled = true;
     this.guardrailContext = { ...this.guardrailContext, handoverCancelled: true };
   }
 
@@ -1146,7 +1142,6 @@ export class ToolLoopAdapter implements IAgentRuntime {
   /** 计划批准/修订后更新 run 级上下文；不影响工具集与站点持久策略。 */
   setApprovedPlan(plan: AgentPlan | null): void {
     const next = isApprovedPlan(plan) ? plan : null;
-    this.approvedPlan = next;
     // 新计划批准后重置「缺计划」重试计数，避免历史拦截触发停止
     if (next) this.planGateFailures = 0;
     this.guardrailContext = { ...this.guardrailContext, approvedPlan: next };
@@ -1193,12 +1188,16 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.circuitBreaker.reset();
     this.duplicateGuard.reset();
     this.toolSelector.reset();
-    this.suspiciousContentSeen = false;
     this.sourceRegistry.reset();
-    this.handoverCancelled = false;
-    this.approvedPlan = isApprovedPlan(this.agentConfig.approvedPlan)
-      ? this.agentConfig.approvedPlan
-      : null;
+    // 运行级可变状态以 guardrailContext 为唯一权威，每次 run 起点重置，避免跨 run 泄漏
+    this.guardrailContext = {
+      ...this.guardrailContext,
+      suspiciousContentSeen: false,
+      handoverCancelled: false,
+      approvedPlan: isApprovedPlan(this.agentConfig.approvedPlan)
+        ? this.agentConfig.approvedPlan
+        : null,
+    };
     this.planGateFailures = 0;
     this.budgetStop = null;
     this.runDeadline =
@@ -1391,6 +1390,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     // 构建并缓存 guardrail 上下文，供 createToolApproval / executeTool / filterResult 共用。
     // 数据授权按会话 + Provider 读取；会话不存在时视为未授权。
     const conversation = await this.conversationManager.get(input.conversationId);
+    const previousGuardrailState = this.guardrailContext;
     this.guardrailContext = {
       providerId: this.providerConfig.id,
       isLocal: this.providerConfig.isLocal,
@@ -1401,9 +1401,10 @@ export class ToolLoopAdapter implements IAgentRuntime {
       readOnlyMode: this.agentConfig.readOnlyMode === true,
       yoloMode: this.agentConfig.yoloMode === true,
       sitePolicy: this.agentConfig.sitePolicy,
-      suspiciousContentSeen: this.suspiciousContentSeen,
-      approvedPlan: this.approvedPlan,
-      handoverCancelled: this.handoverCancelled,
+      // 运行级可变状态沿用 run() 起点已重置/运行中已更新的唯一权威值
+      suspiciousContentSeen: previousGuardrailState.suspiciousContentSeen,
+      approvedPlan: previousGuardrailState.approvedPlan,
+      handoverCancelled: previousGuardrailState.handoverCancelled,
       runReadOnly: this.continuationOnlyReadOnly,
     };
     const toolCalls: ToolCallRecord[] = [];

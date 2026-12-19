@@ -147,7 +147,11 @@ export function createToolApprovalHandler({
       return { type: 'user-approval' };
     }
 
-    // preflight 只影响确认弹窗的「受影响对象」清单，失败不阻止确认流程。
+    // 审批前 preflight 仅用于确认弹窗的「受影响对象」清单展示，失败不阻止确认流程。
+    // 这不是最终安全校验：用户确认后，执行层会对绑定 tabId 后的最终入参
+    // 再跑一次 guardrail.check 与 required preflight，因此这里与执行层各调用一次
+    // 是刻意保留的时效边界（审批展示 vs 执行前最终校验），二者入参与时点不同。
+    // 无需用户确认的路径（低/中风险、YOLO）不会在这里调用，preflight 只在执行层发生。
     let affectedObjects: ToolApprovalRequest['affectedObjects'];
     if (tool?.preflight) {
       try {
