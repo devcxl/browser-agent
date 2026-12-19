@@ -22,7 +22,7 @@ function refOf(selector: string): string {
   return item.ref;
 }
 
-describe('page_type content action', async () => {
+describe('page_type content action', () => {
   beforeEach(() => {
     resetElementSnapshotState();
     document.body.innerHTML = '';
@@ -65,7 +65,9 @@ describe('page_type content action', async () => {
 
     expect((await typeIntoElement({ ref: textareaRef, text: 'textarea text' })).success).toBe(true);
     expect(textarea.value).toBe('textarea text');
-    expect((await typeIntoElement({ ref: editRef, text: '富文本', mode: 'replace' })).success).toBe(true);
+    expect((await typeIntoElement({ ref: editRef, text: '富文本', mode: 'replace' })).success).toBe(
+      true,
+    );
     expect(editable.textContent).toBe('富文本');
   });
 
@@ -132,7 +134,9 @@ describe('page_type content action', async () => {
     expect((await typeIntoElement({ ref: nameRef, text: 'x', mode: 'bad' })).reason).toBe(
       'invalid-argument',
     );
-    expect((await typeIntoElement({ ref: nameRef, mode: 'replace' })).reason).toBe('invalid-argument');
+    expect((await typeIntoElement({ ref: nameRef, mode: 'replace' })).reason).toBe(
+      'invalid-argument',
+    );
     expect((await typeIntoElement({ ref: checkboxRef, text: 'x' })).reason).toBe('not-editable');
     const off = await typeIntoElement({ ref: offRef, text: 'x', waitTimeoutMs: 20 });
     expect(off.reason).toBe('disabled');

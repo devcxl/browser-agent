@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { simulateClick } from '../simulate-click';
 import { captureElementSnapshot, resetElementSnapshotState } from '../element-snapshot';
 
-describe('simulateClick', async () => {
+describe('simulateClick', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     // jsdom 未实现 scrollIntoView，用 spy 观察调用即可；补齐默认布局尺寸供安全检查使用

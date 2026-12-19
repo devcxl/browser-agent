@@ -24,7 +24,7 @@ const RECT = {
   toJSON: () => ({}),
 } as DOMRect;
 
-describe('高级交互降级边界', async () => {
+describe('高级交互降级边界', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     resetElementSnapshotState();
@@ -137,12 +137,18 @@ describe('高级交互降级边界', async () => {
       success: false,
       reason: 'unsupported-interaction',
     });
-    expect((await selectElement({ ref: editorRef, value: 'x' })).reason).toBe('unsupported-interaction');
-    expect((await typeIntoElement({ ref: canvasRef, text: 'x' })).reason).toBe('unsupported-interaction');
+    expect((await selectElement({ ref: editorRef, value: 'x' })).reason).toBe(
+      'unsupported-interaction',
+    );
+    expect((await typeIntoElement({ ref: canvasRef, text: 'x' })).reason).toBe(
+      'unsupported-interaction',
+    );
     expect((await pressKeyOnElement({ ref: fileRef, key: 'Enter' })).reason).toBe(
       'file-upload-requires-handover',
     );
-    expect((await pressKeyOnElement({ ref: editorRef, key: 'a' })).reason).toBe('unsupported-interaction');
+    expect((await pressKeyOnElement({ ref: editorRef, key: 'a' })).reason).toBe(
+      'unsupported-interaction',
+    );
 
     const submitRef = snapshot.items.find((item) => item.tag === 'button')!.ref;
     expect(await pressKeyOnElement({ ref: submitRef, key: 'Enter' })).toMatchObject({

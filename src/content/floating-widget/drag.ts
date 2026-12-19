@@ -3,6 +3,8 @@
  * 零 DOM / 浏览器 API 依赖，所有函数可在 Node.js 环境运行。
  */
 
+import { WIDGET_VIEWPORT_MARGIN } from './widget-geometry';
+
 /** 默认点击判定阈值（像素） */
 const DEFAULT_CLICK_THRESHOLD = 5;
 
@@ -26,8 +28,8 @@ export function resolveSide(clientX: number, vw: number): 'left' | 'right' {
   return clientX < vw / 2 ? 'left' : 'right';
 }
 
-/** 垂直方向最小上边距（与停靠边缘基准统一为 12px） */
-const MIN_TOP = 12;
+/** 垂直方向最小上边距（与停靠边缘基准一致） */
+const MIN_TOP = WIDGET_VIEWPORT_MARGIN;
 
 /**
  * 将垂直坐标 clamp 到安全区域内。

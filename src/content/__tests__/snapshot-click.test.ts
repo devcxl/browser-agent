@@ -28,7 +28,7 @@ function firstRef(): string {
   return captureElementSnapshot().items[0]!.ref;
 }
 
-describe('page_click by snapshot ref', async () => {
+describe('page_click by snapshot ref', () => {
   beforeEach(() => {
     resetElementSnapshotState();
     document.body.innerHTML = '';

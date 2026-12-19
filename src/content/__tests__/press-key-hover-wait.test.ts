@@ -16,7 +16,7 @@ const RECT = {
   toJSON: () => ({}),
 } as DOMRect;
 
-describe('page_press_key content action', async () => {
+describe('page_press_key content action', () => {
   beforeEach(() => {
     resetElementSnapshotState();
     document.body.innerHTML = '';
@@ -61,28 +61,30 @@ describe('page_press_key content action', async () => {
     const pwRef = snapshot.items.find((item) => item.inputType === 'password')!.ref;
     const plainRef = snapshot.items.find((item) => item.tag === 'label')!.ref;
 
-    expect((await pressKeyOnElement({ ref: nameRef, key: 'l', modifiers: ['Control'] })).reason).toBe(
-      'reserved-shortcut',
-    );
+    expect(
+      (await pressKeyOnElement({ ref: nameRef, key: 'l', modifiers: ['Control'] })).reason,
+    ).toBe('reserved-shortcut');
     expect((await pressKeyOnElement({ ref: nameRef, key: 'Q', modifiers: ['Meta'] })).reason).toBe(
       'reserved-shortcut',
     );
     expect((await pressKeyOnElement({ ref: nameRef, key: 'Tab', modifiers: ['Alt'] })).reason).toBe(
       'reserved-shortcut',
     );
-    expect((await pressKeyOnElement({ ref: nameRef, key: 'a', modifiers: 'bad' as never })).reason).toBe(
-      'invalid-modifier',
-    );
+    expect(
+      (await pressKeyOnElement({ ref: nameRef, key: 'a', modifiers: 'bad' as never })).reason,
+    ).toBe('invalid-modifier');
     expect((await pressKeyOnElement({ ref: nameRef, key: 'a', modifiers: ['Hyper'] })).reason).toBe(
       'invalid-modifier',
     );
     expect((await pressKeyOnElement({ ref: nameRef, key: 'NotAKey' })).reason).toBe('invalid-key');
     expect((await pressKeyOnElement({ ref: pwRef, key: 'Enter' })).reason).toBe('sensitive-field');
-    expect((await pressKeyOnElement({ ref: plainRef, key: 'Enter', waitTimeoutMs: 20 })).reason).toBe('not-focusable');
+    expect(
+      (await pressKeyOnElement({ ref: plainRef, key: 'Enter', waitTimeoutMs: 20 })).reason,
+    ).toBe('not-focusable');
   });
 });
 
-describe('page_press_key 边界与可聚焦分支', async () => {
+describe('page_press_key 边界与可聚焦分支', () => {
   beforeEach(() => {
     resetElementSnapshotState();
     document.body.innerHTML = '';
@@ -108,7 +110,9 @@ describe('page_press_key 边界与可聚焦分支', async () => {
     const hiddenRef = snapshot.items.find((item) => item.name === 'H')!.ref;
     const disabledRef = snapshot.items.find((item) => item.name === 'D')!.ref;
 
-    expect((await pressKeyOnElement({ ref: svgRef, key: 'a', waitTimeoutMs: 20 })).reason).toBe('not-focusable');
+    expect((await pressKeyOnElement({ ref: svgRef, key: 'a', waitTimeoutMs: 20 })).reason).toBe(
+      'not-focusable',
+    );
     expect(await pressKeyOnElement({ ref: hiddenRef, key: 'a', waitTimeoutMs: 20 })).toMatchObject({
       success: false,
       reason: 'hidden',
@@ -168,7 +172,7 @@ describe('page_press_key 边界与可聚焦分支', async () => {
   });
 });
 
-describe('page_press_key 可聚焦特殊分支', async () => {
+describe('page_press_key 可聚焦特殊分支', () => {
   beforeEach(() => {
     resetElementSnapshotState();
     document.body.innerHTML = '';
@@ -202,7 +206,7 @@ describe('page_press_key 可聚焦特殊分支', async () => {
   });
 });
 
-describe('page_hover content action', async () => {
+describe('page_hover content action', () => {
   beforeEach(() => {
     resetElementSnapshotState();
     document.body.innerHTML = '';
@@ -248,11 +252,14 @@ describe('page_hover content action', async () => {
     expect((await hoverElement({ ref: 'bad' })).reason).toBe('no-snapshot');
     document.body.innerHTML = '<button id="hidden" style="display:none">Hidden</button>';
     const ref = captureElementSnapshot().items[0]!.ref;
-    expect(await hoverElement({ ref, waitTimeoutMs: 20 })).toMatchObject({ success: false, reason: 'hidden' });
+    expect(await hoverElement({ ref, waitTimeoutMs: 20 })).toMatchObject({
+      success: false,
+      reason: 'hidden',
+    });
   });
 });
 
-describe('page_wait content action', async () => {
+describe('page_wait content action', () => {
   beforeEach(() => {
     resetElementSnapshotState();
     document.body.innerHTML = '';
@@ -398,7 +405,6 @@ describe('page_wait content action', async () => {
   });
 });
 
-
 describe('page_wait 语义定位（只读）', () => {
   beforeEach(() => {
     resetElementSnapshotState();
@@ -423,7 +429,6 @@ describe('page_wait 语义定位（只读）', () => {
     expect(appeared.success).toBe(true);
     expect(appeared.data).toMatchObject({ condition: 'visible' });
   });
-
 
   it('语义等待跳过 iframe，可命中 open shadow root 内唯一目标', async () => {
     document.body.innerHTML = '<iframe></iframe><div id="host"></div>';

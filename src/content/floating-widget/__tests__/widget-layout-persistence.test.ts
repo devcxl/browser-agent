@@ -150,6 +150,51 @@ describe('浮窗尺寸与位置持久化接线', () => {
     });
   });
 
+  it('尺寸写入与位置防抖写入串行合并，互不覆盖字段', async () => {
+    let stored: Record<string, unknown> = structuredClone(CURRENT_SETTINGS);
+    config.get.mockImplementation(async (key: string) => {
+      if (key === 'floatingButtonSettings') return structuredClone(stored);
+      if (key === 'preferences') return { accentColor: '#c2410c' };
+      return undefined;
+    });
+    config.set.mockImplementation(async (key: string, value: unknown) => {
+      if (key === 'floatingButtonSettings') stored = value as Record<string, unknown>;
+    });
+
+    const instance = await boot();
+    config.set.mockClear();
+    instance.onSizeChange?.({ width: 480, height: 560 });
+    instance.onPositionChange?.({ side: 'right', top: 300 });
+    await new Promise((resolve) => setTimeout(resolve, 360));
+
+    expect(stored.panelSize).toEqual({ width: 480, height: 560 });
+    expect(stored.position).toEqual({ side: 'right', top: 300 });
+    expect(stored.blacklist).toEqual(['hidden.example']);
+    expect(stored.panelWidth).toBe(620);
+  });
+
+  it('连续缩放与重置按顺序落盘，重置最终生效', async () => {
+    let stored: Record<string, unknown> = structuredClone(CURRENT_SETTINGS);
+    config.get.mockImplementation(async (key: string) => {
+      if (key === 'floatingButtonSettings') return structuredClone(stored);
+      if (key === 'preferences') return { accentColor: '#c2410c' };
+      return undefined;
+    });
+    config.set.mockImplementation(async (key: string, value: unknown) => {
+      if (key === 'floatingButtonSettings') stored = value as Record<string, unknown>;
+    });
+
+    const instance = await boot();
+    instance.onSizeChange?.({ width: 480, height: 560 });
+    instance.onLayoutReset?.();
+    await flush();
+    await flush();
+
+    expect(stored.panelSize).toBeUndefined();
+    expect(stored.position).toBeNull();
+    expect(stored.blacklist).toEqual(['hidden.example']);
+  });
+
   it('重置布局清除 panelSize 与 position，保留黑名单与旧 panelWidth', async () => {
     const instance = await boot();
     instance.onLayoutReset?.();

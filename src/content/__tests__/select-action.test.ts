@@ -14,7 +14,7 @@ const RECT = {
   toJSON: () => ({}),
 } as DOMRect;
 
-describe('page_select content action', async () => {
+describe('page_select content action', () => {
   beforeEach(() => {
     resetElementSnapshotState();
     document.body.innerHTML = '';
@@ -113,7 +113,9 @@ describe('page_select content action', async () => {
     )!.ref;
 
     expect((await selectElement({ ref: selectRef })).reason).toBe('invalid-argument');
-    expect((await selectElement({ ref: selectRef, label: '不存在' })).reason).toBe('option-not-found');
+    expect((await selectElement({ ref: selectRef, label: '不存在' })).reason).toBe(
+      'option-not-found',
+    );
     const off = await selectElement({ ref: offRef, checked: true, waitTimeoutMs: 20 });
     expect(off.reason).toBe('disabled');
     expect(off.error).toContain('未设置选中状态');
