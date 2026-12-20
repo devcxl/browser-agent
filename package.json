@@ -24,6 +24,7 @@
     "test:changed": "vitest run --changed",
     "test:manifest": "bash scripts/__tests__/verify-manifest.test.sh",
     "test:firefox-smoke": "bash scripts/firefox-smoke.sh",
+    "test:firefox-acceptance": "node scripts/firefox-acceptance.mjs",
     "typecheck": "tsc --noEmit",
     "pretypecheck": "wxt prepare",
     "build:all": "bash scripts/build-all.sh",
