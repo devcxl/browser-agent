@@ -121,6 +121,73 @@ describe('useManualSetting', () => {
     expect(await registry.flushAll()).toBe(true);
   });
 
+  it('保存进行中继续编辑：成功响应不覆盖较新草稿并保留待保存状态', async () => {
+    let resolveCommit!: () => void;
+    const commit = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveCommit = resolve;
+        }),
+    );
+    renderProbe(commit);
+
+    fireEvent.change(screen.getByTestId('field-text'), { target: { value: 'first' } });
+    fireEvent.click(screen.getByTestId('settings-save-button'));
+    expect(screen.getByTestId('settings-save-indicator')).toHaveAttribute('data-state', 'saving');
+
+    fireEvent.change(screen.getByTestId('field-text'), { target: { value: 'newer' } });
+    expect(screen.getByTestId('settings-save-indicator')).toHaveAttribute('data-state', 'saving');
+
+    await act(async () => {
+      resolveCommit();
+    });
+
+    expect((screen.getByTestId('field-text') as HTMLInputElement).value).toBe('newer');
+    expect(screen.getByTestId('field-dirty').textContent).toBe('true');
+    expect(screen.getByTestId('settings-save-unsaved')).toBeTruthy();
+    expect(screen.getByTestId('settings-save-button')).not.toBeDisabled();
+
+    resolveCommit = () => {};
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('settings-save-button'));
+    });
+    expect(commit).toHaveBeenLastCalledWith('newer');
+  });
+
+  it('保存进行中继续编辑：失败响应保留较新草稿且可重试', async () => {
+    let rejectCommit!: (error: Error) => void;
+    const commit = vi
+      .fn<() => Promise<void>>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectCommit = reject;
+          }),
+      )
+      .mockResolvedValueOnce(undefined);
+    renderProbe(commit);
+
+    fireEvent.change(screen.getByTestId('field-text'), { target: { value: 'first' } });
+    fireEvent.click(screen.getByTestId('settings-save-button'));
+    fireEvent.change(screen.getByTestId('field-text'), { target: { value: 'newer' } });
+
+    await act(async () => {
+      rejectCommit(new Error('disk full sk-secret'));
+    });
+
+    expect((screen.getByTestId('field-text') as HTMLInputElement).value).toBe('newer');
+    expect(screen.getByTestId('settings-save-indicator')).toHaveAttribute('role', 'alert');
+    expect(screen.getByTestId('settings-save-indicator').textContent).not.toContain('sk-secret');
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('settings-save-button'));
+    });
+    expect(commit).toHaveBeenLastCalledWith('newer');
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-save-indicator')).toHaveTextContent('已保存'),
+    );
+  });
+
   it('统一保存按顺序提交同分类内全部未保存设置项', async () => {
     const order: string[] = [];
     const registry = createSettingsSaveRegistry();
