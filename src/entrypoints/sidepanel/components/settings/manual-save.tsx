@@ -471,7 +471,8 @@ export function useManualSetting<T>(options: ManualSettingOptions<T>): ManualSet
       typeof next === 'function' ? (next as (previous: T) => T)(draftRef.current) : next;
     draftRef.current = resolved;
     setDraft(resolved);
-    setState((previous) => (previous === 'error' ? previous : 'idle'));
+    // 保存中或失败后的继续编辑不应丢失当前状态：保存中保持 saving，失败保持 error
+    setState((previous) => (previous === 'error' || previous === 'saving' ? previous : 'idle'));
   }, []);
 
   const save = useCallback(async (): Promise<boolean> => {
@@ -501,11 +502,17 @@ export function useManualSetting<T>(options: ManualSettingOptions<T>): ManualSet
     const run = (async () => {
       try {
         await commitRef.current(next);
+        // 写入期间用户可能继续编辑：只推进已保存基准，不用旧快照覆盖较新的草稿
+        const latestDraft = normalizeValue(draftRef.current);
         baseRef.current = next;
-        draftRef.current = next;
         setBase(next);
-        setDraft(next);
-        setState('saved');
+        if (equalsRef.current(latestDraft, next)) {
+          draftRef.current = next;
+          setDraft(next);
+          setState('saved');
+        } else {
+          setState('idle');
+        }
         setError(null);
         return true;
       } catch {
