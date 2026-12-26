@@ -42,6 +42,7 @@ export const RPC_METHOD_POLICIES: Record<string, RpcMethodPolicy> = {
   'windows.getAll': { riskLevel: 'low' },
   'windows.get': { riskLevel: 'low', target: 'window' },
   'windows.getCurrent': { riskLevel: 'low' },
+  'windows.getLastFocused': { riskLevel: 'low' },
   'windows.create': { riskLevel: 'high' },
   'windows.update': { riskLevel: 'low', target: 'window' },
   'windows.remove': { riskLevel: 'high', target: 'window' },

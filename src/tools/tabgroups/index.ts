@@ -5,6 +5,7 @@ import {
   createGroupUpdateTool,
   createGroupAssignTool,
 } from './tabgroups-tools';
+export { createTabClassifyTool, TAB_CLASSIFY_TOOL_NAME } from './tab-classify';
 
 /**
  * 创建所有 TabGroups 工具

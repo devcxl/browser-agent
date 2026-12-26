@@ -60,6 +60,22 @@ describe('WindowsProxy', () => {
     expect(result.id).toBe(2);
   });
 
+  it('getLastFocused should delegate to adapter.windows.getLastFocused', async () => {
+    const adapter = createMockAdapter();
+    (adapter.windows.getLastFocused as ReturnType<typeof vi.fn>).mockResolvedValue({
+      id: 9,
+      focused: true,
+      incognito: false,
+      alwaysOnTop: false,
+    });
+    const proxy = new WindowsProxy(adapter);
+
+    const result = await proxy.getLastFocused({ getInfo: { populate: true } });
+
+    expect(adapter.windows.getLastFocused).toHaveBeenCalledWith({ populate: true });
+    expect(result.id).toBe(9);
+  });
+
   it('remove should delegate to adapter.windows.remove', async () => {
     const adapter = createMockAdapter();
     const proxy = new WindowsProxy(adapter);

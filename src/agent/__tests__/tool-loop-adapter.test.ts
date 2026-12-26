@@ -6168,3 +6168,101 @@ describe('ToolLoopAdapter 技能目录与 skill 工具', () => {
     expect(JSON.stringify(sentMessages)).not.toContain('old-0-');
   });
 });
+
+
+// ==================== tab_classify 门控注册（#546） ====================
+
+describe('ToolLoopAdapter tab_classify 门控注册', () => {
+  const providerConfig = createMockProviderConfig();
+
+  function createAdapterWithRpc(
+    jevSettings: { enabled: boolean; apiKey: string },
+    loadJevSettings?: () => Promise<{ enabled: boolean; apiKey: string }>,
+  ) {
+    const registry = createMockToolRegistry([createMockTool('tabs_query')]);
+    const rpc = {
+      request: vi.fn(),
+      notify: vi.fn(),
+      onRequest: vi.fn(),
+      onNotification: vi.fn(),
+      offRequest: vi.fn(),
+      offNotification: vi.fn(),
+      disconnect: vi.fn(),
+      connected: true,
+    };
+    const adapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      createMockConversationManager(),
+      providerConfig,
+      'test-model',
+      { maxToolRounds: 99, contextWindowTokens: 128000, tokenBudgetMargin: 4096 },
+      undefined,
+      jevSettings,
+      undefined,
+      undefined,
+      undefined,
+      rpc as never,
+      loadJevSettings,
+    );
+    return { adapter, registry };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capturedToolLoopAgentOptions = null;
+    mockToolClassifierClassify.mockResolvedValue(['tabs']);
+    mockDefaultSuccessStream();
+    mockGenerateText.mockResolvedValue({ text: '压缩摘要' });
+  });
+
+  it('Jev 关闭或无 API key 时不注册 tab_classify', async () => {
+    for (const settings of [
+      { enabled: false, apiKey: 'ts-key' },
+      { enabled: true, apiKey: '   ' },
+    ]) {
+      capturedToolLoopAgentOptions = null;
+      const { adapter, registry } = createAdapterWithRpc(settings);
+      await adapter.run(basicInput);
+
+      const tools = (capturedToolLoopAgentOptions?.['tools'] ?? {}) as Record<string, unknown>;
+      expect(registry.getTool('tab_classify')).toBeUndefined();
+      expect(tools.tab_classify).toBeUndefined();
+    }
+  });
+
+  it('Jev 启用且有 API key 时注册 tab_classify 并暴露给模型', async () => {
+    const { adapter, registry } = createAdapterWithRpc({ enabled: true, apiKey: 'ts-key' });
+    await adapter.run(basicInput);
+
+    const tool = registry.getTool('tab_classify');
+    expect(tool).toMatchObject({
+      name: 'tab_classify',
+      category: 'tabGroups',
+      sideEffect: 'none',
+      resultSensitivity: 'sensitive',
+    });
+    const tools = (capturedToolLoopAgentOptions?.['tools'] ?? {}) as Record<string, unknown>;
+    expect(tools.tab_classify).toBeDefined();
+  });
+
+  it('读取当前 Jev 配置：设置切换后下一次运行生效', async () => {
+    let current = { enabled: false, apiKey: '' };
+    const { adapter, registry } = createAdapterWithRpc(current, async () => current);
+
+    await adapter.run(basicInput);
+    expect(registry.getTool('tab_classify')).toBeUndefined();
+
+    current = { enabled: true, apiKey: 'ts-key' };
+    capturedToolLoopAgentOptions = null;
+    await adapter.run(basicInput);
+    expect(registry.getTool('tab_classify')).toBeDefined();
+    expect(((capturedToolLoopAgentOptions?.['tools'] ?? {}) as Record<string, unknown>).tab_classify).toBeDefined();
+
+    current = { enabled: true, apiKey: '' };
+    capturedToolLoopAgentOptions = null;
+    await adapter.run(basicInput);
+    expect(registry.getTool('tab_classify')).toBeUndefined();
+    expect(((capturedToolLoopAgentOptions?.['tools'] ?? {}) as Record<string, unknown>).tab_classify).toBeUndefined();
+  });
+});

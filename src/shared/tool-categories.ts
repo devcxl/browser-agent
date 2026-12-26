@@ -44,7 +44,7 @@ export function isToolCategory(value: string): value is ToolCategory {
 export const LOCAL_CATEGORY_KEYWORDS: Record<ToolCategory, readonly string[]> = {
   tabs: ['标签页', '标签', 'tab', 'tabs'],
   windows: ['窗口', 'window', '新窗口'],
-  tabGroups: ['标签组', '分组', 'tab group'],
+  tabGroups: ['标签组', '分组', '分类', 'tab group'],
   bookmarks: ['书签', '收藏夹', '收藏', 'bookmark'],
   history: ['历史记录', '浏览历史', 'history'],
   downloads: ['下载', 'download'],

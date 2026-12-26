@@ -120,6 +120,7 @@ export function initBackground(): {
   router.register('windows.getAll', (p) => windowsProxy.getAll(p as any));
   router.register('windows.get', (p) => windowsProxy.get(p as any));
   router.register('windows.getCurrent', (p) => windowsProxy.getCurrent(p as any));
+  router.register('windows.getLastFocused', (p) => windowsProxy.getLastFocused(p as any));
   router.register('windows.create', (p) => windowsProxy.create(p as any));
   router.register('windows.update', (p) => windowsProxy.update(p as any));
   router.register('windows.remove', (p) => windowsProxy.remove(p as any));

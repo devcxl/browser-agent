@@ -15,6 +15,10 @@ export class WindowsProxy {
     return this.adapter.windows.getCurrent(params?.getInfo as any);
   }
 
+  async getLastFocused(params?: { getInfo?: Record<string, unknown> }) {
+    return this.adapter.windows.getLastFocused(params?.getInfo as any);
+  }
+
   async create(params?: { createData?: Record<string, unknown> }) {
     return this.adapter.windows.create(params?.createData as any);
   }
