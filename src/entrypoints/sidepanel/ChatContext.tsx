@@ -316,9 +316,7 @@ export function ChatProvider({
           .reverse()
           .find((message) => message.plan)?.plan;
         if (persisted) {
-          return persisted.status === 'approved' && !persisted.consumedAt
-            ? persisted
-            : undefined;
+          return persisted.status === 'approved' && !persisted.consumedAt ? persisted : undefined;
         }
       } catch {
         // 读取失败时保守不再复用旧批准
@@ -400,13 +398,6 @@ export function ChatProvider({
         if (!result) return;
         if (result.preview) {
           setLocalTabClassification(messageId, result.preview);
-          return;
-        }
-        if (result.reason === 'read-only' && entry.msg.tabClassification) {
-          setLocalTabClassification(messageId, {
-            ...entry.msg.tabClassification,
-            reason: 'read-only',
-          });
         }
       } catch (err) {
         console.warn('[TabClassification] 应用整理预览失败', err);

@@ -24,12 +24,11 @@ import type {
 } from '@/shared/types/agent';
 import type { RunSummary } from '@/shared/types/run-summary';
 import type { AgentPlan } from '@/shared/types/plan';
-import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
+import { TASK_PROPOSE_PLAN_TOOL_NAME, extractProposedPlan } from '@/shared/types/plan';
 import {
-  createTabClassificationPreview,
-  extractTabClassificationPlan,
+  TAB_CLASSIFY_TOOL_NAME,
+  extractTabClassificationPreview,
 } from '@/shared/types/tab-classification';
-import { TAB_CLASSIFY_TOOL_NAME } from '@/tools/tabgroups/tab-classify';
 import { isApprovedPlan } from '@/shared/plan-policy';
 import {
   TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -307,13 +306,12 @@ function recordToDisplay(record: ToolCallRecord): ToolCallDisplay {
 function createToolMessage(record: ToolCallRecord, display: ToolCallDisplay): UIMessage {
   const plan =
     record.toolName === TASK_PROPOSE_PLAN_TOOL_NAME
-      ? ((record.result?.data as { plan?: AgentPlan } | undefined)?.plan ?? undefined)
+      ? extractProposedPlan(record.result)
       : undefined;
-  const classificationPlan =
-    record.toolName === TAB_CLASSIFY_TOOL_NAME ? extractTabClassificationPlan(record.result) : undefined;
-  const tabClassification = classificationPlan
-    ? createTabClassificationPreview(classificationPlan, record.toolCallId)
-    : undefined;
+  const tabClassification =
+    record.toolName === TAB_CLASSIFY_TOOL_NAME
+      ? extractTabClassificationPreview(record.result, record.toolCallId)
+      : undefined;
   return {
     // 计划/整理预览消息复用稳定 ID，与落库的消息 ID 一致，便于状态更新按同一 ID 定位
     id: plan?.id ?? tabClassification?.id ?? uid(),
@@ -1134,7 +1132,7 @@ export class AgentRunEngine {
             // 后续变更动作会被 Guardrail 硬门槛拦截，批准后恢复执行
             const submittedPlan =
               record.toolName === TASK_PROPOSE_PLAN_TOOL_NAME
-                ? ((record.result?.data as { plan?: AgentPlan } | undefined)?.plan ?? undefined)
+                ? extractProposedPlan(record.result)
                 : undefined;
             if (submittedPlan?.status === 'proposed') {
               this.setStatus('planReview');

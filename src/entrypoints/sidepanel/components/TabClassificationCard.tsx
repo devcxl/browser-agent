@@ -77,8 +77,7 @@ export function TabClassificationCard({ preview, onApply, onDismiss, readOnlyMod
   const actionable =
     preview.status === 'proposed' && (onApply !== undefined || onDismiss !== undefined);
   const applyDisabled = readOnlyMode === true || onApply === undefined || pending;
-  const showReadOnlyNotice =
-    preview.status === 'proposed' && (readOnlyMode === true || preview.reason === 'read-only');
+  const showReadOnlyNotice = preview.status === 'proposed' && readOnlyMode === true;
   const skipped = plan.skipped;
 
   const handleApply = () => {

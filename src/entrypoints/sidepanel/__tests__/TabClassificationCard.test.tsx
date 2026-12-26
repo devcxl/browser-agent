@@ -139,9 +139,6 @@ describe('TabClassificationCard', () => {
             error: 'group failed',
           },
         ],
-        appliedGroupCount: 1,
-        skippedGroupCount: 0,
-        failedGroupCount: 1,
       },
     });
     render(<TabClassificationCard preview={preview} onApply={vi.fn()} onDismiss={vi.fn()} />);
@@ -181,9 +178,6 @@ describe('TabClassificationCard', () => {
             error: 'window-missing',
           },
         ],
-        appliedGroupCount: 0,
-        skippedGroupCount: 0,
-        failedGroupCount: 1,
       },
     });
     render(<TabClassificationCard preview={preview} />);

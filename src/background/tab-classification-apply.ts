@@ -36,12 +36,12 @@ interface RpcTabGroup {
   [key: string]: unknown;
 }
 
-function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim()) return error.message;
   return typeof error === 'string' && error.trim() ? error : '应用失败';
 }
 
-function failAllGroups(
+export function failAllGroups(
   plan: TabClassificationPlan,
   error: string,
   windowMissing = false,
@@ -59,9 +59,6 @@ function failAllGroups(
     windowId: plan.windowId,
     ...(windowMissing ? { windowMissing: true } : {}),
     groups,
-    appliedGroupCount: 0,
-    skippedGroupCount: 0,
-    failedGroupCount: groups.length,
   };
 }
 
@@ -74,9 +71,6 @@ function summarize(
     windowId: plan.windowId,
     ...(windowMissing ? { windowMissing: true } : {}),
     groups,
-    appliedGroupCount: groups.filter((group) => group.status === 'success').length,
-    skippedGroupCount: groups.filter((group) => group.status === 'skipped').length,
-    failedGroupCount: groups.filter((group) => group.status === 'failed').length,
   };
 }
 
@@ -93,6 +87,128 @@ function checkTab(
   if (tab.pinned === true) return 'pinned';
   if (typeof tab.groupId === 'number' && tab.groupId !== -1) return 'grouped';
   return null;
+}
+
+/** 重新核验并应用单个分类组；逐组记录成功/跳过/失败，不重试不回滚。 */
+async function applyGroup(
+  rpc: IJsonRpcClient,
+  plan: TabClassificationPlan,
+  group: TabClassificationPlan['groups'][number],
+  tabsById: Map<number, RpcTab>,
+  existingGroups: RpcTabGroup[],
+): Promise<TabClassificationApplyGroupResult> {
+  const skippedTabs: TabClassificationApplyTabSkip[] = [];
+  const eligible: number[] = [];
+  for (const tabId of group.tabIds) {
+    const reason = checkTab(tabsById.get(tabId), plan.windowId);
+    if (reason) {
+      skippedTabs.push({ tabId, reason });
+      continue;
+    }
+    eligible.push(tabId);
+  }
+
+  if (eligible.length === 0) {
+    return {
+      category: group.category,
+      color: group.color,
+      status: 'skipped',
+      reused: false,
+      appliedTabIds: [],
+      skippedTabs,
+    };
+  }
+
+  const existing = existingGroups.find(
+    (item) =>
+      typeof item.id === 'number' &&
+      typeof item.title === 'string' &&
+      item.title === group.category,
+  );
+
+  if (existing) {
+    try {
+      await rpc.request('tabs.group', { tabIds: eligible, groupId: existing.id });
+      return {
+        category: group.category,
+        color: group.color,
+        status: 'success',
+        reused: true,
+        groupId: existing.id as number,
+        appliedTabIds: eligible,
+        skippedTabs,
+      };
+    } catch (error) {
+      return {
+        category: group.category,
+        color: group.color,
+        status: 'failed',
+        reused: false,
+        appliedTabIds: [],
+        skippedTabs,
+        error: errorMessage(error),
+      };
+    }
+  }
+
+  let newGroupId: number | undefined;
+  try {
+    const response = await rpc.request('tabs.group', {
+      tabIds: eligible,
+      createProperties: { windowId: plan.windowId },
+    });
+    const returned = (response as { groupId?: unknown } | undefined)?.groupId;
+    if (typeof returned !== 'number' || !Number.isFinite(returned)) {
+      return {
+        category: group.category,
+        color: group.color,
+        status: 'failed',
+        reused: false,
+        appliedTabIds: [],
+        skippedTabs,
+        error: 'tabs.group 未返回 groupId',
+      };
+    }
+    newGroupId = returned;
+  } catch (error) {
+    return {
+      category: group.category,
+      color: group.color,
+      status: 'failed',
+      reused: false,
+      appliedTabIds: [],
+      skippedTabs,
+      error: errorMessage(error),
+    };
+  }
+
+  try {
+    await rpc.request('tabGroups.update', {
+      groupId: newGroupId,
+      updateProperties: { title: group.category, color: group.color },
+    });
+    return {
+      category: group.category,
+      color: group.color,
+      status: 'success',
+      reused: false,
+      groupId: newGroupId,
+      appliedTabIds: eligible,
+      skippedTabs,
+    };
+  } catch (error) {
+    // 标签页已经入组但标题/颜色设置失败：如实记为组失败，不尝试回滚。
+    return {
+      category: group.category,
+      color: group.color,
+      status: 'failed',
+      reused: false,
+      groupId: newGroupId,
+      appliedTabIds: eligible,
+      skippedTabs,
+      error: errorMessage(error),
+    };
+  }
 }
 
 export async function applyTabClassificationPlan(
@@ -137,125 +253,7 @@ export async function applyTabClassificationPlan(
 
   const groupResults: TabClassificationApplyGroupResult[] = [];
   for (const group of plan.groups) {
-    const skippedTabs: TabClassificationApplyTabSkip[] = [];
-    const eligible: number[] = [];
-    for (const tabId of group.tabIds) {
-      const reason = checkTab(tabsById.get(tabId), plan.windowId);
-      if (reason) {
-        skippedTabs.push({ tabId, reason });
-        continue;
-      }
-      eligible.push(tabId);
-    }
-
-    if (eligible.length === 0) {
-      groupResults.push({
-        category: group.category,
-        color: group.color,
-        status: 'skipped',
-        reused: false,
-        appliedTabIds: [],
-        skippedTabs,
-      });
-      continue;
-    }
-
-    const existing = existingGroups.find(
-      (item) =>
-        typeof item.id === 'number' &&
-        typeof item.title === 'string' &&
-        item.title === group.category,
-    );
-
-    if (existing) {
-      try {
-        await rpc.request('tabs.group', {
-          tabIds: eligible,
-          groupId: existing.id,
-        });
-        groupResults.push({
-          category: group.category,
-          color: group.color,
-          status: 'success',
-          reused: true,
-          groupId: existing.id as number,
-          appliedTabIds: eligible,
-          skippedTabs,
-        });
-      } catch (error) {
-        groupResults.push({
-          category: group.category,
-          color: group.color,
-          status: 'failed',
-          reused: false,
-          appliedTabIds: [],
-          skippedTabs,
-          error: errorMessage(error),
-        });
-      }
-      continue;
-    }
-
-    let newGroupId: number | undefined;
-    try {
-      const response = await rpc.request('tabs.group', {
-        tabIds: eligible,
-        createProperties: { windowId: plan.windowId },
-      });
-      const returned = (response as { groupId?: unknown } | undefined)?.groupId;
-      if (typeof returned !== 'number' || !Number.isFinite(returned)) {
-        groupResults.push({
-          category: group.category,
-          color: group.color,
-          status: 'failed',
-          reused: false,
-          appliedTabIds: [],
-          skippedTabs,
-          error: 'tabs.group 未返回 groupId',
-        });
-        continue;
-      }
-      newGroupId = returned;
-    } catch (error) {
-      groupResults.push({
-        category: group.category,
-        color: group.color,
-        status: 'failed',
-        reused: false,
-        appliedTabIds: [],
-        skippedTabs,
-        error: errorMessage(error),
-      });
-      continue;
-    }
-
-    try {
-      await rpc.request('tabGroups.update', {
-        groupId: newGroupId,
-        updateProperties: { title: group.category, color: group.color },
-      });
-      groupResults.push({
-        category: group.category,
-        color: group.color,
-        status: 'success',
-        reused: false,
-        groupId: newGroupId,
-        appliedTabIds: eligible,
-        skippedTabs,
-      });
-    } catch (error) {
-      // 标签页已经入组但标题/颜色设置失败：如实记为组失败，不尝试回滚。
-      groupResults.push({
-        category: group.category,
-        color: group.color,
-        status: 'failed',
-        reused: false,
-        groupId: newGroupId,
-        appliedTabIds: eligible,
-        skippedTabs,
-        error: errorMessage(error),
-      });
-    }
+    groupResults.push(await applyGroup(rpc, plan, group, tabsById, existingGroups));
   }
 
   return summarize(plan, groupResults);
@@ -266,9 +264,7 @@ export function deriveTabClassificationStatus(
   result: TabClassificationApplyResult,
 ): Extract<TabClassificationPreviewStatus, 'applied' | 'partially-applied'> {
   const allApplied =
-    !result.windowMissing &&
-    result.failedGroupCount === 0 &&
-    result.skippedGroupCount === 0 &&
+    result.groups.length > 0 &&
     result.groups.every((group) => group.status === 'success' && group.skippedTabs.length === 0);
   return allApplied ? 'applied' : 'partially-applied';
 }

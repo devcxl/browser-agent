@@ -77,9 +77,6 @@ describe('persistStepMessages：整理预览消息', () => {
             error: 'group failed',
           },
         ],
-        appliedGroupCount: 0,
-        skippedGroupCount: 0,
-        failedGroupCount: 1,
       },
       updatedAt: 5,
     };
@@ -118,7 +115,6 @@ describe('persistStepMessages：整理预览消息', () => {
     expect(rows.find((row) => row.toolCallId === 'tc-fail')!.tabClassification).toBeUndefined();
   });
 });
-
 
 describe('step-persistence 分支边界（#548）', () => {
   it('空或缺失 toolCalls 时不写入任何消息', async () => {
@@ -159,7 +155,13 @@ describe('step-persistence 分支边界（#548）', () => {
       messages: [
         {
           id: 'tab-classify:tc-p',
-          tabClassification: { id: 'tab-classify:tc-p', plan, status: 'proposed', createdAt: 1, updatedAt: 1 },
+          tabClassification: {
+            id: 'tab-classify:tc-p',
+            plan,
+            status: 'proposed',
+            createdAt: 1,
+            updatedAt: 1,
+          },
         },
       ],
     } as never);
@@ -188,7 +190,10 @@ describe('step-persistence 分支边界（#548）', () => {
     await persistStepMessages(manager, 'conv-1', {
       toolCalls: [{ toolCallId: 'tc-plan', toolName: 'task_propose_plan', input: {} }],
       toolResults: [
-        { toolCallId: 'tc-plan', output: { success: true, data: { plan: planData }, sensitivity: 'sensitive' } },
+        {
+          toolCallId: 'tc-plan',
+          output: { success: true, data: { plan: planData }, sensitivity: 'sensitive' },
+        },
       ],
     });
     const rows = (addMessages.mock.calls[0] as unknown as [string, StoredMessage[]])[1]!;

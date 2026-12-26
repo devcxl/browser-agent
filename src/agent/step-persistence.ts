@@ -1,13 +1,12 @@
 import type { IConversationManager, StoredMessage } from '@/shared/types/conversation';
 import type { ToolCallRecord } from '@/shared/types/agent';
 import type { AgentPlan } from '@/shared/types/plan';
-import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
+import { TASK_PROPOSE_PLAN_TOOL_NAME, extractProposedPlan } from '@/shared/types/plan';
 import type { TabClassificationPreview } from '@/shared/types/tab-classification';
 import {
-  createTabClassificationPreview,
-  extractTabClassificationPlan,
+  TAB_CLASSIFY_TOOL_NAME,
+  extractTabClassificationPreview,
 } from '@/shared/types/tab-classification';
-import { TAB_CLASSIFY_TOOL_NAME } from '@/tools/tabgroups/tab-classify';
 import type { RiskLevel, ToolResult } from '@/shared/types/tool';
 
 /** StepResult 中本模块使用的字段：工具调用/结果，以及识别 tool-error 所需的 content */
@@ -81,14 +80,6 @@ export function recordStepToolCalls(
   }
 }
 
-/** 从 task_propose_plan 结果中读取已归一化的计划；其他工具/失败结果返回 undefined。 */
-function planFromToolResult(result: ToolResult | undefined): AgentPlan | undefined {
-  if (!result?.success) return undefined;
-  const data = result.data as { plan?: AgentPlan } | undefined;
-  const plan = data?.plan;
-  return plan && typeof plan === 'object' && typeof plan.id === 'string' ? plan : undefined;
-}
-
 /**
  * 把同一工具步骤的调用行与（存在的）结果行作为一批原子写入，保持步骤内顺序。
  * 结果缺失时只写调用行——绝不伪造结果行。
@@ -147,15 +138,15 @@ export async function persistStepMessages(
     const result = resolveToolResult(tc, stepResult);
     if (!result) continue;
     const proposedPlan =
-      tc.toolName === TASK_PROPOSE_PLAN_TOOL_NAME ? planFromToolResult(result) : undefined;
+      tc.toolName === TASK_PROPOSE_PLAN_TOOL_NAME ? extractProposedPlan(result) : undefined;
     const savedPlan = proposedPlan ? savedPlans?.get(proposedPlan.id) : undefined;
     const plan = savedPlan && savedPlan.status !== 'proposed' ? savedPlan : proposedPlan;
 
-    const classificationPlan =
-      tc.toolName === TAB_CLASSIFY_TOOL_NAME ? extractTabClassificationPlan(result) : undefined;
-    const proposedPreview = classificationPlan
-      ? createTabClassificationPreview(classificationPlan, tc.toolCallId)
-      : undefined;
+    const proposedPreview =
+      tc.toolName === TAB_CLASSIFY_TOOL_NAME
+        ? extractTabClassificationPreview(result, tc.toolCallId)
+        : undefined;
+    const classificationPlan = proposedPreview?.plan;
     const savedPreview = proposedPreview ? savedPreviews?.get(proposedPreview.id) : undefined;
     const preview =
       savedPreview && savedPreview.status !== 'proposed' ? savedPreview : proposedPreview;
