@@ -19,6 +19,15 @@ export class ToolRegistry implements IToolRegistry {
     this.tools.set(tool.name, sideEffect === tool.sideEffect ? tool : { ...tool, sideEffect });
   }
 
+  setTool(tool: ToolDefinition): void {
+    const sideEffect = normalizeToolSideEffect(tool.sideEffect);
+    this.tools.set(tool.name, sideEffect === tool.sideEffect ? tool : { ...tool, sideEffect });
+  }
+
+  removeTool(name: string): void {
+    this.tools.delete(name);
+  }
+
   registerAll(tools: ToolDefinition[]): void {
     for (const tool of tools) {
       this.register(tool);

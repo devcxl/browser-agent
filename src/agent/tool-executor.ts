@@ -78,6 +78,11 @@ export class ToolExecutor {
     return this.tools;
   }
 
+  /** 丢弃已构建工具缓存，使注册表动态变更（如 skill 工具 schema/注册状态）在下次构建生效。 */
+  invalidate(): void {
+    this.tools = null;
+  }
+
   private buildTools(): AdapterTools {
     const tools: AdapterTools = {};
     for (const t of this.deps.registry.getAllTools()) {

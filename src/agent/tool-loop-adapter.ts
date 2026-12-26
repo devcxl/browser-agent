@@ -20,6 +20,9 @@ import type { ProviderConfig, ProviderModelConfig } from '@/shared/types/llm';
 import type { SensitivityLevel, ToolResult, ToolResultSource } from '@/shared/types/tool';
 import type { SitePolicy } from '@/shared/types/site-policy';
 import type { AgentPlan } from '@/shared/types/plan';
+import type { Skill } from '@/shared/types/skill';
+import { resolveEffectiveSkills } from '@/shared/skills/skill-catalog';
+import { createSkillTool, type SkillToolStore } from '@/tools/skill-tool';
 import type { RunSummary, RunSummaryOutcome, RunSummaryTarget } from '@/shared/types/run-summary';
 import {
   TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -37,6 +40,7 @@ import type { LanguageModelV4 } from '@ai-sdk/provider';
 import {
   buildSummaryPrompt,
   calculateContextBudget,
+  extractActivatedSkills,
   selectSummaryCutoff,
 } from './conversation-compaction';
 import { ToolClassifier } from './tool-classifier';
@@ -61,8 +65,10 @@ import { TOOL_CATEGORY_NAMES } from '@/shared/tool-categories';
 import {
   buildBrowserContextMessage,
   buildPageTargetMessage,
+  buildPreservedSkillsMessage,
   buildReadOnlyMessage,
   buildSelectedTabsMessage,
+  buildSkillCatalogMessage,
   buildSystemMessageContent,
   injectSourceReferences,
 } from './system-message';
@@ -160,6 +166,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
   private pageTarget?: PageTargetBinding;
   /** 网页目标核验能力；由应用层通过 RPC 提供，后台负责窗口/标签身份校验。 */
   private readonly pageTargetRuntime?: PageTargetRuntime;
+  /** 本次运行生效且已启用的技能（用于目录层注入与 skill 工具 schema） */
+  private runSkills: Skill[] = [];
   /** 本轮 @ 显式选择的标签页；页面工具只能操作这些、目标或本运行新开的标签。 */
   private selectedTabs: Array<{
     tabId: number;
@@ -227,6 +235,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
     /** 每轮工具审批前重新读取站点策略，保证设置页撤销立即生效 */
     private loadSitePolicy?: () => Promise<SitePolicy>,
     pageTargetRuntime?: PageTargetRuntime,
+    /** 技能存储；提供时按运行注入目录、动态注册/移除 skill 工具 */
+    private skillStore?: SkillToolStore,
   ) {
     this.modelConfig = this.providerConfig.models?.[this.modelId];
     this.onRequestApproval = onRequestApproval;
@@ -1147,6 +1157,44 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.guardrailContext = { ...this.guardrailContext, approvedPlan: next };
   }
 
+  /**
+   * 每轮运行起点刷新技能目录与 skill 工具定义：
+   * - 设置启停变更下一次运行生效；
+   * - 无可用技能时不注册 skill 工具；
+   * - 工具实例每次运行重建，激活去重集合随 run 隔离。
+   */
+  private async refreshSkillState(input: AgentRunInput): Promise<void> {
+    let rawSkills: readonly Skill[] | undefined;
+    if (input.skills !== undefined) {
+      rawSkills = input.skills;
+    } else if (this.skillStore) {
+      try {
+        rawSkills = await this.skillStore.getEnabled();
+      } catch (err) {
+        console.warn('[Skills] 读取已启用技能失败，本次运行按无技能处理', err);
+        rawSkills = [];
+      }
+    }
+    if (rawSkills === undefined) {
+      this.runSkills = [];
+      return;
+    }
+    this.runSkills = resolveEffectiveSkills(rawSkills);
+    if (!this.skillStore) return;
+
+    if (this.runSkills.length > 0) {
+      const tool = createSkillTool(this.skillStore, { skills: this.runSkills });
+      if (this.toolRegistry.setTool) {
+        this.toolRegistry.setTool(tool);
+      } else if (!this.toolRegistry.getTool('skill')) {
+        this.toolRegistry.register(tool);
+      }
+    } else if (this.toolRegistry.removeTool) {
+      this.toolRegistry.removeTool('skill');
+    }
+    this.toolExecutor.invalidate();
+  }
+
   async run(input: AgentRunInput): Promise<AgentRunOutput & AgentRunInterruption> {
     console.debug('[ToolLoopAdapter] run() 开始', { conversationId: input.conversationId });
     this.abortController = new AbortController();
@@ -1200,6 +1248,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     };
     this.planGateFailures = 0;
     this.budgetStop = null;
+    await this.refreshSkillState(input);
     this.runDeadline =
       Date.now() + (this.agentConfig.maxRunDurationMs ?? DEFAULT_MAX_RUN_DURATION_MS);
     const toolCalls: ToolCallRecord[] = [];
@@ -1568,6 +1617,9 @@ export class ToolLoopAdapter implements IAgentRuntime {
       ),
     });
     if (this.agentConfig.readOnlyMode) messages.push(buildReadOnlyMessage());
+    // 1a. 动态技能目录：仅已启用生效技能，位于静态前缀之后；无技能时省略。
+    const skillCatalog = buildSkillCatalogMessage(this.runSkills);
+    if (skillCatalog) messages.push(skillCatalog);
     // 2. 动态浏览器上下文（放在静态前缀之后，变化不影响缓存命中）
     messages.push(buildBrowserContextMessage(input.browserContext));
     // 2a. 本轮显式网页目标；没有目标时明确禁止猜测活动标签页。
@@ -1587,6 +1639,11 @@ export class ToolLoopAdapter implements IAgentRuntime {
         role: 'system',
         content: `## 对话摘要\n${conversation.summary}`,
       });
+      // 上下文压缩保留已激活技能内容（免裁剪）：从被摘要覆盖的历史中提取并重新注入。
+      const preservedMessage = buildPreservedSkillsMessage(
+        extractActivatedSkills(conversation.messages, conversation.summaryUpToIndex ?? 0),
+      );
+      if (preservedMessage) messages.push(preservedMessage);
     }
 
     // 3. 摘要之后的完整历史；上下文裁剪交给 AI SDK prepareStep。
@@ -1680,6 +1737,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     );
     const summaryOutputTokens =
       maxOutputTokens > 0 ? Math.min(desiredSummaryTokens, maxOutputTokens) : desiredSummaryTokens;
+    const skillCatalog = buildSkillCatalogMessage(this.runSkills);
     const fixedMessages: ModelMessage[] = [
       {
         role: 'system',
@@ -1689,6 +1747,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
         ),
       },
       ...(this.agentConfig.readOnlyMode ? [buildReadOnlyMessage()] : []),
+      ...(skillCatalog ? [skillCatalog] : []),
       buildBrowserContextMessage(input.browserContext),
       buildPageTargetMessage(input.pageTarget),
       input.continuation

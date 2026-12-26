@@ -21,6 +21,70 @@ export function estimateStoredMessagesTokens(messages: StoredMessage[]): number 
   return estimateTokens(JSON.stringify(messages));
 }
 
+/** 压缩后需要保留的已激活技能内容（免裁剪）。 */
+export interface PreservedSkillActivation {
+  name: string;
+  source?: string;
+  /** 无 path 激活时的技能正文 */
+  instructions?: string;
+  /** 带 path 读取的资源路径与内容 */
+  path?: string;
+  content?: string;
+}
+
+/**
+ * 从被压缩（索引 < endIndex）的历史中提取成功的 skill 工具结果。
+ * 同一技能（或同一技能资源路径）只保留最后一次，供压缩后重新注入模型上下文。
+ */
+export function extractActivatedSkills(
+  messages: StoredMessage[],
+  endIndex: number,
+): PreservedSkillActivation[] {
+  const skillCallIds = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== 'assistant') continue;
+    for (const call of message.toolCalls ?? []) {
+      if (call.name === 'skill') skillCallIds.add(call.id);
+    }
+  }
+  if (skillCallIds.size === 0) return [];
+
+  const limit = Math.max(0, Math.min(endIndex, messages.length));
+  const preserved = new Map<string, PreservedSkillActivation>();
+  for (let index = 0; index < limit; index++) {
+    const message = messages[index]!;
+    if (message.role !== 'tool' || !message.toolCallId || !skillCallIds.has(message.toolCallId)) {
+      continue;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(message.content);
+    } catch {
+      continue;
+    }
+    if (!parsed || typeof parsed !== 'object') continue;
+    const result = parsed as { success?: unknown; data?: unknown };
+    if (result.success !== true || !result.data || typeof result.data !== 'object') continue;
+    const data = result.data as Record<string, unknown>;
+    const name = typeof data.activated === 'string' ? data.activated : undefined;
+    if (!name) continue;
+    const source = typeof data.source === 'string' ? data.source : undefined;
+    const path = typeof data.path === 'string' ? data.path : undefined;
+    const instructions = typeof data.instructions === 'string' ? data.instructions : undefined;
+    const content = typeof data.content === 'string' ? data.content : undefined;
+    if (instructions === undefined && !(path && content !== undefined)) continue;
+    const entry: PreservedSkillActivation = {
+      name,
+      ...(source ? { source } : {}),
+      ...(instructions !== undefined ? { instructions } : {}),
+      ...(path ? { path } : {}),
+      ...(content !== undefined ? { content } : {}),
+    };
+    preserved.set(path ? `${name}\u0000${path}` : name, entry);
+  }
+  return Array.from(preserved.values());
+}
+
 export function selectSummaryCutoff(
   messages: StoredMessage[],
   startIndex: number,
@@ -47,13 +111,15 @@ export function selectSummaryCutoff(
 }
 
 function formatMessage(message: StoredMessage): string {
-  const toolCalls = message.toolCalls?.map((call) => (
-    `${call.name}(${JSON.stringify(call.params)})`
-  )).join(', ');
+  const toolCalls = message.toolCalls
+    ?.map((call) => `${call.name}(${JSON.stringify(call.params)})`)
+    .join(', ');
   const metadata = [
     toolCalls ? `tool_calls=${toolCalls}` : '',
     message.toolCallId ? `tool_call_id=${message.toolCallId}` : '',
-  ].filter(Boolean).join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
   return `[${message.role}${metadata ? ` ${metadata}` : ''}]: ${message.content}`;
 }
 

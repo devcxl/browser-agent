@@ -167,6 +167,10 @@ export interface ToolDefinition {
 export interface IToolRegistry {
   /** 注册工具 */
   register(tool: ToolDefinition): void;
+  /** 注册或替换同名工具（按运行更新动态 schema，如 skill 工具） */
+  setTool?(tool: ToolDefinition): void;
+  /** 按名称移除工具 */
+  removeTool?(name: string): void;
   /** 批量注册 */
   registerAll(tools: ToolDefinition[]): void;
   /** 获取所有工具 */
