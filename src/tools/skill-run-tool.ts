@@ -1,15 +1,9 @@
-import type {
-  Skill,
-  SkillResource,
-  ToolDefinition,
-  ToolResultSource,
-} from '@/shared/types';
+import type { Skill, SkillResource, ToolDefinition, ToolResultSource } from '@/shared/types';
 import { resolveEffectiveSkills, skillSourceKind } from '@/shared/skills/skill-catalog';
 import {
   computeSkillContentHash,
   isBinaryResource,
   isExecutableScriptPath,
-  utf8ByteLength,
 } from '@/shared/skills/skill-parser';
 import {
   DEFAULT_SCRIPT_TIMEOUT_MS,
@@ -18,6 +12,7 @@ import {
   MAX_SCRIPT_STDIN_BYTES,
   MAX_SCRIPT_TIMEOUT_MS,
   getScriptExecutor,
+  validateScriptInputs,
   type ScriptExecutionResult,
 } from '@/shared/script-executor';
 import { createMarkerNonce } from '@/shared/types/tool';
@@ -173,55 +168,16 @@ export function createSkillRunTool(
       }
       const scriptPath = scriptPathCheck.path;
 
-      // args 校验
-      let args: string[] = [];
-      if (params.args !== undefined && params.args !== null) {
-        if (!Array.isArray(params.args)) {
-          return errorResult('args 必须是字符串数组', 'invalid-params');
-        }
-        if (params.args.length > MAX_SCRIPT_ARGS) {
-          return errorResult(`args 最多 ${MAX_SCRIPT_ARGS} 个`, 'invalid-params');
-        }
-        let argsBytes = 0;
-        for (const arg of params.args) {
-          if (typeof arg !== 'string') {
-            return errorResult('args 必须是字符串数组', 'invalid-params');
-          }
-          argsBytes += utf8ByteLength(arg);
-          if (argsBytes > MAX_SCRIPT_ARGS_BYTES) {
-            return errorResult(
-              `args 总长度不能超过 ${MAX_SCRIPT_ARGS_BYTES} 字节`,
-              'invalid-params',
-            );
-          }
-        }
-        args = params.args as string[];
+      // args/stdin/timeoutMs 与执行器共用同一套校验与归一化
+      const inputsCheck = validateScriptInputs({
+        args: params.args,
+        stdin: params.stdin,
+        timeoutMs: params.timeoutMs,
+      });
+      if (!inputsCheck.ok) {
+        return errorResult(inputsCheck.message, 'invalid-params');
       }
-
-      // stdin 校验
-      let stdin = '';
-      if (params.stdin !== undefined && params.stdin !== null) {
-        if (typeof params.stdin !== 'string') {
-          return errorResult('stdin 必须是字符串', 'invalid-params');
-        }
-        if (utf8ByteLength(params.stdin) > MAX_SCRIPT_STDIN_BYTES) {
-          return errorResult(`stdin 不能超过 ${MAX_SCRIPT_STDIN_BYTES} 字节`, 'invalid-params');
-        }
-        stdin = params.stdin;
-      }
-
-      // timeoutMs 校验与归一化
-      let timeoutMs = DEFAULT_SCRIPT_TIMEOUT_MS;
-      if (params.timeoutMs !== undefined && params.timeoutMs !== null) {
-        if (
-          typeof params.timeoutMs !== 'number' ||
-          !Number.isFinite(params.timeoutMs) ||
-          params.timeoutMs <= 0
-        ) {
-          return errorResult('timeoutMs 必须是正数', 'invalid-params');
-        }
-        timeoutMs = Math.min(params.timeoutMs, MAX_SCRIPT_TIMEOUT_MS);
-      }
+      const { args, stdin, timeoutMs } = inputsCheck.values;
 
       // 生效且已启用的技能（复用统一入口，不在此重写同名优先级）
       let effectiveSkills: Skill[];

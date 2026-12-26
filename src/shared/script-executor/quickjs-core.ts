@@ -167,10 +167,10 @@ function injectGlobals(
   }
 }
 
-function executeNormalized(
+export function executeNormalizedScript(
   quickjs: QuickJSWASMModule,
   request: NormalizedScriptRequest,
-  startedAt: number,
+  startedAt: number = Date.now(),
 ): ScriptExecutionResult {
   const stdout = new BoundedOutput(MAX_SCRIPT_OUTPUT_BYTES);
   const stderr = new BoundedOutput(MAX_SCRIPT_OUTPUT_BYTES);
@@ -270,7 +270,7 @@ export function executeQuickJsScript(
   if (!validation.ok) {
     return { ...validation.result, elapsedMs: Math.max(0, Date.now() - startedAt) };
   }
-  return executeNormalized(quickjs, validation.request, startedAt);
+  return executeNormalizedScript(quickjs, validation.request, startedAt);
 }
 
 /** 当 Worker/WASM 不可用时返回的 fail-closed 结果。 */

@@ -74,6 +74,14 @@ describe('quickjs-worker 消息桥', () => {
     expect(message.result.error?.message).toContain('wasm instantiate failed');
   });
 
+  it('模块加载失败按阶段分类为 unsupported，不依赖错误文案正则', async () => {
+    mocks.loadQuickJsModule.mockRejectedValue(new Error('network down'));
+    send({ type: 'run', request: { source: '1', path: 'scripts/w.js' } });
+    const message = await waitForResult();
+    expect(message.result.error?.reason).toBe('unsupported');
+    expect(message.result.error?.message).toContain('network down');
+  });
+
   it('QuickJS 模块加载抛出非 Error 值时返回 unsupported', async () => {
     mocks.loadQuickJsModule.mockRejectedValue('wasm unavailable');
     send({ type: 'run', request: { source: '1', path: 'scripts/w.js' } });
