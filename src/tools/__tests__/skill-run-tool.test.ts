@@ -580,3 +580,121 @@ describe('createSkillRunTool 与真实 SkillStore 的授权', () => {
     expect(executor.execute).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('createSkillRunTool 分支边界', () => {
+  afterEach(() => {
+    setScriptExecutor(undefined);
+  });
+
+  it('preflight 对空参数、非字符串与部分参数返回预期受影响对象', async () => {
+    const store = createStore([makeSkill()]);
+    const tool = createSkillRunTool(store);
+
+    await expect(tool.preflight?.({})).resolves.toEqual({ affectedObjects: [], warnings: [] });
+    await expect(
+      tool.preflight?.({ skill: 1, script: 2 } as unknown as Record<string, unknown>),
+    ).resolves.toEqual({ affectedObjects: [], warnings: [] });
+
+    const skillOnly = await tool.preflight?.({ skill: 'demo' });
+    expect(skillOnly?.affectedObjects[0]?.id).toBe('demo/');
+
+    const scriptOnly = await tool.preflight?.({ script: 'scripts/a.js' });
+    expect(scriptOnly?.affectedObjects[0]?.id).toBeUndefined();
+    expect(scriptOnly?.affectedObjects[0]?.title).toContain('未知技能');
+  });
+
+  it('脚本路径为空或仅 scripts/ 目录或非字符串时返回 invalid-script', async () => {
+    const tool = createSkillRunTool(createStore([makeSkill()]));
+
+    expect(await tool.execute({ skill: 'demo', script: 'scripts/' })).toMatchObject({
+      success: false,
+      reason: 'invalid-script',
+    });
+    expect(
+      await tool.execute({ skill: 'demo', script: 123 as unknown as string }),
+    ).toMatchObject({ success: false, reason: 'invalid-script' });
+  });
+
+  it('args 与 stdin 类型错误返回 invalid-params', async () => {
+    const tool = createSkillRunTool(createStore([makeSkill()]));
+
+    expect(
+      await tool.execute({ skill: 'demo', script: SCRIPT_PATH, args: 'x' as unknown as string[] }),
+    ).toMatchObject({ success: false, reason: 'invalid-params' });
+    expect(
+      await tool.execute({ skill: 'demo', script: SCRIPT_PATH, stdin: 1 as unknown as string }),
+    ).toMatchObject({ success: false, reason: 'invalid-params' });
+  });
+
+  it('source 为 builtin 免确认，source 缺失需确认', async () => {
+    const executor = createFakeExecutor();
+    setScriptExecutor(executor);
+
+    const builtinTool = createSkillRunTool(createStore([makeSkill({ source: 'builtin' })]));
+    expect((await builtinTool.execute({ skill: 'demo', script: SCRIPT_PATH })).success).toBe(true);
+
+    const noSourceTool = createSkillRunTool(createStore([makeSkill({ source: undefined })]));
+    await expectUnauthorized(await noSourceTool.execute({ skill: 'demo', script: SCRIPT_PATH }));
+  });
+
+  it('读取技能列表抛错按未授权处理，读取内容抛错回退技能元数据', async () => {
+    const failingEnabled = createStore([]);
+    failingEnabled.getEnabled.mockRejectedValueOnce(new Error('db down'));
+    await expectUnauthorized(
+      await createSkillRunTool(failingEnabled).execute({ skill: 'demo', script: SCRIPT_PATH }),
+    );
+
+    const executor = createFakeExecutor();
+    setScriptExecutor(executor);
+    const store = createStore([makeSkill({ prompt: '' })]);
+    store.getContent.mockRejectedValueOnce(new Error('content down'));
+    const result = await createSkillRunTool(store).execute({ skill: 'demo', script: SCRIPT_PATH });
+    expect(result.success).toBe(true);
+  });
+
+  it('内容缺失时回退技能元数据并返回脚本不存在', async () => {
+    const store = createStore([makeSkill({ prompt: '', resources: [] })]);
+    store.getContent.mockResolvedValueOnce(null);
+    const tool = createSkillRunTool(store);
+
+    expect(await tool.execute({ skill: 'demo', script: SCRIPT_PATH })).toMatchObject({
+      success: false,
+      reason: 'invalid-script',
+    });
+  });
+
+  it('二进制脚本内容返回 invalid-script', async () => {
+    const store = createStore([
+      makeSkill({ resources: [{ path: SCRIPT_PATH, content: 'a\u0000b' }] }),
+    ]);
+    const tool = createSkillRunTool(store);
+
+    expect(await tool.execute({ skill: 'demo', script: SCRIPT_PATH })).toMatchObject({
+      success: false,
+      reason: 'invalid-script',
+    });
+  });
+
+  it('归一化缺失字段、传递 abort signal，executor 抛非 Error 时返回 runtime 错误', async () => {
+    const executor = createFakeExecutor();
+    executor.execute.mockResolvedValueOnce({ ok: true } as unknown as ScriptExecutionResult);
+    setScriptExecutor(executor);
+
+    const controller = new AbortController();
+    const tool = createSkillRunTool(createStore([makeSkill()]), {
+      getAbortSignal: () => controller.signal,
+    });
+    const result = await tool.execute({ skill: 'demo', script: SCRIPT_PATH });
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual({ ok: true, exitCode: -1, stdout: '', stderr: '', elapsedMs: 0 });
+    expect(executor.execute.mock.calls[0]?.[0]?.signal).toBe(controller.signal);
+
+    executor.execute.mockRejectedValueOnce('boom');
+    const failed = await tool.execute({ skill: 'demo', script: SCRIPT_PATH });
+    expect(failed.success).toBe(true);
+    expect((failed.data as { error?: { reason: string; message: string } }).error).toEqual({
+      reason: 'runtime',
+      message: 'boom',
+    });
+  });
+});
