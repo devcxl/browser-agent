@@ -3,9 +3,17 @@ import { X } from 'lucide-react';
 import type { Skill, SkillSubscription } from '@/shared/types';
 import { SkillStore, SkillSubscriptionStore } from '@/shared/storage';
 import { fetchSkillsFromGitHubDetailed } from '@/shared/github-skill-fetcher';
+import {
+  isLocalSkill,
+  pendingSkillFields,
+  readDirectorySkill,
+  readSingleSkillFile,
+  type PendingLocalSkill,
+} from '@/shared/skills/local-skill-import';
 import { useI18n } from '../../i18n/useI18n';
 import { cn } from '../../utils';
 import { SettingsInput, SettingsSwitch } from '../SettingsControls';
+import { PendingSkillsConfirm } from './PendingSkillsConfirm';
 
 /** 技能 tab：GitHub 订阅同步、技能启停与删除。状态与 IO 全部内聚在这里。 */
 export function SkillsSettingsSection() {
@@ -20,6 +28,8 @@ export function SkillsSettingsSection() {
     type: 'ok' | 'warning' | 'error';
     msg: string;
   } | null>(null);
+  const [pendingSkills, setPendingSkills] = useState<PendingLocalSkill[]>([]);
+  const [importingLocal, setImportingLocal] = useState(false);
 
   const skillStore = SkillStore.getInstance();
   const subStore = SkillSubscriptionStore.getInstance();
@@ -178,23 +188,143 @@ export function SkillsSettingsSection() {
     [skillStore, t],
   );
 
+  const handleDirectoryImport = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const files = Array.from(e.currentTarget.files ?? []);
+      e.currentTarget.value = '';
+      if (files.length === 0) return;
+      setImportingLocal(true);
+      try {
+        const existing = await skillStore.getAll();
+        const pending = await readDirectorySkill(files, existing);
+        setPendingSkills([pending]);
+      } catch (err) {
+        setSyncStatus({
+          type: 'error',
+          msg: t('settings.skills.importFailed', { error: (err as Error).message }),
+        });
+      } finally {
+        setImportingLocal(false);
+      }
+    },
+    [skillStore, t],
+  );
+
+  const handleSingleFileImport = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.currentTarget.files?.[0];
+      e.currentTarget.value = '';
+      if (!file) return;
+      setImportingLocal(true);
+      try {
+        const existing = await skillStore.getAll();
+        const pending = await readSingleSkillFile(file, existing);
+        setPendingSkills([pending]);
+      } catch (err) {
+        setSyncStatus({
+          type: 'error',
+          msg: t('settings.skills.importFailed', { error: (err as Error).message }),
+        });
+      } finally {
+        setImportingLocal(false);
+      }
+    },
+    [skillStore, t],
+  );
+
+  const handleConfirmImport = useCallback(async () => {
+    if (pendingSkills.length === 0) return;
+    if (pendingSkills.some((item) => item.validationErrors.length > 0)) return;
+    setImportingLocal(true);
+    try {
+      const existing = await skillStore.getAll();
+      for (const pending of pendingSkills) {
+        const existingLocal = existing.find(
+          (skill) => isLocalSkill(skill) && skill.name === pending.name,
+        );
+        if (existingLocal) {
+          await skillStore.update(existingLocal.id, pendingSkillFields(pending));
+        } else {
+          const now = Date.now();
+          await skillStore.add({
+            id: crypto.randomUUID(),
+            ...pendingSkillFields(pending),
+            enabled: true,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+      }
+      setPendingSkills([]);
+      setSyncStatus({ type: 'ok', msg: t('settings.skills.importSuccess') });
+    } catch {
+      setSyncStatus({ type: 'error', msg: t('settings.skills.actionFailed') });
+    } finally {
+      setImportingLocal(false);
+    }
+  }, [pendingSkills, skillStore, t]);
+
+  const handleCancelImport = useCallback(() => {
+    setPendingSkills([]);
+  }, []);
+
   const skillsBySource = new Map<string, Skill[]>();
   const localSkills: Skill[] = [];
   const builtinSkills: Skill[] = [];
   for (const skill of skills) {
     if (skill.source?.startsWith('builtin:')) {
       builtinSkills.push(skill);
+    } else if (isLocalSkill(skill)) {
+      localSkills.push(skill);
     } else if (skill.source) {
       const list = skillsBySource.get(skill.source) ?? [];
       list.push(skill);
       skillsBySource.set(skill.source, list);
-    } else {
-      localSkills.push(skill);
     }
+  }
+
+  if (pendingSkills.length > 0) {
+    return (
+      <PendingSkillsConfirm
+        items={pendingSkills}
+        busy={importingLocal}
+        onConfirm={handleConfirmImport}
+        onCancel={handleCancelImport}
+      />
+    );
   }
 
   return (
     <div className="space-y-4">
+      <div className="space-y-2">
+        <h4 className="text-sm font-medium text-ink">{t('settings.skills.localImport')}</h4>
+        <div className="flex flex-wrap gap-2">
+          <label className="inline-block cursor-pointer rounded-md border border-hairline px-3 py-1.5 text-xs text-mute hover:bg-surface-soft">
+            {t('settings.skills.importDirectory')}
+            <input
+              type="file"
+              multiple
+              aria-label={t('settings.skills.importDirectory')}
+              data-testid="local-skill-dir-input"
+              className="hidden"
+              onChange={handleDirectoryImport}
+              {...({ webkitdirectory: '' } as Record<string, string>)}
+            />
+          </label>
+          <label className="inline-block cursor-pointer rounded-md border border-hairline px-3 py-1.5 text-xs text-mute hover:bg-surface-soft">
+            {t('settings.skills.importFile')}
+            <input
+              type="file"
+              accept=".md,text/markdown"
+              aria-label={t('settings.skills.importFile')}
+              data-testid="local-skill-file-input"
+              className="hidden"
+              onChange={handleSingleFileImport}
+            />
+          </label>
+        </div>
+      </div>
+
       <div className="flex gap-2">
         <SettingsInput
           value={subInput}
@@ -390,6 +520,17 @@ export function SkillsSettingsSection() {
                   </div>
                   {skill.description && (
                     <div className="text-xs text-mute truncate mt-0.5">{skill.description}</div>
+                  )}
+                  <div className="text-[10px] text-mute mt-0.5">
+                    <span>{t('settings.skills.sourceLabel')}: </span>
+                    <span>{t('settings.skills.sourceLocal')}</span>
+                  </div>
+                  {skill.validationWarnings && skill.validationWarnings.length > 0 && (
+                    <ul className="mt-1 space-y-0.5 text-[10px] text-warning list-disc pl-4">
+                      {skill.validationWarnings.map((warning, index) => (
+                        <li key={index}>{warning}</li>
+                      ))}
+                    </ul>
                   )}
                 </div>
                 <div className="flex items-center gap-1 ml-2 shrink-0">

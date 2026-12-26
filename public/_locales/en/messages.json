@@ -668,6 +668,84 @@
   "settings_skills_actionFailed": {
     "message": "Couldn't update the skill. Please try again."
   },
+  "settings_skills_localImport": {
+    "message": "Import Local Skill"
+  },
+  "settings_skills_importDirectory": {
+    "message": "Import Skill Folder"
+  },
+  "settings_skills_importFile": {
+    "message": "Import SKILL.md"
+  },
+  "settings_skills_importFailed": {
+    "message": "Failed to read imported files: {error}"
+  },
+  "settings_skills_importSuccess": {
+    "message": "Local skill imported"
+  },
+  "settings_skills_pendingTitle": {
+    "message": "Pending Skills"
+  },
+  "settings_skills_pendingHint": {
+    "message": "Skills are saved locally only after you confirm; cancelling discards this import."
+  },
+  "settings_skills_sourceLabel": {
+    "message": "Source"
+  },
+  "settings_skills_sourceLocal": {
+    "message": "Local import"
+  },
+  "settings_skills_changeType": {
+    "message": "Change type"
+  },
+  "settings_skills_changeNew": {
+    "message": "New"
+  },
+  "settings_skills_changeUpdate": {
+    "message": "Update"
+  },
+  "settings_skills_validationErrors": {
+    "message": "Validation errors"
+  },
+  "settings_skills_validationWarnings": {
+    "message": "Validation warnings"
+  },
+  "settings_skills_preview": {
+    "message": "SKILL.md preview"
+  },
+  "settings_skills_resourceManifest": {
+    "message": "Resource manifest"
+  },
+  "settings_skills_noResources": {
+    "message": "No resource files"
+  },
+  "settings_skills_resourceTypeText": {
+    "message": "Text"
+  },
+  "settings_skills_resourceTypeBinary": {
+    "message": "Binary"
+  },
+  "settings_skills_resourceReadable": {
+    "message": "Readable"
+  },
+  "settings_skills_resourceUnreadable": {
+    "message": "Unreadable"
+  },
+  "settings_skills_scriptsNotice": {
+    "message": "scripts/ authorization: only .js / .mjs scripts can be executed under the script execution spec; other language scripts stay read-only and are not executed."
+  },
+  "settings_skills_confirmImport": {
+    "message": "Confirm import"
+  },
+  "settings_skills_cancelImport": {
+    "message": "Cancel"
+  },
+  "settings_skills_errorsBlockImport": {
+    "message": "Fix validation errors and re-import before confirming."
+  },
+  "settings_skills_unnamedSkill": {
+    "message": "Unnamed skill"
+  },
   "settings_floatingButton_enabled": {
     "message": "Enable Floating Button"
   },

@@ -668,6 +668,84 @@
   "settings_skills_actionFailed": {
     "message": "更新技能失败，请重试。"
   },
+  "settings_skills_localImport": {
+    "message": "导入本地技能"
+  },
+  "settings_skills_importDirectory": {
+    "message": "导入技能目录"
+  },
+  "settings_skills_importFile": {
+    "message": "导入 SKILL.md"
+  },
+  "settings_skills_importFailed": {
+    "message": "读取导入文件失败: {error}"
+  },
+  "settings_skills_importSuccess": {
+    "message": "已导入本地技能"
+  },
+  "settings_skills_pendingTitle": {
+    "message": "待确认技能"
+  },
+  "settings_skills_pendingHint": {
+    "message": "确认后才会写入本地技能；取消不会保存本次导入。"
+  },
+  "settings_skills_sourceLabel": {
+    "message": "来源"
+  },
+  "settings_skills_sourceLocal": {
+    "message": "本地导入"
+  },
+  "settings_skills_changeType": {
+    "message": "变更类型"
+  },
+  "settings_skills_changeNew": {
+    "message": "新增"
+  },
+  "settings_skills_changeUpdate": {
+    "message": "更新"
+  },
+  "settings_skills_validationErrors": {
+    "message": "校验错误"
+  },
+  "settings_skills_validationWarnings": {
+    "message": "校验警告"
+  },
+  "settings_skills_preview": {
+    "message": "SKILL.md 正文预览"
+  },
+  "settings_skills_resourceManifest": {
+    "message": "资源清单"
+  },
+  "settings_skills_noResources": {
+    "message": "无资源文件"
+  },
+  "settings_skills_resourceTypeText": {
+    "message": "文本"
+  },
+  "settings_skills_resourceTypeBinary": {
+    "message": "二进制"
+  },
+  "settings_skills_resourceReadable": {
+    "message": "可读"
+  },
+  "settings_skills_resourceUnreadable": {
+    "message": "不可读"
+  },
+  "settings_skills_scriptsNotice": {
+    "message": "scripts/ 授权说明：仅 .js / .mjs 脚本可按脚本执行规格执行，其他语言脚本只读不执行。"
+  },
+  "settings_skills_confirmImport": {
+    "message": "确认导入"
+  },
+  "settings_skills_cancelImport": {
+    "message": "取消"
+  },
+  "settings_skills_errorsBlockImport": {
+    "message": "存在校验错误，修正后重新导入才能确认。"
+  },
+  "settings_skills_unnamedSkill": {
+    "message": "未命名技能"
+  },
   "settings_floatingButton_enabled": {
     "message": "启用浮动按钮"
   },
