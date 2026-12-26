@@ -150,6 +150,35 @@ describe("ToolRegistry", () => {
     });
   });
 
+  describe("setTool / removeTool", () => {
+    it("setTool 注册新工具并替换同名工具", () => {
+      const registry = new ToolRegistry();
+      const first = createMockTool({ name: "skill", description: "v1" });
+      registry.setTool(first);
+      expect(registry.getTool("skill")).toBe(first);
+
+      const second = createMockTool({ name: "skill", description: "v2" });
+      registry.setTool(second);
+      expect(registry.getTool("skill")).toBe(second);
+      expect(registry.getAllTools()).toHaveLength(1);
+    });
+
+    it("setTool 同样对非法 sideEffect 按 destructive fail closed", () => {
+      const registry = new ToolRegistry();
+      registry.setTool(createMockTool({ name: "skill", sideEffect: "bogus" as never }));
+      expect(registry.getTool("skill")?.sideEffect).toBe("destructive");
+    });
+
+    it("removeTool 按名称移除且对不存在的工具幂等", () => {
+      const registry = new ToolRegistry();
+      registry.setTool(createMockTool({ name: "skill" }));
+      registry.removeTool("skill");
+      expect(registry.getTool("skill")).toBeUndefined();
+      expect(() => registry.removeTool("missing")).not.toThrow();
+      expect(registry.size).toBe(0);
+    });
+  });
+
   describe("size", () => {
     it("should reflect the number of registered tools", () => {
       const registry = new ToolRegistry();

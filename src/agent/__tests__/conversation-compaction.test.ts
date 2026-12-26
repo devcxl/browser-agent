@@ -4,6 +4,7 @@ import {
   buildSummaryPrompt,
   calculateContextBudget,
   estimateStoredMessagesTokens,
+  extractActivatedSkills,
   selectSummaryCutoff,
 } from '../conversation-compaction';
 
@@ -13,6 +14,197 @@ function turn(index: number): StoredMessage[] {
     { id: `assistant-${index}`, role: 'assistant', content: `response-${index}` },
   ];
 }
+
+describe('extractActivatedSkills', () => {
+  const skillMessages: StoredMessage[] = [
+    {
+      id: 'assistant-1',
+      role: 'assistant',
+      content: '',
+      toolCalls: [{ id: 'call-skill', name: 'skill', params: { name: 'caveman' } }],
+    },
+    {
+      id: 'tool-1',
+      role: 'tool',
+      toolCallId: 'call-skill',
+      content: JSON.stringify({
+        success: true,
+        data: {
+          activated: 'caveman',
+          source: 'builtin:fun',
+          instructions: 'Speak in caveman style.',
+          resources: [],
+        },
+      }),
+    },
+  ];
+
+  it('提取被压缩区间内成功的 skill 激活结果', () => {
+    const preserved = extractActivatedSkills(skillMessages, 2);
+
+    expect(preserved).toEqual([
+      {
+        name: 'caveman',
+        source: 'builtin:fun',
+        instructions: 'Speak in caveman style.',
+      },
+    ]);
+  });
+
+  it('仅提取索引小于 endIndex 的历史，保留区间内不重复提取', () => {
+    expect(extractActivatedSkills(skillMessages, 0)).toEqual([]);
+    expect(extractActivatedSkills(skillMessages, 1)).toEqual([]);
+  });
+
+  it('忽略失败结果、未知工具调用与无法解析内容', () => {
+    const messages: StoredMessage[] = [
+      {
+        id: 'assistant-1',
+        role: 'assistant',
+        content: '',
+        toolCalls: [
+          { id: 'call-skill', name: 'skill', params: { name: 'caveman' } },
+          { id: 'call-other', name: 'tabs_query', params: {} },
+        ],
+      },
+      {
+        id: 'tool-fail',
+        role: 'tool',
+        toolCallId: 'call-skill',
+        content: JSON.stringify({ success: false, error: '未知技能' }),
+      },
+      {
+        id: 'tool-other',
+        role: 'tool',
+        toolCallId: 'call-other',
+        content: JSON.stringify({ success: true, data: { instructions: 'not skill' } }),
+      },
+      { id: 'tool-bad', role: 'tool', toolCallId: 'call-skill', content: 'not-json' },
+    ];
+
+    expect(extractActivatedSkills(messages, messages.length)).toEqual([]);
+  });
+
+  it('忽略非对象 JSON、缺 activated 或既无正文也无 path 内容的结果', () => {
+    const messages: StoredMessage[] = [
+      {
+        id: 'assistant-1',
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: 'call-skill', name: 'skill', params: { name: 'caveman' } }],
+      },
+      { id: 'tool-null', role: 'tool', toolCallId: 'call-skill', content: 'null' },
+      {
+        id: 'tool-no-name',
+        role: 'tool',
+        toolCallId: 'call-skill',
+        content: JSON.stringify({ success: true, data: { instructions: 'orphan' } }),
+      },
+      {
+        id: 'tool-empty',
+        role: 'tool',
+        toolCallId: 'call-skill',
+        content: JSON.stringify({ success: true, data: { activated: 'caveman' } }),
+      },
+    ];
+
+    expect(extractActivatedSkills(messages, messages.length)).toEqual([]);
+  });
+
+  it('缺少 source 时保留正文并省略来源字段', () => {
+    const messages: StoredMessage[] = [
+      {
+        id: 'assistant-1',
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: 'call-skill', name: 'skill', params: { name: 'caveman' } }],
+      },
+      {
+        id: 'tool-1',
+        role: 'tool',
+        toolCallId: 'call-skill',
+        content: JSON.stringify({
+          success: true,
+          data: { activated: 'caveman', instructions: 'No source body.' },
+        }),
+      },
+    ];
+
+    expect(extractActivatedSkills(messages, messages.length)).toEqual([
+      { name: 'caveman', instructions: 'No source body.' },
+    ]);
+  });
+
+  it('重复激活同一技能时只保留最后一次正文', () => {
+    const messages: StoredMessage[] = [
+      ...skillMessages,
+      {
+        id: 'assistant-2',
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: 'call-skill-2', name: 'skill', params: { name: 'caveman' } }],
+      },
+      {
+        id: 'tool-2',
+        role: 'tool',
+        toolCallId: 'call-skill-2',
+        content: JSON.stringify({
+          success: true,
+          data: { activated: 'caveman', source: 'local', instructions: 'Updated body.' },
+        }),
+      },
+    ];
+
+    expect(extractActivatedSkills(messages, messages.length)).toEqual([
+      { name: 'caveman', source: 'local', instructions: 'Updated body.' },
+    ]);
+  });
+
+  it('保留带 path 的资源读取内容，并支持重复激活取最后一次', () => {
+    const messages: StoredMessage[] = [
+      ...skillMessages,
+      {
+        id: 'assistant-2',
+        role: 'assistant',
+        content: '',
+        toolCalls: [
+          { id: 'call-skill-2', name: 'skill', params: { name: 'caveman', path: 'notes.md' } },
+        ],
+      },
+      {
+        id: 'tool-2',
+        role: 'tool',
+        toolCallId: 'call-skill-2',
+        content: JSON.stringify({
+          success: true,
+          data: {
+            activated: 'caveman',
+            source: 'builtin:fun',
+            path: 'notes.md',
+            type: 'text',
+            content: 'Use short words.',
+          },
+        }),
+      },
+    ];
+
+    const preserved = extractActivatedSkills(messages, messages.length);
+
+    expect(preserved).toEqual([
+      {
+        name: 'caveman',
+        source: 'builtin:fun',
+        instructions: 'Speak in caveman style.',
+      },
+      {
+        name: 'caveman',
+        source: 'builtin:fun',
+        path: 'notes.md',
+        content: 'Use short words.',
+      },
+    ]);
+  });
+});
 
 describe('conversation compaction', () => {
   it('在可用输入预算 75% 触发，并以 10% 为压缩目标', () => {

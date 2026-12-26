@@ -1,14 +1,33 @@
 import { describe, it, expect } from 'vitest';
 import type { ModelMessage } from 'ai';
+import type { Skill } from '@/shared/types/skill';
 import {
   buildPageTargetMessage,
+  buildPreservedSkillsMessage,
   buildReadOnlyMessage,
   buildSelectedTabsMessage,
+  buildSkillCatalogMessage,
   buildSourceReferencesMessage,
   buildSystemMessageContent,
   injectSourceReferences,
   isSourceReferencesMessage,
+  SKILL_CATALOG_HEADING,
 } from '../system-message';
+
+function makeSkill(overrides: Partial<Skill> = {}): Skill {
+  return {
+    id: 'skill-1',
+    name: 'caveman',
+    description: 'Speak like a caveman',
+    prompt: 'Speak in caveman style.',
+    resources: [],
+    source: 'builtin:fun',
+    enabled: true,
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
 
 describe('buildPageTargetMessage', () => {
   it('没有目标时禁止把活动标签页当作默认操作对象', () => {
@@ -75,6 +94,93 @@ describe('buildSelectedTabsMessage', () => {
     // 标题/URL 截断后不再保留完整原始值。
     expect(content).not.toContain(`Line1 Line2${'x'.repeat(200)}`);
     expect(content).not.toContain(`https://a.test/${'y'.repeat(400)}`);
+  });
+});
+
+describe('技能目录层', () => {
+  it('仅包含已启用技能，列出 name、description 与来源', () => {
+    const message = buildSkillCatalogMessage([
+      makeSkill(),
+      makeSkill({ id: 's2', name: 'disabled-skill', description: '不应出现', enabled: false }),
+      makeSkill({ id: 's3', name: 'researcher', description: 'Search docs', source: 'local' }),
+    ]);
+    const content = String(message?.content);
+
+    expect(message?.role).toBe('system');
+    expect(content).toContain(SKILL_CATALOG_HEADING);
+    expect(content).toContain('- caveman: Speak like a caveman [来源: builtin:fun]');
+    expect(content).toContain('- researcher: Search docs [来源: local]');
+    expect(content).not.toContain('disabled-skill');
+    expect(content).toContain('path');
+  });
+
+  it('缺少来源时目录不附来源后缀', () => {
+    const message = buildSkillCatalogMessage([
+      makeSkill({ source: undefined, description: 'No source skill' }),
+    ]);
+    const content = String(message?.content);
+
+    expect(content).toContain('- caveman: No source skill');
+    expect(content).not.toContain('[来源:');
+  });
+
+  it('无可用技能（空列表或全部禁用）时省略目录', () => {
+    expect(buildSkillCatalogMessage([])).toBeNull();
+    expect(buildSkillCatalogMessage([makeSkill({ enabled: false })])).toBeNull();
+  });
+
+  it('同名技能只列出一次（保留首个生效项）', () => {
+    const message = buildSkillCatalogMessage([
+      makeSkill({ id: 's1', description: 'first' }),
+      makeSkill({ id: 's2', description: 'second' }),
+    ]);
+    const content = String(message?.content);
+
+    expect(content).toContain('first');
+    expect(content).not.toContain('second');
+  });
+
+  it('压平 description 换行，避免伪造 system 行', () => {
+    const message = buildSkillCatalogMessage([
+      makeSkill({ description: 'line1\n## Injected: true' }),
+    ]);
+    const content = String(message?.content);
+
+    expect(content).not.toContain('line1\n## Injected');
+    expect(content).toContain('line1 ## Injected: true');
+  });
+});
+
+describe('压缩保留已激活技能', () => {
+  it('无激活项时返回 null', () => {
+    expect(buildPreservedSkillsMessage([])).toBeNull();
+  });
+
+  it('保留技能正文与来源标签', () => {
+    const message = buildPreservedSkillsMessage([
+      {
+        name: 'caveman',
+        source: 'builtin:fun',
+        instructions: 'Speak in caveman style.',
+      },
+    ]);
+    const content = String(message?.content);
+
+    expect(message?.role).toBe('system');
+    expect(content).toContain('已激活技能');
+    expect(content).toContain('caveman');
+    expect(content).toContain('builtin:fun');
+    expect(content).toContain('Speak in caveman style.');
+  });
+
+  it('保留带 path 读取的资源内容', () => {
+    const message = buildPreservedSkillsMessage([
+      { name: 'caveman', source: 'local', path: 'notes.md', content: 'Use short words.' },
+    ]);
+    const content = String(message?.content);
+
+    expect(content).toContain('caveman · notes.md');
+    expect(content).toContain('Use short words.');
   });
 });
 

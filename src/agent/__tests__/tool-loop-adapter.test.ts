@@ -15,6 +15,7 @@ import {
 } from '@/shared/types/conversation';
 import type { ProviderConfig } from '@/shared/types/llm';
 import type { SitePolicy } from '@/shared/types/site-policy';
+import type { Skill, SkillResource } from '@/shared/types/skill';
 import type { OnRequestApproval } from '../tool-loop-types';
 import type { ToolApprovalDecision } from '../tool-approval';
 import { estimateTokens } from '@/shared/token-estimate';
@@ -66,14 +67,24 @@ vi.mock('../tool-classifier', () => ({
 function createMockToolRegistry(tools: ToolDefinition[]): IToolRegistry {
   const map = new Map(tools.map((t) => [t.name, t]));
   return {
-    getAllTools: vi.fn().mockReturnValue(tools),
+    getAllTools: vi.fn().mockImplementation(() => Array.from(map.values())),
     getTool: vi.fn().mockImplementation((name: string) => map.get(name)),
-    register: vi.fn(),
-    registerAll: vi.fn(),
+    register: vi.fn().mockImplementation((tool: ToolDefinition) => {
+      map.set(tool.name, tool);
+    }),
+    setTool: vi.fn().mockImplementation((tool: ToolDefinition) => {
+      map.set(tool.name, tool);
+    }),
+    removeTool: vi.fn().mockImplementation((name: string) => {
+      map.delete(name);
+    }),
+    registerAll: vi.fn().mockImplementation((list: ToolDefinition[]) => {
+      for (const tool of list) map.set(tool.name, tool);
+    }),
     getToolsByCategory: vi.fn().mockReturnValue([]),
     unregisterCategory: vi.fn(),
     get size() {
-      return tools.length;
+      return map.size;
     },
   };
 }
@@ -5753,5 +5764,407 @@ describe('ToolLoopAdapter 多标签上下文与多站点解析', () => {
 
     expect(result.finalMessage).toBe('敏感内容 1');
     expect(result.sources).toBeUndefined();
+  });
+});
+
+// ==================== 技能目录层与 skill 工具（#544） ====================
+
+describe('ToolLoopAdapter 技能目录与 skill 工具', () => {
+  const providerConfig = createMockProviderConfig();
+
+  /** 读取最近一次构建的 AI SDK 工具表（通过函数避免 TS 对 mock 写入的收窄）。 */
+  function capturedTools(): Record<string, unknown> {
+    return ((capturedToolLoopAgentOptions as Record<string, unknown> | null)?.['tools'] ??
+      {}) as Record<string, unknown>;
+  }
+
+  function makeSkill(overrides: Partial<Skill> = {}): Skill {
+    return {
+      id: 'skill-1',
+      name: 'caveman',
+      description: 'Speak like a caveman',
+      prompt: 'Speak in caveman style. Short sentences.',
+      resources: [{ path: 'notes.md', content: 'Use only short words.' }],
+      source: 'builtin:fun',
+      enabled: true,
+      createdAt: 1,
+      updatedAt: 1,
+      resourceManifest: [
+        { path: 'notes.md', size: 21, type: 'text', readable: true },
+        { path: 'assets/logo.png', size: 120, type: 'binary', readable: false },
+      ],
+      ...overrides,
+    };
+  }
+
+  function createSkillStore(
+    skills: Skill[],
+    contents: Record<string, { prompt: string; resources: SkillResource[] }> = {},
+  ) {
+    const getEnabled = vi.fn().mockResolvedValue(skills);
+    const getContent = vi.fn().mockImplementation(async (id: string) => {
+      if (id in contents) return contents[id];
+      const skill = skills.find((item) => item.id === id);
+      if (!skill) return null;
+      return { prompt: skill.prompt, resources: skill.resources ?? [] };
+    });
+    return { getEnabled, getContent };
+  }
+
+  function createSkillAdapter(
+    registry: IToolRegistry,
+    manager: IConversationManager,
+    skillStore: ReturnType<typeof createSkillStore>,
+    config?: AgentConfig,
+  ): ToolLoopAdapter {
+    return new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      manager,
+      providerConfig,
+      'test-model',
+      config,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      skillStore,
+    );
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capturedToolLoopAgentOptions = null;
+    mockToolClassifierClassify.mockResolvedValue(['tabs']);
+    mockDefaultSuccessStream();
+    mockGenerateText.mockResolvedValue({ text: '压缩摘要' });
+  });
+
+  it('每轮动态上下文注入仅含已启用技能的目录，且位于静态前缀之后', async () => {
+    const registry = createMockToolRegistry([createMockTool('tabs_query')]);
+    const manager = createMockConversationManager();
+    const store = createSkillStore([
+      makeSkill(),
+      makeSkill({ id: 's2', name: 'disabled-skill', description: '不应出现', enabled: false }),
+    ]);
+    const skillAdapter = createSkillAdapter(registry, manager, store);
+
+    await skillAdapter.run(basicInput);
+
+    const messages = mockToolLoopAgentStream.mock.calls[0]?.[0].messages as Array<{
+      role: string;
+      content: string;
+    }>;
+    const catalogIndex = messages.findIndex(
+      (message) => message.role === 'system' && message.content.startsWith('## 可用技能目录'),
+    );
+    const browserContextIndex = messages.findIndex(
+      (message) => message.role === 'system' && message.content.startsWith('## 当前浏览器上下文'),
+    );
+
+    expect(messages[0]?.role).toBe('system');
+    expect(catalogIndex).toBeGreaterThan(0);
+    expect(catalogIndex).toBeLessThan(browserContextIndex);
+    expect(messages[catalogIndex]?.content).toContain('caveman');
+    expect(messages[catalogIndex]?.content).toContain('Speak like a caveman');
+    expect(messages[catalogIndex]?.content).toContain('builtin:fun');
+    expect(messages[catalogIndex]?.content).not.toContain('disabled-skill');
+  });
+
+  it('无可用技能时省略目录，且不注册 skill 工具', async () => {
+    const registry = createMockToolRegistry([createMockTool('tabs_query')]);
+    const manager = createMockConversationManager();
+    const store = createSkillStore([makeSkill({ enabled: false })]);
+    const skillAdapter = createSkillAdapter(registry, manager, store);
+
+    await skillAdapter.run(basicInput);
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<string, unknown>;
+    expect(tools.skill).toBeUndefined();
+    expect(registry.getTool('skill')).toBeUndefined();
+    const messages = mockToolLoopAgentStream.mock.calls[0]?.[0].messages as Array<{
+      role: string;
+      content: string;
+    }>;
+    expect(
+      messages.some(
+        (message) => message.role === 'system' && message.content.includes('## 可用技能目录'),
+      ),
+    ).toBe(false);
+  });
+
+  it('input.skills 提供技能时注入目录但不触碰注册表', async () => {
+    const registry = createMockToolRegistry([createMockTool('tabs_query')]);
+    const manager = createMockConversationManager();
+    const noStoreAdapter = new ToolLoopAdapter(
+      registry,
+      createMockGuardrail(),
+      manager,
+      providerConfig,
+      'test-model',
+    );
+
+    await noStoreAdapter.run({ ...basicInput, skills: [makeSkill()] });
+
+    const messages = mockToolLoopAgentStream.mock.calls[0]?.[0].messages as Array<{
+      role: string;
+      content: string;
+    }>;
+    expect(
+      messages.some((message) => message.role === 'system' && message.content.includes('caveman')),
+    ).toBe(true);
+    expect(registry.getTool('skill')).toBeUndefined();
+    expect(capturedTools().skill).toBeUndefined();
+  });
+
+  it('读取启用技能失败时按无技能降级，不注册 skill 工具', async () => {
+    const registry = createMockToolRegistry([createMockTool('tabs_query')]);
+    const manager = createMockConversationManager();
+    const store = createSkillStore([]);
+    store.getEnabled.mockRejectedValue(new Error('storage down'));
+    const skillAdapter = createSkillAdapter(registry, manager, store);
+
+    await skillAdapter.run(basicInput);
+
+    expect(registry.getTool('skill')).toBeUndefined();
+    expect(capturedTools().skill).toBeUndefined();
+    const messages = mockToolLoopAgentStream.mock.calls[0]?.[0].messages as Array<{
+      role: string;
+      content: string;
+    }>;
+    expect(
+      messages.some(
+        (message) => message.role === 'system' && message.content.includes('## 可用技能目录'),
+      ),
+    ).toBe(false);
+  });
+
+  it('注册表缺少 setTool 时回退使用 register 注册 skill 工具', async () => {
+    const baseRegistry = createMockToolRegistry([createMockTool('tabs_query')]);
+    const registry = {
+      ...baseRegistry,
+      setTool: undefined,
+      removeTool: undefined,
+    } as unknown as IToolRegistry;
+    const manager = createMockConversationManager();
+    const store = createSkillStore([makeSkill()]);
+    const skillAdapter = createSkillAdapter(registry, manager, store);
+
+    await skillAdapter.run(basicInput);
+
+    expect(registry.register).toHaveBeenCalled();
+    expect(registry.getTool('skill')).toBeDefined();
+  });
+
+  it('skill 工具 name enum 限定当前已启用技能，禁用后下一次运行移除工具与目录', async () => {
+    const registry = createMockToolRegistry([createMockTool('tabs_query')]);
+    const manager = createMockConversationManager();
+    const store = createSkillStore([
+      makeSkill(),
+      makeSkill({ id: 's2', name: 'researcher', description: 'Search docs', source: 'local' }),
+    ]);
+    const skillAdapter = createSkillAdapter(registry, manager, store);
+
+    await skillAdapter.run(basicInput);
+
+    const firstTools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { inputSchema?: { safeParse: (value: unknown) => { success: boolean } } }
+    >;
+    expect(firstTools.skill).toBeDefined();
+    expect(registry.getTool('skill')?.schema.properties.name?.enum).toEqual([
+      'caveman',
+      'researcher',
+    ]);
+    expect(firstTools.skill?.inputSchema?.safeParse({ name: 'caveman' }).success).toBe(true);
+    expect(firstTools.skill?.inputSchema?.safeParse({ name: 'not-enabled' }).success).toBe(false);
+
+    // 设置页禁用全部技能后，下一次运行生效
+    store.getEnabled.mockResolvedValue([]);
+    capturedToolLoopAgentOptions = null;
+    await skillAdapter.run(basicInput);
+
+    const secondTools = capturedTools();
+    expect(secondTools.skill).toBeUndefined();
+    expect(registry.getTool('skill')).toBeUndefined();
+    const secondMessages = mockToolLoopAgentStream.mock.calls[1]?.[0].messages as Array<{
+      role: string;
+      content: string;
+    }>;
+    expect(
+      secondMessages.some(
+        (message) => message.role === 'system' && message.content.includes('## 可用技能目录'),
+      ),
+    ).toBe(false);
+  });
+
+  it('通过适配器执行 skill 工具：正文+清单、path 读取、去重与跨 run 隔离', async () => {
+    const registry = createMockToolRegistry([createMockTool('tabs_query')]);
+    const manager = createMockConversationManager();
+    const store = createSkillStore([makeSkill()]);
+    const skillAdapter = createSkillAdapter(registry, manager, store);
+
+    await skillAdapter.run(basicInput);
+
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<
+      string,
+      { execute: (input: unknown, options?: unknown) => Promise<ToolResult> }
+    >;
+    const skillTool = tools.skill!;
+    const callOptions = { toolCallId: 'call-1', messages: [] };
+
+    const activated = await skillTool.execute({ name: 'caveman' }, callOptions);
+    expect(activated).toMatchObject({
+      success: true,
+      data: {
+        activated: 'caveman',
+        source: 'builtin:fun',
+        instructions: 'Speak in caveman style. Short sentences.',
+        resources: [
+          { path: 'notes.md', size: 21, type: 'text', readable: true },
+          { path: 'assets/logo.png', size: 120, type: 'binary', readable: false },
+        ],
+      },
+    });
+
+    const duplicate = await skillTool.execute({ name: 'caveman' }, callOptions);
+    expect(duplicate.success).toBe(true);
+    expect(duplicate.data).toMatchObject({ alreadyActivated: true });
+    expect((duplicate.data as { instructions?: string }).instructions).toBeUndefined();
+
+    const resource = await skillTool.execute(
+      { name: 'caveman', path: 'notes.md' },
+      { toolCallId: 'call-2', messages: [] },
+    );
+    expect(resource).toMatchObject({
+      success: true,
+      data: { path: 'notes.md', content: 'Use only short words.' },
+    });
+
+    const badPath = await skillTool.execute(
+      { name: 'caveman', path: '../secret.md' },
+      { toolCallId: 'call-3', messages: [] },
+    );
+    expect(badPath).toMatchObject({ success: false, reason: 'invalid-path' });
+
+    // 新 run 重建工具实例，激活去重集合按 run 隔离
+    capturedToolLoopAgentOptions = null;
+    await skillAdapter.run(basicInput);
+    const nextTools = capturedTools() as Record<
+      string,
+      { execute: (input: unknown, options?: unknown) => Promise<ToolResult> }
+    >;
+    const reactivated = await nextTools.skill!.execute({ name: 'caveman' }, callOptions);
+    expect(reactivated.success).toBe(true);
+    expect((reactivated.data as { instructions?: string }).instructions).toBe(
+      'Speak in caveman style. Short sentences.',
+    );
+  });
+
+  it('上下文压缩后重新注入已激活技能内容（免裁剪）', async () => {
+    const oldPadding = 'x'.repeat(2_000);
+    const oldTurns: StoredMessage[] = [
+      { id: 'old-user-0', role: 'user', content: `old-0-${oldPadding}` },
+      {
+        id: 'old-assistant-skill',
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: 'call-skill', name: 'skill', params: { name: 'caveman' } }],
+      },
+      {
+        id: 'old-tool-skill',
+        role: 'tool',
+        toolCallId: 'call-skill',
+        content: JSON.stringify({
+          success: true,
+          data: {
+            activated: 'caveman',
+            source: 'builtin:fun',
+            instructions: 'Speak in caveman style. Short sentences.',
+            resources: [],
+          },
+        }),
+      },
+      { id: 'old-assistant-0', role: 'assistant', content: `done-0-${'y'.repeat(2_000)}` },
+      ...Array.from({ length: 3 }, (_, index) => [
+        {
+          id: `old-user-${index + 1}`,
+          role: 'user' as const,
+          content: `old-${index + 1}-${'x'.repeat(2_000)}`,
+        },
+        {
+          id: `old-assistant-${index + 1}`,
+          role: 'assistant' as const,
+          content: `done-${index + 1}-${'y'.repeat(2_000)}`,
+        },
+      ]).flat(),
+    ];
+    const recentTurns: StoredMessage[] = [
+      { id: 'recent-user-0', role: 'user', content: 'recent-request-0' },
+      { id: 'recent-assistant-0', role: 'assistant', content: 'recent-response-0' },
+      ...Array.from({ length: 3 }, (_, index) => [
+        {
+          id: `recent-user-${index + 1}`,
+          role: 'user' as const,
+          content: `recent-request-${index + 1}`,
+        },
+        {
+          id: `recent-assistant-${index + 1}`,
+          role: 'assistant' as const,
+          content: `recent-response-${index + 1}`,
+        },
+      ]).flat(),
+    ];
+    const conversation = {
+      id: 'conv-1',
+      title: 'test',
+      titleGenerated: true,
+      createdAt: 1,
+      updatedAt: 1,
+      messages: [...oldTurns, ...recentTurns] as StoredMessage[],
+      summary: undefined as string | undefined,
+      summaryUpToIndex: 0,
+      summaryFormatVersion: undefined as number | undefined,
+      summarySensitivity: undefined as Conversation['summarySensitivity'],
+      sensitiveDataGranted: false,
+    };
+    const manager = createMockConversationManager();
+    vi.mocked(manager.get).mockImplementation(async () => ({
+      ...conversation,
+      messages: [...conversation.messages],
+    }));
+    vi.mocked(manager.update).mockImplementation(
+      async (_id: string, patch: Partial<Conversation>) => {
+        Object.assign(conversation, patch);
+      },
+    );
+    vi.mocked(manager.addMessage).mockImplementation(
+      async (_id: string, message: StoredMessage) => {
+        conversation.messages.push(message);
+      },
+    );
+
+    const registry = createMockToolRegistry([]);
+    const store = createSkillStore([makeSkill()]);
+    const compactingAdapter = createSkillAdapter(registry, manager, store, {
+      maxToolRounds: 99,
+      contextWindowTokens: 10_000,
+      tokenBudgetMargin: 100,
+    });
+
+    await compactingAdapter.run(basicInput);
+
+    expect(mockGenerateText).toHaveBeenCalledTimes(1);
+    expect(conversation.summary).toBe('压缩摘要');
+    const sentMessages = mockToolLoopAgentStream.mock.calls[0]?.[0].messages as Array<{
+      role: string;
+      content: string;
+    }>;
+    const preserved = sentMessages.find(
+      (message) => message.role === 'system' && message.content.includes('已激活技能（压缩保留）'),
+    );
+    expect(preserved?.content).toContain('caveman');
+    expect(preserved?.content).toContain('Speak in caveman style. Short sentences.');
+    expect(JSON.stringify(sentMessages)).not.toContain('old-0-');
   });
 });

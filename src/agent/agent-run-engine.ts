@@ -168,7 +168,6 @@ export async function buildAgentDeps(rpc: IJsonRpcClient): Promise<AgentDeps> {
     { createTabGroupsTools },
     { registerPhase2Tools },
     { createPageTools },
-    { createSkillTool },
     { SkillStore },
   ] = await Promise.all([
     import('@/agent/tool-loop-adapter'),
@@ -182,7 +181,6 @@ export async function buildAgentDeps(rpc: IJsonRpcClient): Promise<AgentDeps> {
     import('@/tools/tabgroups'),
     import('@/tools/phase2-register'),
     import('@/tools/page'),
-    import('@/tools/skill-tool'),
     import('@/shared/storage'),
   ]);
 
@@ -249,10 +247,8 @@ export async function buildAgentDeps(rpc: IJsonRpcClient): Promise<AgentDeps> {
   );
 
   const skillStore = SkillStore.getInstance();
-
-  // Skill 伪 tool：注册到 ToolRegistry 使 LLM 可通过 function calling 调用。
-  // 每次执行都会从 SkillStore 读取最新启用列表，设置变更无需重开面板。
-  registry.register(createSkillTool(skillStore));
+  // skill 工具按运行动态注册（name enum 取当前已启用技能；无可用技能时不注册），
+  // 由 ToolLoopAdapter 在每轮运行起点依据 skillStore 刷新。
 
   const guardrail = new Guardrail(registry);
 
@@ -504,7 +500,7 @@ export class AgentRunEngine {
     let runSummary: RunSummary | undefined;
 
     try {
-      const { ToolLoopAdapter, registry, guardrail, convManager, LlmClient, rpc } =
+      const { ToolLoopAdapter, registry, guardrail, convManager, LlmClient, rpc, skillStore } =
         await this.deps();
       this.throwIfAborted();
 
@@ -732,6 +728,7 @@ export class AgentRunEngine {
             return result;
           },
         },
+        skillStore,
       );
       this.throwIfAborted();
       this.loop = adapter;
