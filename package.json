@@ -68,7 +68,7 @@
     "@types/react-dom": "^19.3.0",
     "@typescript-eslint/eslint-plugin": "^8.72.1",
     "@typescript-eslint/parser": "^8.0.0",
-    "@vitest/coverage-v8": "^2.1.9",
+    "@vitest/coverage-v8": "^5.1.2",
     "@wxt-dev/module-react": "^1.2.0",
     "eslint": "^9.0.0",
     "eslint-plugin-react-hooks": "^5.0.0",
