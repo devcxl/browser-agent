@@ -40,6 +40,14 @@ _Avoid_: claiming support by constructing scripts or synthetic file paths, or si
 The decision about which tool categories are relevant to a user's current request.
 _Avoid_: tool selection, when it could mean a user manually choosing tools.
 
+**技能目录**:
+The per-run list of enabled, effective skills' name and description shown to the model so it can decide which skill to activate; disabled, unconfirmed or overridden skills are absent.
+_Avoid_: full skill list, when disabled skills are included.
+
+**技能激活**:
+Loading a skill's instructions and resource manifest into the current run by name, with text resource contents read on demand by path.
+_Avoid_: loading all skill resources upfront.
+
 **Jev 决策**:
 A bounded, structured choice made by Jev from options supplied by the application; it is not a conversational response or an instruction to perform a browser action.
 _Avoid_: Jev chat, Jev agent.
