@@ -29,30 +29,22 @@ function makeSkill(overrides: Partial<Skill> = {}): Skill {
  */
 function mockBrowserStorage() {
   const storage: Record<string, unknown> = {};
-  const listeners: Array<
-    (changes: Record<string, chrome.storage.StorageChange>) => void
-  > = [];
+  const listeners: Array<(changes: Record<string, chrome.storage.StorageChange>) => void> = [];
 
   const mock = {
-    get: vi.fn(
-      async (
-        keys: string | string[] | Record<string, unknown> | null,
-      ) => {
-        if (keys === null) {
-          return { ...storage };
+    get: vi.fn(async (keys: string | string[] | Record<string, unknown> | null) => {
+      if (keys === null) {
+        return { ...storage };
+      }
+      const keysArr = Array.isArray(keys) ? (keys as string[]) : [keys as string];
+      const result: Record<string, unknown> = {};
+      for (const key of keysArr) {
+        if (key in storage) {
+          result[key] = storage[key];
         }
-        const keysArr = Array.isArray(keys)
-          ? (keys as string[])
-          : [keys as string];
-        const result: Record<string, unknown> = {};
-        for (const key of keysArr) {
-          if (key in storage) {
-            result[key] = storage[key];
-          }
-        }
-        return result;
-      },
-    ),
+      }
+      return result;
+    }),
     set: vi.fn(async (items: Record<string, unknown>) => {
       const changes: Record<string, chrome.storage.StorageChange> = {};
       for (const [key, newValue] of Object.entries(items)) {
@@ -239,10 +231,7 @@ describe('SkillStore', () => {
 
   it('remove() 后 skill 不应再出现在列表中', async () => {
     const store = SkillStore.getInstance();
-    const skills = [
-      makeSkill({ id: 's1' }),
-      makeSkill({ id: 's2' }),
-    ];
+    const skills = [makeSkill({ id: 's1' }), makeSkill({ id: 's2' })];
 
     browserMock.mock.get.mockResolvedValueOnce({ skills: [...skills] });
     await store.remove('s1');
@@ -376,9 +365,11 @@ describe('SkillStore', () => {
       resources: newResources,
     });
     // meta 不应包含 prompt/resources 字段
-    const storedMeta = (browserMock.mock.set.mock.calls[0]?.[0] as {
-      skills: Skill[];
-    }).skills[0]!;
+    const storedMeta = (
+      browserMock.mock.set.mock.calls[0]?.[0] as {
+        skills: Skill[];
+      }
+    ).skills[0]!;
     expect(storedMeta.prompt).toBe('');
     expect(storedMeta.resources).toEqual([]);
     expect(storedMeta.name).toBe('测试 Skill');
@@ -518,9 +509,7 @@ describe('SkillStore', () => {
     await store.save(skills);
 
     expect((await db.getSkillContent('s1'))!.prompt).toBe('prompt-1');
-    expect((await db.getSkillContent('s2'))!.resources).toEqual([
-      { path: 'f.md', content: 'F' },
-    ]);
+    expect((await db.getSkillContent('s2'))!.resources).toEqual([{ path: 'f.md', content: 'F' }]);
     // 无内容的技能不写 IDB
     expect(await db.getSkillContent('s3')).toBeUndefined();
   });
@@ -604,6 +593,76 @@ describe('SkillStore', () => {
     expect(ready[1]!.resources).toEqual([]);
     // 非内容字段不被覆盖
     expect(ready[0]!.name).toBe('测试 Skill');
+  });
+
+  // ── 元数据/内容拆分与二进制清单 ───────────────────────
+
+  it('add() 应生成资源清单，二进制资源只记清单不写入 IndexedDB', async () => {
+    const store = SkillStore.getInstance();
+    const db = Database.getInstance();
+    const skill = makeSkill({
+      id: 's-bin',
+      prompt: '正文',
+      resources: [
+        { path: 'references/guide.md', content: '指南' },
+        { path: 'assets/logo.png', content: 'PNGDATA' },
+      ],
+    });
+
+    browserMock.mock.get.mockResolvedValueOnce({ skills: [] });
+    await store.add(skill);
+
+    const storedMeta = (browserMock.mock.set.mock.calls[0]?.[0] as { skills: Skill[] }).skills[0]!;
+    expect(storedMeta.resourceManifest).toEqual([
+      { path: 'references/guide.md', size: 6, type: 'text', readable: true },
+      { path: 'assets/logo.png', size: 7, type: 'binary', readable: false },
+    ]);
+    // 元数据不包含正文与资源内容
+    expect(storedMeta.prompt).toBe('');
+    expect(storedMeta.resources).toEqual([]);
+
+    const content = await db.getSkillContent('s-bin');
+    expect(content).toEqual({
+      skillId: 's-bin',
+      prompt: '正文',
+      resources: [{ path: 'references/guide.md', content: '指南' }],
+    });
+  });
+
+  it('update() 更新资源时应刷新资源清单并过滤二进制内容', async () => {
+    const store = SkillStore.getInstance();
+    const db = Database.getInstance();
+    browserMock.mock.get.mockResolvedValueOnce({
+      skills: [makeSkill({ id: 's1' })],
+    });
+    await store.update('s1', {
+      resources: [
+        { path: 'notes.txt', content: '文本' },
+        { path: 'assets/data.bin', content: 'raw\u0000bytes' },
+      ],
+    });
+
+    const storedMeta = (browserMock.mock.set.mock.calls[0]?.[0] as { skills: Skill[] }).skills[0]!;
+    expect(storedMeta.resourceManifest).toEqual([
+      { path: 'notes.txt', size: 6, type: 'text', readable: true },
+      { path: 'assets/data.bin', size: 9, type: 'binary', readable: false },
+    ]);
+    expect((await db.getSkillContent('s1'))?.resources).toEqual([
+      { path: 'notes.txt', content: '文本' },
+    ]);
+  });
+
+  it('clearAll() 应清空技能元数据与 IndexedDB 内容，不触碰订阅', async () => {
+    const store = SkillStore.getInstance();
+    const db = Database.getInstance();
+    await db.putSkillContent({ skillId: 's1', prompt: '正文', resources: [] });
+    browserMock.storage.skillSubscriptions = [{ id: 'sub-1' }];
+
+    await store.clearAll();
+
+    expect(browserMock.mock.set).toHaveBeenCalledWith({ skills: [] });
+    expect(await db.getSkillContent('s1')).toBeUndefined();
+    expect(browserMock.storage.skillSubscriptions).toEqual([{ id: 'sub-1' }]);
   });
 
   // ── 集成场景 ──────────────────────────────────────

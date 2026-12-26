@@ -617,6 +617,9 @@
   "settings_skills_localSkills": {
     "message": "Local Skills"
   },
+  "settings_skills_builtinSkills": {
+    "message": "Built-in Skills"
+  },
   "settings_skills_placeholder": {
     "message": "Enter GitHub repo, e.g. owner/repo"
   },
