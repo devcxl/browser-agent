@@ -224,3 +224,7 @@ _Avoid_: treating advanced fields as required for first-time setup.
 **ASR Provider**:
 A speech recognizer configuration owned by the ASR settings, with its own credentials, consent and lifecycle; it is never part of a chat provider's configuration.
 _Avoid_: voice model on a chat provider, when referring to ASR credentials.
+
+**受限脚本执行**:
+Running a skill's single-file JavaScript (`scripts/*.js` or `.mjs`) in a pure-computation QuickJS sandbox with no network, filesystem, skill resources or extension APIs, authorized only for built-in skills or skills the user confirmed.
+_Avoid_: treating Python or shell scripts as executable, or running scripts from unconfirmed skills.
