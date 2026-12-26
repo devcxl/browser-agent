@@ -51,6 +51,10 @@ _Avoid_: model-generated category names.
 **书签分类**:
 The assignment of bookmarks to candidate bookmark categories.
 
+**标签页分类**:
+The assignment of open tabs to candidate tab categories via the Jev decision service, reviewed in a read-only organize preview before the runtime applies the resulting tab groups.
+_Avoid_: automatic tab organization, when the user has not confirmed the preview.
+
 **标签页分组**:
 The assignment of open tabs to candidate tab groups.
 
@@ -109,7 +113,6 @@ _Avoid_: persisting page bodies or tool inputs as a recovery summary, or replayi
 **运行时间线**:
 The per-tool rows inside a run summary: tool name, risk level, low-sensitivity target (title/url/tab id), success/failure, duration and sensitivity. It is a user-facing review aid, not a compliance record; `minimal` chat detail level hides it and keeps only the summary statistics.
 _Avoid_: treating the timeline as complete or tamper-proof evidence.
-
 
 **数据外发授权**:
 An explicit, per-conversation and per-provider permission for sensitive tool results to leave the browser toward a remote provider. Critical data is never sent to a remote provider.
