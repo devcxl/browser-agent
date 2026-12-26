@@ -70,30 +70,6 @@ export class SkillStore implements ISkillStore {
     return skills.filter((s) => s.enabled === true);
   }
 
-  async save(skills: Skill[]): Promise<void> {
-    const db = await this.ensureDb();
-    const metas: Skill[] = [];
-    for (const skill of skills) {
-      const manifest =
-        skill.resourceManifest ??
-        (skill.resources.length > 0 ? buildResourceManifest(skill.resources) : undefined);
-      const meta = pickMeta(skill);
-      if (manifest !== undefined) {
-        meta.resourceManifest = manifest;
-      }
-      metas.push(meta);
-      const textResources = filterTextResources(skill.resources, manifest);
-      if (skill.prompt || textResources.length > 0) {
-        await db.putSkillContent({
-          skillId: skill.id,
-          prompt: skill.prompt,
-          resources: textResources,
-        });
-      }
-    }
-    await this.storage.set({ [STORAGE_KEY]: metas });
-  }
-
   async add(skill: Skill): Promise<void> {
     const db = await this.ensureDb();
     const manifest =

@@ -107,7 +107,6 @@ describe('reconcileGitHubSkills', () => {
       changeType: 'update',
       existingSkillId: 'skill-1',
       sourcePath: 'skills/moved/SKILL.md',
-      previousSourcePath: 'skills/a/SKILL.md',
     });
   });
 

@@ -1,7 +1,7 @@
 /** 受限脚本执行器：可注入接口与结果结构。 */
 
 export type ScriptErrorReason =
-  'syntax' | 'runtime' | 'timeout' | 'memory' | 'output-limit' | 'invalid-script' | 'unsupported';
+  'syntax' | 'runtime' | 'timeout' | 'memory' | 'invalid-script' | 'unsupported';
 
 export interface ScriptError {
   reason: ScriptErrorReason;

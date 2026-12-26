@@ -2,9 +2,9 @@ import type { SkillResource, SkillResourceManifest } from '@/shared/types';
 import {
   computeSkillContentHash,
   isBinaryResource,
+  isExecutableScriptPath,
   parseSkillMarkdown,
 } from '@/shared/skills/skill-parser';
-import { isExecutableScriptPath } from '@/shared/skills/local-skill-import';
 
 interface GitHubEntry {
   name: string;

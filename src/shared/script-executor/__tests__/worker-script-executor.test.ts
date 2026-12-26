@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { QuickJsWorkerExecutor, createScriptExecutor } from '../worker-script-executor';
+import { QuickJsWorkerExecutor } from '../worker-script-executor';
 import type { ScriptExecutionResult, WorkerResultMessage, WorkerRunMessage } from '../types';
 
 class FakeWorker {
@@ -252,10 +252,6 @@ describe('QuickJsWorkerExecutor', () => {
     const result = await executor.execute({ source: '1', path: 'scripts/a.js' });
 
     expect(result).toEqual(okResult);
-  });
-
-  it('createScriptExecutor 返回 QuickJsWorkerExecutor', () => {
-    expect(createScriptExecutor()).toBeInstanceOf(QuickJsWorkerExecutor);
   });
 
   it('全局 Worker 可用时使用默认 Worker 工厂', async () => {

@@ -53,9 +53,6 @@ function pendingFromUpstream(
     ...(existing
       ? {
           existingSkillId: existing.id,
-          ...(existing.sourcePath && existing.sourcePath !== upstream.sourcePath
-            ? { previousSourcePath: existing.sourcePath }
-            : {}),
         }
       : {}),
   };

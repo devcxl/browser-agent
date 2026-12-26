@@ -73,6 +73,11 @@ export interface ToolResultSource {
   markerNonce?: string;
 }
 
+/** 分隔符 nonce：每次包裹独立生成，页面内容无法预测。 */
+export function createMarkerNonce(): string {
+  return crypto.randomUUID().replace(/-/g, '').slice(0, 10);
+}
+
 /** 工具执行结果 */
 export interface ToolResult {
   success: boolean;

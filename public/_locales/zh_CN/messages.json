@@ -2309,9 +2309,6 @@
   "tabClassification_failure_invalidResponse": {
     "message": "响应无效"
   },
-  "tabClassification_failure_allFailed": {
-    "message": "全部分类失败"
-  },
   "tabClassification_result_title": {
     "message": "应用结果"
   },

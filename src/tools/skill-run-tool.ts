@@ -2,11 +2,15 @@ import type {
   Skill,
   SkillResource,
   ToolDefinition,
-  ToolResult,
   ToolResultSource,
 } from '@/shared/types';
-import { resolveEffectiveSkills } from '@/shared/skills/skill-catalog';
-import { computeSkillContentHash, isBinaryResource } from '@/shared/skills/skill-parser';
+import { resolveEffectiveSkills, skillSourceKind } from '@/shared/skills/skill-catalog';
+import {
+  computeSkillContentHash,
+  isBinaryResource,
+  isExecutableScriptPath,
+  utf8ByteLength,
+} from '@/shared/skills/skill-parser';
 import {
   DEFAULT_SCRIPT_TIMEOUT_MS,
   MAX_SCRIPT_ARGS,
@@ -14,25 +18,11 @@ import {
   MAX_SCRIPT_STDIN_BYTES,
   MAX_SCRIPT_TIMEOUT_MS,
   getScriptExecutor,
-  type ScriptErrorReason,
   type ScriptExecutionResult,
 } from '@/shared/script-executor';
-import { isSafeSkillResourcePath } from './skill-tool';
+import { createMarkerNonce } from '@/shared/types/tool';
+import { errorResult, isSafeSkillResourcePath } from './skill-tool';
 import type { SkillToolStore } from './skill-tool';
-
-export type SkillRunToolStore = SkillToolStore;
-
-export type SkillRunErrorReason = ScriptErrorReason | 'unauthorized';
-
-export interface SkillRunResult {
-  ok: boolean;
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-  error?: { reason: SkillRunErrorReason; message: string };
-  truncated?: boolean;
-  elapsedMs: number;
-}
 
 export interface SkillRunToolOptions {
   /** 可取消正在执行的脚本（例如运行中止）。 */
@@ -40,25 +30,6 @@ export interface SkillRunToolOptions {
 }
 
 const SCRIPT_ROOT_PREFIX = 'scripts/';
-const encoder = new TextEncoder();
-
-function errorResult(error: string, reason: string): ToolResult {
-  return { success: false, error, reason };
-}
-
-function utf8ByteLength(text: string): number {
-  return encoder.encode(text).length;
-}
-
-function isBuiltinSkill(skill: Skill): boolean {
-  const source = typeof skill.source === 'string' ? skill.source.trim() : '';
-  return source === 'builtin' || source.startsWith('builtin:');
-}
-
-function isExecutableScriptPath(path: string): boolean {
-  const lower = path.toLowerCase();
-  return lower.endsWith('.js') || lower.endsWith('.mjs');
-}
 
 interface ValidatedScriptPath {
   ok: true;
@@ -108,29 +79,8 @@ function buildSource(skillName: string, scriptPath: string): ToolResultSource {
     url: `skill://${skillName}/${scriptPath}`,
     title: `${skillName} / ${scriptPath}`,
     fetchedAt: Date.now(),
-    markerNonce: crypto.randomUUID().replace(/-/g, '').slice(0, 10),
+    markerNonce: createMarkerNonce(),
   };
-}
-
-function normalizeExecutionResult(result: ScriptExecutionResult): SkillRunResult {
-  const normalized: SkillRunResult = {
-    ok: result.ok === true,
-    exitCode: typeof result.exitCode === 'number' ? result.exitCode : -1,
-    stdout: typeof result.stdout === 'string' ? result.stdout : '',
-    stderr: typeof result.stderr === 'string' ? result.stderr : '',
-    elapsedMs:
-      typeof result.elapsedMs === 'number' && Number.isFinite(result.elapsedMs)
-        ? result.elapsedMs
-        : 0,
-  };
-  if (result.error) {
-    normalized.error = {
-      reason: result.error.reason,
-      message: result.error.message,
-    };
-  }
-  if (result.truncated === true) normalized.truncated = true;
-  return normalized;
 }
 
 function loadSkillResources(
@@ -152,7 +102,7 @@ function loadSkillResources(
  * - 执行结果按不可信外部内容包裹进入模型上下文（来源标注技能名/脚本路径）。
  */
 export function createSkillRunTool(
-  skillStore: SkillRunToolStore,
+  skillStore: SkillToolStore,
   options: SkillRunToolOptions = {},
 ): ToolDefinition {
   return {
@@ -295,7 +245,7 @@ export function createSkillRunTool(
       }
       const { prompt, resources } = loadSkillResources(skill, content);
 
-      if (!isBuiltinSkill(skill)) {
+      if (skillSourceKind(skill) !== 'builtin') {
         const storedHash = typeof skill.contentHash === 'string' ? skill.contentHash.trim() : '';
         if (!storedHash) {
           return errorResult(`技能 ${skill.name} 尚未经用户确认，无法执行脚本`, 'unauthorized');
@@ -351,7 +301,7 @@ export function createSkillRunTool(
 
       return {
         success: true,
-        data: normalizeExecutionResult(result),
+        data: result,
         source,
       };
     },

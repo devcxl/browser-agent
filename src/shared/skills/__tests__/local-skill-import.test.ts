@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import type { Skill } from '@/shared/types';
 import {
-  isExecutableScriptPath,
   isLocalSkill,
   pendingSkillFields,
   readDirectorySkill,
   readSingleSkillFile,
 } from '../local-skill-import';
+import { isExecutableScriptPath } from '../skill-parser';
 
 const SKILL_MD = `---
 name: demo-skill

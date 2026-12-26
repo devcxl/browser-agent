@@ -1,7 +1,24 @@
-import type { TabGroupColor } from './browser';
+import { TAB_GROUP_COLORS, type TabGroupColor } from './browser';
 
-export type TabClassificationFailureReason =
-  'configuration' | 'timeout' | 'cancelled' | 'http' | 'network' | 'invalid_response';
+export const TAB_CLASSIFICATION_FAILURE_REASONS = [
+  'configuration',
+  'timeout',
+  'cancelled',
+  'http',
+  'network',
+  'invalid_response',
+] as const;
+
+export type TabClassificationFailureReason = (typeof TAB_CLASSIFICATION_FAILURE_REASONS)[number];
+
+export function isTabClassificationFailureReason(
+  value: unknown,
+): value is TabClassificationFailureReason {
+  return (
+    typeof value === 'string' &&
+    (TAB_CLASSIFICATION_FAILURE_REASONS as readonly string[]).includes(value)
+  );
+}
 
 export interface TabClassificationTab {
   id: number;
@@ -105,26 +122,7 @@ export interface TabClassificationCommandResult {
   preview?: TabClassificationPreview;
 }
 
-const TAB_GROUP_COLORS: ReadonlySet<string> = new Set([
-  'grey',
-  'blue',
-  'red',
-  'yellow',
-  'green',
-  'pink',
-  'purple',
-  'cyan',
-  'orange',
-]);
-
-const FAILURE_REASONS: ReadonlySet<string> = new Set([
-  'configuration',
-  'timeout',
-  'cancelled',
-  'http',
-  'network',
-  'invalid_response',
-]);
+const TAB_GROUP_COLOR_SET: ReadonlySet<string> = new Set(TAB_GROUP_COLORS);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object';
@@ -154,7 +152,7 @@ export function isTabClassificationPlan(value: unknown): value is TabClassificat
         isRecord(group) &&
         typeof group.category === 'string' &&
         typeof group.color === 'string' &&
-        TAB_GROUP_COLORS.has(group.color) &&
+        TAB_GROUP_COLOR_SET.has(group.color) &&
         Array.isArray(group.tabIds) &&
         group.tabIds.every((id) => typeof id === 'number') &&
         Array.isArray(group.tabs) &&
@@ -179,8 +177,7 @@ export function isTabClassificationPlan(value: unknown): value is TabClassificat
         typeof item.id === 'number' &&
         (item.title === undefined || typeof item.title === 'string') &&
         (item.hostname === undefined || typeof item.hostname === 'string') &&
-        typeof item.reason === 'string' &&
-        FAILURE_REASONS.has(item.reason),
+        isTabClassificationFailureReason(item.reason),
     )
   ) {
     return false;

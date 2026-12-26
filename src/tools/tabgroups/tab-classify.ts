@@ -1,13 +1,14 @@
 import type { IJsonRpcClient, ToolDefinition, ToolResult } from '@/shared/types';
 import type { JevSettings, TabClassificationSettings } from '@/shared/types/storage';
-import type {
-  TabClassificationFailed,
-  TabClassificationFailureReason,
-  TabClassificationGroup,
-  TabClassificationPlan,
-  TabClassificationSkipped,
-  TabClassificationTab,
-  TabClassificationUnclassified,
+import {
+  isTabClassificationFailureReason,
+  type TabClassificationFailed,
+  type TabClassificationFailureReason,
+  type TabClassificationGroup,
+  type TabClassificationPlan,
+  type TabClassificationSkipped,
+  type TabClassificationTab,
+  type TabClassificationUnclassified,
 } from '@/shared/types/tab-classification';
 import type { TabGroupColor } from '@/shared/types/browser';
 import {
@@ -26,7 +27,7 @@ import {
 
 export const TAB_CLASSIFY_TOOL_NAME = 'tab_classify';
 /** 并发请求数在规格建议的 4–8 区间内取 6。 */
-export const TAB_CLASSIFY_CONCURRENCY = 6;
+const TAB_CLASSIFY_CONCURRENCY = 6;
 
 interface RpcTab {
   id?: number;
@@ -48,7 +49,6 @@ export interface TabClassifyToolOptions {
   getJevSettings?: () => Promise<JevSettings>;
   getTabClassificationSettings?: () => Promise<TabClassificationSettings>;
   getAbortSignal?: () => AbortSignal | undefined;
-  concurrency?: number;
 }
 
 interface ParsedParams {
@@ -79,9 +79,9 @@ function parseParams(params: Record<string, unknown>): ParsedParams | ToolResult
   let tabIds: number[] | undefined;
   if (hasTabIds) {
     if (
-      !Array.isArray(params.tabIds)
-      || params.tabIds.length === 0
-      || params.tabIds.some((id) => typeof id !== 'number' || !Number.isFinite(id))
+      !Array.isArray(params.tabIds) ||
+      params.tabIds.length === 0 ||
+      params.tabIds.some((id) => typeof id !== 'number' || !Number.isFinite(id))
     ) {
       return validationError('tabIds 必须是非空数字数组');
     }
@@ -139,8 +139,7 @@ function resolveCategories(
   return override.map((name, index) => ({
     name,
     color:
-      colorByName.get(name)
-      ?? TAB_CLASSIFICATION_COLORS[index % TAB_CLASSIFICATION_COLORS.length]!,
+      colorByName.get(name) ?? TAB_CLASSIFICATION_COLORS[index % TAB_CLASSIFICATION_COLORS.length]!,
   }));
 }
 
@@ -168,22 +167,11 @@ function buildQuestions(categories: ResolvedCategory[]): Record<string, JevNoulQ
   return questions;
 }
 
-function isFailureReason(value: unknown): value is TabClassificationFailureReason {
-  return (
-    value === 'configuration'
-    || value === 'timeout'
-    || value === 'cancelled'
-    || value === 'http'
-    || value === 'network'
-    || value === 'invalid_response'
-  );
-}
-
 function failureReasonOf(error: unknown): TabClassificationFailureReason {
   if (error instanceof JevApiError) return error.reason;
   if (error && typeof error === 'object' && 'reason' in error) {
     const reason = (error as { reason?: unknown }).reason;
-    if (isFailureReason(reason)) return reason;
+    if (isTabClassificationFailureReason(reason)) return reason;
   }
   return 'network';
 }
@@ -256,14 +244,11 @@ export function createTabClassifyTool(
 ): ToolDefinition {
   const jevClient = options.jevClient ?? new JevApiClient();
   const getJevSettings =
-    options.getJevSettings
-    ?? (() => ConfigStore.getInstance().get<JevSettings>('jevSettings'));
+    options.getJevSettings ?? (() => ConfigStore.getInstance().get<JevSettings>('jevSettings'));
   const getTabClassificationSettings =
-    options.getTabClassificationSettings
-    ?? (() =>
-      ConfigStore.getInstance().get<TabClassificationSettings>('tabClassificationSettings'));
+    options.getTabClassificationSettings ??
+    (() => ConfigStore.getInstance().get<TabClassificationSettings>('tabClassificationSettings'));
   const getAbortSignal = options.getAbortSignal;
-  const concurrency = options.concurrency ?? TAB_CLASSIFY_CONCURRENCY;
 
   return {
     name: TAB_CLASSIFY_TOOL_NAME,
@@ -409,7 +394,7 @@ export function createTabClassifyTool(
         questions,
         apiKey,
         jevClient,
-        concurrency,
+        TAB_CLASSIFY_CONCURRENCY,
         getAbortSignal?.(),
       );
 
@@ -419,7 +404,12 @@ export function createTabClassifyTool(
       for (const outcome of outcomes) {
         const { tab } = outcome;
         if (!outcome.ok) {
-          failed.push({ id: tab.id, title: tab.title, hostname: tab.hostname, reason: outcome.reason });
+          failed.push({
+            id: tab.id,
+            title: tab.title,
+            hostname: tab.hostname,
+            reason: outcome.reason,
+          });
           continue;
         }
         const chosen = pickCategory(outcome.decision.probabilities, categories);
