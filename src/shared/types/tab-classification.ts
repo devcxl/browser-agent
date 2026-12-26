@@ -105,18 +105,96 @@ export interface TabClassificationCommandResult {
   preview?: TabClassificationPreview;
 }
 
+const TAB_GROUP_COLORS: ReadonlySet<string> = new Set([
+  'grey',
+  'blue',
+  'red',
+  'yellow',
+  'green',
+  'pink',
+  'purple',
+  'cyan',
+  'orange',
+]);
+
+const FAILURE_REASONS: ReadonlySet<string> = new Set([
+  'configuration',
+  'timeout',
+  'cancelled',
+  'http',
+  'network',
+  'invalid_response',
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object';
+}
+
+function isTabClassificationTab(value: unknown): value is TabClassificationTab {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'number' &&
+    typeof value.title === 'string' &&
+    typeof value.hostname === 'string'
+  );
+}
+
 /** 判定工具结果中的 data 是否为合法分类方案（用于生成预览卡片）。 */
 export function isTabClassificationPlan(value: unknown): value is TabClassificationPlan {
-  if (!value || typeof value !== 'object') return false;
+  if (!isRecord(value)) return false;
   const plan = value as Partial<TabClassificationPlan>;
+  if (typeof plan.windowId !== 'number') return false;
+  if (!Array.isArray(plan.categories) || !plan.categories.every((c) => typeof c === 'string')) {
+    return false;
+  }
+  if (
+    !Array.isArray(plan.groups) ||
+    !plan.groups.every(
+      (group) =>
+        isRecord(group) &&
+        typeof group.category === 'string' &&
+        typeof group.color === 'string' &&
+        TAB_GROUP_COLORS.has(group.color) &&
+        Array.isArray(group.tabIds) &&
+        group.tabIds.every((id) => typeof id === 'number') &&
+        Array.isArray(group.tabs) &&
+        group.tabs.every(isTabClassificationTab),
+    )
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(plan.unclassified) ||
+    !plan.unclassified.every(
+      (item) => isTabClassificationTab(item) && item.reason === 'low-confidence',
+    )
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(plan.failed) ||
+    !plan.failed.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item.id === 'number' &&
+        (item.title === undefined || typeof item.title === 'string') &&
+        (item.hostname === undefined || typeof item.hostname === 'string') &&
+        typeof item.reason === 'string' &&
+        FAILURE_REASONS.has(item.reason),
+    )
+  ) {
+    return false;
+  }
+  if (!isRecord(plan.skipped)) return false;
+  const skipped = plan.skipped;
   return (
-    typeof plan.windowId === 'number' &&
-    Array.isArray(plan.categories) &&
-    Array.isArray(plan.groups) &&
-    Array.isArray(plan.unclassified) &&
-    Array.isArray(plan.failed) &&
-    !!plan.skipped &&
-    typeof plan.skipped === 'object'
+    typeof skipped.pinned === 'number' &&
+    typeof skipped.grouped === 'number' &&
+    (skipped.missing === undefined || typeof skipped.missing === 'number') &&
+    Array.isArray(plan.sentFields) &&
+    plan.sentFields.length === 2 &&
+    plan.sentFields[0] === 'hostname' &&
+    plan.sentFields[1] === 'title'
   );
 }
 

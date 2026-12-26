@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { Database } from '../database';
 import { openBrowserAgentDB, StoreNames, DB_NAME, DB_VERSION } from '../schema';
 import type { DbConversation, DbMessage } from '@/shared/types';
+import type { TabClassificationPreview } from '@/shared/types/tab-classification';
 
 function makeConv(overrides: Partial<DbConversation> = {}): DbConversation {
   const now = Date.now();
@@ -454,6 +455,156 @@ describe('Database', () => {
       // 逻辑时间戳可能落在 Date.now() 之后，getRecentMessages 也必须看得到
       const recent = await db.getRecentMessages('conv-append-future', 10);
       expect(recent.map((m) => m.id)).toEqual(['f1', 'f2', 'f3']);
+    });
+
+    it('preserves settled preview status when a delayed proposed row is appended', async () => {
+      const db = Database.getInstance();
+      const plan = {
+        windowId: 7,
+        categories: [],
+        groups: [],
+        unclassified: [],
+        failed: [],
+        skipped: { pinned: 0, grouped: 0 },
+        sentFields: ['hostname', 'title'] as ['hostname', 'title'],
+      };
+      const preview = (status: TabClassificationPreview['status']): TabClassificationPreview => ({
+        id: 'tab-classify:race',
+        plan,
+        status,
+        updatedAt: 2,
+      });
+      await db.appendMessages([
+        makeMsg('conv-race', {
+          id: 'tab-classify:race',
+          role: 'tool',
+          content: 'settled-content',
+          tabClassification: preview('applied'),
+          timestamp: T,
+        }),
+      ]);
+
+      await db.appendMessages([
+        makeMsg('conv-race', {
+          id: 'tab-classify:race',
+          role: 'tool',
+          content: 'proposed-content',
+          tabClassification: preview('proposed'),
+          timestamp: T + 1,
+        }),
+      ]);
+
+      const stored = await db.getMessage('tab-classify:race');
+      expect(stored?.tabClassification?.status).toBe('applied');
+      expect(stored?.content).toBe('settled-content');
+    });
+
+    it('preserves settled plan status when a delayed proposed row is appended', async () => {
+      const db = Database.getInstance();
+      const plan = (status: 'proposed' | 'approved') => ({
+        id: 'plan-race',
+        goal: '目标',
+        sites: [],
+        allowedTools: [],
+        steps: [],
+        expectedChanges: [],
+        status,
+        createdAt: 1,
+      });
+      await db.appendMessages([
+        makeMsg('conv-race-plan', {
+          id: 'plan-race',
+          role: 'tool',
+          content: 'approved-content',
+          plan: plan('approved'),
+          timestamp: T,
+        }),
+      ]);
+      await db.appendMessages([
+        makeMsg('conv-race-plan', {
+          id: 'plan-race',
+          role: 'tool',
+          content: 'proposed-content',
+          plan: plan('proposed'),
+          timestamp: T + 1,
+        }),
+      ]);
+
+      const stored = await db.getMessage('plan-race');
+      expect(stored?.plan?.status).toBe('approved');
+      expect(stored?.content).toBe('approved-content');
+    });
+  });
+
+  describe('updateMessageFields', () => {
+    it('updates existing row atomically and rejects cross-conversation updates', async () => {
+      const db = Database.getInstance();
+      await db.putConversation(makeConv({ id: 'conv-fields' }));
+      await db.putMessage(
+        makeMsg('conv-fields', { id: 'row-1', role: 'tool', content: '{}', toolCallId: 'tc-1' }),
+      );
+
+      const preview: TabClassificationPreview = {
+        id: 'row-1',
+        plan: {
+          windowId: 7,
+          categories: [],
+          groups: [],
+          unclassified: [],
+          failed: [],
+          skipped: { pinned: 0, grouped: 0 },
+          sentFields: ['hostname', 'title'],
+        },
+        status: 'dismissed',
+        updatedAt: 2,
+      };
+      await db.updateMessageFields('row-1', 'conv-fields', { tabClassification: preview });
+
+      const stored = await db.getMessage('row-1');
+      expect(stored?.toolCallId).toBe('tc-1');
+      expect(stored?.content).toBe('{}');
+      expect(stored?.tabClassification?.status).toBe('dismissed');
+
+      await expect(
+        db.updateMessageFields('row-1', 'conv-other', { tabClassification: preview }),
+      ).rejects.toThrow('不属于会话');
+    });
+
+    it('inserts a placeholder row when missing and rejects unknown conversations', async () => {
+      const db = Database.getInstance();
+      await db.putConversation(makeConv({ id: 'conv-placeholder' }));
+      const preview: TabClassificationPreview = {
+        id: 'tab-classify:placeholder',
+        plan: {
+          windowId: 7,
+          categories: [],
+          groups: [],
+          unclassified: [],
+          failed: [],
+          skipped: { pinned: 0, grouped: 0 },
+          sentFields: ['hostname', 'title'],
+        },
+        status: 'applied',
+        updatedAt: 3,
+      };
+
+      await db.updateMessageFields('tab-classify:placeholder', 'conv-placeholder', {
+        tabClassification: preview,
+      });
+      const stored = await db.getMessage('tab-classify:placeholder');
+      expect(stored).toMatchObject({
+        id: 'tab-classify:placeholder',
+        conversationId: 'conv-placeholder',
+        role: 'tool',
+        content: '',
+        tabClassification: preview,
+      });
+
+      await expect(
+        db.updateMessageFields('tab-classify:missing', 'conv-missing', {
+          tabClassification: preview,
+        }),
+      ).rejects.toThrow('不存在');
     });
   });
 

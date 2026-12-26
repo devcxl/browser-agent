@@ -719,7 +719,7 @@ describe('AgentRunHost 整理预览分支边界（#548）', () => {
     return client.responseFor(requestId)!;
   }
 
-  it('未提供策略或策略抛错时按普通模式应用', async () => {
+  it('未提供策略时按普通模式应用；策略抛错时 fail-closed 为只读', async () => {
     const preview = makePreview();
     const messages = createMessageStore();
     messages.previews.set(preview.id, preview);
@@ -735,16 +735,21 @@ describe('AgentRunHost 整理预览分支边界（#548）', () => {
     const preview2 = makePreview({ id: 'tab-classify:tc-2' });
     const messages2 = createMessageStore();
     messages2.previews.set(preview2.id, preview2);
+    const rpc2 = createFakeRpc({ tabs: liveTabs });
     const host2 = new AgentRunHost({
       storage: createArea(),
       messageStore: messages2.store,
-      rpc: createFakeRpc({ tabs: liveTabs }).rpc,
+      rpc: rpc2.rpc,
       getTabClassificationPolicy: async () => {
         throw new Error('policy down');
       },
       createEngine: () => idleEngine(),
     });
-    expect((await sendApply(host2, 'ap2', preview2.id)).result).toMatchObject({ applied: true });
+    expect((await sendApply(host2, 'ap2', preview2.id)).result).toMatchObject({
+      applied: false,
+      reason: 'read-only',
+    });
+    expect(rpc2.calls).toHaveLength(0);
     host2.dispose();
   });
 
@@ -1006,6 +1011,40 @@ describe('AgentRunHost 整理预览分支边界（#548）', () => {
     expect(messages.saved.filter((item) => item.preview.status === 'applied')).toHaveLength(1);
     release();
     await flush();
+    host.dispose();
+  });
+});
+
+describe('AgentRunHost 整理预览并发保护（#548 复核）', () => {
+  it('拿到应用锁后重新读取预览，已结算则返回 already-settled 且不执行 RPC', async () => {
+    const preview = makePreview();
+    const settled: TabClassificationPreview = { ...preview, status: 'applied', updatedAt: 9 };
+    const messages = createMessageStore();
+    const rpcState = createFakeRpc({ tabs: [{ id: 1, windowId: 7, pinned: false, groupId: -1 }] });
+    const host = new AgentRunHost({
+      storage: createArea(),
+      messageStore: {
+        ...messages.store,
+        loadTabClassification: vi.fn().mockResolvedValueOnce(preview).mockResolvedValue(settled),
+      },
+      rpc: rpcState.rpc,
+      createEngine: () => idleEngine(),
+    });
+    const client = connect(host);
+    client.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'applyTabClassification',
+      requestId: 'ap-settled',
+      conversationId: 'conv-1',
+      messageId: preview.id,
+    });
+    await waitForCondition(() => client.responseFor('ap-settled') !== undefined);
+    expect(client.responseFor('ap-settled')!.result).toMatchObject({
+      applied: false,
+      reason: 'already-settled',
+      preview: { status: 'applied' },
+    });
+    expect(rpcState.calls).toHaveLength(0);
     host.dispose();
   });
 });

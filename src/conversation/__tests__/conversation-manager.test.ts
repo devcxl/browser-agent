@@ -51,6 +51,7 @@ function createMockDb(): Database {
     appendMessages: vi.fn().mockImplementation(async (rows: DbMessage[]) => rows),
     putMessage: vi.fn(),
     getMessage: vi.fn(),
+    updateMessageFields: vi.fn(),
     getMessagesByConversation: vi.fn(),
     getRecentMessages: vi.fn(),
     deleteMessage: vi.fn(),
@@ -71,6 +72,31 @@ function createMockDb(): Database {
       const next = update(existing);
       if (next) mockDb.putConversation(next);
       return true;
+    },
+  );
+
+  // 模拟单事务读改写：更新现有行或补写占位行，落回 putMessage，保持既有断言有效。
+  mockDb.updateMessageFields.mockImplementation(
+    async (messageId: string, conversationId: string, patch: Partial<DbMessage>) => {
+      const existing = (await mockDb.getMessage(messageId)) as DbMessage | undefined;
+      if (existing) {
+        if (existing.conversationId !== conversationId) {
+          throw new Error(`消息 ${messageId} 不属于会话 ${conversationId}`);
+        }
+        mockDb.putMessage({ ...existing, ...patch });
+        return;
+      }
+      const conversation = (await mockDb.getConversation(conversationId)) as
+        DbConversation | undefined;
+      if (!conversation) throw new Error(`会话 ${conversationId} 不存在`);
+      mockDb.putMessage({
+        id: messageId,
+        conversationId,
+        role: 'tool',
+        content: '',
+        ...patch,
+        timestamp: Date.now(),
+      });
     },
   );
 
