@@ -11,7 +11,7 @@ import type {
 } from '@/shared/types/split-view';
 import { flushConversationFields } from './conversation-field-writer';
 import { SplitViewController } from '../split-view-controller';
-import { getSharedRpc } from '../shared-rpc';
+import { getSharedRpc } from '@/shared/shared-rpc';
 
 export interface SplitViewControllerLike {
   capability(): Promise<SplitViewCapability>;

@@ -19,7 +19,6 @@ import {
 
 export interface TabClassificationHostPort {
   rpc?: IJsonRpcClient;
-  now(): number;
   loadPolicy?: () => Promise<{ readOnly: boolean; yolo: boolean }>;
   getLivePreview(conversationId: string, messageId: string): TabClassificationPreview | undefined;
   loadStoredPreview(
@@ -96,7 +95,6 @@ export class TabClassificationHost {
       ...preview,
       status,
       result,
-      updatedAt: this.port.now(),
     };
     await this.port.persistPreview(conversationId, messageId, next);
     return next;
@@ -145,7 +143,6 @@ export class TabClassificationHost {
       const next: TabClassificationPreview = {
         ...preview,
         status: 'dismissed',
-        updatedAt: this.port.now(),
       };
       await this.port.persistPreview(conversationId, messageId, next);
       return { preview: next };
@@ -154,7 +151,8 @@ export class TabClassificationHost {
     if (policy.readOnly) return { reason: 'read-only', preview };
     const outcome = await this.runExclusiveApply(live, conversationId, messageId, preview);
     if (outcome.status === 'busy') return { reason: 'already-settled', preview };
-    if (outcome.status === 'settled') return { reason: 'already-settled', preview: outcome.preview };
+    if (outcome.status === 'settled')
+      return { reason: 'already-settled', preview: outcome.preview };
     if (outcome.status === 'no-rpc') return { reason: 'no-rpc', preview };
     return { preview: outcome.preview };
   }

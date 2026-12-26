@@ -42,8 +42,6 @@ function makePreview(overrides: Partial<TabClassificationPreview> = {}): TabClas
     id: 'tab-classify:tc-1',
     plan: makePlan(),
     status: 'proposed',
-    createdAt: 1,
-    updatedAt: 1,
     ...overrides,
   };
 }

@@ -427,7 +427,6 @@ export function ChatProvider({
         const next: TabClassificationPreview = {
           ...current,
           status: 'dismissed',
-          updatedAt: Date.now(),
         };
         setLocalTabClassification(messageId, next);
         persistTabClassificationLocally(messageId, next);

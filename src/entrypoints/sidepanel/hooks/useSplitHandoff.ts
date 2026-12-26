@@ -9,7 +9,7 @@ import type {
 } from '@/shared/types/split-view';
 import { flushConversationFields } from './conversation-field-writer';
 import { SplitViewController, type SplitHandoffConfirmResult } from '../split-view-controller';
-import { getSharedRpc } from '../shared-rpc';
+import { getSharedRpc } from '@/shared/shared-rpc';
 
 export interface SplitHandoffControllerLike {
   claimHandoff(handoffId?: string): Promise<SplitHandoffClaimResult>;
@@ -218,8 +218,7 @@ export function useSplitHandoff(options: UseSplitHandoffOptions): UseSplitHandof
   // 1) 首次交接切到原会话；恢复态只切回当前展示会话
   useEffect(() => {
     if (!handoff || (phase !== 'selecting' && phase !== 'restoring')) return;
-    const targetId =
-      phase === 'restoring' ? handoff.currentConversationId : handoff.conversationId;
+    const targetId = phase === 'restoring' ? handoff.currentConversationId : handoff.conversationId;
     if (activeConversationId === targetId) {
       setPhase(phase === 'restoring' ? 'ready' : 'target');
       return;
@@ -248,14 +247,7 @@ export function useSplitHandoff(options: UseSplitHandoffOptions): UseSplitHandof
       cancelled = true;
       checkingConversationRef.current = false;
     };
-  }, [
-    activeConversationId,
-    existsConversation,
-    failHandoff,
-    handoff,
-    phase,
-    selectConversation,
-  ]);
+  }, [activeConversationId, existsConversation, failHandoff, handoff, phase, selectConversation]);
 
   // 2) 仅首次交接采用原配对网页目标（恢复态刷新不重放页面目标 adopt）
   useEffect(() => {
@@ -265,10 +257,7 @@ export function useSplitHandoff(options: UseSplitHandoffOptions): UseSplitHandof
     let cancelled = false;
     void (async () => {
       if (handoff.conversationId !== null) {
-        const adopted = await adoptPageTarget(
-          handoff.conversationId,
-          handoff.pageTarget,
-        );
+        const adopted = await adoptPageTarget(handoff.conversationId, handoff.pageTarget);
         if (cancelled) return;
         if (adopted === false) {
           await failHandoff(handoff);

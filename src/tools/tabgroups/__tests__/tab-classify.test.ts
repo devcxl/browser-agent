@@ -2,9 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import type { IJsonRpcClient } from '@/shared/types';
 import type { JevSettings, TabClassificationSettings } from '@/shared/types/storage';
 import {
-  DEFAULT_TAB_CLASSIFICATION_SETTINGS,
-  TAB_CLASSIFICATION_COLORS,
   defaultTabClassificationSettings,
+  TAB_CLASSIFICATION_COLORS,
 } from '@/shared/tab-classification-settings';
 import {
   JEV_MODEL,
@@ -79,7 +78,7 @@ function makeJev(
 
 function probabilitiesFor(
   scores: Record<string, number>,
-  categories: string[] = DEFAULT_TAB_CLASSIFICATION_SETTINGS.candidateCategories.map((c) => c.name),
+  categories: string[] = defaultTabClassificationSettings().candidateCategories.map((c) => c.name),
 ): Record<string, number> {
   return Object.fromEntries(categories.map((name) => [name, scores[name] ?? 0.01]));
 }
@@ -222,7 +221,7 @@ describe('tab_classify 范围与跳过', () => {
     };
     expect(plan.windowId).toBe(7);
     expect(plan.categories).toEqual(
-      DEFAULT_TAB_CLASSIFICATION_SETTINGS.candidateCategories.map((c) => c.name),
+      defaultTabClassificationSettings().candidateCategories.map((c) => c.name),
     );
     expect(plan.sentFields).toEqual(['hostname', 'title']);
     expect(plan.skipped).toEqual({ pinned: 0, grouped: 0 });

@@ -8,7 +8,7 @@ import type {
   SplitWidgetExpandStatus,
 } from '@/shared/types/split-view';
 import { SplitViewController } from '../split-view-controller';
-import { getSharedRpc } from '../shared-rpc';
+import { getSharedRpc } from '@/shared/shared-rpc';
 
 export interface WidgetSplitControllerLike {
   capability(): Promise<SplitViewCapability>;

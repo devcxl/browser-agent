@@ -306,7 +306,6 @@ export class AgentRunHost {
     });
     this.tabClassification = new TabClassificationHost({
       rpc: options.rpc,
-      now: () => this.now(),
       loadPolicy: options.getTabClassificationPolicy,
       getLivePreview: (conversationId, messageId) => {
         const active = this.active;

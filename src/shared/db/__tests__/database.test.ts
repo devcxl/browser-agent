@@ -472,7 +472,6 @@ describe('Database', () => {
         id: 'tab-classify:race',
         plan,
         status,
-        updatedAt: 2,
       });
       await db.appendMessages([
         makeMsg('conv-race', {
@@ -556,7 +555,6 @@ describe('Database', () => {
           sentFields: ['hostname', 'title'],
         },
         status: 'dismissed',
-        updatedAt: 2,
       };
       await db.updateMessageFields('row-1', 'conv-fields', { tabClassification: preview });
 
@@ -585,7 +583,6 @@ describe('Database', () => {
           sentFields: ['hostname', 'title'],
         },
         status: 'applied',
-        updatedAt: 3,
       };
 
       await db.updateMessageFields('tab-classify:placeholder', 'conv-placeholder', {
