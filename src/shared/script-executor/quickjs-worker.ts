@@ -1,5 +1,5 @@
 import { createScriptFailure, type WorkerResultMessage, type WorkerRunMessage } from './types';
-import { createUnsupportedResult, executeQuickJsScript } from './quickjs-core';
+import { createUnsupportedResult, executeNormalizedScript } from './quickjs-core';
 import { loadQuickJsModule } from './quickjs-module-browser';
 import { validateScriptRequest } from './validation';
 
@@ -21,16 +21,25 @@ scope.onmessage = (event: MessageEvent<WorkerRunMessage>) => {
       return;
     }
 
-    let result;
+    let quickjs;
     try {
-      const quickjs = await loadQuickJsModule();
-      result = executeQuickJsScript(quickjs, data.request);
+      quickjs = await loadQuickJsModule();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      // 模块加载失败按不可用（fail closed）处理；执行期异常按 runtime 分类。
-      result = /wasm|module|instantiate|fetch/i.test(message)
-        ? createUnsupportedResult(`QuickJS 运行时不可用：${message}`)
-        : createScriptFailure('runtime', `脚本执行器内部错误：${message}`);
+      // 模块加载失败按不可用（fail closed）处理
+      scope.postMessage({
+        type: 'result',
+        result: createUnsupportedResult(`QuickJS 运行时不可用：${message}`),
+      });
+      return;
+    }
+
+    let result;
+    try {
+      result = executeNormalizedScript(quickjs, validation.request);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      result = createScriptFailure('runtime', `脚本执行器内部错误：${message}`);
     }
 
     scope.postMessage({ type: 'result', result });
