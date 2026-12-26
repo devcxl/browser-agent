@@ -35,12 +35,14 @@ write_valid_manifests() {
   local root="$1"
   write_manifest "$root" "chrome-mv3" '{
     "manifest_version": 3,
+    "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
     "permissions": ["tabs", "tabGroups", "windows"],
     "side_panel": { "default_path": "sidepanel.html" },
     "host_permissions": ["<all_urls>"]
   }'
   write_manifest "$root" "firefox-mv3" '{
     "manifest_version": 3,
+    "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
     "permissions": ["tabs", "tabGroups"],
     "browser_specific_settings": {
       "gecko": {
@@ -93,6 +95,7 @@ expect_pass "接受合法 manifest 并忽略无关目录" "$VALID_DIR"
 MISSING_DIR="$TMP_DIR/missing"
 write_manifest "$MISSING_DIR" "chrome-mv3" '{
   "manifest_version": 3,
+  "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
   "permissions": ["tabs", "tabGroups", "windows"],
   "side_panel": { "default_path": "sidepanel.html" },
   "host_permissions": ["<all_urls>"]
@@ -104,6 +107,7 @@ NO_TABGROUPS_DIR="$TMP_DIR/no-tabgroups"
 write_valid_manifests "$NO_TABGROUPS_DIR"
 write_manifest "$NO_TABGROUPS_DIR" "firefox-mv3" '{
   "manifest_version": 3,
+  "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
   "permissions": ["tabs"],
   "browser_specific_settings": {
     "gecko": {
@@ -120,6 +124,7 @@ WINDOWS_DIR="$TMP_DIR/windows"
 write_valid_manifests "$WINDOWS_DIR"
 write_manifest "$WINDOWS_DIR" "firefox-mv3" '{
   "manifest_version": 3,
+  "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
   "permissions": ["tabs", "tabGroups", "windows"],
   "browser_specific_settings": {
     "gecko": {
@@ -136,6 +141,7 @@ OLD_VERSION_DIR="$TMP_DIR/old-version"
 write_valid_manifests "$OLD_VERSION_DIR"
 write_manifest "$OLD_VERSION_DIR" "firefox-mv3" '{
   "manifest_version": 3,
+  "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
   "permissions": ["tabs", "tabGroups"],
   "browser_specific_settings": {
     "gecko": {
@@ -167,6 +173,7 @@ NONE_DIR="$TMP_DIR/none"
 write_valid_manifests "$NONE_DIR"
 write_manifest "$NONE_DIR" "firefox-mv3" '{
   "manifest_version": 3,
+  "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
   "permissions": ["tabs", "tabGroups"],
   "browser_specific_settings": {
     "gecko": {
@@ -177,6 +184,43 @@ write_manifest "$NONE_DIR" "firefox-mv3" '{
   }
 }'
 expect_fail "Firefox 将 data_collection_permissions 声明为 none 时非零退出" "$NONE_DIR" "must NOT be none"
+
+# 9. CSP 缺少 wasm-unsafe-eval
+NO_WASM_CSP_DIR="$TMP_DIR/no-wasm-csp"
+write_valid_manifests "$NO_WASM_CSP_DIR"
+write_manifest "$NO_WASM_CSP_DIR" "chrome-mv3" '{
+  "manifest_version": 3,
+  "content_security_policy": { "extension_pages": "script-src '\''self'\''; object-src '\''self'\''" },
+  "permissions": ["tabs", "tabGroups", "windows"],
+  "side_panel": { "default_path": "sidepanel.html" },
+  "host_permissions": ["<all_urls>"]
+}'
+expect_fail "CSP 缺少 wasm-unsafe-eval 时非零退出" "$NO_WASM_CSP_DIR" "CSP wasm-unsafe-eval present"
+
+# 10. CSP 引入 unsafe-eval
+UNSAFE_EVAL_DIR="$TMP_DIR/unsafe-eval"
+write_valid_manifests "$UNSAFE_EVAL_DIR"
+write_manifest "$UNSAFE_EVAL_DIR" "chrome-mv3" '{
+  "manifest_version": 3,
+  "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''unsafe-eval'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
+  "permissions": ["tabs", "tabGroups", "windows"],
+  "side_panel": { "default_path": "sidepanel.html" },
+  "host_permissions": ["<all_urls>"]
+}'
+expect_fail "CSP 引入 unsafe-eval 时非零退出" "$UNSAFE_EVAL_DIR" "CSP must NOT allow 'unsafe-eval'"
+
+# 11. 声明 sandbox 页
+SANDBOX_DIR="$TMP_DIR/sandbox"
+write_valid_manifests "$SANDBOX_DIR"
+write_manifest "$SANDBOX_DIR" "chrome-mv3" '{
+  "manifest_version": 3,
+  "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
+  "sandbox": { "pages": ["sandbox.html"] },
+  "permissions": ["tabs", "tabGroups", "windows"],
+  "side_panel": { "default_path": "sidepanel.html" },
+  "host_permissions": ["<all_urls>"]
+}'
+expect_fail "声明 sandbox 页时非零退出" "$SANDBOX_DIR" "sandbox page must NOT be declared"
 
 if [ "$FAILURES" -ne 0 ]; then
   echo "verify-manifest tests failed: $FAILURES"

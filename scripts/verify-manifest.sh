@@ -47,6 +47,41 @@ check_platform() {
 
   require_jq "$file" '.manifest_version == 3' 'manifest_version is 3'
 
+  # 受限脚本执行（QuickJS WASM）要求 extension_pages CSP 仅新增 wasm-unsafe-eval，
+  # 不得放宽为 'unsafe-eval' 或引入 sandbox 页。
+  if jq -e '.content_security_policy.extension_pages | type == "string"' "$file" > /dev/null 2>&1; then
+    ok 'extension_pages CSP present'
+    local csp
+    csp=$(jq -r '.content_security_policy.extension_pages' "$file")
+    if grep -qF "script-src 'self'" <<< "$csp"; then
+      ok "CSP script-src 'self'"
+    else
+      fail "CSP script-src 'self'"
+    fi
+    if grep -qF "'wasm-unsafe-eval'" <<< "$csp"; then
+      ok 'CSP wasm-unsafe-eval present'
+    else
+      fail 'CSP wasm-unsafe-eval present'
+    fi
+    if grep -qF "object-src 'self'" <<< "$csp"; then
+      ok "CSP object-src 'self'"
+    else
+      fail "CSP object-src 'self'"
+    fi
+    if grep -qF "'unsafe-eval'" <<< "$csp"; then
+      fail "CSP must NOT allow 'unsafe-eval'"
+    else
+      ok "CSP 'unsafe-eval' absent"
+    fi
+  else
+    fail 'extension_pages CSP present'
+  fi
+  if jq -e '.sandbox' "$file" > /dev/null 2>&1; then
+    fail 'sandbox page must NOT be declared'
+  else
+    ok 'sandbox page absent'
+  fi
+
   case "$platform" in
     chrome-mv3)
       require_jq "$file" '.permissions | index("tabGroups")' 'tabGroups present'

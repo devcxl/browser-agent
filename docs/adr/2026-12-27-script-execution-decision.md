@@ -33,3 +33,10 @@ Agent Skills 的 `scripts/` 需要执行能力。三份调研结论：v86 运行
 - 新增 `skill_run` 工具、Worker 执行通道、授权校验与不可信结果包裹。
 - 只支持 JS 单文件纯计算脚本；Python/shell 不执行。
 - 修订 532 规格/ADR；实现期需 PoC 验证内嵌 iframe 中 Worker/WASM 与 Firefox CSP。
+
+## 实现记录（#542）
+
+- 构建包体实测（2026-12-27）：Chrome/Firefox zip 各 1936KB，sources.zip 1148KB；均低于 2048KB，`scripts/check-size.sh` 的 `MAX_SIZE_KB` 保持 2048KB 不变。
+- CSP：`content_security_policy.extension_pages = "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"`，Chrome/Firefox manifest 均由 `scripts/verify-manifest.sh` 校验（含禁止 `'unsafe-eval'` 与 sandbox 页）。
+- 内嵌 iframe PoC：Chromium 中 `sidepanel.html?embedded=1` 内创建 Worker 并加载 QuickJS WASM 执行成功；不可用环境（无 Worker/WASM、Worker 创建/加载失败、WASM 初始化失败）返回结构化 `unsupported`（fail closed）。Firefox 侧待发布前人工复核。
+- 栈限制使用 64KB：更大的 QuickJS 栈限制会先耗尽 WASM C 栈而触发宿主异常，64KB 下可稳定返回 QuickJS 结构化栈溢出（归类 `runtime`）。
