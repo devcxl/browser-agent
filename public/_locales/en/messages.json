@@ -705,7 +705,7 @@
     "message": "Built-in Skills"
   },
   "settings_skills_placeholder": {
-    "message": "Enter GitHub repo, e.g. owner/repo"
+    "message": "Enter GitHub repo, e.g. owner/repo[/subpath][@ref]"
   },
   "settings_skills_add": {
     "message": "Add"
@@ -773,6 +773,21 @@
   "settings_skills_pendingHint": {
     "message": "Skills are saved locally only after you confirm; cancelling discards this import."
   },
+  "settings_skills_pendingHintGithub": {
+    "message": "Subscription changes are applied only after you confirm; cancelling discards this sync."
+  },
+  "settings_skills_syncUpToDate": {
+    "message": "Already up to date"
+  },
+  "settings_skills_syncErrors": {
+    "message": "Sync errors"
+  },
+  "settings_skills_syncWarnings": {
+    "message": "Sync warnings"
+  },
+  "settings_skills_invalidSource": {
+    "message": "Cannot parse subscription address; expected owner/repo[/subpath][@ref]"
+  },
   "settings_skills_sourceLabel": {
     "message": "Source"
   },
@@ -787,6 +802,9 @@
   },
   "settings_skills_changeUpdate": {
     "message": "Update"
+  },
+  "settings_skills_changeDelete": {
+    "message": "Delete"
   },
   "settings_skills_validationErrors": {
     "message": "Validation errors"
@@ -820,6 +838,9 @@
   },
   "settings_skills_confirmImport": {
     "message": "Confirm import"
+  },
+  "settings_skills_confirmSync": {
+    "message": "Confirm sync"
   },
   "settings_skills_cancelImport": {
     "message": "Cancel"

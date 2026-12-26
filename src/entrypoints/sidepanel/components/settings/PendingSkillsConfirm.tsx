@@ -1,13 +1,21 @@
 import { useState } from 'react';
-import type { PendingLocalSkill } from '@/shared/skills/local-skill-import';
+import type { PendingSkill, PendingSkillChangeType } from '@/shared/skills/local-skill-import';
 import { useI18n } from '../../i18n/useI18n';
 import { cn } from '../../utils';
 
 interface PendingSkillsConfirmProps {
-  items: PendingLocalSkill[];
+  items: PendingSkill[];
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** 同步批次的非阻断警告（如资源失败） */
+  batchWarnings?: string[];
+  /** 同步批次错误（如部分技能 SKILL.md 读取失败被跳过） */
+  batchErrors?: string[];
+  /** 覆盖默认提示文案 */
+  hint?: string;
+  /** 覆盖确认按钮文案 */
+  confirmLabel?: string;
 }
 
 /** 待确认页：逐个查看待确认技能，整体确认或取消；不持久化任何草稿。 */
@@ -16,6 +24,10 @@ export function PendingSkillsConfirm({
   busy = false,
   onConfirm,
   onCancel,
+  batchWarnings = [],
+  batchErrors = [],
+  hint,
+  confirmLabel,
 }: PendingSkillsConfirmProps) {
   const { t } = useI18n();
   const [selectedId, setSelectedId] = useState(items[0]?.id ?? '');
@@ -24,15 +36,46 @@ export function PendingSkillsConfirm({
 
   if (!selected) return null;
 
-  const changeLabel = (changeType: PendingLocalSkill['changeType']) =>
-    changeType === 'update' ? t('settings.skills.changeUpdate') : t('settings.skills.changeNew');
+  const changeLabel = (changeType: PendingSkillChangeType) =>
+    changeType === 'update'
+      ? t('settings.skills.changeUpdate')
+      : changeType === 'delete'
+        ? t('settings.skills.changeDelete')
+        : t('settings.skills.changeNew');
+
+  const sourceText =
+    selected.source && selected.source !== 'local'
+      ? selected.source
+      : t('settings.skills.sourceLocal');
 
   return (
     <div className="space-y-4" data-testid="pending-skills-confirm">
       <div>
         <h4 className="text-sm font-medium text-ink">{t('settings.skills.pendingTitle')}</h4>
-        <p className="text-xs text-mute mt-1">{t('settings.skills.pendingHint')}</p>
+        <p className="text-xs text-mute mt-1">{hint ?? t('settings.skills.pendingHint')}</p>
       </div>
+
+      {batchErrors.length > 0 && (
+        <div className="rounded-md bg-danger/10 px-2 py-1.5 text-xs text-danger">
+          <div className="font-medium">{t('settings.skills.syncErrors')}</div>
+          <ul className="list-disc pl-4">
+            {batchErrors.map((error, index) => (
+              <li key={index}>{error}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {batchWarnings.length > 0 && (
+        <div className="rounded-md bg-warning/10 px-2 py-1.5 text-xs text-warning">
+          <div className="font-medium">{t('settings.skills.syncWarnings')}</div>
+          <ul className="list-disc pl-4">
+            {batchWarnings.map((warning, index) => (
+              <li key={index}>{warning}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-1">
         {items.map((item) => {
@@ -67,7 +110,7 @@ export function PendingSkillsConfirm({
           {selected.description && <div className="text-xs text-mute">{selected.description}</div>}
           <div className="flex flex-wrap gap-3 text-[11px] text-mute">
             <span>
-              {t('settings.skills.sourceLabel')}: <span>{t('settings.skills.sourceLocal')}</span>
+              {t('settings.skills.sourceLabel')}: <span>{sourceText}</span>
             </span>
             <span>
               {t('settings.skills.changeType')}: <span>{changeLabel(selected.changeType)}</span>
@@ -149,7 +192,7 @@ export function PendingSkillsConfirm({
           disabled={busy || hasErrors}
           className="px-3 py-1.5 text-sm rounded-md bg-primary text-on-primary hover:bg-primary-active disabled:bg-hairline-soft disabled:text-ash disabled:cursor-not-allowed"
         >
-          {t('settings.skills.confirmImport')}
+          {confirmLabel ?? t('settings.skills.confirmImport')}
         </button>
         <button
           type="button"

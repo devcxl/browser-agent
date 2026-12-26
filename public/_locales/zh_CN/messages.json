@@ -705,7 +705,7 @@
     "message": "内置技能"
   },
   "settings_skills_placeholder": {
-    "message": "输入 GitHub 仓库，如 owner/repo"
+    "message": "输入 GitHub 仓库，如 owner/repo[/子路径][@ref]"
   },
   "settings_skills_add": {
     "message": "添加"
@@ -773,6 +773,21 @@
   "settings_skills_pendingHint": {
     "message": "确认后才会写入本地技能；取消不会保存本次导入。"
   },
+  "settings_skills_pendingHintGithub": {
+    "message": "确认后才会写入订阅技能；取消不会保存本次同步。"
+  },
+  "settings_skills_syncUpToDate": {
+    "message": "已是最新"
+  },
+  "settings_skills_syncErrors": {
+    "message": "同步错误"
+  },
+  "settings_skills_syncWarnings": {
+    "message": "同步警告"
+  },
+  "settings_skills_invalidSource": {
+    "message": "无法解析订阅地址，格式应为 owner/repo[/子路径][@ref]"
+  },
   "settings_skills_sourceLabel": {
     "message": "来源"
   },
@@ -787,6 +802,9 @@
   },
   "settings_skills_changeUpdate": {
     "message": "更新"
+  },
+  "settings_skills_changeDelete": {
+    "message": "删除"
   },
   "settings_skills_validationErrors": {
     "message": "校验错误"
@@ -820,6 +838,9 @@
   },
   "settings_skills_confirmImport": {
     "message": "确认导入"
+  },
+  "settings_skills_confirmSync": {
+    "message": "确认同步"
   },
   "settings_skills_cancelImport": {
     "message": "取消"

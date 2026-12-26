@@ -323,8 +323,7 @@ describe('SettingsPanel', () => {
       },
       {
         tab: 'skills',
-        expectDetail: () =>
-          expect(screen.getByPlaceholderText('输入 GitHub 仓库，如 owner/repo')).toBeTruthy(),
+        expectDetail: () => expect(screen.getByPlaceholderText(/输入 GitHub 仓库/)).toBeTruthy(),
       },
       {
         tab: 'agent',
