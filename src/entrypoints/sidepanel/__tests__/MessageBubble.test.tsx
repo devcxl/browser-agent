@@ -949,8 +949,6 @@ describe('MessageBubble 运行中断标记', () => {
               sentFields: ['hostname', 'title'],
             },
             status: 'proposed',
-            createdAt: 1,
-            updatedAt: 1,
           },
         }}
         onTabClassificationApply={vi.fn()}

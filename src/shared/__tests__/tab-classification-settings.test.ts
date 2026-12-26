@@ -1,15 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import {
-  DEFAULT_TAB_CLASSIFICATION_SETTINGS,
-  TAB_CLASSIFICATION_COLORS,
   defaultTabClassificationSettings,
+  TAB_CLASSIFICATION_COLORS,
   normalizeTabClassificationSettings,
   validateTabClassificationCategories,
 } from '../tab-classification-settings';
 
 describe('默认候选类别', () => {
   it('默认 8 类及对应颜色', () => {
-    expect(DEFAULT_TAB_CLASSIFICATION_SETTINGS.candidateCategories).toEqual([
+    expect(defaultTabClassificationSettings().candidateCategories).toEqual([
       { name: '工作', color: 'blue' },
       { name: '学习', color: 'cyan' },
       { name: '开发', color: 'purple' },
@@ -82,15 +81,15 @@ describe('validateTabClassificationCategories', () => {
 describe('normalizeTabClassificationSettings', () => {
   it('缺失或非法结构回退默认 8 类', () => {
     expect(normalizeTabClassificationSettings(undefined)).toEqual(
-      DEFAULT_TAB_CLASSIFICATION_SETTINGS,
+      defaultTabClassificationSettings(),
     );
-    expect(normalizeTabClassificationSettings(null)).toEqual(DEFAULT_TAB_CLASSIFICATION_SETTINGS);
-    expect(normalizeTabClassificationSettings('bad')).toEqual(DEFAULT_TAB_CLASSIFICATION_SETTINGS);
+    expect(normalizeTabClassificationSettings(null)).toEqual(defaultTabClassificationSettings());
+    expect(normalizeTabClassificationSettings('bad')).toEqual(defaultTabClassificationSettings());
     expect(normalizeTabClassificationSettings({ candidateCategories: 'bad' })).toEqual(
-      DEFAULT_TAB_CLASSIFICATION_SETTINGS,
+      defaultTabClassificationSettings(),
     );
     expect(normalizeTabClassificationSettings({ candidateCategories: [] })).toEqual(
-      DEFAULT_TAB_CLASSIFICATION_SETTINGS,
+      defaultTabClassificationSettings(),
     );
   });
 

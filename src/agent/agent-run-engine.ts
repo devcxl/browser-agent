@@ -68,7 +68,6 @@ import {
   type CollapseAgentWorkspaceResult,
   type OpenedAgentTab,
 } from '@/agent/agent-workspace';
-import { uid } from '../entrypoints/sidepanel/utils';
 import { ConfigStore } from '@/shared/storage';
 import { translate } from '@/shared/i18n';
 import { normalizeSitePolicy, setSitePolicyDecision } from '@/shared/site-policy';
@@ -78,8 +77,8 @@ import { getGrantedPermissions } from '@/shared/permissions';
 import { createWebMcpTools } from '@/tools/webmcp/webmcp-tools';
 import { buildLowSensitivityContext } from '@/shared/browser-context';
 import type { BrowserState, LowSensitivityContext } from '@/shared/types/browser';
-import { openCitationSource } from '../entrypoints/sidepanel/source-navigation';
-import { getSharedRpc } from '../entrypoints/sidepanel/shared-rpc';
+import { openCitationSource } from '@/shared/source-navigation';
+import { getSharedRpc } from '@/shared/shared-rpc';
 import type { ISkillStore } from '@/shared/types/skill';
 
 /** 运行起点采集一次低敏浏览器上下文；失败时回退空快照。 */
@@ -286,7 +285,7 @@ export async function getDefaultAgentDeps(): Promise<AgentDeps> {
 function recordToDisplay(record: ToolCallRecord): ToolCallDisplay {
   const result = record.result;
   return {
-    id: uid(),
+    id: crypto.randomUUID(),
     name: record.toolName,
     params: record.params,
     result,
@@ -314,7 +313,7 @@ function createToolMessage(record: ToolCallRecord, display: ToolCallDisplay): UI
       : undefined;
   return {
     // 计划/整理预览消息复用稳定 ID，与落库的消息 ID 一致，便于状态更新按同一 ID 定位
-    id: plan?.id ?? tabClassification?.id ?? uid(),
+    id: plan?.id ?? tabClassification?.id ?? crypto.randomUUID(),
     role: 'tool',
     content: record.toolName,
     toolCallDisplay: display,
@@ -488,7 +487,7 @@ export class AgentRunEngine {
     this.emit();
 
     // 只读续跑不重发/伪造原用户消息，只创建接续的同一条助手气泡。
-    const userMessageId = uid();
+    const userMessageId = crypto.randomUUID();
     if (!continuation) {
       const userMsg: UIMessage = {
         id: userMessageId,
@@ -501,7 +500,7 @@ export class AgentRunEngine {
     }
 
     const assistantMsg: UIMessage = {
-      id: uid(),
+      id: crypto.randomUUID(),
       role: 'assistant',
       content: '',
       timestamp: Date.now(),
@@ -1102,7 +1101,7 @@ export class AgentRunEngine {
             // 工具调用后开启新的文本气泡
             if (assistantMsg.status === 'complete') {
               this.callbacks().onMessage?.({ ...assistantMsg }, conversationId);
-              assistantMsg.id = uid();
+              assistantMsg.id = crypto.randomUUID();
               assistantMsg.content = '';
               assistantMsg.reasoningContent = undefined;
               assistantMsg.toolCallDisplay = undefined;
@@ -1153,7 +1152,7 @@ export class AgentRunEngine {
             if (record.toolCallId) displayedToolCallIds.add(record.toolCallId);
             this.callbacks().onMessage?.(createToolMessage(record, display), conversationId);
             // 重置 assistant 消息准备接收下一轮文本
-            assistantMsg.id = uid();
+            assistantMsg.id = crypto.randomUUID();
             assistantMsg.content = '';
             assistantMsg.reasoningContent = undefined;
             assistantMsg.toolCallDisplay = undefined;
@@ -1186,7 +1185,7 @@ export class AgentRunEngine {
       if (suspiciousCount > 0) {
         this.callbacks().onMessage?.(
           {
-            id: uid(),
+            id: crypto.randomUUID(),
             role: 'assistant',
             content: `> ⚠ ${translate('agent.suspiciousSummary', { count: suspiciousCount })}`,
             timestamp: Date.now(),

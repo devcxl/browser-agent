@@ -959,7 +959,6 @@ describe('ConversationManager', () => {
         sentFields: ['hostname', 'title'],
       },
       status: 'dismissed',
-      updatedAt: 2,
     };
 
     await mgr.updateMessageTabClassification('c1', existing.id, preview);
@@ -982,7 +981,6 @@ describe('ConversationManager', () => {
         sentFields: ['hostname', 'title'],
       },
       status: 'applied',
-      updatedAt: 3,
     };
     await mgr.updateMessageTabClassification('c1', 'tab-classify:tc-1', preview);
     expect(db.putMessage).toHaveBeenCalledWith(

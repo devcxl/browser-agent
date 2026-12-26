@@ -7,7 +7,7 @@ import type {
   PageTargetVerification,
 } from '@/shared/types/page-target';
 import { PageTargetController } from '../page-target-controller';
-import { getSharedRpc } from '../shared-rpc';
+import { getSharedRpc } from '@/shared/shared-rpc';
 
 export interface PageTargetControllerLike {
   listCurrentWindow(): Promise<PageTargetCandidatesResult>;
@@ -159,9 +159,7 @@ export function usePageTarget(
       const latestConversation = conversationRef.current ?? DRAFT_TARGET_KEY;
       const latestBinding =
         targetsRef.current[latestConversation] ??
-        (conversationRef.current === null
-          ? targetsRef.current[DRAFT_TARGET_KEY]
-          : undefined);
+        (conversationRef.current === null ? targetsRef.current[DRAFT_TARGET_KEY] : undefined);
       if (latestConversation !== conversation || latestBinding !== binding) return;
       setVerificationFor(conversation, verification);
     } catch (err) {

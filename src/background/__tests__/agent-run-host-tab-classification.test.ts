@@ -150,8 +150,6 @@ function makePreview(overrides: Partial<TabClassificationPreview> = {}): TabClas
     id: 'tab-classify:tc-1',
     plan: makePlan(),
     status: 'proposed',
-    createdAt: 1,
-    updatedAt: 1,
     ...overrides,
   };
 }
@@ -1017,7 +1015,7 @@ describe('AgentRunHost 整理预览分支边界（#548）', () => {
 describe('AgentRunHost 整理预览并发保护（#548 复核）', () => {
   it('拿到应用锁后重新读取预览，已结算则返回 already-settled 且不执行 RPC', async () => {
     const preview = makePreview();
-    const settled: TabClassificationPreview = { ...preview, status: 'applied', updatedAt: 9 };
+    const settled: TabClassificationPreview = { ...preview, status: 'applied' };
     const messages = createMessageStore();
     const rpcState = createFakeRpc({ tabs: [{ id: 1, windowId: 7, pinned: false, groupId: -1 }] });
     const host = new AgentRunHost({

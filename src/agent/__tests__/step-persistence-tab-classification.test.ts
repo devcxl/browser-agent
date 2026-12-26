@@ -78,7 +78,6 @@ describe('persistStepMessages：整理预览消息', () => {
           },
         ],
       },
-      updatedAt: 5,
     };
     get.mockResolvedValueOnce({
       messages: [{ id: applied.id, tabClassification: applied }],
@@ -159,8 +158,6 @@ describe('step-persistence 分支边界（#548）', () => {
             id: 'tab-classify:tc-p',
             plan,
             status: 'proposed',
-            createdAt: 1,
-            updatedAt: 1,
           },
         },
       ],

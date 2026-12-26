@@ -180,7 +180,6 @@ describe('storedMessagesToUIMessages', () => {
         sentFields: ['hostname', 'title'],
       },
       status: 'applied',
-      updatedAt: 2,
     };
     const stored: StoredMessage[] = [
       {
@@ -219,7 +218,6 @@ describe('storedMessagesToUIMessages', () => {
         sentFields: ['hostname', 'title'],
       },
       status: 'dismissed',
-      updatedAt: 2,
     };
     const result = storedMessagesToUIMessages([
       { id: tabClassification.id, role: 'tool', content: '', tabClassification, timestamp: 4000 },

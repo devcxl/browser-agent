@@ -9,7 +9,7 @@ export const TAB_CLASSIFICATION_MIN_CATEGORIES = 1;
 export const TAB_CLASSIFICATION_MAX_CATEGORIES = 30;
 
 /** 默认 8 类候选类别（见规格 F2）。 */
-export const DEFAULT_TAB_CLASSIFICATION_SETTINGS: TabClassificationSettings = {
+const DEFAULT_TAB_CLASSIFICATION_SETTINGS: TabClassificationSettings = {
   candidateCategories: [
     { name: '工作', color: 'blue' },
     { name: '学习', color: 'cyan' },
@@ -44,6 +44,16 @@ function isTabGroupColor(value: unknown): value is TabGroupColor {
   return typeof value === 'string' && TAB_CLASSIFICATION_COLORS.includes(value as TabGroupColor);
 }
 
+type CategoryNameCheck =
+  { ok: true; name: string } | { ok: false; code: 'empty-name' | 'name-too-long' };
+
+function checkCategoryName(raw: string): CategoryNameCheck {
+  const name = raw.trim();
+  if (!name) return { ok: false, code: 'empty-name' };
+  if (name.length > TAB_CLASSIFICATION_NAME_MAX_LENGTH) return { ok: false, code: 'name-too-long' };
+  return { ok: true, name };
+}
+
 /**
  * 校验候选类别：1–30 个，名称 trim 后非空、≤20 字符、不重复，颜色合法。
  * 返回首个错误，全部合法返回 null。
@@ -57,11 +67,10 @@ export function validateTabClassificationCategories(
   const seen = new Set<string>();
   for (let index = 0; index < categories.length; index++) {
     const category = categories[index]!;
-    const name = category.name.trim();
-    if (!name) return { code: 'empty-name', index };
-    if (name.length > TAB_CLASSIFICATION_NAME_MAX_LENGTH) return { code: 'name-too-long', index };
-    if (seen.has(name)) return { code: 'duplicate-name', index };
-    seen.add(name);
+    const checked = checkCategoryName(category.name);
+    if (!checked.ok) return { code: checked.code, index };
+    if (seen.has(checked.name)) return { code: 'duplicate-name', index };
+    seen.add(checked.name);
     if (!isTabGroupColor(category.color)) return { code: 'invalid-color', index };
   }
   return null;
@@ -85,12 +94,12 @@ export function normalizeTabClassificationSettings(value: unknown): TabClassific
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const { name, color } = entry as { name?: unknown; color?: unknown };
     if (typeof name !== 'string') continue;
-    const trimmed = name.trim();
-    if (!trimmed || trimmed.length > TAB_CLASSIFICATION_NAME_MAX_LENGTH) continue;
+    const checked = checkCategoryName(name);
+    if (!checked.ok) continue;
     if (!isTabGroupColor(color)) continue;
-    if (seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    categories.push({ name: trimmed, color });
+    if (seen.has(checked.name)) continue;
+    seen.add(checked.name);
+    categories.push({ name: checked.name, color });
   }
 
   if (categories.length === 0) return defaultTabClassificationSettings();

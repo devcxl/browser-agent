@@ -107,8 +107,6 @@ export interface TabClassificationPreview {
   status: TabClassificationPreviewStatus;
   /** 应用结果明细；仅 applied / partially-applied 时存在 */
   result?: TabClassificationApplyResult;
-  createdAt?: number;
-  updatedAt?: number;
 }
 
 /** 运行宿主对整理预览命令（应用/取消）的结构化响应。 */
@@ -195,8 +193,7 @@ export function extractTabClassificationPlan(
   result: { success: boolean; data?: unknown } | undefined,
 ): TabClassificationPlan | undefined {
   if (!result?.success) return undefined;
-  const data = result.data as { plan?: unknown } | undefined;
-  return isTabClassificationPlan(data) ? data : undefined;
+  return isTabClassificationPlan(result.data) ? result.data : undefined;
 }
 
 /**
@@ -210,14 +207,11 @@ export function tabClassificationPreviewId(toolCallId?: string): string {
 export function createTabClassificationPreview(
   plan: TabClassificationPlan,
   toolCallId?: string,
-  now: number = Date.now(),
 ): TabClassificationPreview {
   return {
     id: tabClassificationPreviewId(toolCallId),
     plan,
     status: 'proposed',
-    createdAt: now,
-    updatedAt: now,
   };
 }
 
