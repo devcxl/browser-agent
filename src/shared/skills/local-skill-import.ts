@@ -1,5 +1,11 @@
 import type { Skill, SkillResource, SkillResourceManifest } from '@/shared/types';
-import { computeSkillContentHash, isBinaryResource, parseSkillMarkdown } from './skill-parser';
+import {
+  computeSkillContentHash,
+  isBinaryResource,
+  isExecutableScriptPath,
+  parseSkillMarkdown,
+  utf8ByteLength,
+} from './skill-parser';
 
 export type PendingSkillChangeType = 'new' | 'update' | 'delete';
 
@@ -25,26 +31,11 @@ export interface PendingSkill {
   existingSkillId?: string;
   /** 技能来源标识：'local' 或 'github:<source>'；缺省视为 local */
   source?: string;
-  /** 重命名场景下原 sourcePath */
-  previousSourcePath?: string;
 }
-
-/** 兼容旧引用：本地导入待确认项是通用待确认项的一种 */
-export type PendingLocalSkill = PendingSkill;
 
 /** 判断技能是否属于本地导入来源（兼容旧的无 source 本地技能） */
 export function isLocalSkill(skill: Skill): boolean {
   return skill.source === 'local' || !skill.source;
-}
-
-/** 仅 scripts/*.js 与 scripts/*.mjs 可按脚本执行规格执行，其余只读 */
-export function isExecutableScriptPath(path: string): boolean {
-  const lower = path.toLowerCase();
-  return lower.endsWith('.js') || lower.endsWith('.mjs');
-}
-
-function utf8ByteLength(text: string): number {
-  return new TextEncoder().encode(text).length;
 }
 
 function normalizeRelativePath(raw: string): string | null {
@@ -77,7 +68,7 @@ interface BuildPendingInput {
   warnings: string[];
 }
 
-async function buildPendingLocalSkill(input: BuildPendingInput): Promise<PendingLocalSkill> {
+async function buildPendingSkill(input: BuildPendingInput): Promise<PendingSkill> {
   const warnings = [...input.warnings];
   const errors: string[] = [];
   let parsedSkill: NonNullable<ReturnType<typeof parseSkillMarkdown>['skill']> | undefined;
@@ -163,7 +154,7 @@ async function buildPendingLocalSkill(input: BuildPendingInput): Promise<Pending
 export async function readDirectorySkill(
   files: File[],
   existingLocalSkills: Skill[],
-): Promise<PendingLocalSkill> {
+): Promise<PendingSkill> {
   const warnings: string[] = [];
   let dirName: string | undefined;
   const entries: SkillFileEntry[] = [];
@@ -191,7 +182,7 @@ export async function readDirectorySkill(
   const sourcePath = dirName ? `${dirName}/SKILL.md` : 'SKILL.md';
   const rawSkillMd = skillMdEntry ? await readFileText(skillMdEntry.file) : null;
 
-  return buildPendingLocalSkill({
+  return buildPendingSkill({
     dirName,
     sourcePath,
     rawSkillMd,
@@ -205,9 +196,9 @@ export async function readDirectorySkill(
 export async function readSingleSkillFile(
   file: File,
   existingLocalSkills: Skill[],
-): Promise<PendingLocalSkill> {
+): Promise<PendingSkill> {
   const rawSkillMd = await readFileText(file);
-  return buildPendingLocalSkill({
+  return buildPendingSkill({
     sourcePath: 'SKILL.md',
     rawSkillMd,
     resourceEntries: [],
@@ -218,7 +209,7 @@ export async function readSingleSkillFile(
 
 /** 将待确认项转换为本地技能字段（确认后写入 SkillStore） */
 export function pendingSkillFields(
-  pending: PendingLocalSkill,
+  pending: PendingSkill,
 ): Omit<Skill, 'id' | 'enabled' | 'createdAt' | 'updatedAt'> {
   return {
     name: pending.name,

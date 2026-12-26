@@ -15,7 +15,7 @@ export function skillSourceKind(skill: Pick<Skill, 'source'>): SkillSourceKind {
   const source = typeof skill.source === 'string' ? skill.source.trim() : '';
   if (!source || source === 'local') return 'local';
   if (source.startsWith('github:')) return 'github';
-  if (source.startsWith('builtin:')) return 'builtin';
+  if (source === 'builtin' || source.startsWith('builtin:')) return 'builtin';
   return 'other';
 }
 

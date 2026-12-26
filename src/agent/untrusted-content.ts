@@ -1,4 +1,4 @@
-import type { ToolResult } from '@/shared/types/tool';
+import { createMarkerNonce, type ToolResult } from '@/shared/types/tool';
 
 /** 只扫描结果文本的前 20k 字符，避免超长页面/历史结果拖慢工具循环。 */
 export const MAX_SUSPICIOUS_SCAN_CHARS = 20_000;
@@ -152,11 +152,6 @@ export function formatUntrustedToolResult(result: ToolResult, toolName: string):
 
 function validMarkerNonce(value: unknown): string | undefined {
   return typeof value === 'string' && /^[a-f0-9]{6,32}$/i.test(value) ? value : undefined;
-}
-
-/** 分隔符 nonce：每次包裹独立生成，页面内容无法预测。 */
-function createMarkerNonce(): string {
-  return crypto.randomUUID().replace(/-/g, '').slice(0, 10);
 }
 
 /** 头部字段去掉换行/控制字符并截断，避免用标题伪造多行头部。 */

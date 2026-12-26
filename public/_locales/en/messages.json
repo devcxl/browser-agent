@@ -2309,9 +2309,6 @@
   "tabClassification_failure_invalidResponse": {
     "message": "Invalid response"
   },
-  "tabClassification_failure_allFailed": {
-    "message": "All tabs failed"
-  },
   "tabClassification_result_title": {
     "message": "Apply result"
   },

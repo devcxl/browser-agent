@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { SkillsSettingsSection } from '../components/settings/SkillsSettingsSection';
 import { PendingSkillsConfirm } from '../components/settings/PendingSkillsConfirm';
 import { SkillStore, SkillSubscriptionStore } from '@/shared/storage';
-import type { PendingLocalSkill } from '@/shared/skills/local-skill-import';
+import type { PendingSkill } from '@/shared/skills/local-skill-import';
 import { mockBrowserStorage } from './test-utils';
 
 let storageMock: ReturnType<typeof mockBrowserStorage>;
@@ -376,7 +376,7 @@ describe('SkillsSettingsSection 本地技能导入与逐次确认', () => {
 });
 
 describe('PendingSkillsConfirm 多个待确认项可逐个查看', () => {
-  const baseItem = (overrides: Partial<PendingLocalSkill>): PendingLocalSkill => ({
+  const baseItem = (overrides: Partial<PendingSkill>): PendingSkill => ({
     id: 'pending-1',
     name: 'skill-a',
     description: '技能 A',

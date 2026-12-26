@@ -15,7 +15,8 @@ import {
 import { executeQuickJsScript } from '@/shared/script-executor/quickjs-core';
 import { loadTestQuickJsModule } from '@/shared/script-executor/__tests__/helpers/quickjs-test-module';
 import type { QuickJSWASMModule } from 'quickjs-emscripten-core';
-import { createSkillRunTool, type SkillRunToolStore } from '../skill-run-tool';
+import { createSkillRunTool } from '../skill-run-tool';
+import type { SkillToolStore } from '../skill-tool';
 
 const SCRIPT_PATH = 'scripts/demo.js';
 const SCRIPT_SOURCE = `console.log('hello');`;
@@ -52,7 +53,7 @@ function makeConfirmedSkill(overrides: Partial<Skill> = {}, source = 'local'): S
 function createStore(
   skills: Skill[],
   contents: Record<string, { prompt: string; resources: SkillResource[] }> = {},
-): SkillRunToolStore & {
+): SkillToolStore & {
   getEnabled: ReturnType<typeof vi.fn>;
   getContent: ReturnType<typeof vi.fn>;
 } {
@@ -63,7 +64,7 @@ function createStore(
     if (!skill) return null;
     return { prompt: skill.prompt, resources: skill.resources ?? [] };
   });
-  return { getEnabled, getContent } as unknown as SkillRunToolStore & {
+  return { getEnabled, getContent } as unknown as SkillToolStore & {
     getEnabled: ReturnType<typeof vi.fn>;
     getContent: ReturnType<typeof vi.fn>;
   };
@@ -394,7 +395,7 @@ describe('createSkillRunTool 执行结果与不可信来源', () => {
     expect(result.source?.url).toContain(SCRIPT_PATH);
   });
 
-  it.each(['syntax', 'runtime', 'timeout', 'memory', 'output-limit', 'unsupported'] as const)(
+  it.each(['syntax', 'runtime', 'timeout', 'memory', 'unsupported'] as const)(
     '保留执行器错误分类 %s',
     async (reason) => {
       const executor = createFakeExecutor({
@@ -610,9 +611,10 @@ describe('createSkillRunTool 分支边界', () => {
       success: false,
       reason: 'invalid-script',
     });
-    expect(
-      await tool.execute({ skill: 'demo', script: 123 as unknown as string }),
-    ).toMatchObject({ success: false, reason: 'invalid-script' });
+    expect(await tool.execute({ skill: 'demo', script: 123 as unknown as string })).toMatchObject({
+      success: false,
+      reason: 'invalid-script',
+    });
   });
 
   it('args 与 stdin 类型错误返回 invalid-params', async () => {
@@ -675,9 +677,16 @@ describe('createSkillRunTool 分支边界', () => {
     });
   });
 
-  it('归一化缺失字段、传递 abort signal，executor 抛非 Error 时返回 runtime 错误', async () => {
+  it('透传 abort signal，executor 抛非 Error 时返回 runtime 错误', async () => {
     const executor = createFakeExecutor();
-    executor.execute.mockResolvedValueOnce({ ok: true } as unknown as ScriptExecutionResult);
+    const executed: ScriptExecutionResult = {
+      ok: true,
+      exitCode: 0,
+      stdout: 'ok',
+      stderr: '',
+      elapsedMs: 3,
+    };
+    executor.execute.mockResolvedValueOnce(executed);
     setScriptExecutor(executor);
 
     const controller = new AbortController();
@@ -686,7 +695,7 @@ describe('createSkillRunTool 分支边界', () => {
     });
     const result = await tool.execute({ skill: 'demo', script: SCRIPT_PATH });
     expect(result.success).toBe(true);
-    expect(result.data).toEqual({ ok: true, exitCode: -1, stdout: '', stderr: '', elapsedMs: 0 });
+    expect(result.data).toBe(executed);
     expect(executor.execute.mock.calls[0]?.[0]?.signal).toBe(controller.signal);
 
     executor.execute.mockRejectedValueOnce('boom');

@@ -1,18 +1,8 @@
-import type { TabGroupColor } from './types/browser';
+import { TAB_GROUP_COLORS, type TabGroupColor } from './types/browser';
 import type { TabClassificationCategory, TabClassificationSettings } from './types/storage';
 
 /** 候选类别可选颜色（沿用浏览器标签组颜色枚举，按色板顺序）。 */
-export const TAB_CLASSIFICATION_COLORS: readonly TabGroupColor[] = [
-  'grey',
-  'blue',
-  'red',
-  'yellow',
-  'green',
-  'pink',
-  'purple',
-  'cyan',
-  'orange',
-];
+export const TAB_CLASSIFICATION_COLORS: readonly TabGroupColor[] = TAB_GROUP_COLORS;
 
 export const TAB_CLASSIFICATION_NAME_MAX_LENGTH = 20;
 export const TAB_CLASSIFICATION_MIN_CATEGORIES = 1;

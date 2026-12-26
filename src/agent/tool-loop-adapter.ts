@@ -17,7 +17,12 @@ import {
   type IConversationManager,
 } from '@/shared/types/conversation';
 import type { ProviderConfig, ProviderModelConfig } from '@/shared/types/llm';
-import type { SensitivityLevel, ToolResult, ToolResultSource } from '@/shared/types/tool';
+import {
+  createMarkerNonce,
+  type SensitivityLevel,
+  type ToolResult,
+  type ToolResultSource,
+} from '@/shared/types/tool';
 import type { SitePolicy } from '@/shared/types/site-policy';
 import type { AgentPlan } from '@/shared/types/plan';
 import type { Skill } from '@/shared/types/skill';
@@ -996,7 +1001,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       return {
         url: '',
         fetchedAt: Date.now(),
-        markerNonce: crypto.randomUUID().replace(/-/g, '').slice(0, 10),
+        markerNonce: createMarkerNonce(),
       };
     }
 
@@ -1008,7 +1013,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       ...(tab?.title ? { title: tab.title } : {}),
       ...(typeof tabId === 'number' ? { tabId } : {}),
       fetchedAt: Date.now(),
-      markerNonce: crypto.randomUUID().replace(/-/g, '').slice(0, 10),
+      markerNonce: createMarkerNonce(),
     };
   }
 

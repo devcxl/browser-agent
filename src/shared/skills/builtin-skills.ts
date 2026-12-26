@@ -79,4 +79,4 @@ export async function registerBuiltinSkills(): Promise<void> {
   }
 }
 
-export { CURRENT_VERSION, MIGRATION_KEY, MIGRATION_VERSION, ALL_BUILTIN_SKILLS as BUILTIN_SKILLS };
+export { CURRENT_VERSION, MIGRATION_KEY, MIGRATION_VERSION };

@@ -8,8 +8,6 @@ export type SkillToolStore = Pick<ISkillStore, 'getEnabled'> &
 export interface SkillToolOptions {
   /** 当前生效且已启用的技能（用于 name 参数 enum）；缺省为空 */
   skills?: readonly Skill[];
-  /** 本次运行已激活技能集合；缺省为该工具实例私有（每次运行新建工具） */
-  activated?: Set<string>;
 }
 
 /** 资源路径统一相对技能根目录，使用 `/` 分隔，禁止 `..` 穿越与绝对路径。 */
@@ -19,7 +17,7 @@ export function isSafeSkillResourcePath(path: string): boolean {
   return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
 }
 
-function errorResult(error: string, reason?: string): ToolResult {
+export function errorResult(error: string, reason?: string): ToolResult {
   return { success: false, error, ...(reason ? { reason } : {}) };
 }
 
@@ -36,7 +34,7 @@ export function createSkillTool(
   options: SkillToolOptions = {},
 ): ToolDefinition {
   const enumNames = resolveEffectiveSkills(options.skills ?? []).map((skill) => skill.name);
-  const activated = options.activated ?? new Set<string>();
+  const activated = new Set<string>();
 
   return {
     name: 'skill',

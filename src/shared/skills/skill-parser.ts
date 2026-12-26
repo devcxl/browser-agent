@@ -330,8 +330,14 @@ export function isBinaryResource(resource: SkillResource): boolean {
   return resource.content.includes('\u0000');
 }
 
-function utf8ByteLength(text: string): number {
+export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).length;
+}
+
+/** 仅 scripts/*.js 与 scripts/*.mjs 可按脚本执行规格执行，其余只读 */
+export function isExecutableScriptPath(path: string): boolean {
+  const lower = path.toLowerCase();
+  return lower.endsWith('.js') || lower.endsWith('.mjs');
 }
 
 /** 生成资源清单：文本可读，二进制只记清单不可读 */

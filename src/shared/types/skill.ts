@@ -53,7 +53,6 @@ export interface SkillSubscription {
 export interface ISkillStore {
   getAll(): Promise<Skill[]>;
   getEnabled(): Promise<Skill[]>;
-  save(skills: Skill[]): Promise<void>;
   add(skill: Skill): Promise<void>;
   update(id: string, patch: Partial<Skill>): Promise<void>;
   remove(id: string): Promise<void>;

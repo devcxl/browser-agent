@@ -159,19 +159,6 @@ describe('SkillStore', () => {
     expect(result).toEqual([]);
   });
 
-  // ── save() ────────────────────────────────────────
-
-  it('save() 应全量替换 skills（存储元数据版本）', async () => {
-    const store = SkillStore.getInstance();
-    const skills = [makeSkill({ id: 's1' }), makeSkill({ id: 's2' })];
-
-    await store.save(skills);
-
-    // 存储的是元数据版本（不含 prompt/resources）
-    const expected = skills.map((s) => ({ ...s, prompt: '', resources: [] }));
-    expect(browserMock.mock.set).toHaveBeenCalledWith({ skills: expected });
-  });
-
   // ── add() ─────────────────────────────────────────
 
   it('add() 后 getAll() 应包含新 skill', async () => {
@@ -491,27 +478,6 @@ describe('SkillStore', () => {
       prompt: '技能 prompt',
       resources: [{ path: 'ref.md', content: '参考' }],
     });
-  });
-
-  it('save() 应把带内容的技能批量写入 IndexedDB', async () => {
-    const store = SkillStore.getInstance();
-    const db = Database.getInstance();
-    const skills = [
-      makeSkill({ id: 's1', prompt: 'prompt-1', resources: [] }),
-      makeSkill({
-        id: 's2',
-        prompt: '',
-        resources: [{ path: 'f.md', content: 'F' }],
-      }),
-      makeSkill({ id: 's3', prompt: '', resources: [] }),
-    ];
-
-    await store.save(skills);
-
-    expect((await db.getSkillContent('s1'))!.prompt).toBe('prompt-1');
-    expect((await db.getSkillContent('s2'))!.resources).toEqual([{ path: 'f.md', content: 'F' }]);
-    // 无内容的技能不写 IDB
-    expect(await db.getSkillContent('s3')).toBeUndefined();
   });
 
   it('add() 无内容字段时应跳过 IndexedDB 写入', async () => {

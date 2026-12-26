@@ -166,8 +166,3 @@ export class QuickJsWorkerExecutor implements ScriptExecutor {
     return this.customCreateWorker !== undefined || typeof Worker !== 'undefined';
   }
 }
-
-/** 创建默认的 QuickJS Worker 执行器。 */
-export function createScriptExecutor(): ScriptExecutor {
-  return new QuickJsWorkerExecutor();
-}

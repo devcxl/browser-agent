@@ -331,18 +331,6 @@ describe('createSkillTool', () => {
     expect(dedupStore.getContent).toHaveBeenCalledTimes(1);
   });
 
-  it('传入共享 activated 集合时可跨工具实例去重', async () => {
-    const activated = new Set<string>();
-    const sharedStore = createStore({ skills: [makeSkill()] });
-    const toolA = createSkillTool(sharedStore, { skills: [makeSkill()], activated });
-    const toolB = createSkillTool(sharedStore, { skills: [makeSkill()], activated });
-
-    await toolA.execute({ name: 'caveman' });
-    const second = await toolB.execute({ name: 'caveman' });
-
-    expect(second.data).toMatchObject({ alreadyActivated: true });
-  });
-
   it('未知技能返回明确失败，不回报已激活', async () => {
     const result = await tool.execute({ name: 'nonexistent' });
 

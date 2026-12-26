@@ -25,14 +25,13 @@ const STATUS_KEY: Record<TabClassificationPreviewStatus, string> = {
   dismissed: 'tabClassification.statusDismissed',
 };
 
-const FAILURE_REASON_KEY: Record<TabClassificationFailureReason | 'all-failed', string> = {
+const FAILURE_REASON_KEY: Record<TabClassificationFailureReason, string> = {
   configuration: 'tabClassification.failure.configuration',
   timeout: 'tabClassification.failure.timeout',
   cancelled: 'tabClassification.failure.cancelled',
   http: 'tabClassification.failure.http',
   network: 'tabClassification.failure.network',
   invalid_response: 'tabClassification.failure.invalidResponse',
-  'all-failed': 'tabClassification.failure.allFailed',
 };
 
 const SKIP_REASON_KEY: Record<TabClassificationApplySkipReason, string> = {
@@ -54,26 +53,12 @@ const COLOR_HEX: Record<TabGroupColor, string> = {
   orange: '#fa903e',
 };
 
-const COLOR_NAMES: TabGroupColor[] = [
-  'grey',
-  'blue',
-  'red',
-  'yellow',
-  'green',
-  'pink',
-  'purple',
-  'cyan',
-  'orange',
-];
-
 function failureReasonKey(reason: string): string {
   return FAILURE_REASON_KEY[reason as keyof typeof FAILURE_REASON_KEY] ?? reason;
 }
 
 function colorLabelKey(color: TabGroupColor): string {
-  return COLOR_NAMES.includes(color)
-    ? `tabClassification.color.${color}`
-    : 'tabClassification.color.grey';
+  return `tabClassification.color.${color}`;
 }
 
 /**
