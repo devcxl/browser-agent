@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { persistStepMessages } from '../step-persistence';
+import { persistStepMessages, recordStepToolCalls } from '../step-persistence';
 import type { IConversationManager, StoredMessage } from '@/shared/types/conversation';
 import type {
   TabClassificationPlan,
@@ -116,5 +116,85 @@ describe('persistStepMessages：整理预览消息', () => {
     const rows = (addMessages.mock.calls[0] as unknown as [string, StoredMessage[]])[1]!;
     expect(rows.find((row) => row.toolCallId === 'tc-empty')!.tabClassification).toBeUndefined();
     expect(rows.find((row) => row.toolCallId === 'tc-fail')!.tabClassification).toBeUndefined();
+  });
+});
+
+
+describe('step-persistence 分支边界（#548）', () => {
+  it('空或缺失 toolCalls 时不写入任何消息', async () => {
+    const { addMessages, manager } = makeManager();
+    await persistStepMessages(manager, 'conv-1', {});
+    await persistStepMessages(manager, 'conv-1', { toolCalls: [] });
+    expect(addMessages).not.toHaveBeenCalled();
+  });
+
+  it('recordStepToolCalls 容忍缺失 toolCalls 与非对象 input', () => {
+    const records: Array<{ params: Record<string, unknown>; toolCallId: string }> = [];
+    recordStepToolCalls({}, records as never);
+    expect(records).toHaveLength(0);
+
+    recordStepToolCalls(
+      { toolCalls: [{ toolCallId: 't1', toolName: 'x', input: null }] },
+      records as never,
+    );
+    expect(records[0]).toMatchObject({ toolCallId: 't1', params: {} });
+  });
+
+  it('tab_classify 结果带 sensitivity 时 content 保留 sensitivity', async () => {
+    const { addMessages, manager } = makeManager();
+    await persistStepMessages(manager, 'conv-1', {
+      toolCalls: [{ toolCallId: 'tc-s', toolName: 'tab_classify', input: {} }],
+      toolResults: [
+        { toolCallId: 'tc-s', output: { success: true, data: plan, sensitivity: 'sensitive' } },
+      ],
+    });
+    const rows = (addMessages.mock.calls[0] as unknown as [string, StoredMessage[]])[1]!;
+    const row = rows.find((item) => item.toolCallId === 'tc-s')!;
+    expect(JSON.parse(row.content)).toMatchObject({ sensitivity: 'sensitive' });
+  });
+
+  it('已存在 proposed 预览时采用新生成的 proposed 预览', async () => {
+    const { addMessages, get, manager } = makeManager();
+    get.mockResolvedValueOnce({
+      messages: [
+        {
+          id: 'tab-classify:tc-p',
+          tabClassification: { id: 'tab-classify:tc-p', plan, status: 'proposed', createdAt: 1, updatedAt: 1 },
+        },
+      ],
+    } as never);
+    await persistStepMessages(manager, 'conv-1', {
+      toolCalls: [{ toolCallId: 'tc-p', toolName: 'tab_classify', input: {} }],
+      toolResults: [{ toolCallId: 'tc-p', output: { success: true, data: plan } }],
+    });
+    const rows = (addMessages.mock.calls[0] as unknown as [string, StoredMessage[]])[1]!;
+    expect(rows.find((item) => item.toolCallId === 'tc-p')!.tabClassification).toMatchObject({
+      status: 'proposed',
+    });
+  });
+
+  it('计划结果带 sensitivity 且 step 无 tool 时保留 sensitivity 并省略 tool', async () => {
+    const { addMessages, manager } = makeManager();
+    const planData = {
+      id: 'plan-2',
+      goal: '整理',
+      sites: ['example.com'],
+      allowedTools: [],
+      steps: [{ description: '直接执行', sideEffect: 'none' }],
+      expectedChanges: ['无'],
+      status: 'proposed',
+      createdAt: 1,
+    };
+    await persistStepMessages(manager, 'conv-1', {
+      toolCalls: [{ toolCallId: 'tc-plan', toolName: 'task_propose_plan', input: {} }],
+      toolResults: [
+        { toolCallId: 'tc-plan', output: { success: true, data: { plan: planData }, sensitivity: 'sensitive' } },
+      ],
+    });
+    const rows = (addMessages.mock.calls[0] as unknown as [string, StoredMessage[]])[1]!;
+    const row = rows.find((item) => item.toolCallId === 'tc-plan')!;
+    const content = JSON.parse(row.content);
+    expect(content).toMatchObject({ sensitivity: 'sensitive' });
+    expect(content.data.steps[0]).not.toHaveProperty('tool');
   });
 });

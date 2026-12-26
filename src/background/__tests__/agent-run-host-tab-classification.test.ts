@@ -584,8 +584,9 @@ describe('AgentRunHost 整理预览批量应用（#548）', () => {
       messageId: preview.id,
     });
     await waitForCondition(() => client.responseFor('ap1') !== undefined);
-    const previewResult = (client.responseFor('ap1')!.result as { preview: TabClassificationPreview })
-      .preview;
+    const previewResult = (
+      client.responseFor('ap1')!.result as { preview: TabClassificationPreview }
+    ).preview;
     expect(previewResult.status).toBe('partially-applied');
     expect(previewResult.result?.groups[0]).toMatchObject({
       category: '工作',
@@ -677,6 +678,332 @@ describe('AgentRunHost 整理预览批量应用（#548）', () => {
       error: 'group failed',
     });
     expect(messages.saved.at(-1)?.preview.status).toBe('partially-applied');
+    release();
+    await flush();
+    host.dispose();
+  });
+});
+
+function idleEngine(): AgentRunEngineLike {
+  return {
+    run: vi.fn(async () => undefined),
+    abort: vi.fn(),
+    resolveConfirm: vi.fn(),
+    resolveDataGrant: vi.fn(),
+    resolveHandover: vi.fn(),
+    setApprovedPlan: vi.fn(),
+    focusHandoverTab: vi.fn(async () => true),
+    openSource: vi.fn(async () => true),
+    closeWorkspaceTabs: vi.fn(async () => null),
+    collapseWorkspaceGroup: vi.fn(async () => null),
+    restoreWorkspace: vi.fn(async () => null),
+  };
+}
+
+describe('AgentRunHost 整理预览分支边界（#548）', () => {
+  const liveTabs: RpcTab[] = [
+    { id: 1, windowId: 7, pinned: false, groupId: -1 },
+    { id: 2, windowId: 7, pinned: false, groupId: -1 },
+  ];
+
+  async function sendApply(host: AgentRunHost, requestId: string, messageId: string) {
+    const client = connect(host);
+    client.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'applyTabClassification',
+      requestId,
+      conversationId: 'conv-1',
+      messageId,
+    });
+    await waitForCondition(() => client.responseFor(requestId) !== undefined);
+    return client.responseFor(requestId)!;
+  }
+
+  it('未提供策略或策略抛错时按普通模式应用', async () => {
+    const preview = makePreview();
+    const messages = createMessageStore();
+    messages.previews.set(preview.id, preview);
+    const host = new AgentRunHost({
+      storage: createArea(),
+      messageStore: messages.store,
+      rpc: createFakeRpc({ tabs: liveTabs }).rpc,
+      createEngine: () => idleEngine(),
+    });
+    expect((await sendApply(host, 'ap1', preview.id)).result).toMatchObject({ applied: true });
+    host.dispose();
+
+    const preview2 = makePreview({ id: 'tab-classify:tc-2' });
+    const messages2 = createMessageStore();
+    messages2.previews.set(preview2.id, preview2);
+    const host2 = new AgentRunHost({
+      storage: createArea(),
+      messageStore: messages2.store,
+      rpc: createFakeRpc({ tabs: liveTabs }).rpc,
+      getTabClassificationPolicy: async () => {
+        throw new Error('policy down');
+      },
+      createEngine: () => idleEngine(),
+    });
+    expect((await sendApply(host2, 'ap2', preview2.id)).result).toMatchObject({ applied: true });
+    host2.dispose();
+  });
+
+  it('无 rpc 时返回 no-rpc；读取预览抛错按 not-found 处理', async () => {
+    const preview = makePreview();
+    const messages = createMessageStore();
+    messages.previews.set(preview.id, preview);
+    const noRpc = new AgentRunHost({
+      storage: createArea(),
+      messageStore: messages.store,
+      createEngine: () => idleEngine(),
+    });
+    expect((await sendApply(noRpc, 'ap1', preview.id)).result).toMatchObject({
+      applied: false,
+      reason: 'no-rpc',
+    });
+    noRpc.dispose();
+
+    const failing = new AgentRunHost({
+      storage: createArea(),
+      messageStore: {
+        ...messages.store,
+        loadTabClassification: vi.fn(async () => {
+          throw new Error('load failed');
+        }),
+      },
+      rpc: createFakeRpc({ tabs: liveTabs }).rpc,
+      createEngine: () => idleEngine(),
+    });
+    expect((await sendApply(failing, 'ap2', preview.id)).result).toMatchObject({
+      applied: false,
+      reason: 'not-found',
+    });
+    failing.dispose();
+  });
+
+  it('持久化失败不阻断应用响应；active 中找不到消息时不广播更新', async () => {
+    const preview = makePreview();
+    const messages = createMessageStore();
+    messages.previews.set(preview.id, preview);
+    const failingStore = {
+      ...messages.store,
+      saveTabClassification: vi.fn(async () => {
+        throw new Error('save failed');
+      }),
+    };
+    const host = new AgentRunHost({
+      storage: createArea(),
+      messageStore: failingStore,
+      rpc: createFakeRpc({ tabs: liveTabs }).rpc,
+      createEngine: () => idleEngine(),
+    });
+    expect((await sendApply(host, 'ap1', preview.id)).result).toMatchObject({ applied: true });
+    host.dispose();
+
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const preview2 = makePreview({ id: 'tab-classify:tc-2' });
+    const msgs2 = createMessageStore();
+    msgs2.previews.set(preview2.id, preview2);
+    const { host: host2, client } = await startRun(
+      async (hooks) => {
+        hooks.onState({
+          status: 'running',
+          runState: 'running',
+          error: null,
+          lastRunOutcome: null,
+          runningConversationId: 'conv-1',
+          runPageTarget: null,
+        });
+        await gate;
+      },
+      { rpc: createFakeRpc({ tabs: liveTabs }).rpc, messageStore: msgs2.store },
+    );
+    client.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'applyTabClassification',
+      requestId: 'ap2',
+      conversationId: 'conv-1',
+      messageId: preview2.id,
+    });
+    await waitForCondition(() => client.responseFor('ap2') !== undefined);
+    expect(client.responseFor('ap2')!.result).toMatchObject({ applied: true });
+    release();
+    await flush();
+    host2.dispose();
+  });
+
+  it('runId 不匹配与非操作端命令被拒绝', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const preview = makePreview();
+    const { host, client } = await startRun(
+      async (hooks) => {
+        hooks.onState({
+          status: 'running',
+          runState: 'running',
+          error: null,
+          lastRunOutcome: null,
+          runningConversationId: 'conv-1',
+          runPageTarget: null,
+        });
+        hooks.getCallbacks().onMessage?.(previewMessage(preview), 'conv-1');
+        await gate;
+      },
+      { rpc: createFakeRpc({ tabs: liveTabs }).rpc },
+    );
+    await waitForCondition(() =>
+      client.ofType('message').some((msg) => msg.message.id === preview.id),
+    );
+
+    client.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'applyTabClassification',
+      requestId: 'bad-run',
+      conversationId: 'conv-1',
+      messageId: preview.id,
+      runId: 'other-run',
+    });
+    await waitForCondition(() => client.responseFor('bad-run') !== undefined);
+    expect(client.responseFor('bad-run')).toMatchObject({ ok: false });
+
+    const other = connect(host);
+    other.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'applyTabClassification',
+      requestId: 'other-client',
+      conversationId: 'conv-1',
+      messageId: preview.id,
+    });
+    await waitForCondition(() => other.responseFor('other-client') !== undefined);
+    expect(other.responseFor('other-client')).toMatchObject({
+      ok: false,
+      error: '当前界面不是操作端',
+    });
+    release();
+    await flush();
+    host.dispose();
+  });
+
+  it('并发应用同一预览时第二次返回已结算', async () => {
+    let releaseGroup: () => void = () => {};
+    const groupGate = new Promise<void>((resolve) => {
+      releaseGroup = resolve;
+    });
+    let releaseRun: () => void = () => {};
+    const runGate = new Promise<void>((resolve) => {
+      releaseRun = resolve;
+    });
+    const preview = makePreview();
+    const rpc: IJsonRpcClient = {
+      request: vi.fn(async (method: string, params?: Record<string, unknown>) => {
+        switch (method) {
+          case 'windows.get':
+            return { id: params?.windowId };
+          case 'tabs.query':
+            return liveTabs;
+          case 'tabGroups.query':
+            return [];
+          case 'tabs.group':
+            await groupGate;
+            return { groupId: 21 };
+          case 'tabGroups.update':
+            return { id: 21 };
+          default:
+            throw new Error(`unexpected RPC ${method}`);
+        }
+      }),
+      notify: vi.fn(),
+      onRequest: vi.fn(),
+      onNotification: vi.fn(),
+      offRequest: vi.fn(),
+      offNotification: vi.fn(),
+      disconnect: vi.fn(),
+      connected: true,
+    } as unknown as IJsonRpcClient;
+    const { host, client } = await startRun(
+      async (hooks) => {
+        hooks.onState({
+          status: 'running',
+          runState: 'running',
+          error: null,
+          lastRunOutcome: null,
+          runningConversationId: 'conv-1',
+          runPageTarget: null,
+        });
+        hooks.getCallbacks().onMessage?.(previewMessage(preview), 'conv-1');
+        await runGate;
+      },
+      { rpc, getTabClassificationPolicy: async () => ({ readOnly: false, yolo: false }) },
+    );
+    await waitForCondition(() =>
+      client.ofType('message').some((msg) => msg.message.id === preview.id),
+    );
+    client.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'applyTabClassification',
+      requestId: 'ap1',
+      conversationId: 'conv-1',
+      messageId: preview.id,
+    });
+    await flush();
+    client.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'applyTabClassification',
+      requestId: 'ap2',
+      conversationId: 'conv-1',
+      messageId: preview.id,
+    });
+    await waitForCondition(() => client.responseFor('ap2') !== undefined);
+    expect(client.responseFor('ap2')!.result).toMatchObject({
+      applied: false,
+      reason: 'already-settled',
+    });
+    releaseGroup();
+    await waitForCondition(() => client.responseFor('ap1') !== undefined);
+    expect(client.responseFor('ap1')!.result).toMatchObject({ applied: true });
+    releaseRun();
+    await flush();
+    host.dispose();
+  });
+
+  it('YOLO 模式忽略无预览消息并避免重复自动应用同一预览', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const preview = makePreview();
+    const { host, messages } = await startRun(
+      async (hooks) => {
+        hooks.onState({
+          status: 'running',
+          runState: 'running',
+          error: null,
+          lastRunOutcome: null,
+          runningConversationId: 'conv-1',
+          runPageTarget: null,
+        });
+        hooks
+          .getCallbacks()
+          .onMessage?.(
+            { id: 'plain', role: 'assistant', content: 'hi', timestamp: 1, status: 'complete' },
+            'conv-1',
+          );
+        hooks.getCallbacks().onMessage?.(previewMessage(preview), 'conv-1');
+        hooks.getCallbacks().onMessage?.(previewMessage(preview), 'conv-1');
+        await gate;
+      },
+      {
+        rpc: createFakeRpc({ tabs: liveTabs }).rpc,
+        getTabClassificationPolicy: async () => ({ readOnly: false, yolo: true }),
+      },
+    );
+    await waitForCondition(() => messages.saved.some((item) => item.preview.status === 'applied'));
+    expect(messages.saved.filter((item) => item.preview.status === 'applied')).toHaveLength(1);
     release();
     await flush();
     host.dispose();
