@@ -344,6 +344,9 @@
   "settings_tabs_jev": {
     "message": "Jev"
   },
+  "settings_tabs_tabClassification": {
+    "message": "Tab classification"
+  },
   "settings_tabs_skills": {
     "message": "Skills"
   },
@@ -592,6 +595,87 @@
   },
   "settings_jev_storageDisclosure": {
     "message": "The API key is stored in local extension storage, which cannot protect it from access by someone on this device. Jev settings, including the API key and enabled state, are not included in data backups."
+  },
+  "settings_tabClassification_title": {
+    "message": "Tab classification"
+  },
+  "settings_tabClassification_description": {
+    "message": "Use Jev to classify the tabs in the current window; a read-only organize preview is shown before anything is applied."
+  },
+  "settings_tabClassification_disabledNotice": {
+    "message": "Not enabled: enter an API key and enable Jev in Jev settings first. Tab classification becomes available once Jev is enabled."
+  },
+  "settings_tabClassification_goToJev": {
+    "message": "Go to Jev settings"
+  },
+  "settings_tabClassification_categoriesTitle": {
+    "message": "Candidate categories"
+  },
+  "settings_tabClassification_categoriesDescription": {
+    "message": "Each tab is classified into one of these candidate categories; you can edit names and colors."
+  },
+  "settings_tabClassification_categoryName": {
+    "message": "Category name"
+  },
+  "settings_tabClassification_categoryColor": {
+    "message": "Category color"
+  },
+  "settings_tabClassification_removeCategory": {
+    "message": "Remove category"
+  },
+  "settings_tabClassification_addCategory": {
+    "message": "Add category"
+  },
+  "settings_tabClassification_count": {
+    "message": "{count}/{max} categories"
+  },
+  "settings_tabClassification_dataDisclosure": {
+    "message": "During classification only each tab's hostname and title are sent (no path, query, or fragment), and only when you explicitly start a classification."
+  },
+  "settings_tabClassification_errorEmpty": {
+    "message": "Keep at least 1 candidate category"
+  },
+  "settings_tabClassification_errorTooMany": {
+    "message": "Keep at most 30 candidate categories"
+  },
+  "settings_tabClassification_errorEmptyName": {
+    "message": "Category name cannot be empty"
+  },
+  "settings_tabClassification_errorNameTooLong": {
+    "message": "Category name cannot exceed 20 characters"
+  },
+  "settings_tabClassification_errorDuplicate": {
+    "message": "Category names must be unique"
+  },
+  "settings_tabClassification_errorInvalidColor": {
+    "message": "Invalid category color"
+  },
+  "settings_tabClassification_colors_grey": {
+    "message": "Grey"
+  },
+  "settings_tabClassification_colors_blue": {
+    "message": "Blue"
+  },
+  "settings_tabClassification_colors_red": {
+    "message": "Red"
+  },
+  "settings_tabClassification_colors_yellow": {
+    "message": "Yellow"
+  },
+  "settings_tabClassification_colors_green": {
+    "message": "Green"
+  },
+  "settings_tabClassification_colors_pink": {
+    "message": "Pink"
+  },
+  "settings_tabClassification_colors_purple": {
+    "message": "Purple"
+  },
+  "settings_tabClassification_colors_cyan": {
+    "message": "Cyan"
+  },
+  "settings_tabClassification_colors_orange": {
+    "message": "Orange"
   },
   "settings_expert_subSwitchHint": {
     "message": "Enable specific API domains after turning on Expert Mode"

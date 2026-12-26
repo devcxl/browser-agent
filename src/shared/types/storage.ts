@@ -10,6 +10,7 @@ import type { WebMcpSettings } from './webmcp';
 import type { ProviderConfig } from './llm';
 import type { Skill, SkillSubscription } from './skill';
 import type { SensitivityLevel } from './tool';
+import type { TabGroupColor } from './browser';
 
 // ==================== chrome.storage.local 存储 Schema ====================
 
@@ -39,6 +40,8 @@ export interface StorageSchema {
   expertModeSettings: ExpertModeSettings;
   /** Jev 结构化决策服务设置 */
   jevSettings: JevSettings;
+  /** 标签页分类候选类别设置（用户偏好，随数据快照导出导入） */
+  tabClassificationSettings: TabClassificationSettings;
   /** 独立于聊天 Provider 的 ASR 设置（密钥仅本地存储，不进快照） */
   asrSettings: AsrSettings;
   /** WebMCP 实验功能与站点授权（仅本地） */
@@ -94,6 +97,17 @@ export interface ExpertModeSettings {
 export interface JevSettings {
   enabled: boolean;
   apiKey: string;
+}
+
+/** 标签页分类的单个候选类别 */
+export interface TabClassificationCategory {
+  name: string;
+  color: TabGroupColor;
+}
+
+/** 标签页分类候选类别配置（用户偏好，纳入 data-transfer 快照） */
+export interface TabClassificationSettings {
+  candidateCategories: TabClassificationCategory[];
 }
 
 /** Expert Mode 支持的 API 域列表（只包含已提供工具与 manifest 权限的域） */

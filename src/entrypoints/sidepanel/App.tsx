@@ -984,7 +984,10 @@ function ChatLayout({
     onSend: handleSend,
     onAbort: agent.abort,
     disabled:
-      !activeProvider || isOtherConversationRunning || splitHandoff.pending || pageTarget.verifying === true,
+      !activeProvider ||
+      isOtherConversationRunning ||
+      splitHandoff.pending ||
+      pageTarget.verifying === true,
     otherRunning: isOtherConversationRunning,
     canControl: hasControl,
     queuedCount: pendingQueue.filter((item) => item.conversationId === conversations.activeId)
@@ -1038,7 +1041,8 @@ function ChatLayout({
         target: pageTarget.target,
         verification: pageTarget.verification,
         verifying: pageTarget.verifying,
-        runTarget: agent.runningConversationId === conversations.activeId ? agent.runPageTarget : null,
+        runTarget:
+          agent.runningConversationId === conversations.activeId ? agent.runPageTarget : null,
         isRunning:
           agent.status !== 'idle' && agent.runningConversationId === conversations.activeId,
         candidates: pageTarget.candidates,
@@ -1237,6 +1241,7 @@ function ChatLayout({
                     onProviderDraftChange={handleSettingsProviderDraftChange}
                     readOnlyMode={readOnlyMode}
                     onSaveReadOnlyMode={(next) => setReadOnlyMode(next)}
+                    onNavigateSettingsTab={handleSelectSettingsTab}
                   />
                 </div>
               )}

@@ -9,6 +9,7 @@ import {
   Mic,
   Shield,
   SlidersHorizontal,
+  Tags,
 } from 'lucide-react';
 
 /** 设置分类键：与中栏内容、保存策略一一对应。 */
@@ -18,6 +19,7 @@ export type SettingsTabKey =
   | 'provider'
   | 'asr'
   | 'jev'
+  | 'tabClassification'
   | 'skills'
   | 'agent'
   | 'expert'
@@ -35,7 +37,7 @@ export interface SettingsCategoryGroup {
 }
 
 /**
- * 四组九项设置分类（#430 确认结论）。
+ * 四组十项设置分类（#430 确认结论 + #543 标签页分类）。
  * 左栏按组展示，组内当前项高亮；分类只决定中栏内容，不承载业务配置本身。
  */
 export const SETTINGS_CATEGORY_GROUPS: ReadonlyArray<SettingsCategoryGroup> = [
@@ -52,6 +54,7 @@ export const SETTINGS_CATEGORY_GROUPS: ReadonlyArray<SettingsCategoryGroup> = [
       { key: 'provider', Icon: Cpu },
       { key: 'asr', Icon: Mic },
       { key: 'jev', Icon: GitBranch },
+      { key: 'tabClassification', Icon: Tags },
       { key: 'skills', Icon: Layers },
     ],
   },

@@ -10,6 +10,10 @@ import { DEFAULT_ASR_SETTINGS, normalizeAsrSettings } from '@/shared/asr-setting
 import { DEFAULT_SITE_POLICY, normalizeSitePolicy } from '@/shared/site-policy';
 import { DEFAULT_WEBMCP_SETTINGS, normalizeWebMcpSettings } from '@/shared/webmcp-settings';
 import { normalizePanelSize } from '@/shared/panel-size';
+import {
+  defaultTabClassificationSettings,
+  normalizeTabClassificationSettings,
+} from '@/shared/tab-classification-settings';
 
 /** 读/写共用的浮窗设置归一化：仅校验新 panelSize；不再补齐或读取旧 panelWidth。 */
 function normalizeFloatingButtonSettings(settings: FloatingButtonSettings): FloatingButtonSettings {
@@ -37,6 +41,7 @@ const DEFAULTS: StorageSchema = {
     enabled: false,
     apiKey: '',
   },
+  tabClassificationSettings: defaultTabClassificationSettings(),
   asrSettings: DEFAULT_ASR_SETTINGS,
   webmcpSettings: DEFAULT_WEBMCP_SETTINGS,
   sitePolicy: DEFAULT_SITE_POLICY,
@@ -110,6 +115,9 @@ export class ConfigStore implements IConfigStore {
         value && typeof value === 'object' ? (value as FloatingButtonSettings) : fallback;
       return normalizeFloatingButtonSettings(stored) as T;
     }
+    if (key === 'tabClassificationSettings') {
+      return normalizeTabClassificationSettings(value) as unknown as T;
+    }
     if (key === 'asrSettings') {
       return normalizeAsrSettings(value) as unknown as T;
     }
@@ -132,6 +140,9 @@ export class ConfigStore implements IConfigStore {
       ...DEFAULTS,
       ...stored,
       preferences: normalizePreferences(stored.preferences),
+      tabClassificationSettings: normalizeTabClassificationSettings(
+        stored.tabClassificationSettings,
+      ),
       asrSettings: normalizeAsrSettings(stored.asrSettings),
       webmcpSettings: normalizeWebMcpSettings(stored.webmcpSettings),
       sitePolicy: normalizeSitePolicy(stored.sitePolicy),
@@ -150,13 +161,15 @@ export class ConfigStore implements IConfigStore {
         ? normalizePreferences(value as Partial<UserPreferences>)
         : key === 'floatingButtonSettings'
           ? normalizeFloatingButtonSettings(value as FloatingButtonSettings)
-          : key === 'asrSettings'
-            ? normalizeAsrSettings(value)
-            : key === 'webmcpSettings'
-              ? normalizeWebMcpSettings(value)
-              : key === 'sitePolicy'
-                ? normalizeSitePolicy(value)
-                : value;
+          : key === 'tabClassificationSettings'
+            ? normalizeTabClassificationSettings(value)
+            : key === 'asrSettings'
+              ? normalizeAsrSettings(value)
+              : key === 'webmcpSettings'
+                ? normalizeWebMcpSettings(value)
+                : key === 'sitePolicy'
+                  ? normalizeSitePolicy(value)
+                  : value;
     await this.storage.set({ [key]: next });
   }
 
@@ -165,6 +178,11 @@ export class ConfigStore implements IConfigStore {
     // 仅在显式携带主色时校验，保持部分更新的原有语义
     if (next.preferences && 'accentColor' in next.preferences) {
       next.preferences = normalizePreferences(next.preferences);
+    }
+    if (next.tabClassificationSettings) {
+      next.tabClassificationSettings = normalizeTabClassificationSettings(
+        next.tabClassificationSettings,
+      );
     }
     if (next.asrSettings) {
       next.asrSettings = normalizeAsrSettings(next.asrSettings);
@@ -196,6 +214,8 @@ export class ConfigStore implements IConfigStore {
           nextValue = normalizeFloatingButtonSettings(
             (nextValue as FloatingButtonSettings | undefined) ?? DEFAULTS.floatingButtonSettings,
           );
+        } else if (key === 'tabClassificationSettings') {
+          nextValue = normalizeTabClassificationSettings(nextValue);
         } else if (key === 'asrSettings') {
           nextValue = normalizeAsrSettings(nextValue);
         } else if (key === 'webmcpSettings') {

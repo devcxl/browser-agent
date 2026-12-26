@@ -23,7 +23,7 @@ function renderNav(overrides: Partial<React.ComponentProps<typeof SettingsNav>> 
 }
 
 describe('SettingsNav', () => {
-  it('常驻布局展示四组九项、当前分类高亮和底部返回会话', async () => {
+  it('常驻布局展示四组十项、当前分类高亮和底部返回会话', async () => {
     const user = userEvent.setup();
     const { props } = renderNav();
 
@@ -34,7 +34,7 @@ describe('SettingsNav', () => {
       expect(within(nav).getByText(group)).toBeInTheDocument();
     }
     const tabs = within(nav).getAllByTestId(/^settings-.*-tab$/);
-    expect(tabs).toHaveLength(9);
+    expect(tabs).toHaveLength(10);
     expect(screen.getByTestId('settings-appearance-tab')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByTestId('settings-data-tab')).not.toHaveAttribute('aria-current');
 

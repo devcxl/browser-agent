@@ -35,7 +35,7 @@ export interface FullSnapshot {
   exportedAt: number;
   /** IndexedDB conversations + messages（DB 行，但剔除仅本地的 draft / readPosition） */
   conversations: Array<SnapshotConversation & { messages: DbMessage[] }>;
-  /** ConfigStore 键值（agentSettings / expertModeSettings / preferences / floatingButtonSettings / skills / skillSubscriptions；不含 providers、jevSettings、sitePolicy） */
+  /** ConfigStore 键值（agentSettings / expertModeSettings / preferences / floatingButtonSettings / skills / skillSubscriptions / tabClassificationSettings；不含 providers、jevSettings、sitePolicy） */
   settings: Record<string, unknown>;
 }
 
@@ -50,6 +50,7 @@ export const SNAPSHOT_SETTINGS_KEYS = [
   'floatingButtonSettings',
   'skills',
   'skillSubscriptions',
+  'tabClassificationSettings',
 ] as const satisfies ReadonlyArray<keyof StorageSchema>;
 
 export type SnapshotSettingsKey = (typeof SNAPSHOT_SETTINGS_KEYS)[number];

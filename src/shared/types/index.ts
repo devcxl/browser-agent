@@ -178,6 +178,8 @@ export type {
   AgentSettings,
   ExpertModeSettings,
   JevSettings,
+  TabClassificationCategory,
+  TabClassificationSettings,
   ExpertApiDomain,
   UserPreferences,
   ChatDetailLevel,

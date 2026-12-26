@@ -389,11 +389,46 @@ describe('全量快照：providers 与 Jev 设置不进备份、导入忽略旧�
     );
   });
 
+  it('标签页分类候选类别作为用户偏好纳入快照并可从快照导入', async () => {
+    expect(SNAPSHOT_SETTINGS_KEYS).toContain('tabClassificationSettings');
+
+    storeMock.get.mockImplementation((async (key: string) => {
+      if (key === 'tabClassificationSettings') {
+        return { candidateCategories: [{ name: '工作', color: 'blue' }] };
+      }
+      return undefined;
+    }) as never);
+    const text = await captureExport();
+    const snapshot = JSON.parse(text);
+    expect(snapshot.settings.tabClassificationSettings).toEqual({
+      candidateCategories: [{ name: '工作', color: 'blue' }],
+    });
+
+    setMock.mockClear();
+    const raw = JSON.stringify({
+      format: 'browser-agent-snapshot',
+      version: 1,
+      exportedAt: 0,
+      conversations: [],
+      settings: {
+        tabClassificationSettings: {
+          candidateCategories: [{ name: '学习', color: 'cyan' }],
+        },
+      },
+    });
+    const result = await importFullSnapshot(raw);
+    expect(result.settingsKeys).toContain('tabClassificationSettings');
+    expect(importedValue('tabClassificationSettings')).toEqual({
+      candidateCategories: [{ name: '学习', color: 'cyan' }],
+    });
+  });
+
   it('SNAPSHOT_SETTINGS_KEYS 作为唯一事实来源，导出覆盖全部合法可配置键且不含敏感键', async () => {
     expect(SNAPSHOT_SETTINGS_KEYS).not.toContain('providers');
     expect(SNAPSHOT_SETTINGS_KEYS).not.toContain('jevSettings');
     // 站点策略会泄露浏览足迹，且属于本机环境，不进备份
     expect(SNAPSHOT_SETTINGS_KEYS).not.toContain('sitePolicy');
+    expect(SNAPSHOT_SETTINGS_KEYS).toContain('tabClassificationSettings');
 
     storeMock.get.mockImplementation((async (key: string) => {
       if ((SNAPSHOT_SETTINGS_KEYS as readonly string[]).includes(key)) {
