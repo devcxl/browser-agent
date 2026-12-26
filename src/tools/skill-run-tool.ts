@@ -2,7 +2,6 @@ import type {
   Skill,
   SkillResource,
   ToolDefinition,
-  ToolResult,
   ToolResultSource,
 } from '@/shared/types';
 import { resolveEffectiveSkills, skillSourceKind } from '@/shared/skills/skill-catalog';
