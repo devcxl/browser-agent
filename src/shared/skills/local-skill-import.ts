@@ -1,8 +1,10 @@
 import type { Skill, SkillResource, SkillResourceManifest } from '@/shared/types';
 import { computeSkillContentHash, isBinaryResource, parseSkillMarkdown } from './skill-parser';
 
-/** 本地导入待确认项（仅存在于本次导入的 UI 状态中，不持久化） */
-export interface PendingLocalSkill {
+export type PendingSkillChangeType = 'new' | 'update' | 'delete';
+
+/** 待确认项（仅存在于本次导入/同步的 UI 状态中，不持久化） */
+export interface PendingSkill {
   id: string;
   name: string;
   description: string;
@@ -17,11 +19,18 @@ export interface PendingLocalSkill {
   contentHash: string;
   validationErrors: string[];
   validationWarnings: string[];
-  /** 本地无同名技能为新增，有同名本地技能为更新 */
-  changeType: 'new' | 'update';
-  /** 同名本地技能 ID（更新时） */
+  /** 新增 / 更新 / 删除 */
+  changeType: PendingSkillChangeType;
+  /** 已有技能 ID（更新/删除时） */
   existingSkillId?: string;
+  /** 技能来源标识：'local' 或 'github:<source>'；缺省视为 local */
+  source?: string;
+  /** 重命名场景下原 sourcePath */
+  previousSourcePath?: string;
 }
+
+/** 兼容旧引用：本地导入待确认项是通用待确认项的一种 */
+export type PendingLocalSkill = PendingSkill;
 
 /** 判断技能是否属于本地导入来源（兼容旧的无 source 本地技能） */
 export function isLocalSkill(skill: Skill): boolean {
@@ -142,6 +151,7 @@ async function buildPendingLocalSkill(input: BuildPendingInput): Promise<Pending
     validationErrors: errors,
     validationWarnings: warnings,
     changeType: existing ? 'update' : 'new',
+    source: 'local',
     ...(existing ? { existingSkillId: existing.id } : {}),
   };
 }
@@ -215,7 +225,7 @@ export function pendingSkillFields(
     description: pending.description,
     prompt: pending.prompt,
     resources: pending.resources,
-    source: 'local',
+    source: pending.source ?? 'local',
     ...(pending.license !== undefined ? { license: pending.license } : {}),
     ...(pending.compatibility !== undefined ? { compatibility: pending.compatibility } : {}),
     ...(pending.metadata !== undefined ? { metadata: pending.metadata } : {}),

@@ -43,6 +43,10 @@ export interface SkillSubscription {
   lastSyncedAt: number | null;
   /** 最近一次成功同步的 GitHub commit SHA；旧数据缺省 */
   lastSyncedRevision?: string;
+  /** 解析后的技能根目录子路径（缺省 skills）；旧数据缺省 */
+  subpath?: string;
+  /** 解析后的目标 ref（分支/tag/commit）；缺省表示默认分支 */
+  ref?: string;
   createdAt: number;
 }
 

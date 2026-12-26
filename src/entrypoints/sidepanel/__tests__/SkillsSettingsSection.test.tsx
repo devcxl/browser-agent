@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { SkillsSettingsSection } from '../components/settings/SkillsSettingsSection';
 import { PendingSkillsConfirm } from '../components/settings/PendingSkillsConfirm';
 import { SkillStore, SkillSubscriptionStore } from '@/shared/storage';
@@ -419,5 +419,380 @@ describe('PendingSkillsConfirm 多个待确认项可逐个查看', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '确认导入' }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// GitHub 订阅对账与逐次确认
+// ---------------------------------------------------------------------------
+
+function jsonRoute(body: unknown): () => Response {
+  return () =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+}
+
+function textRoute(text: string): () => Response {
+  return () => new Response(text, { status: 200 });
+}
+
+function errorRoute(status: number, statusText = 'Error'): () => Response {
+  return () => new Response('err', { status, statusText });
+}
+
+function mockFetchRoutes(routes: Record<string, () => Response>) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    const hit = routes[url];
+    if (hit) return hit();
+    return new Response('Not found', { status: 404, statusText: 'Not Found' });
+  });
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
+}
+
+const GITHUB_SKILL_MD = `---
+name: demo-skill
+description: 来自 GitHub 的演示技能
+license: MIT
+---
+
+## GitHub 步骤
+
+执行远程技能步骤。
+`;
+
+function githubRoutes(base: {
+  refPath: string;
+  sha: string;
+  subpath: string;
+  skillDir: string;
+  skillMd?: string;
+  extraTree?: Array<{ path: string; type: 'blob' }>;
+  extraRaw?: Record<string, () => Response>;
+}) {
+  const { refPath, sha, subpath, skillDir, skillMd = GITHUB_SKILL_MD } = base;
+  const prefix = `${subpath}/${skillDir}`;
+  return {
+    [`https://api.github.com/repos/o/r/commits/${refPath}`]: jsonRoute({ sha }),
+    [`https://api.github.com/repos/o/r/git/trees/${sha}?recursive=1`]: jsonRoute({
+      tree: [
+        { path: `${prefix}/SKILL.md`, type: 'blob' },
+        { path: `${prefix}/references/guide.md`, type: 'blob' },
+        { path: `${prefix}/scripts/tool.py`, type: 'blob' },
+        ...(base.extraTree ?? []),
+      ],
+    }),
+    [`https://raw.githubusercontent.com/o/r/${sha}/${prefix}/SKILL.md`]: textRoute(skillMd),
+    [`https://raw.githubusercontent.com/o/r/${sha}/${prefix}/references/guide.md`]:
+      textRoute('参考文档'),
+    [`https://raw.githubusercontent.com/o/r/${sha}/${prefix}/scripts/tool.py`]: textRoute(
+      'print(1)',
+    ),
+    ...(base.extraRaw ?? {}),
+  };
+}
+
+function makeSubscription(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'sub-1',
+    source: 'o/r',
+    type: 'github',
+    enabled: true,
+    lastSyncedAt: null,
+    createdAt: 1,
+    ...overrides,
+  };
+}
+
+function makeGithubSkill(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'gh-1',
+    name: 'demo-skill',
+    description: '旧描述',
+    prompt: '旧正文',
+    resources: [],
+    source: 'github:o/r',
+    enabled: false,
+    sourcePath: 'skills/demo-skill/SKILL.md',
+    contentHash: 'old-hash',
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
+
+describe('SkillsSettingsSection GitHub 订阅对账与逐次确认', () => {
+  let originalFetch: typeof fetch;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('支持子路径与 ref 订阅，同步进入待确认页并展示来源/新增/预览/资源/警告，确认后写入且不持久化 token', async () => {
+    storageMock.storage.skills = [];
+    const routes = githubRoutes({
+      refPath: 'main',
+      sha: 'sha1',
+      subpath: 'custom',
+      skillDir: 'demo-skill',
+    });
+    const fetchMock = mockFetchRoutes(routes);
+    render(<SkillsSettingsSection />);
+
+    // 展开并填写 token（仅组件 state）
+    fireEvent.click(await screen.findByRole('button', { name: /配置 GitHub Token/ }));
+    fireEvent.change(screen.getByPlaceholderText('ghp_xxx 或 github_pat_xxx'), {
+      target: { value: 'ghp_secret_token' },
+    });
+
+    fireEvent.change(screen.getByPlaceholderText(/输入 GitHub 仓库/), {
+      target: { value: 'o/r/custom@main' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '添加' }));
+
+    expect(await screen.findByText('待确认技能')).toBeInTheDocument();
+    const detail = screen.getByTestId('pending-skill-detail');
+    expect(within(detail).getByText('demo-skill')).toBeInTheDocument();
+    expect(within(detail).getByText('来自 GitHub 的演示技能')).toBeInTheDocument();
+    expect(within(detail).getByText('github:o/r/custom@main')).toBeInTheDocument();
+    expect(within(detail).getByText('新增')).toBeInTheDocument();
+    expect(detail.textContent).toContain('## GitHub 步骤');
+    expect(detail.textContent).toContain('references/guide.md');
+    expect(detail.textContent).toContain('scripts/tool.py');
+    expect(detail.textContent).toContain('scripts/ 中的非 JS 脚本只读不执行');
+
+    // 未确认前不写入技能
+    expect(storageMock.storage.skills).toEqual([]);
+
+    // token 已用于请求头
+    const firstInit = (
+      fetchMock.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit | undefined]
+    )[1];
+    expect(firstInit?.headers).toEqual(
+      expect.objectContaining({ Authorization: 'Bearer ghp_secret_token' }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '确认同步' }));
+
+    await waitFor(() => {
+      const skills = storageMock.storage.skills as Array<Record<string, unknown>>;
+      expect(skills).toHaveLength(1);
+      expect(skills[0]).toMatchObject({
+        name: 'demo-skill',
+        description: '来自 GitHub 的演示技能',
+        source: 'github:o/r/custom@main',
+        sourcePath: 'custom/demo-skill/SKILL.md',
+        enabled: true,
+        license: 'MIT',
+      });
+      expect(skills[0]!.contentHash).toMatch(/^[0-9a-f]{16}$/);
+    });
+
+    await waitFor(() => {
+      const subs = storageMock.storage.skillSubscriptions as Array<Record<string, unknown>>;
+      expect(subs).toHaveLength(1);
+      expect(subs[0]).toMatchObject({
+        source: 'o/r/custom@main',
+        subpath: 'custom',
+        ref: 'main',
+        lastSyncedRevision: 'sha1',
+      });
+      expect(typeof subs[0]!.lastSyncedAt).toBe('number');
+    });
+
+    // token 不持久化到 storage
+    expect(JSON.stringify(storageMock.storage)).not.toContain('ghp_secret_token');
+  });
+
+  it('revision 与目标 ref commit SHA 相同跳过同步并提示已是最新', async () => {
+    storageMock.storage.skills = [makeGithubSkill()];
+    storageMock.storage.skillSubscriptions = [
+      makeSubscription({ lastSyncedRevision: 'sha1', lastSyncedAt: 1 }),
+    ];
+    const fetchMock = mockFetchRoutes({
+      'https://api.github.com/repos/o/r/commits/HEAD': jsonRoute({ sha: 'sha1' }),
+    });
+    render(<SkillsSettingsSection />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '同步' }));
+
+    expect(await screen.findByText('已是最新')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![0]).toBe('https://api.github.com/repos/o/r/commits/HEAD');
+  });
+
+  it('内容变化进入更新项重新确认，确认后保留 enabled 与用户设置', async () => {
+    storageMock.storage.skills = [
+      makeGithubSkill({ enabled: false, contentHash: 'old-hash', license: 'MIT' }),
+    ];
+    storageMock.storage.skillSubscriptions = [
+      makeSubscription({ lastSyncedRevision: 'sha0', lastSyncedAt: 1 }),
+    ];
+    mockFetchRoutes(
+      githubRoutes({
+        refPath: 'HEAD',
+        sha: 'sha2',
+        subpath: 'skills',
+        skillDir: 'demo-skill',
+      }),
+    );
+    render(<SkillsSettingsSection />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '同步' }));
+
+    expect(await screen.findByText('待确认技能')).toBeInTheDocument();
+    const detail = screen.getByTestId('pending-skill-detail');
+    expect(within(detail).getByText('更新')).toBeInTheDocument();
+    expect(detail.textContent).toContain('## GitHub 步骤');
+    // 未确认前不更新
+    expect((storageMock.storage.skills as Array<Record<string, unknown>>)[0]!.contentHash).toBe(
+      'old-hash',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '确认同步' }));
+
+    await waitFor(() => {
+      const skills = storageMock.storage.skills as Array<Record<string, unknown>>;
+      expect(skills).toHaveLength(1);
+      expect(skills[0]).toMatchObject({
+        id: 'gh-1',
+        name: 'demo-skill',
+        description: '来自 GitHub 的演示技能',
+        enabled: false,
+        license: 'MIT',
+      });
+      expect(skills[0]!.contentHash).not.toBe('old-hash');
+    });
+    await waitFor(() => {
+      const subs = storageMock.storage.skillSubscriptions as Array<Record<string, unknown>>;
+      expect(subs[0]!.lastSyncedRevision).toBe('sha2');
+    });
+  });
+
+  it('取消不写入且不保留草稿，下次同步重新进入待确认页', async () => {
+    storageMock.storage.skills = [];
+    storageMock.storage.skillSubscriptions = [
+      makeSubscription({ lastSyncedRevision: 'sha0', lastSyncedAt: 1 }),
+    ];
+    mockFetchRoutes(
+      githubRoutes({
+        refPath: 'HEAD',
+        sha: 'sha1',
+        subpath: 'skills',
+        skillDir: 'demo-skill',
+      }),
+    );
+    render(<SkillsSettingsSection />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '同步' }));
+    expect(await screen.findByText('待确认技能')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('待确认技能')).not.toBeInTheDocument();
+    });
+    expect(storageMock.storage.skills).toEqual([]);
+    const subs = storageMock.storage.skillSubscriptions as Array<Record<string, unknown>>;
+    expect(subs[0]!.lastSyncedRevision).toBe('sha0');
+
+    // 再次同步仍重新进入待确认页（不保留草稿）
+    fireEvent.click(screen.getByRole('button', { name: '同步' }));
+    expect(await screen.findByText('待确认技能')).toBeInTheDocument();
+    expect(storageMock.storage.skills).toEqual([]);
+  });
+
+  it('上游删除的技能进入删除项，确认后删除已有技能', async () => {
+    storageMock.storage.skills = [makeGithubSkill({ id: 'gh-old', name: 'old-skill' })];
+    storageMock.storage.skillSubscriptions = [
+      makeSubscription({ lastSyncedRevision: 'sha0', lastSyncedAt: 1 }),
+    ];
+    mockFetchRoutes({
+      'https://api.github.com/repos/o/r/commits/HEAD': jsonRoute({ sha: 'sha1' }),
+      'https://api.github.com/repos/o/r/git/trees/sha1?recursive=1': jsonRoute({ tree: [] }),
+    });
+    render(<SkillsSettingsSection />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '同步' }));
+    expect(await screen.findByText('待确认技能')).toBeInTheDocument();
+    const detail = screen.getByTestId('pending-skill-detail');
+    expect(within(detail).getByText('删除')).toBeInTheDocument();
+    expect(within(detail).getByText('old-skill')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '确认同步' }));
+
+    await waitFor(() => {
+      expect(storageMock.storage.skills).toEqual([]);
+    });
+    await waitFor(() => {
+      const subs = storageMock.storage.skillSubscriptions as Array<Record<string, unknown>>;
+      expect(subs[0]!.lastSyncedRevision).toBe('sha1');
+    });
+  });
+
+  it('SKILL.md 读取失败的技能不进入待确认页，并在确认页展示同步错误', async () => {
+    storageMock.storage.skills = [];
+    const routes = githubRoutes({
+      refPath: 'HEAD',
+      sha: 'sha1',
+      subpath: 'skills',
+      skillDir: 'demo-skill',
+      extraTree: [{ path: 'skills/broken/SKILL.md', type: 'blob' }],
+      extraRaw: {
+        'https://raw.githubusercontent.com/o/r/sha1/skills/broken/SKILL.md': errorRoute(
+          500,
+          'Server Error',
+        ),
+        'https://api.github.com/repos/o/r/contents/skills/broken/SKILL.md?ref=sha1': errorRoute(
+          500,
+          'Server Error',
+        ),
+      },
+    });
+    mockFetchRoutes(routes);
+    render(<SkillsSettingsSection />);
+
+    fireEvent.change(screen.getByPlaceholderText(/输入 GitHub 仓库/), {
+      target: { value: 'o/r' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '添加' }));
+
+    expect(await screen.findByText('待确认技能')).toBeInTheDocument();
+    const confirm = screen.getByTestId('pending-skills-confirm');
+    expect(confirm.textContent).toContain('skills/broken');
+    expect(confirm.textContent).toContain('SKILL.md');
+    expect(screen.getByTestId('pending-skill-detail').textContent).toContain('demo-skill');
+    expect(screen.queryByText('broken')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '确认同步' }));
+
+    await waitFor(() => {
+      const skills = storageMock.storage.skills as Array<Record<string, unknown>>;
+      expect(skills).toHaveLength(1);
+      expect(skills[0]!.name).toBe('demo-skill');
+    });
+    // 存在同步错误时不更新 lastSyncedRevision，便于下次重试失败技能
+    const subs = storageMock.storage.skillSubscriptions as Array<Record<string, unknown>>;
+    expect(subs[0]!.lastSyncedRevision).toBeUndefined();
+  });
+
+  it('非法订阅地址直接提示错误且不写入订阅', async () => {
+    storageMock.storage.skills = [];
+    render(<SkillsSettingsSection />);
+
+    fireEvent.change(screen.getByPlaceholderText(/输入 GitHub 仓库/), {
+      target: { value: 'not-a-repo' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '添加' }));
+
+    expect(await screen.findByText(/无法解析订阅地址/)).toBeInTheDocument();
+    expect(storageMock.storage.skillSubscriptions).toBeUndefined();
   });
 });

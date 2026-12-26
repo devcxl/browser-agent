@@ -2,13 +2,22 @@ import { useCallback, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { Skill, SkillSubscription } from '@/shared/types';
 import { SkillStore, SkillSubscriptionStore } from '@/shared/storage';
-import { fetchSkillsFromGitHubDetailed } from '@/shared/github-skill-fetcher';
+import {
+  fetchSkillsFromGitHubDetailed,
+  parseGitHubSkillSource,
+  resolveGitHubRevision,
+} from '@/shared/github-skill-fetcher';
+import {
+  applyPendingSkillChanges,
+  reconcileGitHubSkills,
+  type GitHubAutoUpdate,
+} from '@/shared/skills/github-skill-sync';
 import {
   isLocalSkill,
   pendingSkillFields,
   readDirectorySkill,
   readSingleSkillFile,
-  type PendingLocalSkill,
+  type PendingSkill,
 } from '@/shared/skills/local-skill-import';
 import { useI18n } from '../../i18n/useI18n';
 import { cn } from '../../utils';
@@ -28,7 +37,21 @@ export function SkillsSettingsSection() {
     type: 'ok' | 'warning' | 'error';
     msg: string;
   } | null>(null);
-  const [pendingSkills, setPendingSkills] = useState<PendingLocalSkill[]>([]);
+  const [pendingSkills, setPendingSkills] = useState<PendingSkill[]>([]);
+  const [pendingContext, setPendingContext] = useState<
+    | { kind: 'local' }
+    | {
+        kind: 'github';
+        subscriptionId: string;
+        subpath: string;
+        ref?: string;
+        revision?: string;
+        autoUpdates: GitHubAutoUpdate[];
+        batchErrors: string[];
+        batchWarnings: string[];
+      }
+    | null
+  >(null);
   const [importingLocal, setImportingLocal] = useState(false);
 
   const skillStore = SkillStore.getInstance();
@@ -53,60 +76,87 @@ export function SkillsSettingsSection() {
       setSyncingId(sub.id);
       setSyncStatus(null);
       try {
-        const {
-          skills: parsed,
-          revision,
-          warnings,
-        } = await fetchSkillsFromGitHubDetailed(sub.source, token || undefined);
-        if (parsed.length === 0 && warnings.length > 0) {
-          throw new Error(warnings.join('; '));
-        }
-        const existingSkills = await skillStore.getAll();
-
-        for (const ps of parsed) {
-          const exists = existingSkills.find(
-            (s) => s.name === ps.name && s.source === `github:${sub.source}`,
-          );
-          if (exists) {
-            await skillStore.update(exists.id, {
-              name: ps.name,
-              description: ps.description,
-              prompt: ps.prompt,
-              resources: ps.resources,
-              source: `github:${sub.source}`,
-            });
-          } else {
-            const now = Date.now();
-            await skillStore.add({
-              id: crypto.randomUUID(),
-              name: ps.name,
-              description: ps.description,
-              prompt: ps.prompt,
-              resources: ps.resources,
-              source: `github:${sub.source}`,
-              enabled: true,
-              createdAt: now,
-              updatedAt: now,
-            });
-          }
+        const parsedSource = parseGitHubSkillSource(sub.source);
+        if (!parsedSource) {
+          throw new Error(t('settings.skills.invalidSource'));
         }
 
+        let targetRevision: string | undefined;
+        try {
+          targetRevision = await resolveGitHubRevision(sub.source, token || undefined);
+        } catch {
+          // 版本解析失败不阻断：交给拉取流程记录警告并尝试降级
+        }
+
+        if (targetRevision && sub.lastSyncedRevision === targetRevision) {
+          setSyncStatus({ type: 'ok', msg: t('settings.skills.syncUpToDate') });
+          return;
+        }
+
+        const result = await fetchSkillsFromGitHubDetailed(
+          sub.source,
+          token || undefined,
+          targetRevision ? { revision: targetRevision } : undefined,
+        );
+        const revision = result.revision ?? targetRevision;
+
+        if (
+          result.skills.length === 0 &&
+          (result.errors.length > 0 || result.warnings.length > 0)
+        ) {
+          throw new Error([...result.errors, ...result.warnings].join('; '));
+        }
+
+        const sourceLabel = `github:${sub.source}`;
+        const allSkills = await skillStore.getAll();
+        const existingSubSkills = allSkills.filter((s) => s.source === sourceLabel);
+        const loadedExisting = await skillStore.loadReady(existingSubSkills);
+        const { pending, autoUpdates } = reconcileGitHubSkills({
+          source: sub.source,
+          upstream: result.skills,
+          existing: loadedExisting,
+        });
+
+        if (pending.length > 0) {
+          setPendingSkills(pending);
+          setPendingContext({
+            kind: 'github',
+            subscriptionId: sub.id,
+            subpath: parsedSource.subpath,
+            ...(parsedSource.ref ? { ref: parsedSource.ref } : {}),
+            ...(revision ? { revision } : {}),
+            autoUpdates,
+            batchErrors: result.errors,
+            batchWarnings: result.warnings,
+          });
+          return;
+        }
+
+        await applyPendingSkillChanges({ items: [], autoUpdates, skillStore });
+        const hadErrors = result.errors.length > 0;
         await subStore.update(sub.id, {
           lastSyncedAt: Date.now(),
-          ...(revision ? { lastSyncedRevision: revision } : {}),
+          ...(revision && !hadErrors ? { lastSyncedRevision: revision } : {}),
+          subpath: parsedSource.subpath,
+          ...(parsedSource.ref ? { ref: parsedSource.ref } : {}),
         });
-        if (warnings.length > 0) {
+        if (hadErrors) {
+          setSyncStatus({
+            type: 'error',
+            msg: t('settings.skills.syncFailed', { error: result.errors.join('; ') }),
+          });
+        } else if (result.warnings.length > 0) {
           setSyncStatus({
             type: 'warning',
             msg: t('settings.skills.syncPartial', {
-              count: parsed.length,
-              warnings: warnings.length,
+              count: result.skills.length,
+              warnings: result.warnings.length,
             }),
           });
         } else {
           setSyncStatus({
             type: 'ok',
-            msg: t('settings.skills.syncComplete', { count: parsed.length }),
+            msg: t('settings.skills.syncComplete', { count: result.skills.length }),
           });
         }
       } catch (err) {
@@ -125,6 +175,12 @@ export function SkillsSettingsSection() {
     const source = subInput.trim();
     if (!source) return;
 
+    const parsedSource = parseGitHubSkillSource(source);
+    if (!parsedSource) {
+      setSyncStatus({ type: 'error', msg: t('settings.skills.invalidSource') });
+      return;
+    }
+
     const exists = subscriptions.find((s) => s.source === source);
     if (exists) {
       setSyncStatus({ type: 'error', msg: t('settings.skills.subscriptionExists') });
@@ -138,6 +194,8 @@ export function SkillsSettingsSection() {
       type: 'github',
       enabled: true,
       lastSyncedAt: null,
+      subpath: parsedSource.subpath,
+      ...(parsedSource.ref ? { ref: parsedSource.ref } : {}),
       createdAt: now,
     };
 
@@ -159,11 +217,15 @@ export function SkillsSettingsSection() {
           await skillStore.remove(skill.id);
         }
         await subStore.remove(sub.id);
+        if (pendingContext?.kind === 'github' && pendingContext.subscriptionId === sub.id) {
+          setPendingSkills([]);
+          setPendingContext(null);
+        }
       } catch {
         setSyncStatus({ type: 'error', msg: t('settings.skills.actionFailed') });
       }
     },
-    [skills, skillStore, subStore, t],
+    [skills, skillStore, subStore, pendingContext, t],
   );
 
   const handleToggleSkill = useCallback(
@@ -198,6 +260,7 @@ export function SkillsSettingsSection() {
         const existing = await skillStore.getAll();
         const pending = await readDirectorySkill(files, existing);
         setPendingSkills([pending]);
+        setPendingContext({ kind: 'local' });
       } catch (err) {
         setSyncStatus({
           type: 'error',
@@ -220,6 +283,7 @@ export function SkillsSettingsSection() {
         const existing = await skillStore.getAll();
         const pending = await readSingleSkillFile(file, existing);
         setPendingSkills([pending]);
+        setPendingContext({ kind: 'local' });
       } catch (err) {
         setSyncStatus({
           type: 'error',
@@ -237,6 +301,44 @@ export function SkillsSettingsSection() {
     if (pendingSkills.some((item) => item.validationErrors.length > 0)) return;
     setImportingLocal(true);
     try {
+      if (pendingContext?.kind === 'github') {
+        const batch = pendingContext;
+        await applyPendingSkillChanges({
+          items: pendingSkills,
+          autoUpdates: batch.autoUpdates,
+          skillStore,
+        });
+        const hadErrors = batch.batchErrors.length > 0;
+        await subStore.update(batch.subscriptionId, {
+          lastSyncedAt: Date.now(),
+          ...(batch.revision && !hadErrors ? { lastSyncedRevision: batch.revision } : {}),
+          subpath: batch.subpath,
+          ...(batch.ref ? { ref: batch.ref } : {}),
+        });
+        setPendingSkills([]);
+        setPendingContext(null);
+        if (hadErrors) {
+          setSyncStatus({
+            type: 'error',
+            msg: t('settings.skills.syncFailed', { error: batch.batchErrors.join('; ') }),
+          });
+        } else if (batch.batchWarnings.length > 0) {
+          setSyncStatus({
+            type: 'warning',
+            msg: t('settings.skills.syncPartial', {
+              count: pendingSkills.length,
+              warnings: batch.batchWarnings.length,
+            }),
+          });
+        } else {
+          setSyncStatus({
+            type: 'ok',
+            msg: t('settings.skills.syncComplete', { count: pendingSkills.length }),
+          });
+        }
+        return;
+      }
+
       const existing = await skillStore.getAll();
       for (const pending of pendingSkills) {
         const existingLocal = existing.find(
@@ -256,16 +358,18 @@ export function SkillsSettingsSection() {
         }
       }
       setPendingSkills([]);
+      setPendingContext(null);
       setSyncStatus({ type: 'ok', msg: t('settings.skills.importSuccess') });
     } catch {
       setSyncStatus({ type: 'error', msg: t('settings.skills.actionFailed') });
     } finally {
       setImportingLocal(false);
     }
-  }, [pendingSkills, skillStore, t]);
+  }, [pendingSkills, pendingContext, skillStore, subStore, t]);
 
   const handleCancelImport = useCallback(() => {
     setPendingSkills([]);
+    setPendingContext(null);
   }, []);
 
   const skillsBySource = new Map<string, Skill[]>();
@@ -284,12 +388,21 @@ export function SkillsSettingsSection() {
   }
 
   if (pendingSkills.length > 0) {
+    const githubPending = pendingContext?.kind === 'github' ? pendingContext : null;
     return (
       <PendingSkillsConfirm
         items={pendingSkills}
-        busy={importingLocal}
+        busy={importingLocal || syncingId !== null}
         onConfirm={handleConfirmImport}
         onCancel={handleCancelImport}
+        {...(githubPending
+          ? {
+              hint: t('settings.skills.pendingHintGithub'),
+              confirmLabel: t('settings.skills.confirmSync'),
+              batchErrors: githubPending.batchErrors,
+              batchWarnings: githubPending.batchWarnings,
+            }
+          : {})}
       />
     );
   }
@@ -430,6 +543,12 @@ export function SkillsSettingsSection() {
             <div className="flex items-center justify-between">
               <div className="flex-1 min-w-0">
                 <span className="text-sm font-medium text-ink">{sub.source}</span>
+                {(sub.subpath || sub.ref) && (
+                  <span className="text-[10px] text-mute ml-2 font-mono">
+                    {sub.subpath ?? 'skills'}
+                    {sub.ref ? `@${sub.ref}` : ''}
+                  </span>
+                )}
                 {sub.lastSyncedAt && (
                   <span className="text-[10px] text-mute ml-2">
                     {new Date(sub.lastSyncedAt).toLocaleString(locale)}
