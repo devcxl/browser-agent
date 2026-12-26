@@ -4,6 +4,41 @@ import { mergeSiteHint } from '@/shared/conversation-site-hints';
 import { DB_NAME, StoreNames, openBrowserAgentDB } from './schema';
 
 /**
+ * 合并同一消息 ID 的现有行：已结算的计划/整理预览优先于迟到的 proposed 行，
+ * 避免异步落库乱序把用户确认后的状态覆盖回待确认。
+ */
+function preserveSettledMessage(
+  incoming: BrowserAgentDB['messages']['value'],
+  existing: BrowserAgentDB['messages']['value'] | undefined,
+): BrowserAgentDB['messages']['value'] {
+  if (!existing) return incoming;
+  let merged = incoming;
+  if (
+    existing.plan &&
+    existing.plan.status !== 'proposed' &&
+    (!incoming.plan || incoming.plan.status === 'proposed')
+  ) {
+    merged = {
+      ...merged,
+      plan: existing.plan,
+      ...(existing.content ? { content: existing.content } : {}),
+    };
+  }
+  if (
+    existing.tabClassification &&
+    existing.tabClassification.status !== 'proposed' &&
+    (!incoming.tabClassification || incoming.tabClassification.status === 'proposed')
+  ) {
+    merged = {
+      ...merged,
+      tabClassification: existing.tabClassification,
+      ...(existing.content ? { content: existing.content } : {}),
+    };
+  }
+  return merged;
+}
+
+/**
  * IndexedDB 数据库管理
  *
  * 使用 idb 库封装，提供类型安全的 CRUD 操作。
@@ -212,11 +247,60 @@ export class Database {
   }
 
   /**
+   * 原子更新单条消息的若干字段；消息行不存在时补写占位工具行（要求会话存在）。
+   *
+   * 读取与写入在同一 readwrite 事务内完成，避免先读后写导致的竞态：
+   * - 读到不存在后补写占位行时，不会整行覆盖并发写入的完整消息；
+   * - 读到旧行后写回时，不会覆盖并发结算的字段。
+   */
+  async updateMessageFields(
+    messageId: string,
+    conversationId: string,
+    patch: Partial<Pick<BrowserAgentDB['messages']['value'], 'plan' | 'tabClassification'>>,
+  ): Promise<void> {
+    const db = await this.getDB();
+    const tx = db.transaction([StoreNames.MESSAGES, StoreNames.CONVERSATIONS], 'readwrite');
+    try {
+      const messageStore = tx.objectStore(StoreNames.MESSAGES);
+      const existing = await messageStore.get(messageId);
+      if (existing) {
+        if (existing.conversationId !== conversationId) {
+          throw new Error(`消息 ${messageId} 不属于会话 ${conversationId}`);
+        }
+        await messageStore.put({ ...existing, ...patch });
+      } else {
+        const conversation = await tx.objectStore(StoreNames.CONVERSATIONS).get(conversationId);
+        if (!conversation) throw new Error(`会话 ${conversationId} 不存在`);
+        await messageStore.put({
+          id: messageId,
+          conversationId,
+          role: 'tool',
+          content: '',
+          ...patch,
+          timestamp: Date.now(),
+        });
+      }
+      await tx.done;
+    } catch (error) {
+      try {
+        tx.abort();
+      } catch {
+        // 事务可能已自行结束
+      }
+      await tx.done.catch(() => {});
+      throw error;
+    }
+  }
+
+  /**
    * 追加一批消息（同一会话），单事务原子写入并分配递增逻辑时间戳。
    *
    * 传入的 timestamp 只作为下限：实际写入 max(请求值, 该会话上一条 + 1)。
    * 这样即使同一毫秒内写入多行（或调用方传入相同/回退的时间戳），
    * byConversationAndTime 索引顺序仍等于追加顺序。
+   *
+   * 事务内读取同 ID 现有行：若现有行的计划/整理预览已结算（非 proposed），
+   * 迟到的 proposed 落库不会覆盖已结算状态（TOCTOU 保护）。
    *
    * 返回实际写入的行（含分配后的 timestamp），便于调用方复用。
    * putMessage 保持原样不做规整，以兼容既有调用方。
@@ -256,7 +340,8 @@ export class Database {
       for (const msg of messages) {
         const timestamp =
           lastTimestamp === null ? msg.timestamp : Math.max(msg.timestamp, lastTimestamp + 1);
-        const row = { ...msg, timestamp };
+        const existing = await tx.store.get(msg.id);
+        const row = { ...preserveSettledMessage(msg, existing), timestamp };
         await tx.store.put(row);
         lastTimestamp = timestamp;
         written.push(row);

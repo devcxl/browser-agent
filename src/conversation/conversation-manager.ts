@@ -306,25 +306,8 @@ export class ConversationManager implements IConversationManager {
     messageId: string,
     plan: AgentPlan,
   ): Promise<void> {
-    const existing = await this.db.getMessage(messageId);
-    if (existing) {
-      if (existing.conversationId !== conversationId) {
-        throw new Error(`消息 ${messageId} 不属于会话 ${conversationId}`);
-      }
-      await this.db.putMessage({ ...existing, plan });
-      return;
-    }
-    // 工具行尚未落库时先补写计划行；随后 persistStepMessages 会保留该状态
-    const conversation = await this.db.getConversation(conversationId);
-    if (!conversation) throw new Error(`会话 ${conversationId} 不存在`);
-    await this.db.putMessage({
-      id: messageId,
-      conversationId,
-      role: 'tool',
-      content: '',
-      plan,
-      timestamp: Date.now(),
-    });
+    // 读改写在同一事务内完成：工具行尚未落库时补写计划行，随后 persistStepMessages 会保留该状态
+    await this.db.updateMessageFields(messageId, conversationId, { plan });
   }
 
   async updateMessageTabClassification(
@@ -332,24 +315,10 @@ export class ConversationManager implements IConversationManager {
     messageId: string,
     preview: TabClassificationPreview,
   ): Promise<void> {
-    const existing = await this.db.getMessage(messageId);
-    if (existing) {
-      if (existing.conversationId !== conversationId) {
-        throw new Error(`消息 ${messageId} 不属于会话 ${conversationId}`);
-      }
-      await this.db.putMessage({ ...existing, tabClassification: preview });
-      return;
-    }
-    // 工具行尚未落库（如 YOLO 自动应用抢先完成）：先补写预览行，随后 persistStepMessages 保留已结算状态
-    const conversation = await this.db.getConversation(conversationId);
-    if (!conversation) throw new Error(`会话 ${conversationId} 不存在`);
-    await this.db.putMessage({
-      id: messageId,
-      conversationId,
-      role: 'tool',
-      content: '',
+    // 工具行尚未落库（如 YOLO 自动应用抢先完成）时补写预览行，随后 persistStepMessages 保留已结算状态；
+    // 读取与写入必须原子，避免整行覆盖并发写入的完整工具消息
+    await this.db.updateMessageFields(messageId, conversationId, {
       tabClassification: preview,
-      timestamp: Date.now(),
     });
   }
 

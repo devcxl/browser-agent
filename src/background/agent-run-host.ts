@@ -283,6 +283,12 @@ function toStoredDraft(runId: string, msg: UIMessage): StoredMessage {
   };
 }
 
+type ExclusiveTabClassificationApplyOutcome =
+  | { status: 'applied'; preview: TabClassificationPreview }
+  | { status: 'settled'; preview: TabClassificationPreview }
+  | { status: 'busy' }
+  | { status: 'no-rpc' };
+
 export class AgentRunHost {
   private readonly clients = new Map<string, ClientConnection>();
   /** 按会话串行化恢复/手动继续（读取-核验-解析-启动-写回整个临界区） */
@@ -334,9 +340,7 @@ export class AgentRunHost {
     const sourceTabId = controller?.sender.tab?.id;
     return {
       controlEpoch: active.controlEpoch,
-      ...(typeof sourceTabId === 'number' && Number.isFinite(sourceTabId)
-        ? { sourceTabId }
-        : {}),
+      ...(typeof sourceTabId === 'number' && Number.isFinite(sourceTabId) ? { sourceTabId } : {}),
       sourceEmbedded: isEmbeddedSenderUrl(controller?.sender.url),
     };
   }
@@ -345,11 +349,12 @@ export class AgentRunHost {
    * 分屏交接时由后台原子把运行控制权交给指定聊天标签连接（#450）。
    * 校验仍在同一会话运行、目标连接已附着且 sender tab 匹配；失败不改变原控制端。
    */
-  transferControlToTab(params: {
-    conversationId: string;
-    tabId: number;
-    windowId?: number;
-  }): { granted: boolean; reason?: string; runId?: string; controlEpoch?: number } {
+  transferControlToTab(params: { conversationId: string; tabId: number; windowId?: number }): {
+    granted: boolean;
+    reason?: string;
+    runId?: string;
+    controlEpoch?: number;
+  } {
     const active = this.active;
     if (!active || active.finished) return { granted: true, reason: 'no-active-run' };
     if (active.conversationId !== params.conversationId) {
@@ -359,8 +364,7 @@ export class AgentRunHost {
       (item) =>
         item.conversationId === active.conversationId &&
         item.sender.tab?.id === params.tabId &&
-        (params.windowId === undefined ||
-          item.sender.tab?.windowId === params.windowId) &&
+        (params.windowId === undefined || item.sender.tab?.windowId === params.windowId) &&
         !isEmbeddedSenderUrl(item.sender.url),
     );
     if (!client) return { granted: false, reason: 'client-missing' };
@@ -898,8 +902,9 @@ export class AgentRunHost {
       const policy = await this.options.getTabClassificationPolicy?.();
       return policy ?? { readOnly: false, yolo: false };
     } catch (err) {
-      console.warn('[AgentRunHost] 读取整理预览应用策略失败，按普通模式处理', err);
-      return { readOnly: false, yolo: false };
+      // 策略读取失败时 fail-closed：只读模式是整理预览应用唯一的强制点，不能因异常被绕过
+      console.warn('[AgentRunHost] 读取整理预览应用策略失败，按只读模式处理', err);
+      return { readOnly: true, yolo: false };
     }
   }
 
@@ -914,7 +919,8 @@ export class AgentRunHost {
     }
     try {
       return (
-        (await this.options.messageStore?.loadTabClassification?.(conversationId, messageId)) ?? null
+        (await this.options.messageStore?.loadTabClassification?.(conversationId, messageId)) ??
+        null
       );
     } catch (err) {
       console.warn('[AgentRunHost] 读取整理预览失败', err);
@@ -994,12 +1000,23 @@ export class AgentRunHost {
     conversationId: string,
     messageId: string,
     preview: TabClassificationPreview,
-  ): Promise<TabClassificationPreview | null | 'busy'> {
+  ): Promise<ExclusiveTabClassificationApplyOutcome> {
     const key = `${conversationId}:${messageId}`;
-    if (this.applyingTabClassifications.has(key)) return 'busy';
+    if (this.applyingTabClassifications.has(key)) return { status: 'busy' };
     this.applyingTabClassifications.add(key);
     try {
-      return await this.executeTabClassificationApply(active, conversationId, messageId, preview);
+      // 拿到锁后重新读取状态：等待期间可能已被并发的应用/取消结算，避免用过期快照重复应用
+      const latest = await this.resolveTabClassificationPreview(active, conversationId, messageId);
+      if (latest && latest.status !== 'proposed') {
+        return { status: 'settled', preview: latest };
+      }
+      const applied = await this.executeTabClassificationApply(
+        active,
+        conversationId,
+        messageId,
+        latest ?? preview,
+      );
+      return applied ? { status: 'applied', preview: applied } : { status: 'no-rpc' };
     } finally {
       this.applyingTabClassifications.delete(key);
     }
@@ -1087,20 +1104,27 @@ export class AgentRunHost {
         preview,
       } satisfies TabClassificationCommandResult);
     }
-    const applied = await this.runExclusiveTabClassificationApply(
+    const outcome = await this.runExclusiveTabClassificationApply(
       liveActive,
       conversationId,
       messageId,
       preview,
     );
-    if (applied === 'busy') {
+    if (outcome.status === 'busy') {
       return this.respond(client.port, cmd.requestId, true, {
         applied: false,
         reason: 'already-settled',
         preview,
       } satisfies TabClassificationCommandResult);
     }
-    if (!applied) {
+    if (outcome.status === 'settled') {
+      return this.respond(client.port, cmd.requestId, true, {
+        applied: false,
+        reason: 'already-settled',
+        preview: outcome.preview,
+      } satisfies TabClassificationCommandResult);
+    }
+    if (outcome.status === 'no-rpc') {
       return this.respond(client.port, cmd.requestId, true, {
         applied: false,
         reason: 'no-rpc',
@@ -1109,7 +1133,7 @@ export class AgentRunHost {
     }
     this.respond(client.port, cmd.requestId, true, {
       applied: true,
-      preview: applied,
+      preview: outcome.preview,
     } satisfies TabClassificationCommandResult);
   }
 
