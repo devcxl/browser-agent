@@ -29,7 +29,8 @@ import type { Skill } from '@/shared/types/skill';
 import { resolveEffectiveSkills } from '@/shared/skills/skill-catalog';
 import { createSkillTool, type SkillToolStore } from '@/tools/skill-tool';
 import { createSkillRunTool } from '@/tools/skill-run-tool';
-import { createTabClassifyTool, TAB_CLASSIFY_TOOL_NAME } from '@/tools/tabgroups/tab-classify';
+import { createTabClassifyTool } from '@/tools/tabgroups/tab-classify';
+import { TAB_CLASSIFY_TOOL_NAME } from '@/shared/types/tab-classification';
 import type { IJsonRpcClient } from '@/shared/types';
 import type { RunSummary, RunSummaryOutcome, RunSummaryTarget } from '@/shared/types/run-summary';
 import {

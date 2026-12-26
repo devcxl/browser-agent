@@ -1,6 +1,7 @@
 import type { IJsonRpcClient, ToolDefinition, ToolResult } from '@/shared/types';
 import type { JevSettings, TabClassificationSettings } from '@/shared/types/storage';
 import {
+  TAB_CLASSIFY_TOOL_NAME,
   isTabClassificationFailureReason,
   type TabClassificationFailed,
   type TabClassificationFailureReason,
@@ -25,7 +26,7 @@ import {
   type JevNoulQuestion,
 } from '@/agent/jev-api-client';
 
-export const TAB_CLASSIFY_TOOL_NAME = 'tab_classify';
+export { TAB_CLASSIFY_TOOL_NAME };
 /** 并发请求数在规格建议的 4–8 区间内取 6。 */
 const TAB_CLASSIFY_CONCURRENCY = 6;
 

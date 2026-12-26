@@ -8,6 +8,16 @@ export type PlanStatus = (typeof PLAN_STATUSES)[number];
 /** 常驻元工具：提交执行计划（不执行浏览器动作） */
 export const TASK_PROPOSE_PLAN_TOOL_NAME = 'task_propose_plan';
 
+/** 从 task_propose_plan 成功结果中读取已归一化的计划；其他工具/失败结果返回 undefined。 */
+export function extractProposedPlan(
+  result: { success?: boolean; data?: unknown } | undefined,
+): AgentPlan | undefined {
+  if (!result?.success) return undefined;
+  const data = result.data as { plan?: AgentPlan } | undefined;
+  const plan = data?.plan;
+  return plan && typeof plan === 'object' && typeof plan.id === 'string' ? plan : undefined;
+}
+
 /** 计划契约上限：防止模型提交超长/无限计划。 */
 export const PLAN_LIMITS = {
   maxSteps: 12,

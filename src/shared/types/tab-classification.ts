@@ -1,5 +1,7 @@
 import { TAB_GROUP_COLORS, type TabGroupColor } from './browser';
 
+export const TAB_CLASSIFY_TOOL_NAME = 'tab_classify';
+
 export const TAB_CLASSIFICATION_FAILURE_REASONS = [
   'configuration',
   'timeout',
@@ -96,9 +98,6 @@ export interface TabClassificationApplyResult {
   /** 目标窗口已不存在时，所有组记为失败且零变更 */
   windowMissing?: boolean;
   groups: TabClassificationApplyGroupResult[];
-  appliedGroupCount: number;
-  skippedGroupCount: number;
-  failedGroupCount: number;
 }
 
 /** 随工具消息持久化的整理预览：分类方案 + 卡片状态 + 应用结果明细。 */
@@ -108,17 +107,13 @@ export interface TabClassificationPreview {
   status: TabClassificationPreviewStatus;
   /** 应用结果明细；仅 applied / partially-applied 时存在 */
   result?: TabClassificationApplyResult;
-  /** 应用被拒绝或失败时的原因（如只读模式禁止变更） */
-  reason?: string;
   createdAt?: number;
   updatedAt?: number;
 }
 
 /** 运行宿主对整理预览命令（应用/取消）的结构化响应。 */
 export interface TabClassificationCommandResult {
-  applied: boolean;
-  dismissed?: boolean;
-  reason?: 'read-only' | 'not-found' | 'already-settled' | 'no-rpc' | 'failed';
+  reason?: 'read-only' | 'not-found' | 'already-settled' | 'no-rpc';
   preview?: TabClassificationPreview;
 }
 
@@ -224,4 +219,13 @@ export function createTabClassificationPreview(
     createdAt: now,
     updatedAt: now,
   };
+}
+
+/** 从工具结果中提取分类方案并生成预览；失败/非法结果返回 undefined。 */
+export function extractTabClassificationPreview(
+  result: { success: boolean; data?: unknown } | undefined,
+  toolCallId?: string,
+): TabClassificationPreview | undefined {
+  const plan = extractTabClassificationPlan(result);
+  return plan ? createTabClassificationPreview(plan, toolCallId) : undefined;
 }

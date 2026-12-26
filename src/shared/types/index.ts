@@ -140,13 +140,15 @@ export type {
 } from './tab-classification';
 
 export {
+  TAB_CLASSIFY_TOOL_NAME,
   isTabClassificationPlan,
   extractTabClassificationPlan,
+  extractTabClassificationPreview,
   createTabClassificationPreview,
   tabClassificationPreviewId,
 } from './tab-classification';
 
-export { PLAN_LIMITS, PLAN_STATUSES, normalizeAgentPlan } from './plan';
+export { PLAN_LIMITS, PLAN_STATUSES, normalizeAgentPlan, extractProposedPlan } from './plan';
 
 export type { AgentWorkspaceRecord } from './workspace';
 

@@ -304,8 +304,10 @@ describe('AgentRunHost 整理预览批量应用（#548）', () => {
     const response = client.responseFor('ap1')!;
     expect(response.ok).toBe(true);
     expect(response.result).toMatchObject({
-      applied: true,
-      preview: { status: 'applied', result: { appliedGroupCount: 1, failedGroupCount: 0 } },
+      preview: {
+        status: 'applied',
+        result: { groups: [expect.objectContaining({ status: 'success' })] },
+      },
     });
     expect(calls.map((call) => call.method)).toEqual(
       expect.arrayContaining([
@@ -378,7 +380,6 @@ describe('AgentRunHost 整理预览批量应用（#548）', () => {
     });
     await waitForCondition(() => client.responseFor('ap1') !== undefined);
     expect(client.responseFor('ap1')!.result).toMatchObject({
-      applied: false,
       reason: 'read-only',
       preview: { status: 'proposed' },
     });
@@ -471,8 +472,6 @@ describe('AgentRunHost 整理预览批量应用（#548）', () => {
     });
     await waitForCondition(() => client.responseFor('d1') !== undefined);
     expect(client.responseFor('d1')!.result).toMatchObject({
-      applied: false,
-      dismissed: true,
       preview: { status: 'dismissed' },
     });
     expect(messages.saved.at(-1)?.preview.status).toBe('dismissed');
@@ -486,7 +485,6 @@ describe('AgentRunHost 整理预览批量应用（#548）', () => {
     });
     await waitForCondition(() => client.responseFor('ap1') !== undefined);
     expect(client.responseFor('ap1')!.result).toMatchObject({
-      applied: false,
       reason: 'already-settled',
     });
     expect(calls).toHaveLength(0);
@@ -534,7 +532,6 @@ describe('AgentRunHost 整理预览批量应用（#548）', () => {
     });
     await waitForCondition(() => client.responseFor('ap1') !== undefined);
     expect(client.responseFor('ap1')!.result).toMatchObject({
-      applied: true,
       preview: { status: 'applied' },
     });
     expect(messages.saved.at(-1)).toMatchObject({
@@ -669,8 +666,10 @@ describe('AgentRunHost 整理预览批量应用（#548）', () => {
     };
     expect(result.preview.status).toBe('partially-applied');
     expect(result.preview.result).toMatchObject({
-      appliedGroupCount: 1,
-      failedGroupCount: 1,
+      groups: [
+        expect.objectContaining({ status: 'failed' }),
+        expect.objectContaining({ status: 'success' }),
+      ],
     });
     expect(result.preview.result?.groups[0]).toMatchObject({
       category: '工作',
@@ -729,7 +728,9 @@ describe('AgentRunHost 整理预览分支边界（#548）', () => {
       rpc: createFakeRpc({ tabs: liveTabs }).rpc,
       createEngine: () => idleEngine(),
     });
-    expect((await sendApply(host, 'ap1', preview.id)).result).toMatchObject({ applied: true });
+    expect((await sendApply(host, 'ap1', preview.id)).result).toMatchObject({
+      preview: { status: 'applied' },
+    });
     host.dispose();
 
     const preview2 = makePreview({ id: 'tab-classify:tc-2' });
@@ -746,7 +747,6 @@ describe('AgentRunHost 整理预览分支边界（#548）', () => {
       createEngine: () => idleEngine(),
     });
     expect((await sendApply(host2, 'ap2', preview2.id)).result).toMatchObject({
-      applied: false,
       reason: 'read-only',
     });
     expect(rpc2.calls).toHaveLength(0);
@@ -763,7 +763,6 @@ describe('AgentRunHost 整理预览分支边界（#548）', () => {
       createEngine: () => idleEngine(),
     });
     expect((await sendApply(noRpc, 'ap1', preview.id)).result).toMatchObject({
-      applied: false,
       reason: 'no-rpc',
     });
     noRpc.dispose();
@@ -780,7 +779,6 @@ describe('AgentRunHost 整理预览分支边界（#548）', () => {
       createEngine: () => idleEngine(),
     });
     expect((await sendApply(failing, 'ap2', preview.id)).result).toMatchObject({
-      applied: false,
       reason: 'not-found',
     });
     failing.dispose();
@@ -802,7 +800,9 @@ describe('AgentRunHost 整理预览分支边界（#548）', () => {
       rpc: createFakeRpc({ tabs: liveTabs }).rpc,
       createEngine: () => idleEngine(),
     });
-    expect((await sendApply(host, 'ap1', preview.id)).result).toMatchObject({ applied: true });
+    expect((await sendApply(host, 'ap1', preview.id)).result).toMatchObject({
+      preview: { status: 'applied' },
+    });
     host.dispose();
 
     let release: () => void = () => {};
@@ -834,7 +834,7 @@ describe('AgentRunHost 整理预览分支边界（#548）', () => {
       messageId: preview2.id,
     });
     await waitForCondition(() => client.responseFor('ap2') !== undefined);
-    expect(client.responseFor('ap2')!.result).toMatchObject({ applied: true });
+    expect(client.responseFor('ap2')!.result).toMatchObject({ preview: { status: 'applied' } });
     release();
     await flush();
     host2.dispose();
@@ -965,12 +965,11 @@ describe('AgentRunHost 整理预览分支边界（#548）', () => {
     });
     await waitForCondition(() => client.responseFor('ap2') !== undefined);
     expect(client.responseFor('ap2')!.result).toMatchObject({
-      applied: false,
       reason: 'already-settled',
     });
     releaseGroup();
     await waitForCondition(() => client.responseFor('ap1') !== undefined);
-    expect(client.responseFor('ap1')!.result).toMatchObject({ applied: true });
+    expect(client.responseFor('ap1')!.result).toMatchObject({ preview: { status: 'applied' } });
     releaseRun();
     await flush();
     host.dispose();
@@ -1040,7 +1039,6 @@ describe('AgentRunHost 整理预览并发保护（#548 复核）', () => {
     });
     await waitForCondition(() => client.responseFor('ap-settled') !== undefined);
     expect(client.responseFor('ap-settled')!.result).toMatchObject({
-      applied: false,
       reason: 'already-settled',
       preview: { status: 'applied' },
     });

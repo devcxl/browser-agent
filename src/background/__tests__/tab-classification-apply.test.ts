@@ -105,9 +105,10 @@ describe('applyTabClassificationPlan', () => {
 
     expect(result).toMatchObject({
       windowId: 7,
-      appliedGroupCount: 2,
-      skippedGroupCount: 0,
-      failedGroupCount: 0,
+      groups: [
+        expect.objectContaining({ status: 'success' }),
+        expect.objectContaining({ status: 'success' }),
+      ],
     });
     expect(result.windowMissing).toBeUndefined();
     expect(result.groups[0]).toMatchObject({
@@ -183,7 +184,7 @@ describe('applyTabClassificationPlan', () => {
       skippedTabs: [{ tabId: 3, reason: 'other-window' }],
     });
     expect(request).not.toHaveBeenCalledWith('tabs.group', expect.anything());
-    expect(result.skippedGroupCount).toBe(2);
+    expect(result.groups.filter((group) => group.status === 'skipped')).toHaveLength(2);
     expect(deriveTabClassificationStatus(result)).toBe('partially-applied');
   });
 
@@ -220,8 +221,8 @@ describe('applyTabClassificationPlan', () => {
       groupId: 22,
       appliedTabIds: [3],
     });
-    expect(result.failedGroupCount).toBe(1);
-    expect(result.appliedGroupCount).toBe(1);
+    expect(result.groups.filter((group) => group.status === 'failed')).toHaveLength(1);
+    expect(result.groups.filter((group) => group.status === 'success')).toHaveLength(1);
     const groupCalls = request.mock.calls.filter(([method]) => method === 'tabs.group');
     expect(groupCalls).toHaveLength(2);
     expect(deriveTabClassificationStatus(result)).toBe('partially-applied');
@@ -235,7 +236,7 @@ describe('applyTabClassificationPlan', () => {
     expect(result.windowMissing).toBe(true);
     expect(result.groups).toHaveLength(2);
     expect(result.groups.every((group) => group.status === 'failed' && group.error)).toBe(true);
-    expect(result.failedGroupCount).toBe(2);
+    expect(result.groups.filter((group) => group.status === 'failed')).toHaveLength(2);
     expect(request).not.toHaveBeenCalledWith('tabs.group', expect.anything());
     expect(request).not.toHaveBeenCalledWith('tabGroups.update', expect.anything());
     expect(deriveTabClassificationStatus(result)).toBe('partially-applied');

@@ -82,9 +82,7 @@ describe('applyTabClassificationPlan 分支边界', () => {
     expect(result).toMatchObject({
       windowId: 7,
       windowMissing: true,
-      appliedGroupCount: 0,
-      skippedGroupCount: 0,
-      failedGroupCount: 1,
+      groups: [expect.objectContaining({ status: 'failed' })],
     });
     expect(result.groups[0]).toMatchObject({ status: 'failed', error: 'window-missing' });
   });
@@ -278,15 +276,13 @@ describe('applyTabClassificationPlan 分支边界', () => {
     expect(created.groups[0]).toMatchObject({ status: 'failed', error: 'create failed' });
   });
 
-  it('deriveTabClassificationStatus 对窗口缺失/跳过组/跳过标签均判为部分应用', () => {
+  it('deriveTabClassificationStatus 对窗口缺失/跳过组/跳过标签/空分组均判为部分应用', () => {
+    expect(deriveTabClassificationStatus({ windowId: 7, groups: [] })).toBe('partially-applied');
     expect(
       deriveTabClassificationStatus({
         windowId: 7,
         windowMissing: true,
         groups: [],
-        appliedGroupCount: 0,
-        skippedGroupCount: 0,
-        failedGroupCount: 0,
       }),
     ).toBe('partially-applied');
     expect(
@@ -302,9 +298,6 @@ describe('applyTabClassificationPlan 分支边界', () => {
             skippedTabs: [{ tabId: 1, reason: 'missing' }],
           },
         ],
-        appliedGroupCount: 0,
-        skippedGroupCount: 1,
-        failedGroupCount: 0,
       }),
     ).toBe('partially-applied');
     expect(
@@ -320,9 +313,6 @@ describe('applyTabClassificationPlan 分支边界', () => {
             skippedTabs: [{ tabId: 2, reason: 'pinned' }],
           },
         ],
-        appliedGroupCount: 1,
-        skippedGroupCount: 0,
-        failedGroupCount: 0,
       }),
     ).toBe('partially-applied');
   });
