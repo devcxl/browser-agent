@@ -422,7 +422,6 @@ describe('PendingSkillsConfirm 多个待确认项可逐个查看', () => {
   });
 });
 
-
 // ---------------------------------------------------------------------------
 // GitHub 订阅对账与逐次确认
 // ---------------------------------------------------------------------------
@@ -489,9 +488,8 @@ function githubRoutes(base: {
     [`https://raw.githubusercontent.com/o/r/${sha}/${prefix}/SKILL.md`]: textRoute(skillMd),
     [`https://raw.githubusercontent.com/o/r/${sha}/${prefix}/references/guide.md`]:
       textRoute('参考文档'),
-    [`https://raw.githubusercontent.com/o/r/${sha}/${prefix}/scripts/tool.py`]: textRoute(
-      'print(1)',
-    ),
+    [`https://raw.githubusercontent.com/o/r/${sha}/${prefix}/scripts/tool.py`]:
+      textRoute('print(1)'),
     ...(base.extraRaw ?? {}),
   };
 }
@@ -794,5 +792,154 @@ describe('SkillsSettingsSection GitHub 订阅对账与逐次确认', () => {
 
     expect(await screen.findByText(/无法解析订阅地址/)).toBeInTheDocument();
     expect(storageMock.storage.skillSubscriptions).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 同名优先级与设置页统一管理（#549）
+// ---------------------------------------------------------------------------
+
+describe('SkillsSettingsSection 同名优先级与统一管理', () => {
+  it('同名冲突显示被覆盖提示：本地生效，订阅与内置提示被本地覆盖', async () => {
+    storageMock.storage.skills = [
+      makeBuiltinSkill({ id: 'builtin-1', name: 'tab-cleanup', source: 'builtin:tabs' }),
+      makeGithubSkill({
+        id: 'gh-1',
+        name: 'tab-cleanup',
+        source: 'github:o/r',
+        enabled: true,
+      }),
+      makeLocalSkill({ id: 'local-1', name: 'tab-cleanup', source: 'local' }),
+    ];
+
+    render(<SkillsSettingsSection />);
+
+    const builtinCard = await screen.findByTestId('skill-card-builtin-1');
+    const githubCard = await screen.findByTestId('skill-card-gh-1');
+    const localCard = await screen.findByTestId('skill-card-local-1');
+
+    expect(within(builtinCard).getByTestId('skill-overridden-builtin-1').textContent).toContain(
+      '已被',
+    );
+    expect(within(builtinCard).getByTestId('skill-overridden-builtin-1').textContent).toContain(
+      '本地导入',
+    );
+    expect(within(githubCard).getByTestId('skill-overridden-gh-1').textContent).toContain('覆盖');
+    expect(within(localCard).queryByTestId('skill-overridden-local-1')).not.toBeInTheDocument();
+  });
+
+  it('统一展示内置、订阅、本地三种来源并可启停；内置不可删除，本地可删除/重新导入', async () => {
+    storageMock.storage.skills = [
+      makeBuiltinSkill({ id: 'builtin-1', name: 'tab-cleanup' }),
+      makeGithubSkill({
+        id: 'gh-1',
+        name: 'remote-skill',
+        source: 'github:o/r',
+        enabled: true,
+      }),
+      makeLocalSkill({ id: 'local-1', name: 'local-demo' }),
+    ];
+    storageMock.storage.skillSubscriptions = [
+      makeSubscription({
+        id: 'sub-1',
+        source: 'o/r',
+        subpath: 'custom',
+        ref: 'main',
+        lastSyncedRevision: 'abcdef1234567890',
+        lastSyncedAt: 1,
+      }),
+    ];
+
+    render(<SkillsSettingsSection />);
+
+    expect(await screen.findByText('内置技能')).toBeInTheDocument();
+    expect(screen.getByText('本地技能')).toBeInTheDocument();
+    expect(screen.getByText('GitHub 订阅')).toBeInTheDocument();
+    expect(screen.getAllByRole('switch')).toHaveLength(3);
+
+    const builtinCard = screen.getByTestId('skill-card-builtin-1');
+    expect(within(builtinCard).queryByRole('button', { name: '删除' })).not.toBeInTheDocument();
+
+    const localCard = screen.getByTestId('skill-card-local-1');
+    expect(within(localCard).getByRole('button', { name: '删除' })).toBeInTheDocument();
+    expect(within(localCard).getByTestId('local-skill-reimport-local-1')).toBeInTheDocument();
+    expect(within(localCard).getByText('重新导入')).toBeInTheDocument();
+
+    // 订阅管理展示子路径 / ref / revision 状态与同步入口
+    const subCard = screen.getByTestId('subscription-card-sub-1');
+    expect(subCard.textContent).toContain('o/r');
+    expect(subCard.textContent).toContain('子路径');
+    expect(subCard.textContent).toContain('custom');
+    expect(subCard.textContent).toContain('ref');
+    expect(subCard.textContent).toContain('main');
+    expect(subCard.textContent).toContain('revision');
+    expect(subCard.textContent).toContain('abcdef1');
+    expect(within(subCard).getByRole('button', { name: '同步' })).toBeInTheDocument();
+  });
+
+  it('未同步订阅展示 revision 未同步状态', async () => {
+    storageMock.storage.skills = [];
+    storageMock.storage.skillSubscriptions = [
+      makeSubscription({ id: 'sub-1', source: 'o/r', lastSyncedRevision: undefined }),
+    ];
+    render(<SkillsSettingsSection />);
+
+    const subCard = await screen.findByTestId('subscription-card-sub-1');
+    expect(subCard.textContent).toContain('未同步');
+  });
+
+  it('展示标准字段（只读）、校验警告、来源与 scripts 授权说明', async () => {
+    storageMock.storage.skills = [
+      makeLocalSkill({
+        id: 'local-1',
+        name: 'rich-skill',
+        license: 'MIT',
+        compatibility: '浏览器扩展',
+        metadata: { version: '1', author: 'me' },
+        allowedTools: 'tab_search',
+        validationWarnings: ['scripts/ 中的非 JS 脚本只读不执行: scripts/run.py'],
+      }),
+    ];
+
+    render(<SkillsSettingsSection />);
+
+    const fields = await screen.findByTestId('skill-fields-local-1');
+    expect(fields.textContent).toContain('license');
+    expect(fields.textContent).toContain('MIT');
+    expect(fields.textContent).toContain('compatibility');
+    expect(fields.textContent).toContain('浏览器扩展');
+    expect(fields.textContent).toContain('metadata');
+    expect(fields.textContent).toContain('version: 1');
+    expect(fields.textContent).toContain('author: me');
+    expect(fields.textContent).toContain('allowed-tools');
+    expect(fields.textContent).toContain('tab_search');
+    // 标准字段只读展示，不提供可编辑输入
+    expect(screen.queryByDisplayValue('MIT')).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue('tab_search')).not.toBeInTheDocument();
+
+    expect(
+      screen.getByText('scripts/ 中的非 JS 脚本只读不执行: scripts/run.py'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('本地导入')).toBeInTheDocument();
+    const scriptsNotice = screen.getByTestId('skills-scripts-notice');
+    expect(scriptsNotice.textContent).toContain('仅 .js / .mjs');
+    expect(scriptsNotice.textContent).toContain('其他语言脚本只读不执行');
+  });
+
+  it('本地技能通过卡片重新导入同名技能进入更新确认', async () => {
+    storageMock.storage.skills = [
+      makeLocalSkill({ id: 'local-1', name: 'demo-skill', description: '旧描述' }),
+    ];
+    render(<SkillsSettingsSection />);
+
+    const reimportInput = await screen.findByTestId('local-skill-reimport-local-1');
+    await uploadFiles(reimportInput, [
+      makeDirFile(VALID_DEMO_SKILL, 'demo-skill/SKILL.md', 'text/markdown'),
+    ]);
+
+    expect(await screen.findByText('待确认技能')).toBeInTheDocument();
+    const detail = screen.getByTestId('pending-skill-detail');
+    expect(within(detail).getByText('更新')).toBeInTheDocument();
+    expect(within(detail).getByText('demo-skill')).toBeInTheDocument();
   });
 });

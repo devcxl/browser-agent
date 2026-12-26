@@ -851,6 +851,48 @@
   "settings_skills_unnamedSkill": {
     "message": "Unnamed skill"
   },
+  "settings_skills_sourceBuiltin": {
+    "message": "Built-in"
+  },
+  "settings_skills_sourceGithub": {
+    "message": "GitHub subscription"
+  },
+  "settings_skills_overriddenBy": {
+    "message": "Overridden by {source} and inactive"
+  },
+  "settings_skills_standardFields": {
+    "message": "Standard fields (read-only)"
+  },
+  "settings_skills_fieldLicense": {
+    "message": "license"
+  },
+  "settings_skills_fieldCompatibility": {
+    "message": "compatibility"
+  },
+  "settings_skills_fieldMetadata": {
+    "message": "metadata"
+  },
+  "settings_skills_fieldAllowedTools": {
+    "message": "allowed-tools (display only, does not change permissions)"
+  },
+  "settings_skills_reimport": {
+    "message": "Re-import"
+  },
+  "settings_skills_subpath": {
+    "message": "Subpath"
+  },
+  "settings_skills_ref": {
+    "message": "ref"
+  },
+  "settings_skills_revision": {
+    "message": "revision"
+  },
+  "settings_skills_notSynced": {
+    "message": "Not synced"
+  },
+  "settings_skills_defaultRef": {
+    "message": "default branch"
+  },
   "settings_floatingButton_enabled": {
     "message": "Enable Floating Button"
   },

@@ -19,10 +19,113 @@ import {
   readSingleSkillFile,
   type PendingSkill,
 } from '@/shared/skills/local-skill-import';
+import {
+  getOverridingSkill,
+  skillSourceKind,
+  skillSourceLabel,
+} from '@/shared/skills/skill-catalog';
 import { useI18n } from '../../i18n/useI18n';
 import { cn } from '../../utils';
 import { SettingsInput, SettingsSwitch } from '../SettingsControls';
 import { PendingSkillsConfirm } from './PendingSkillsConfirm';
+
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+function sourceKindText(skill: Pick<Skill, 'source'>, t: Translate): string {
+  const kind = skillSourceKind(skill);
+  if (kind === 'local') return t('settings.skills.sourceLocal');
+  if (kind === 'github') return t('settings.skills.sourceGithub');
+  if (kind === 'builtin') return t('settings.skills.sourceBuiltin');
+  return skillSourceLabel(skill);
+}
+
+function sourceSummary(skill: Pick<Skill, 'source'>, t: Translate): string {
+  const kindText = sourceKindText(skill, t);
+  const raw = skillSourceLabel(skill);
+  if (skillSourceKind(skill) === 'local' || raw === 'unknown' || raw === kindText) return kindText;
+  return `${kindText} (${raw})`;
+}
+
+/** 技能元信息：来源、同名覆盖提示、标准字段（只读）与校验警告。 */
+function SkillMetaDetails({ skill, skills }: { skill: Skill; skills: readonly Skill[] }) {
+  const { t } = useI18n();
+  const overriding = getOverridingSkill(skill, skills);
+  const rawSource = skillSourceLabel(skill);
+  const showRawSource =
+    skillSourceKind(skill) !== 'local' &&
+    rawSource !== 'unknown' &&
+    rawSource !== sourceKindText(skill, t);
+  const hasStandardFields =
+    skill.license !== undefined ||
+    skill.compatibility !== undefined ||
+    skill.metadata !== undefined ||
+    skill.allowedTools !== undefined;
+  const metadataEntries = skill.metadata ? Object.entries(skill.metadata) : [];
+
+  return (
+    <div className="mt-1 space-y-1" data-testid={`skill-meta-${skill.id}`}>
+      <div className="text-[10px] text-mute">
+        <span>{t('settings.skills.sourceLabel')}: </span>
+        {showRawSource && skillSourceKind(skill) === 'github' ? (
+          <span>{`${sourceKindText(skill, t)} (${rawSource})`}</span>
+        ) : (
+          <>
+            <span>{sourceKindText(skill, t)}</span>
+            {showRawSource && <span className="ml-1 font-mono">({rawSource})</span>}
+          </>
+        )}
+      </div>
+      {overriding && (
+        <div className="text-[10px] text-warning" data-testid={`skill-overridden-${skill.id}`}>
+          {t('settings.skills.overriddenBy', { source: sourceSummary(overriding, t) })}
+        </div>
+      )}
+      {hasStandardFields && (
+        <div className="text-[10px] text-mute space-y-0.5" data-testid={`skill-fields-${skill.id}`}>
+          <div className="font-medium text-ink">{t('settings.skills.standardFields')}</div>
+          {skill.license !== undefined && (
+            <div>
+              <span>{t('settings.skills.fieldLicense')}: </span>
+              <span>{skill.license}</span>
+            </div>
+          )}
+          {skill.compatibility !== undefined && (
+            <div>
+              <span>{t('settings.skills.fieldCompatibility')}: </span>
+              <span>{skill.compatibility}</span>
+            </div>
+          )}
+          {skill.metadata !== undefined && (
+            <div>
+              <span>{t('settings.skills.fieldMetadata')}: </span>
+              <span>
+                {metadataEntries.length > 0
+                  ? metadataEntries.map(([key, value]) => `${key}: ${value}`).join(', ')
+                  : '{}'}
+              </span>
+            </div>
+          )}
+          {skill.allowedTools !== undefined && (
+            <div>
+              <span>{t('settings.skills.fieldAllowedTools')}: </span>
+              <span>{skill.allowedTools}</span>
+            </div>
+          )}
+        </div>
+      )}
+      {skill.validationWarnings && skill.validationWarnings.length > 0 && (
+        <div className="text-[10px] text-warning">
+          <div className="font-medium">{t('settings.skills.validationWarnings')}</div>
+          <ul className="space-y-0.5 list-disc pl-4">
+            {skill.validationWarnings.map((warning, index) => (
+              <li key={index}>{warning}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** 技能 tab：GitHub 订阅同步、技能启停与删除。状态与 IO 全部内聚在这里。 */
 export function SkillsSettingsSection() {
@@ -386,6 +489,11 @@ export function SkillsSettingsSection() {
       skillsBySource.set(skill.source, list);
     }
   }
+  const subscribedSources = new Set(subscriptions.map((sub) => `github:${sub.source}`));
+  const orphanGithubGroups = [...skillsBySource.entries()].filter(
+    ([source]) => source.startsWith('github:') && !subscribedSources.has(source),
+  );
+  const hasGithubGroup = subscriptions.length > 0 || orphanGithubGroups.length > 0;
 
   if (pendingSkills.length > 0) {
     const githubPending = pendingContext?.kind === 'github' ? pendingContext : null;
@@ -436,6 +544,9 @@ export function SkillsSettingsSection() {
             />
           </label>
         </div>
+        <p className="text-[11px] text-mute" data-testid="skills-scripts-notice">
+          {t('settings.skills.scriptsNotice')}
+        </p>
       </div>
 
       <div className="flex gap-2">
@@ -508,7 +619,8 @@ export function SkillsSettingsSection() {
             {builtinSkills.map((skill) => (
               <div
                 key={skill.id}
-                className="flex items-center justify-between border border-hairline rounded-xl px-3 py-2"
+                data-testid={`skill-card-${skill.id}`}
+                className="flex items-start justify-between border border-hairline rounded-xl px-3 py-2"
               >
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
@@ -522,6 +634,7 @@ export function SkillsSettingsSection() {
                   {skill.description && (
                     <div className="text-xs text-mute truncate mt-0.5">{skill.description}</div>
                   )}
+                  <SkillMetaDetails skill={skill} skills={skills} />
                 </div>
                 <div className="flex items-center gap-1 ml-2 shrink-0">
                   <SettingsSwitch
@@ -536,58 +649,124 @@ export function SkillsSettingsSection() {
         </div>
       )}
 
-      {subscriptions.map((sub) => {
-        const subSkills = skillsBySource.get(`github:${sub.source}`) ?? [];
-        return (
-          <div key={sub.id} className="border border-hairline rounded-xl px-3 py-2">
-            <div className="flex items-center justify-between">
-              <div className="flex-1 min-w-0">
-                <span className="text-sm font-medium text-ink">{sub.source}</span>
-                {(sub.subpath || sub.ref) && (
-                  <span className="text-[10px] text-mute ml-2 font-mono">
-                    {sub.subpath ?? 'skills'}
-                    {sub.ref ? `@${sub.ref}` : ''}
-                  </span>
+      {hasGithubGroup && (
+        <div>
+          <h4 className="text-sm font-medium text-ink mb-2">{t('settings.skills.sourceGithub')}</h4>
+          {subscriptions.map((sub) => {
+            const subSkills = skillsBySource.get(`github:${sub.source}`) ?? [];
+            return (
+              <div
+                key={sub.id}
+                data-testid={`subscription-card-${sub.id}`}
+                className="border border-hairline rounded-xl px-3 py-2"
+              >
+                <div className="flex items-start justify-between">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium text-ink">{sub.source}</span>
+                      {sub.lastSyncedAt && (
+                        <span className="text-[10px] text-mute">
+                          {new Date(sub.lastSyncedAt).toLocaleString(locale)}
+                        </span>
+                      )}
+                      <span className="text-xs text-mute">
+                        {t('settings.skills.skillsCount', { count: subSkills.length })}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-mute">
+                      <span>
+                        {t('settings.skills.subpath')}:{' '}
+                        <span className="font-mono">{sub.subpath ?? 'skills'}</span>
+                      </span>
+                      <span>
+                        {t('settings.skills.ref')}:{' '}
+                        <span className="font-mono">
+                          {sub.ref ?? t('settings.skills.defaultRef')}
+                        </span>
+                      </span>
+                      <span title={sub.lastSyncedRevision}>
+                        {t('settings.skills.revision')}:{' '}
+                        <span className="font-mono">
+                          {sub.lastSyncedRevision
+                            ? sub.lastSyncedRevision.slice(0, 7)
+                            : t('settings.skills.notSynced')}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleSync(sub)}
+                      disabled={syncingId === sub.id}
+                      className="px-2 py-1 text-xs rounded-md border border-hairline text-mute hover:bg-surface-soft disabled:opacity-50"
+                    >
+                      {syncingId === sub.id
+                        ? t('settings.skills.syncing')
+                        : t('settings.skills.sync')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveSubscription(sub)}
+                      className="px-2 py-1 text-xs rounded-md border border-danger/30 text-danger hover:bg-danger-soft"
+                    >
+                      {t('settings.skills.delete')}
+                    </button>
+                  </div>
+                </div>
+                {subSkills.length > 0 && (
+                  <div className="mt-2 space-y-1 pl-2 border-l-2 border-hairline">
+                    {subSkills.map((skill) => (
+                      <div
+                        key={skill.id}
+                        data-testid={`skill-card-${skill.id}`}
+                        className="flex items-start justify-between py-1"
+                      >
+                        <div className="flex-1 min-w-0">
+                          <span className="text-xs text-ink">{skill.name}</span>
+                          {skill.description && (
+                            <span className="text-[10px] text-mute ml-1 truncate">
+                              {skill.description}
+                            </span>
+                          )}
+                          <SkillMetaDetails skill={skill} skills={skills} />
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <SettingsSwitch
+                            aria-label={skill.name}
+                            checked={skill.enabled}
+                            onClick={() => handleToggleSkill(skill)}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSkill(skill)}
+                            aria-label={t('common.delete')}
+                            className="w-5 h-5 inline-flex items-center justify-center rounded text-mute hover:text-danger hover:bg-danger/10 transition-colors"
+                          >
+                            <X className="w-3 h-3" strokeWidth={1.8} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 )}
-                {sub.lastSyncedAt && (
-                  <span className="text-[10px] text-mute ml-2">
-                    {new Date(sub.lastSyncedAt).toLocaleString(locale)}
-                  </span>
-                )}
-                {sub.lastSyncedRevision && (
-                  <span
-                    className="text-[10px] text-mute ml-2 font-mono"
-                    title={sub.lastSyncedRevision}
-                  >
-                    @{sub.lastSyncedRevision.slice(0, 7)}
-                  </span>
-                )}
-                <span className="text-xs text-mute ml-2">
-                  {t('settings.skills.skillsCount', { count: subSkills.length })}
-                </span>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleSync(sub)}
-                  disabled={syncingId === sub.id}
-                  className="px-2 py-1 text-xs rounded-md border border-hairline text-mute hover:bg-surface-soft disabled:opacity-50"
-                >
-                  {syncingId === sub.id ? t('settings.skills.syncing') : t('settings.skills.sync')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveSubscription(sub)}
-                  className="px-2 py-1 text-xs rounded-md border border-danger/30 text-danger hover:bg-danger-soft"
-                >
-                  {t('settings.skills.delete')}
-                </button>
-              </div>
-            </div>
-            {subSkills.length > 0 && (
+            );
+          })}
+          {orphanGithubGroups.map(([source, groupSkills]) => (
+            <div
+              key={source}
+              data-testid={`github-group-${source}`}
+              className="border border-hairline rounded-xl px-3 py-2"
+            >
+              <span className="text-sm font-medium text-ink font-mono">{source}</span>
               <div className="mt-2 space-y-1 pl-2 border-l-2 border-hairline">
-                {subSkills.map((skill) => (
-                  <div key={skill.id} className="flex items-center justify-between py-1">
+                {groupSkills.map((skill) => (
+                  <div
+                    key={skill.id}
+                    data-testid={`skill-card-${skill.id}`}
+                    className="flex items-start justify-between py-1"
+                  >
                     <div className="flex-1 min-w-0">
                       <span className="text-xs text-ink">{skill.name}</span>
                       {skill.description && (
@@ -595,6 +774,7 @@ export function SkillsSettingsSection() {
                           {skill.description}
                         </span>
                       )}
+                      <SkillMetaDetails skill={skill} skills={skills} />
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <SettingsSwitch
@@ -614,10 +794,10 @@ export function SkillsSettingsSection() {
                   </div>
                 ))}
               </div>
-            )}
-          </div>
-        );
-      })}
+            </div>
+          ))}
+        </div>
+      )}
 
       {localSkills.length > 0 && (
         <div>
@@ -626,7 +806,8 @@ export function SkillsSettingsSection() {
             {localSkills.map((skill) => (
               <div
                 key={skill.id}
-                className="flex items-center justify-between border border-hairline rounded-xl px-3 py-2"
+                data-testid={`skill-card-${skill.id}`}
+                className="flex items-start justify-between border border-hairline rounded-xl px-3 py-2"
               >
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
@@ -640,17 +821,7 @@ export function SkillsSettingsSection() {
                   {skill.description && (
                     <div className="text-xs text-mute truncate mt-0.5">{skill.description}</div>
                   )}
-                  <div className="text-[10px] text-mute mt-0.5">
-                    <span>{t('settings.skills.sourceLabel')}: </span>
-                    <span>{t('settings.skills.sourceLocal')}</span>
-                  </div>
-                  {skill.validationWarnings && skill.validationWarnings.length > 0 && (
-                    <ul className="mt-1 space-y-0.5 text-[10px] text-warning list-disc pl-4">
-                      {skill.validationWarnings.map((warning, index) => (
-                        <li key={index}>{warning}</li>
-                      ))}
-                    </ul>
-                  )}
+                  <SkillMetaDetails skill={skill} skills={skills} />
                 </div>
                 <div className="flex items-center gap-1 ml-2 shrink-0">
                   <SettingsSwitch
@@ -658,6 +829,18 @@ export function SkillsSettingsSection() {
                     checked={skill.enabled}
                     onClick={() => handleToggleSkill(skill)}
                   />
+                  <label className="cursor-pointer px-2 py-1 text-xs rounded-full border border-hairline text-mute hover:bg-surface-soft">
+                    {t('settings.skills.reimport')}
+                    <input
+                      type="file"
+                      multiple
+                      aria-label={`${t('settings.skills.reimport')} ${skill.name}`}
+                      data-testid={`local-skill-reimport-${skill.id}`}
+                      className="hidden"
+                      onChange={handleDirectoryImport}
+                      {...({ webkitdirectory: '' } as Record<string, string>)}
+                    />
+                  </label>
                   <button
                     type="button"
                     onClick={() => handleDeleteSkill(skill)}

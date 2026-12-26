@@ -851,6 +851,48 @@
   "settings_skills_unnamedSkill": {
     "message": "未命名技能"
   },
+  "settings_skills_sourceBuiltin": {
+    "message": "内置"
+  },
+  "settings_skills_sourceGithub": {
+    "message": "GitHub 订阅"
+  },
+  "settings_skills_overriddenBy": {
+    "message": "已被 {source} 覆盖，不会生效"
+  },
+  "settings_skills_standardFields": {
+    "message": "标准字段（只读）"
+  },
+  "settings_skills_fieldLicense": {
+    "message": "license（许可证）"
+  },
+  "settings_skills_fieldCompatibility": {
+    "message": "compatibility（兼容性）"
+  },
+  "settings_skills_fieldMetadata": {
+    "message": "metadata（元数据）"
+  },
+  "settings_skills_fieldAllowedTools": {
+    "message": "allowed-tools（仅展示，不改变权限）"
+  },
+  "settings_skills_reimport": {
+    "message": "重新导入"
+  },
+  "settings_skills_subpath": {
+    "message": "子路径"
+  },
+  "settings_skills_ref": {
+    "message": "ref"
+  },
+  "settings_skills_revision": {
+    "message": "revision"
+  },
+  "settings_skills_notSynced": {
+    "message": "未同步"
+  },
+  "settings_skills_defaultRef": {
+    "message": "默认分支"
+  },
   "settings_floatingButton_enabled": {
     "message": "启用浮动按钮"
   },
