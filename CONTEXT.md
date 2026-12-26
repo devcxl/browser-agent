@@ -40,6 +40,14 @@ _Avoid_: claiming support by constructing scripts or synthetic file paths, or si
 The decision about which tool categories are relevant to a user's current request.
 _Avoid_: tool selection, when it could mean a user manually choosing tools.
 
+**技能目录**:
+The per-run list of enabled, effective skills' name and description shown to the model so it can decide which skill to activate; disabled, unconfirmed or overridden skills are absent.
+_Avoid_: full skill list, when disabled skills are included.
+
+**技能激活**:
+Loading a skill's instructions and resource manifest into the current run by name, with text resource contents read on demand by path.
+_Avoid_: loading all skill resources upfront.
+
 **Jev 决策**:
 A bounded, structured choice made by Jev from options supplied by the application; it is not a conversational response or an instruction to perform a browser action.
 _Avoid_: Jev chat, Jev agent.
@@ -50,6 +58,10 @@ _Avoid_: model-generated category names.
 
 **书签分类**:
 The assignment of bookmarks to candidate bookmark categories.
+
+**标签页分类**:
+The assignment of open tabs to candidate tab categories via the Jev decision service, reviewed in a read-only organize preview before the runtime applies the resulting tab groups.
+_Avoid_: automatic tab organization, when the user has not confirmed the preview.
 
 **标签页分组**:
 The assignment of open tabs to candidate tab groups.
@@ -213,3 +225,7 @@ _Avoid_: treating advanced fields as required for first-time setup.
 **ASR Provider**:
 A speech recognizer configuration owned by the ASR settings, with its own credentials, consent and lifecycle; it is never part of a chat provider's configuration.
 _Avoid_: voice model on a chat provider, when referring to ASR credentials.
+
+**受限脚本执行**:
+Running a skill's single-file JavaScript (`scripts/*.js` or `.mjs`) in a pure-computation QuickJS sandbox with no network, filesystem, skill resources or extension APIs, authorized only for built-in skills or skills the user confirmed.
+_Avoid_: treating Python or shell scripts as executable, or running scripts from unconfirmed skills.
