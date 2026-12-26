@@ -869,4 +869,96 @@ describe('MessageBubble 运行中断标记', () => {
     );
     expect(screen.getAllByTestId('message-interrupted')).toHaveLength(2);
   });
+
+  it('整理预览卡片：实时消息可应用，历史重载后只读展示不可再操作', () => {
+    const preview = {
+      id: 'tab-classify:tc-1',
+      plan: {
+        windowId: 7,
+        categories: ['工作'],
+        groups: [
+          {
+            category: '工作',
+            color: 'blue' as const,
+            tabIds: [1],
+            tabs: [{ id: 1, title: '周报', hostname: 'docs.example.com' }],
+          },
+        ],
+        unclassified: [],
+        failed: [],
+        skipped: { pinned: 0, grouped: 0 },
+        sentFields: ['hostname', 'title'] as ['hostname', 'title'],
+      },
+      status: 'proposed' as const,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const onApply = vi.fn();
+    const onDismiss = vi.fn();
+    const live: UIMessage = {
+      id: preview.id,
+      role: 'tool',
+      content: 'tab_classify',
+      tabClassification: preview,
+      timestamp: 1,
+      status: 'complete',
+    };
+
+    wrappedRender(
+      <MessageBubble
+        message={live}
+        onTabClassificationApply={onApply}
+        onTabClassificationDismiss={onDismiss}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('tab-classification-apply'));
+    expect(onApply).toHaveBeenCalledWith(preview.id);
+    fireEvent.click(screen.getByTestId('tab-classification-dismiss'));
+    expect(onDismiss).toHaveBeenCalledWith(preview.id);
+
+    screen.getByTestId('tab-classification-card').remove();
+    wrappedRender(
+      <MessageBubble
+        message={{ ...live, fromHistory: true }}
+        onTabClassificationApply={onApply}
+        onTabClassificationDismiss={onDismiss}
+      />,
+    );
+    expect(screen.queryByTestId('tab-classification-apply')).toBeNull();
+    expect(screen.queryByTestId('tab-classification-dismiss')).toBeNull();
+  });
+
+  it('整理预览卡片：只读模式禁用应用并说明', () => {
+    wrappedRender(
+      <MessageBubble
+        message={{
+          id: 'tab-classify:tc-2',
+          role: 'tool',
+          content: 'tab_classify',
+          timestamp: 1,
+          status: 'complete',
+          tabClassification: {
+            id: 'tab-classify:tc-2',
+            plan: {
+              windowId: 7,
+              categories: [],
+              groups: [],
+              unclassified: [],
+              failed: [],
+              skipped: { pinned: 0, grouped: 0 },
+              sentFields: ['hostname', 'title'],
+            },
+            status: 'proposed',
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        }}
+        onTabClassificationApply={vi.fn()}
+        readOnlyMode
+      />,
+    );
+    const apply = screen.getByTestId('tab-classification-apply') as HTMLButtonElement;
+    expect(apply.disabled).toBe(true);
+    expect(screen.getByTestId('tab-classification-readonly-notice')).toBeDefined();
+  });
 });

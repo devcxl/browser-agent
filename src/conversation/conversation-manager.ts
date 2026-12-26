@@ -9,6 +9,7 @@ import type {
 import type { CitationSource } from '@/shared/types/citation';
 import type { AgentPlan } from '@/shared/types/plan';
 import type { RunSummary } from '@/shared/types/run-summary';
+import type { TabClassificationPreview } from '@/shared/types/tab-classification';
 import type { SensitivityLevel } from '@/shared/types/tool';
 import type { ILlmClient } from '@/shared/types/llm';
 import type { Database } from '@/shared/db/database';
@@ -47,6 +48,7 @@ function dbMsgToStored(msg: {
   parentMessageId?: string | null;
   sensitivity?: SensitivityLevel;
   plan?: AgentPlan;
+  tabClassification?: TabClassificationPreview;
   sources?: CitationSource[];
   runSummary?: RunSummary;
   runId?: string;
@@ -64,6 +66,7 @@ function dbMsgToStored(msg: {
     parentMessageId: msg.parentMessageId ?? undefined,
     sensitivity: msg.sensitivity,
     plan: msg.plan,
+    tabClassification: msg.tabClassification,
     sources: msg.sources,
     runSummary: msg.runSummary,
     runId: msg.runId,
@@ -220,6 +223,7 @@ export class ConversationManager implements IConversationManager {
         parentMessageId: message.parentMessageId,
         sensitivity: message.sensitivity,
         plan: message.plan,
+        tabClassification: message.tabClassification,
         sources: message.sources,
         runSummary: message.runSummary,
         runId: message.runId,
@@ -263,6 +267,7 @@ export class ConversationManager implements IConversationManager {
       parentMessageId: message.parentMessageId,
       sensitivity: message.sensitivity,
       plan: message.plan,
+      tabClassification: message.tabClassification,
       sources: message.sources,
       runSummary: message.runSummary,
       runId: message.runId,
@@ -318,6 +323,32 @@ export class ConversationManager implements IConversationManager {
       role: 'tool',
       content: '',
       plan,
+      timestamp: Date.now(),
+    });
+  }
+
+  async updateMessageTabClassification(
+    conversationId: string,
+    messageId: string,
+    preview: TabClassificationPreview,
+  ): Promise<void> {
+    const existing = await this.db.getMessage(messageId);
+    if (existing) {
+      if (existing.conversationId !== conversationId) {
+        throw new Error(`消息 ${messageId} 不属于会话 ${conversationId}`);
+      }
+      await this.db.putMessage({ ...existing, tabClassification: preview });
+      return;
+    }
+    // 工具行尚未落库（如 YOLO 自动应用抢先完成）：先补写预览行，随后 persistStepMessages 保留已结算状态
+    const conversation = await this.db.getConversation(conversationId);
+    if (!conversation) throw new Error(`会话 ${conversationId} 不存在`);
+    await this.db.putMessage({
+      id: messageId,
+      conversationId,
+      role: 'tool',
+      content: '',
+      tabClassification: preview,
       timestamp: Date.now(),
     });
   }

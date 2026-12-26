@@ -4,6 +4,7 @@ import { Database } from '@/shared/db/database';
 import type { DbConversation, DbMessage } from '@/shared/types';
 import type { StoredMessage } from '@/shared/types/conversation';
 import type { AgentPlan } from '@/shared/types/plan';
+import type { TabClassificationPreview } from '@/shared/types/tab-classification';
 import type { ILlmClient, ChatCompletionRequest, ChatCompletionResponse } from '@/shared/types/llm';
 
 // ── Mock helpers ──
@@ -914,6 +915,56 @@ describe('ConversationManager', () => {
     await mgr.updateMessagePlan('c1', 'plan-1', plan);
     expect(db.putMessage).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'plan-1', conversationId: 'c1', plan }),
+    );
+  });
+
+  it('updateMessageTabClassification() 读取现有行并写回预览状态与结果', async () => {
+    const existing = mockMsg('c1', { role: 'tool', toolCallId: 'tc-1', content: '{}' });
+    vi.mocked(db.getMessage).mockResolvedValue(existing);
+    const preview: TabClassificationPreview = {
+      id: existing.id,
+      plan: {
+        windowId: 7,
+        categories: [],
+        groups: [],
+        unclassified: [],
+        failed: [],
+        skipped: { pinned: 0, grouped: 0 },
+        sentFields: ['hostname', 'title'],
+      },
+      status: 'dismissed',
+      updatedAt: 2,
+    };
+
+    await mgr.updateMessageTabClassification('c1', existing.id, preview);
+
+    expect(db.putMessage).toHaveBeenCalledWith({ ...existing, tabClassification: preview });
+  });
+
+  it('updateMessageTabClassification() 消息不存在时按会话补写预览行', async () => {
+    vi.mocked(db.getMessage).mockResolvedValue(undefined);
+    vi.mocked(db.getConversation).mockResolvedValue(mockConv({ id: 'c1' }));
+    const preview: TabClassificationPreview = {
+      id: 'tab-classify:tc-1',
+      plan: {
+        windowId: 7,
+        categories: [],
+        groups: [],
+        unclassified: [],
+        failed: [],
+        skipped: { pinned: 0, grouped: 0 },
+        sentFields: ['hostname', 'title'],
+      },
+      status: 'applied',
+      updatedAt: 3,
+    };
+    await mgr.updateMessageTabClassification('c1', 'tab-classify:tc-1', preview);
+    expect(db.putMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'tab-classify:tc-1',
+        conversationId: 'c1',
+        tabClassification: preview,
+      }),
     );
   });
 

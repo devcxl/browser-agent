@@ -45,7 +45,11 @@ import {
 } from '@/shared/widget-session';
 import { WidgetFollowController } from './widget-follow';
 import { ConfigStore } from '@/shared/storage/config-store';
-import type { FloatingButtonSettings } from '@/shared/types/storage';
+import type {
+  AgentSettings,
+  FloatingButtonSettings,
+  UserPreferences,
+} from '@/shared/types/storage';
 import { BrowserEvent } from '@/adapters/types';
 import { getAdapter } from '@/adapters';
 import { registerBuiltinSkills } from '@/shared/skills/builtin-skills';
@@ -635,6 +639,15 @@ export function initBackground(): {
       conversationManager.markRunMessages(conversationId, runId, status),
     deleteRunMessages: (conversationId, runId) =>
       conversationManager.deleteRunMessages(conversationId, runId),
+    loadTabClassification: async (conversationId, messageId) => {
+      const conversation = await conversationManager.get(conversationId);
+      return (
+        conversation?.messages.find((message) => message.id === messageId)?.tabClassification ??
+        null
+      );
+    },
+    saveTabClassification: (conversationId, messageId, preview) =>
+      conversationManager.updateMessageTabClassification(conversationId, messageId, preview),
   };
   agentRunHost = new AgentRunHost({
     messageStore: runMessageStore,
@@ -642,6 +655,18 @@ export function initBackground(): {
     createTargetSession: (windowId) => createTargetSession(windowId),
     onOpenedTab: (info) => widgetFollow.handleOpenedTab(info),
     continuation: createBackgroundContinuationHooks({ adapter }),
+    rpc: localRpc,
+    getTabClassificationPolicy: async () => {
+      const store = ConfigStore.getInstance();
+      const [preferences, agentSettings] = await Promise.all([
+        store.get<UserPreferences>('preferences'),
+        store.get<AgentSettings>('agentSettings'),
+      ]);
+      return {
+        readOnly: preferences?.readOnlyMode === true,
+        yolo: agentSettings?.yoloMode === true,
+      };
+    },
     onPlanConsumed: async (conversationId, plan) => {
       const conversation = await conversationManager.get(conversationId);
       const existing = conversation?.messages.find((message) => message.id === plan.id);

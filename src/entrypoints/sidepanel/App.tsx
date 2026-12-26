@@ -150,6 +150,8 @@ function ChatLayout({
     updatePlan,
     markPlanConsumed,
     resolveUsableApprovedPlan,
+    applyTabClassification,
+    dismissTabClassification,
   } = useChat();
 
   // 嵌入 iframe 时把 agent 状态同步给外层悬浮球（T3 协议，T4 消费）
@@ -1215,6 +1217,9 @@ function ChatLayout({
                   readPositionReady={readPosition.ready}
                   onReadPositionChange={readPosition.save}
                   onPlanChange={hasControl ? updatePlan : undefined}
+                  onTabClassificationApply={hasControl ? applyTabClassification : undefined}
+                  onTabClassificationDismiss={hasControl ? dismissTabClassification : undefined}
+                  readOnlyMode={readOnlyMode}
                   workspace={workspace}
                   onCloseWorkspaceTabs={closeWorkspaceTabs}
                   onCollapseWorkspaceGroup={collapseWorkspaceGroup}

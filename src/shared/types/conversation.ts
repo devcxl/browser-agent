@@ -2,6 +2,7 @@ import type { SensitiveDataGrants } from '../policy';
 import type { CitationSource } from './citation';
 import type { AgentPlan } from './plan';
 import type { RunSummary } from './run-summary';
+import type { TabClassificationPreview } from './tab-classification';
 import type { SensitivityLevel } from './tool';
 import type { ILlmClient } from './llm';
 import type { AgentWorkspaceRecord } from './workspace';
@@ -36,6 +37,8 @@ export interface StoredMessage {
   sensitivity?: SensitivityLevel;
   /** 模型提交并经用户审阅的执行计划（仅 task_propose_plan 工具结果） */
   plan?: AgentPlan;
+  /** 整理预览卡片（仅 tab_classify 工具结果）；方案、状态与应用结果随消息持久化 */
+  tabClassification?: TabClassificationPreview;
   /**
    * 被正文引用到的来源快照（仅最终 assistant 消息）。
    * 只保存实际被 `[n]` 引用的来源，不写入未引用来源；不进入模型上下文。
@@ -165,6 +168,12 @@ export interface IConversationManager {
   saveReadPosition(conversationId: string, position: ChatReadPosition): Promise<boolean>;
   /** 更新计划状态/步骤（仅 task_propose_plan 消息） */
   updateMessagePlan(conversationId: string, messageId: string, plan: AgentPlan): Promise<void>;
+  /** 更新整理预览卡片状态与应用结果（仅 tab_classify 消息） */
+  updateMessageTabClassification(
+    conversationId: string,
+    messageId: string,
+    preview: TabClassificationPreview,
+  ): Promise<void>;
   /**
    * 追加站点线索（会话列表展示用）。
    * 返回最新线索列表；会话不存在或线索无效时返回 null。

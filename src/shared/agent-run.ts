@@ -282,6 +282,24 @@ export type AgentRunClientCommand =
       conversationId: string;
       /** 暂停记录对应的原运行 ID；不匹配时拒绝，避免续跑错误任务 */
       runId: string;
+    }
+  | {
+      protocol: typeof AGENT_RUN_PROTOCOL;
+      type: 'applyTabClassification';
+      requestId: string;
+      conversationId: string;
+      /** 整理预览消息 ID（由工具调用 ID 派生，实时消息与落库行一致） */
+      messageId: string;
+      /** 可选运行身份：存在活动运行时传入，拒绝旧运行迟到命令命中新运行 */
+      runId?: string;
+    }
+  | {
+      protocol: typeof AGENT_RUN_PROTOCOL;
+      type: 'dismissTabClassification';
+      requestId: string;
+      conversationId: string;
+      messageId: string;
+      runId?: string;
     };
 
 export type AgentRunStartResponse =
@@ -457,6 +475,13 @@ export function isAgentRunClientCommand(value: unknown): value is AgentRunClient
       return isId(value.conversationId);
     case 'resumeTask':
       return isId(value.conversationId) && isId(value.runId);
+    case 'applyTabClassification':
+    case 'dismissTabClassification':
+      return (
+        isId(value.conversationId) &&
+        isId(value.messageId) &&
+        (value.runId === undefined || isId(value.runId))
+      );
     default:
       return false;
   }

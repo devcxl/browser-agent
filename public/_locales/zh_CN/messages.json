@@ -2242,5 +2242,137 @@
   },
   "pageTarget_selector_runBindingHint": {
     "message": "切换或清除对话目标只影响下一次运行，不改变当前运行绑定"
+  },
+  "tabClassification_title": {
+    "message": "整理预览"
+  },
+  "tabClassification_statusProposed": {
+    "message": "待确认"
+  },
+  "tabClassification_statusApplied": {
+    "message": "已应用"
+  },
+  "tabClassification_statusPartiallyApplied": {
+    "message": "部分应用"
+  },
+  "tabClassification_statusDismissed": {
+    "message": "已取消"
+  },
+  "tabClassification_apply": {
+    "message": "应用"
+  },
+  "tabClassification_dismiss": {
+    "message": "取消"
+  },
+  "tabClassification_readOnlyNotice": {
+    "message": "只读模式下禁止变更，无法应用分组"
+  },
+  "tabClassification_groups": {
+    "message": "分组"
+  },
+  "tabClassification_noGroups": {
+    "message": "没有可应用的分组"
+  },
+  "tabClassification_unclassified": {
+    "message": "未分类"
+  },
+  "tabClassification_failed": {
+    "message": "失败"
+  },
+  "tabClassification_skipped": {
+    "message": "已跳过"
+  },
+  "tabClassification_skippedPinned": {
+    "message": "固定标签页：{count}"
+  },
+  "tabClassification_skippedGrouped": {
+    "message": "已分组：{count}"
+  },
+  "tabClassification_skippedMissing": {
+    "message": "不存在的标签页：{count}"
+  },
+  "tabClassification_failure_configuration": {
+    "message": "配置错误"
+  },
+  "tabClassification_failure_timeout": {
+    "message": "请求超时"
+  },
+  "tabClassification_failure_cancelled": {
+    "message": "已取消"
+  },
+  "tabClassification_failure_http": {
+    "message": "请求失败"
+  },
+  "tabClassification_failure_network": {
+    "message": "网络错误"
+  },
+  "tabClassification_failure_invalidResponse": {
+    "message": "响应无效"
+  },
+  "tabClassification_failure_allFailed": {
+    "message": "全部分类失败"
+  },
+  "tabClassification_result_title": {
+    "message": "应用结果"
+  },
+  "tabClassification_result_groupSuccess": {
+    "message": "成功"
+  },
+  "tabClassification_result_groupSkipped": {
+    "message": "已跳过"
+  },
+  "tabClassification_result_groupFailed": {
+    "message": "失败"
+  },
+  "tabClassification_result_reused": {
+    "message": "复用同名分组"
+  },
+  "tabClassification_result_created": {
+    "message": "新建分组"
+  },
+  "tabClassification_result_appliedTabs": {
+    "message": "已分组 {count} 个标签页"
+  },
+  "tabClassification_result_windowMissing": {
+    "message": "目标窗口已不存在，未应用任何分组"
+  },
+  "tabClassification_result_skipReason_missing": {
+    "message": "标签页已关闭"
+  },
+  "tabClassification_result_skipReason_pinned": {
+    "message": "固定标签页"
+  },
+  "tabClassification_result_skipReason_grouped": {
+    "message": "已在分组中"
+  },
+  "tabClassification_result_skipReason_otherWindow": {
+    "message": "已移到其他窗口"
+  },
+  "tabClassification_color_grey": {
+    "message": "灰色"
+  },
+  "tabClassification_color_blue": {
+    "message": "蓝色"
+  },
+  "tabClassification_color_red": {
+    "message": "红色"
+  },
+  "tabClassification_color_yellow": {
+    "message": "黄色"
+  },
+  "tabClassification_color_green": {
+    "message": "绿色"
+  },
+  "tabClassification_color_pink": {
+    "message": "粉色"
+  },
+  "tabClassification_color_purple": {
+    "message": "紫色"
+  },
+  "tabClassification_color_cyan": {
+    "message": "青色"
+  },
+  "tabClassification_color_orange": {
+    "message": "橙色"
   }
 }

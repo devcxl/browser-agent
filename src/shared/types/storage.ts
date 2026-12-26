@@ -5,6 +5,7 @@ import type { AsrSettings } from './asr';
 import type { CitationSource } from './citation';
 import type { AgentPlan } from './plan';
 import type { RunSummary } from './run-summary';
+import type { TabClassificationPreview } from './tab-classification';
 import type { SitePolicy } from './site-policy';
 import type { WebMcpSettings } from './webmcp';
 import type { ProviderConfig } from './llm';
@@ -206,6 +207,8 @@ export interface DbMessage {
   sensitivity?: SensitivityLevel;
   /** 模型提交并经用户审阅的执行计划（仅 task_propose_plan 工具结果） */
   plan?: AgentPlan;
+  /** 整理预览卡片（仅 tab_classify 工具结果）；状态与应用结果随消息持久化 */
+  tabClassification?: TabClassificationPreview;
   /** 被正文引用到的来源快照（仅最终 assistant 消息）；不进入模型上下文 */
   sources?: CitationSource[];
   /** 运行摘要（仅最终 assistant 消息）；JSON 结构随消息一起持久化，不新增表 */

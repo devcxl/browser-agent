@@ -49,6 +49,12 @@ interface Props {
   /** 用户滚动时上报阅读位置 */
   onReadPositionChange: (position: ChatReadPosition) => void;
   onPlanChange?: (messageId: string, plan: AgentPlan) => void;
+  /** 应用整理预览（运行宿主/后台批量分组） */
+  onTabClassificationApply?: (messageId: string) => void | Promise<void>;
+  /** 取消整理预览（零变更） */
+  onTabClassificationDismiss?: (messageId: string) => void | Promise<void>;
+  /** 只读模式：整理预览卡片应用按钮禁用并说明 */
+  readOnlyMode?: boolean;
   /** 本会话最近一次运行的 agent 工作区 */
   workspace: AgentWorkspaceRecord | null;
   onCloseWorkspaceTabs: () => boolean | Promise<boolean>;
@@ -81,6 +87,9 @@ export function HomeContent({
   readPositionReady,
   onReadPositionChange,
   onPlanChange,
+  onTabClassificationApply,
+  onTabClassificationDismiss,
+  readOnlyMode,
   workspace,
   onCloseWorkspaceTabs,
   onCollapseWorkspaceGroup,
@@ -305,6 +314,9 @@ export function HomeContent({
               messagesLoading={messagesLoading}
               onReadPositionChange={onReadPositionChange}
               onPlanChange={onPlanChange}
+              onTabClassificationApply={onTabClassificationApply}
+              onTabClassificationDismiss={onTabClassificationDismiss}
+              readOnlyMode={readOnlyMode}
               onOpenSource={onOpenSource}
               embedded={embedded}
             />
