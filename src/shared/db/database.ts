@@ -396,6 +396,12 @@ export class Database {
     await db.delete(StoreNames.SKILL_CONTENTS, skillId);
   }
 
+  /** 清空所有技能正文/文本资源（旧数据清空重建迁移用） */
+  async clearSkillContents(): Promise<void> {
+    const db = await this.getDB();
+    await db.clear(StoreNames.SKILL_CONTENTS);
+  }
+
   // ── 初始化 ──────────────────────────────────────────
 
   private async initDB(): Promise<BrowserAgentDatabase> {

@@ -196,4 +196,10 @@ export {
   normalizeChatDetailLevel,
 } from './storage';
 
-export type { Skill, ISkillStore, SkillResource, SkillSubscription } from './skill';
+export type {
+  Skill,
+  ISkillStore,
+  SkillResource,
+  SkillResourceManifest,
+  SkillSubscription,
+} from './skill';

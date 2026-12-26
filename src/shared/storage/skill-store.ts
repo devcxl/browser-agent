@@ -1,5 +1,6 @@
-import type { Skill, ISkillStore, SkillResource } from '@/shared/types';
+import type { Skill, ISkillStore, SkillResource, SkillResourceManifest } from '@/shared/types';
 import { Database } from '@/shared/db/database';
+import { buildResourceManifest, isBinaryResource } from '@/shared/skills/skill-parser';
 
 const STORAGE_KEY = 'skills';
 
@@ -11,6 +12,19 @@ function pickMeta(skill: Skill): Skill {
     delete (meta as Record<string, unknown>)[field];
   }
   return { ...meta, prompt: '', resources: [] };
+}
+
+/** 过滤掉二进制资源（只记清单不存内容） */
+function filterTextResources(
+  resources: SkillResource[],
+  manifest?: SkillResourceManifest[],
+): SkillResource[] {
+  const binaryPaths = new Set(
+    (manifest ?? [])
+      .filter((entry) => entry.type === 'binary' || !entry.readable)
+      .map((e) => e.path),
+  );
+  return resources.filter((r) => !binaryPaths.has(r.path) && !isBinaryResource(r));
 }
 
 export class SkillStore implements ISkillStore {
@@ -58,23 +72,47 @@ export class SkillStore implements ISkillStore {
 
   async save(skills: Skill[]): Promise<void> {
     const db = await this.ensureDb();
-    const metaOnly = skills.map(pickMeta);
-    await this.storage.set({ [STORAGE_KEY]: metaOnly });
-    // bulk write content to IDB
+    const metas: Skill[] = [];
     for (const skill of skills) {
-      if (skill.prompt || skill.resources.length > 0) {
-        await db.putSkillContent({ skillId: skill.id, prompt: skill.prompt, resources: skill.resources });
+      const manifest =
+        skill.resourceManifest ??
+        (skill.resources.length > 0 ? buildResourceManifest(skill.resources) : undefined);
+      const meta = pickMeta(skill);
+      if (manifest !== undefined) {
+        meta.resourceManifest = manifest;
+      }
+      metas.push(meta);
+      const textResources = filterTextResources(skill.resources, manifest);
+      if (skill.prompt || textResources.length > 0) {
+        await db.putSkillContent({
+          skillId: skill.id,
+          prompt: skill.prompt,
+          resources: textResources,
+        });
       }
     }
+    await this.storage.set({ [STORAGE_KEY]: metas });
   }
 
   async add(skill: Skill): Promise<void> {
     const db = await this.ensureDb();
+    const manifest =
+      skill.resourceManifest ??
+      (skill.resources.length > 0 ? buildResourceManifest(skill.resources) : undefined);
+    const meta = pickMeta(skill);
+    if (manifest !== undefined) {
+      meta.resourceManifest = manifest;
+    }
     const skills = await this.readMeta();
-    skills.push(pickMeta(skill));
+    skills.push(meta);
     await this.writeMeta(skills);
-    if (skill.prompt || skill.resources.length > 0) {
-      await db.putSkillContent({ skillId: skill.id, prompt: skill.prompt, resources: skill.resources });
+    const textResources = filterTextResources(skill.resources, manifest);
+    if (skill.prompt || textResources.length > 0) {
+      await db.putSkillContent({
+        skillId: skill.id,
+        prompt: skill.prompt,
+        resources: textResources,
+      });
     }
   }
 
@@ -90,6 +128,10 @@ export class SkillStore implements ISkillStore {
     for (const field of CONTENT_FIELDS) {
       delete (metaPatch as Record<string, unknown>)[field];
     }
+    if ('resources' in patch && !('resourceManifest' in patch)) {
+      metaPatch.resourceManifest =
+        patch.resources && patch.resources.length > 0 ? buildResourceManifest(patch.resources) : [];
+    }
 
     skills[index] = {
       ...skills[index],
@@ -97,21 +139,17 @@ export class SkillStore implements ISkillStore {
       updatedAt: Date.now(),
     } as Skill;
 
-    if (metaPatch !== patch || hasContentPatch) {
-      // also update timestamps in meta when only content changes
-      if (!metaPatch || Object.keys(metaPatch).length === 0) {
-        skills[index].updatedAt = Date.now();
-      }
-    }
-
     await this.writeMeta(skills);
 
     if (hasContentPatch) {
       const existing = await db.getSkillContent(id);
+      const resources = patch.resources ?? existing?.resources ?? [];
+      const manifest =
+        patch.resourceManifest ?? metaPatch.resourceManifest ?? skills[index]?.resourceManifest;
       await db.putSkillContent({
         skillId: id,
         prompt: patch.prompt ?? existing?.prompt ?? '',
-        resources: patch.resources ?? existing?.resources ?? [],
+        resources: patch.resources ? filterTextResources(resources, manifest) : resources,
       });
     }
   }
@@ -125,7 +163,16 @@ export class SkillStore implements ISkillStore {
     await db.deleteSkillContent(id);
   }
 
-  async getContent(skillId: string): Promise<{ prompt: string; resources: SkillResource[] } | null> {
+  /** 清空所有技能元数据与正文/文本资源（不触碰 skillSubscriptions） */
+  async clearAll(): Promise<void> {
+    const db = await this.ensureDb();
+    await this.storage.set({ [STORAGE_KEY]: [] });
+    await db.clearSkillContents();
+  }
+
+  async getContent(
+    skillId: string,
+  ): Promise<{ prompt: string; resources: SkillResource[] } | null> {
     const db = await this.ensureDb();
     const content = await db.getSkillContent(skillId);
     if (!content) return null;

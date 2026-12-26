@@ -617,6 +617,9 @@
   "settings_skills_localSkills": {
     "message": "本地技能"
   },
+  "settings_skills_builtinSkills": {
+    "message": "内置技能"
+  },
   "settings_skills_placeholder": {
     "message": "输入 GitHub 仓库，如 owner/repo"
   },

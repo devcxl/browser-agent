@@ -180,8 +180,11 @@ export function SkillsSettingsSection() {
 
   const skillsBySource = new Map<string, Skill[]>();
   const localSkills: Skill[] = [];
+  const builtinSkills: Skill[] = [];
   for (const skill of skills) {
-    if (skill.source) {
+    if (skill.source?.startsWith('builtin:')) {
+      builtinSkills.push(skill);
+    } else if (skill.source) {
       const list = skillsBySource.get(skill.source) ?? [];
       list.push(skill);
       skillsBySource.set(skill.source, list);
@@ -247,10 +250,47 @@ export function SkillsSettingsSection() {
         </div>
       )}
 
-      {subscriptions.length === 0 && localSkills.length === 0 && (
+      {subscriptions.length === 0 && localSkills.length === 0 && builtinSkills.length === 0 && (
         <p className="text-xs text-mute text-center py-3">
           {t('settings.skills.noSubscriptionsAndSkills')}
         </p>
+      )}
+
+      {builtinSkills.length > 0 && (
+        <div>
+          <h4 className="text-sm font-medium text-ink mb-2">
+            {t('settings.skills.builtinSkills')}
+          </h4>
+          <div className="space-y-2">
+            {builtinSkills.map((skill) => (
+              <div
+                key={skill.id}
+                className="flex items-center justify-between border border-hairline rounded-xl px-3 py-2"
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium text-ink">{skill.name}</span>
+                    {skill.enabled && (
+                      <span className="text-[10px] bg-success/20 text-success px-1.5 py-0.5 rounded-full">
+                        {t('settings.skills.enabled')}
+                      </span>
+                    )}
+                  </div>
+                  {skill.description && (
+                    <div className="text-xs text-mute truncate mt-0.5">{skill.description}</div>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 ml-2 shrink-0">
+                  <SettingsSwitch
+                    aria-label={skill.name}
+                    checked={skill.enabled}
+                    onClick={() => handleToggleSkill(skill)}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {subscriptions.map((sub) => {
