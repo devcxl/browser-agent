@@ -16,6 +16,9 @@ const CORE_TOOL_CATEGORIES: readonly ToolCategory[] = ['tabs', 'windows', 'tabGr
 /** 常驻元工具：模型可按需请求额外工具类别 */
 export const DISCOVERY_TOOL_NAME = 'tool_request_categories';
 
+/** 始终保留的技能核心工具（不随类别匹配被过滤） */
+const ALWAYS_ON_SKILL_TOOL_NAMES: ReadonlySet<string> = new Set(['skill', 'skill_run']);
+
 /** 常驻元工具不改变浏览器状态；只读模式放行。 */
 export const META_TOOL_SIDE_EFFECTS: Record<string, ToolSideEffect> = {
   [DISCOVERY_TOOL_NAME]: 'none',
@@ -106,7 +109,7 @@ export class ToolSelector {
         .filter(
           (t) =>
             CORE_TOOL_CATEGORIES.includes(t.category) ||
-            t.name === 'skill' ||
+            ALWAYS_ON_SKILL_TOOL_NAMES.has(t.name) ||
             categories.includes(t.category),
         )
         .map((t) => t.name);

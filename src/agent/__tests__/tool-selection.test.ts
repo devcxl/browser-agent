@@ -37,6 +37,11 @@ const DEFAULT_TOOLS: ToolDefinition[] = [
   makeTool('management_list', 'management'),
   makeTool('privacy_clear', 'privacy', { expertOnly: true }),
   makeTool('skill', 'system'),
+  makeTool('skill_run', 'system', {
+    riskLevel: 'high',
+    confirmationRequired: true,
+    resultSensitivity: 'sensitive',
+  }),
 ];
 
 function makeRegistry(tools: ToolDefinition[]): IToolRegistry {
@@ -104,10 +109,29 @@ describe('ToolSelector', () => {
         'group_list',
         'page_read',
         'skill',
+        'skill_run',
         DISCOVERY_TOOL_NAME,
       ]),
     );
     expect(result.activeTools).not.toContain('bookmark_search');
+  });
+
+  it('核心工具 skill_run 不随类别过滤被移除，且只读模式保留', async () => {
+    const { selector } = setup({
+      categories: ['bookmarks'],
+      context: { readOnlyMode: true },
+    });
+
+    const names = selector.getBaseTools().map((tool) => tool.name);
+    expect(names).toContain('skill_run');
+
+    const result = await selector.classifyAndFilter(
+      [{ role: 'user', content: '整理书签' }],
+      0,
+      MODEL,
+    );
+    expect(result.activeTools).toContain('skill_run');
+    expect(result.activeTools).not.toContain('management_list');
   });
 
   it('后续步骤继承同一子集，不重复分类', async () => {
@@ -206,7 +230,14 @@ describe('ToolSelector', () => {
     );
 
     expect(result.activeTools).toEqual(
-      expect.arrayContaining(['tab_search', 'bookmark_search', 'skill', DISCOVERY_TOOL_NAME, TASK_PROPOSE_PLAN_TOOL_NAME]),
+      expect.arrayContaining([
+        'tab_search',
+        'bookmark_search',
+        'skill',
+        'skill_run',
+        DISCOVERY_TOOL_NAME,
+        TASK_PROPOSE_PLAN_TOOL_NAME,
+      ]),
     );
     expect(result.activeTools).not.toContain('management_list');
     expect(result.activeTools).not.toContain('privacy_clear');
@@ -270,7 +301,6 @@ describe('ToolSelector', () => {
     expect(result.data.addedTools).not.toContain('bookmark_add');
   });
 });
-
 
 describe('ToolSelector YOLO 模式', () => {
   it('暴露无权限与 Expert 工具，但只读模式仍过滤变更类工具', () => {

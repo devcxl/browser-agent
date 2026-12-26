@@ -23,6 +23,7 @@ import type { AgentPlan } from '@/shared/types/plan';
 import type { Skill } from '@/shared/types/skill';
 import { resolveEffectiveSkills } from '@/shared/skills/skill-catalog';
 import { createSkillTool, type SkillToolStore } from '@/tools/skill-tool';
+import { createSkillRunTool } from '@/tools/skill-run-tool';
 import { createTabClassifyTool, TAB_CLASSIFY_TOOL_NAME } from '@/tools/tabgroups/tab-classify';
 import type { IJsonRpcClient } from '@/shared/types';
 import type { RunSummary, RunSummaryOutcome, RunSummaryTarget } from '@/shared/types/run-summary';
@@ -1181,8 +1182,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
    * - 工具实例每次运行重建，绑定当前 abort signal 与配置读取。
    */
   private refreshTabClassifyState(): void {
-    const enabled =
-      this.jevSettings.enabled === true && this.jevSettings.apiKey.trim().length > 0;
+    const enabled = this.jevSettings.enabled === true && this.jevSettings.apiKey.trim().length > 0;
     const existing = this.toolRegistry.getTool(TAB_CLASSIFY_TOOL_NAME);
     if (!enabled || !this.rpc) {
       if (existing && this.toolRegistry.removeTool) {
@@ -1204,9 +1204,9 @@ export class ToolLoopAdapter implements IAgentRuntime {
   }
 
   /**
-   * 每轮运行起点刷新技能目录与 skill 工具定义：
+   * 每轮运行起点刷新技能目录与 skill/skill_run 工具定义：
    * - 设置启停变更下一次运行生效；
-   * - 无可用技能时不注册 skill 工具；
+   * - 无可用技能时不注册 skill 工具，但 skill_run 作为核心工具始终注册；
    * - 工具实例每次运行重建，激活去重集合随 run 隔离。
    */
   private async refreshSkillState(input: AgentRunInput): Promise<void> {
@@ -1227,6 +1227,15 @@ export class ToolLoopAdapter implements IAgentRuntime {
     }
     this.runSkills = resolveEffectiveSkills(rawSkills);
     if (!this.skillStore) return;
+
+    const skillRunTool = createSkillRunTool(this.skillStore, {
+      getAbortSignal: () => this.abortController?.signal,
+    });
+    if (this.toolRegistry.setTool) {
+      this.toolRegistry.setTool(skillRunTool);
+    } else if (!this.toolRegistry.getTool('skill_run')) {
+      this.toolRegistry.register(skillRunTool);
+    }
 
     if (this.runSkills.length > 0) {
       const tool = createSkillTool(this.skillStore, { skills: this.runSkills });
