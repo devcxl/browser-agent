@@ -82,6 +82,23 @@ describe('createSkillTool', () => {
     expect(enumTool.schema.properties.name?.enum).toEqual(['caveman', 'researcher']);
   });
 
+  it('同名技能按 本地 > 订阅 > 内置 解析：enum 与激活只取生效技能', async () => {
+    const builtin = makeSkill({ id: 'b', name: 'demo', source: 'builtin:tabs', prompt: 'builtin' });
+    const github = makeSkill({ id: 'g', name: 'demo', source: 'github:o/r', prompt: 'github' });
+    const local = makeSkill({ id: 'l', name: 'demo', source: 'local', prompt: 'local' });
+    const all = [builtin, github, local];
+    const precedenceStore = createStore({ skills: all });
+    const precedenceTool = createSkillTool(precedenceStore, { skills: all });
+
+    expect(precedenceTool.schema.properties.name?.enum).toEqual(['demo']);
+
+    const activated = await precedenceTool.execute({ name: 'demo' });
+    expect(activated).toMatchObject({
+      success: true,
+      data: { activated: 'demo', source: 'local', instructions: 'local' },
+    });
+  });
+
   it('无可用技能时 schema 不包含空 enum', () => {
     const emptyTool = createSkillTool(store, { skills: [] });
     expect(emptyTool.schema.properties.name?.enum).toBeUndefined();
