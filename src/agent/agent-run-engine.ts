@@ -729,6 +729,8 @@ export class AgentRunEngine {
           },
         },
         skillStore,
+        rpc,
+        () => ConfigStore.getInstance().get<JevSettings>('jevSettings'),
       );
       this.throwIfAborted();
       this.loop = adapter;

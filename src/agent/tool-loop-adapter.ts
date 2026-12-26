@@ -23,6 +23,8 @@ import type { AgentPlan } from '@/shared/types/plan';
 import type { Skill } from '@/shared/types/skill';
 import { resolveEffectiveSkills } from '@/shared/skills/skill-catalog';
 import { createSkillTool, type SkillToolStore } from '@/tools/skill-tool';
+import { createTabClassifyTool, TAB_CLASSIFY_TOOL_NAME } from '@/tools/tabgroups/tab-classify';
+import type { IJsonRpcClient } from '@/shared/types';
 import type { RunSummary, RunSummaryOutcome, RunSummaryTarget } from '@/shared/types/run-summary';
 import {
   TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -237,6 +239,10 @@ export class ToolLoopAdapter implements IAgentRuntime {
     pageTargetRuntime?: PageTargetRuntime,
     /** 技能存储；提供时按运行注入目录、动态注册/移除 skill 工具 */
     private skillStore?: SkillToolStore,
+    /** 后台 RPC 通道；用于动态注册 tab_classify（门控读取当前 Jev 配置） */
+    private rpc?: IJsonRpcClient,
+    /** 每轮运行起点重新读取当前 Jev 配置，保证设置切换后下一次运行生效 */
+    private loadJevSettings?: () => Promise<JevSettings>,
   ) {
     this.modelConfig = this.providerConfig.models?.[this.modelId];
     this.onRequestApproval = onRequestApproval;
@@ -1157,6 +1163,46 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.guardrailContext = { ...this.guardrailContext, approvedPlan: next };
   }
 
+  /** 每轮运行起点读取当前 Jev 配置，避免依赖启动时一次性缓存。 */
+  private async refreshJevSettings(): Promise<void> {
+    if (!this.loadJevSettings) return;
+    try {
+      const settings = await this.loadJevSettings();
+      if (settings) this.jevSettings = settings;
+    } catch (err) {
+      console.warn('[Jev] 读取 Jev 配置失败，沿用上次配置', err);
+    }
+  }
+
+  /**
+   * 按当前 Jev 配置门控 tab_classify 注册：
+   * - 仅 enabled && apiKey.trim() 时注册；
+   * - 无 key / 关闭时移除，下一次运行生效；
+   * - 工具实例每次运行重建，绑定当前 abort signal 与配置读取。
+   */
+  private refreshTabClassifyState(): void {
+    const enabled =
+      this.jevSettings.enabled === true && this.jevSettings.apiKey.trim().length > 0;
+    const existing = this.toolRegistry.getTool(TAB_CLASSIFY_TOOL_NAME);
+    if (!enabled || !this.rpc) {
+      if (existing && this.toolRegistry.removeTool) {
+        this.toolRegistry.removeTool(TAB_CLASSIFY_TOOL_NAME);
+        this.toolExecutor.invalidate();
+      }
+      return;
+    }
+    const tool = createTabClassifyTool(this.rpc, {
+      getJevSettings: async () => this.jevSettings,
+      getAbortSignal: () => this.abortController?.signal,
+    });
+    if (this.toolRegistry.setTool) {
+      this.toolRegistry.setTool(tool);
+    } else if (!existing) {
+      this.toolRegistry.register(tool);
+    }
+    this.toolExecutor.invalidate();
+  }
+
   /**
    * 每轮运行起点刷新技能目录与 skill 工具定义：
    * - 设置启停变更下一次运行生效；
@@ -1248,6 +1294,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
     };
     this.planGateFailures = 0;
     this.budgetStop = null;
+    await this.refreshJevSettings();
+    this.refreshTabClassifyState();
     await this.refreshSkillState(input);
     this.runDeadline =
       Date.now() + (this.agentConfig.maxRunDurationMs ?? DEFAULT_MAX_RUN_DURATION_MS);

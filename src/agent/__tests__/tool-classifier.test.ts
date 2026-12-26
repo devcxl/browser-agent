@@ -149,6 +149,13 @@ describe('ToolClassifier', () => {
     expect(generateText).not.toHaveBeenCalled();
   });
 
+  it('本地关键词「分类」命中 tabGroups 类别', async () => {
+    const result = await new ToolClassifier().classify('帮我分类一下', {} as never);
+
+    expect(result).toEqual(['tabGroups']);
+    expect(generateText).not.toHaveBeenCalled();
+  });
+
   it('本地规则可命中多个类别', async () => {
     const result = await new ToolClassifier().classify('整理标签页和窗口', {} as never);
 
