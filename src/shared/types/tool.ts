@@ -48,7 +48,7 @@ export const DEFAULT_TOOL_SIDE_EFFECT: ToolSideEffect = 'destructive';
 
 /** Preflight 影响对象 */
 export interface PreflightAffectedObject {
-  type: 'tab' | 'window' | 'bookmark' | 'history' | 'download' | 'cookie' | 'page';
+  type: 'tab' | 'window' | 'bookmark' | 'history' | 'download' | 'cookie' | 'page' | 'script';
   id?: string;
   title?: string;
   url?: string;

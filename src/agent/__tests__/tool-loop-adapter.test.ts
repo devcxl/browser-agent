@@ -19,6 +19,7 @@ import type { Skill, SkillResource } from '@/shared/types/skill';
 import type { OnRequestApproval } from '../tool-loop-types';
 import type { ToolApprovalDecision } from '../tool-approval';
 import { estimateTokens } from '@/shared/token-estimate';
+import { setScriptExecutor } from '@/shared/script-executor';
 
 // ==================== Mocks ====================
 
@@ -5840,6 +5841,22 @@ describe('ToolLoopAdapter 技能目录与 skill 工具', () => {
     mockGenerateText.mockResolvedValue({ text: '压缩摘要' });
   });
 
+  afterEach(() => {
+    setScriptExecutor(undefined);
+  });
+
+  function makeScriptSkill(overrides: Partial<Skill> = {}): Skill {
+    return makeSkill({
+      id: 'script-skill',
+      name: 'runner',
+      prompt: 'Run the demo script.',
+      resources: [{ path: 'scripts/demo.js', content: `console.log('hi');` }],
+      source: 'builtin:fun',
+      resourceManifest: [{ path: 'scripts/demo.js', size: 18, type: 'text', readable: true }],
+      ...overrides,
+    });
+  }
+
   it('每轮动态上下文注入仅含已启用技能的目录，且位于静态前缀之后', async () => {
     const registry = createMockToolRegistry([createMockTool('tabs_query')]);
     const manager = createMockConversationManager();
@@ -6061,6 +6078,157 @@ describe('ToolLoopAdapter 技能目录与 skill 工具', () => {
     );
   });
 
+  it('无可用技能时仍始终注册 skill_run 核心工具并保留在 activeTools', async () => {
+    const registry = createMockToolRegistry([createMockTool('tabs_query')]);
+    const manager = createMockConversationManager();
+    const store = createSkillStore([makeSkill({ enabled: false })]);
+    const skillAdapter = createSkillAdapter(registry, manager, store);
+
+    await skillAdapter.run(basicInput);
+
+    expect(capturedTools().skill_run).toBeDefined();
+    expect(registry.getTool('skill_run')).toBeDefined();
+    expect(capturedTools().skill).toBeUndefined();
+
+    const prepareStep = capturedToolLoopAgentOptions?.prepareStep as (input: {
+      messages: Array<{ role: string; content: string }>;
+      stepNumber: number;
+      model: unknown;
+    }) => Promise<{ activeTools?: string[] }>;
+    const filtered = await prepareStep({
+      messages: [{ role: 'user', content: '运行技能脚本' }],
+      stepNumber: 0,
+      model: {},
+    });
+    expect(filtered.activeTools).toContain('skill_run');
+    expect(filtered.activeTools).not.toContain('skill');
+  });
+
+  it('通过适配器执行 skill_run：结果带来源并以不可信内容包裹进入模型上下文', async () => {
+    setScriptExecutor({
+      execute: async () => ({
+        ok: true,
+        exitCode: 0,
+        stdout: 'hi\n',
+        stderr: '',
+        elapsedMs: 2,
+      }),
+    });
+    const registry = createMockToolRegistry([createMockTool('tabs_query')]);
+    const manager = createMockConversationManager();
+    const store = createSkillStore([makeScriptSkill()]);
+    const skillAdapter = createSkillAdapter(registry, manager, store);
+
+    await skillAdapter.run(basicInput);
+
+    const tools = capturedTools() as Record<
+      string,
+      {
+        execute: (input: unknown, options?: unknown) => Promise<ToolResult>;
+        toModelOutput?: (options: { output: unknown }) => { value: string };
+      }
+    >;
+    const result = await tools.skill_run!.execute(
+      { skill: 'runner', script: 'scripts/demo.js' },
+      { toolCallId: 'call-run', messages: [] },
+    );
+
+    expect(result).toMatchObject({
+      success: true,
+      sensitivity: 'sensitive',
+      data: { ok: true, exitCode: 0, stdout: 'hi\n', stderr: '' },
+      source: {
+        url: 'skill://runner/scripts/demo.js',
+        title: 'runner / scripts/demo.js',
+        fetchedAt: expect.any(Number),
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain('UNTRUSTED_TOOL_RESULT');
+
+    const modelOutput = tools.skill_run!.toModelOutput?.({ output: result });
+    expect(modelOutput?.value).toContain('<<<UNTRUSTED_TOOL_RESULT:');
+    expect(modelOutput?.value).toContain('tool: skill_run');
+    expect(modelOutput?.value).toContain('source_url: skill://runner/scripts/demo.js');
+    expect(modelOutput?.value).toContain('source_title: runner / scripts/demo.js');
+    expect(modelOutput?.value).toContain('sensitivity: sensitive');
+    expect(modelOutput?.value).toContain('hi');
+  });
+
+  it('skill_run 敏感结果在远程 Provider 未授权时请求数据授权', async () => {
+    setScriptExecutor({
+      execute: async () => ({
+        ok: true,
+        exitCode: 0,
+        stdout: 'secret-script-output\n',
+        stderr: '',
+        elapsedMs: 1,
+      }),
+    });
+    const conversation = {
+      id: 'conv-1',
+      title: 'test',
+      titleGenerated: true,
+      createdAt: 1,
+      updatedAt: 1,
+      messages: [],
+      sensitiveDataGrants: {},
+    };
+    const manager = createMockConversationManager();
+    vi.mocked(manager.get).mockResolvedValue(conversation);
+    vi.mocked(manager.update).mockImplementation(async (_id, patch) => {
+      Object.assign(conversation, patch);
+    });
+
+    const registry = createMockToolRegistry([createMockTool('tabs_query')]);
+    const guardrail = createMockGuardrail();
+    let firstFilter = true;
+    vi.mocked(guardrail.filterResultForRemote).mockImplementation((_tool, result) => {
+      if (firstFilter) {
+        firstFilter = false;
+        return { success: false, error: '敏感数据需授权', requiresDataGrant: true };
+      }
+      return result;
+    });
+    const store = createSkillStore([makeScriptSkill()]);
+    const adapterWithGuardrail = new ToolLoopAdapter(
+      registry,
+      guardrail,
+      manager,
+      providerConfig,
+      'test-model',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      store,
+    );
+    const onRequestDataGrant = vi.fn().mockResolvedValue('session');
+
+    await adapterWithGuardrail.run({ ...basicInput, callbacks: { onRequestDataGrant } });
+
+    const tools = capturedTools() as Record<
+      string,
+      { execute: (input: unknown, options?: unknown) => Promise<ToolResult> }
+    >;
+    const result = await tools.skill_run!.execute(
+      { skill: 'runner', script: 'scripts/demo.js' },
+      { toolCallId: 'call-run', messages: [] },
+    );
+
+    expect(onRequestDataGrant).toHaveBeenCalledWith(
+      expect.objectContaining({ sensitivity: 'sensitive', purpose: 'tool' }),
+    );
+    expect(result).toMatchObject({
+      success: true,
+      sensitivity: 'sensitive',
+      data: { ok: true, stdout: 'secret-script-output\n' },
+    });
+    expect(manager.update).toHaveBeenCalledWith('conv-1', {
+      sensitiveDataGrants: { 'test-provider': { grantedAt: expect.any(Number) } },
+    });
+  });
+
   it('上下文压缩后重新注入已激活技能内容（免裁剪）', async () => {
     const oldPadding = 'x'.repeat(2_000);
     const oldTurns: StoredMessage[] = [
@@ -6169,7 +6337,6 @@ describe('ToolLoopAdapter 技能目录与 skill 工具', () => {
   });
 });
 
-
 // ==================== tab_classify 门控注册（#546） ====================
 
 describe('ToolLoopAdapter tab_classify 门控注册', () => {
@@ -6257,12 +6424,16 @@ describe('ToolLoopAdapter tab_classify 门控注册', () => {
     capturedToolLoopAgentOptions = null;
     await adapter.run(basicInput);
     expect(registry.getTool('tab_classify')).toBeDefined();
-    expect(((capturedToolLoopAgentOptions?.['tools'] ?? {}) as Record<string, unknown>).tab_classify).toBeDefined();
+    expect(
+      ((capturedToolLoopAgentOptions?.['tools'] ?? {}) as Record<string, unknown>).tab_classify,
+    ).toBeDefined();
 
     current = { enabled: true, apiKey: '' };
     capturedToolLoopAgentOptions = null;
     await adapter.run(basicInput);
     expect(registry.getTool('tab_classify')).toBeUndefined();
-    expect(((capturedToolLoopAgentOptions?.['tools'] ?? {}) as Record<string, unknown>).tab_classify).toBeUndefined();
+    expect(
+      ((capturedToolLoopAgentOptions?.['tools'] ?? {}) as Record<string, unknown>).tab_classify,
+    ).toBeUndefined();
   });
 });

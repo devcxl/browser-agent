@@ -67,6 +67,11 @@ interface Deps {
   onToolEnd?: (tool: ToolDefinition, result?: ToolResult, params?: Record<string, unknown>) => void;
 }
 
+/** 结果按不可信外部内容包裹并做可疑内容扫描的工具（页面/WebMCP 与技能脚本输出）。 */
+function isUntrustedResultTool(tool: Pick<ToolDefinition, 'name' | 'category'>): boolean {
+  return tool.category === 'page' || tool.name === 'skill_run';
+}
+
 /** 把 ToolDefinition 转成 AI SDK 工具，并负责 guardrail → preflight → execute → 过滤/截断。 */
 export class ToolExecutor {
   private tools: AdapterTools | null = null;
@@ -108,7 +113,7 @@ export class ToolExecutor {
           }
         },
         // 只影响喂给模型的副本：落库仍由 onStepFinish 使用原始 output。
-        ...(t.category === 'page'
+        ...(isUntrustedResultTool(t)
           ? {
               toModelOutput: ({ output }: { output: unknown }) => {
                 try {
@@ -185,9 +190,10 @@ export class ToolExecutor {
       this.deps.onToolEnd?.(startedTool, completedResult, effectiveParams);
     }
     const { result, failed } = runOutcome;
-    // 本地启发式只针对页面/WebMCP 结果；命中后敏感级至少提升为 sensitive，并通知运行层。
-    const scan: SuspiciousScanResult =
-      tool.category === 'page' ? scanSuspicious(result) : { suspicious: false, rules: [] };
+    // 本地启发式只针对页面/WebMCP 与技能脚本输出；命中后敏感级至少提升为 sensitive，并通知运行层。
+    const scan: SuspiciousScanResult = isUntrustedResultTool(tool)
+      ? scanSuspicious(result)
+      : { suspicious: false, rules: [] };
     const baseSensitivity = computeResultSensitivity(tool.resultSensitivity, result);
     const effectiveSensitivity = scan.suspicious
       ? maxSensitivity(baseSensitivity, 'sensitive')

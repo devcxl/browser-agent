@@ -169,6 +169,7 @@ export async function buildAgentDeps(rpc: IJsonRpcClient): Promise<AgentDeps> {
     { registerPhase2Tools },
     { createPageTools },
     { SkillStore },
+    { createSkillRunTool },
   ] = await Promise.all([
     import('@/agent/tool-loop-adapter'),
     import('@/registry'),
@@ -182,6 +183,7 @@ export async function buildAgentDeps(rpc: IJsonRpcClient): Promise<AgentDeps> {
     import('@/tools/phase2-register'),
     import('@/tools/page'),
     import('@/shared/storage'),
+    import('@/tools/skill-run-tool'),
   ]);
 
   const db = Database.getInstance();
@@ -247,6 +249,8 @@ export async function buildAgentDeps(rpc: IJsonRpcClient): Promise<AgentDeps> {
   );
 
   const skillStore = SkillStore.getInstance();
+  // skill_run 是核心工具，始终注册；ToolLoopAdapter 每轮运行起点会按最新 skillStore 重建。
+  registry.register(createSkillRunTool(skillStore));
   // skill 工具按运行动态注册（name enum 取当前已启用技能；无可用技能时不注册），
   // 由 ToolLoopAdapter 在每轮运行起点依据 skillStore 刷新。
 
