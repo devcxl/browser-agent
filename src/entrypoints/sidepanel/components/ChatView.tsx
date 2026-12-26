@@ -8,6 +8,12 @@ import { useChatDetailLevel } from '../hooks/useChatDetailLevel';
 interface Props {
   messages: UIMessage[];
   onPlanChange?: (messageId: string, plan: AgentPlan) => void;
+  /** 应用整理预览（运行宿主/后台批量分组） */
+  onTabClassificationApply?: (messageId: string) => void | Promise<void>;
+  /** 取消整理预览（零变更） */
+  onTabClassificationDismiss?: (messageId: string) => void | Promise<void>;
+  /** 只读模式：整理预览卡片应用按钮禁用并说明 */
+  readOnlyMode?: boolean;
   /** 打开来源卡中的来源（切标签或新标签打开 URL） */
   onOpenSource?: (source: CitationSource) => boolean | void | Promise<boolean | void>;
   /** 当前会话；切换时恢复该会话的阅读位置 */
@@ -38,6 +44,9 @@ function scrollInstantly(el: HTMLElement, top: number): void {
 function ChatViewComponent({
   messages,
   onPlanChange,
+  onTabClassificationApply,
+  onTabClassificationDismiss,
+  readOnlyMode,
   onOpenSource,
   conversationId,
   readPosition,
@@ -151,6 +160,9 @@ function ChatViewComponent({
                 message={msg}
                 detailLevel={detailLevel}
                 onPlanChange={onPlanChange}
+                onTabClassificationApply={onTabClassificationApply}
+                onTabClassificationDismiss={onTabClassificationDismiss}
+                readOnlyMode={readOnlyMode}
                 onOpenSource={onOpenSource}
               />
             ))}
@@ -168,6 +180,9 @@ function ChatViewComponent({
                 message={msg}
                 detailLevel={detailLevel}
                 onPlanChange={onPlanChange}
+                onTabClassificationApply={onTabClassificationApply}
+                onTabClassificationDismiss={onTabClassificationDismiss}
+                readOnlyMode={readOnlyMode}
                 onOpenSource={onOpenSource}
               />
             ))}

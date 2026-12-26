@@ -10,6 +10,7 @@ import { cn, formatTime } from '../utils';
 import { useI18n } from '../i18n/useI18n';
 import { SDKToolBubble, ToolBubble } from './ToolBubble';
 import { PlanCard } from './PlanCard';
+import { TabClassificationCard } from './TabClassificationCard';
 import { SourceCard } from './SourceCard';
 import { RunSummaryCard } from './RunSummaryCard';
 
@@ -21,6 +22,12 @@ interface Props {
   onPlanChange?: (messageId: string, plan: AgentPlan) => void;
   /** 打开来源卡中的来源；缺省时来源卡只读 */
   onOpenSource?: (source: CitationSource) => boolean | void | Promise<boolean | void>;
+  /** 应用整理预览；缺省或历史消息时卡片只读 */
+  onTabClassificationApply?: (messageId: string) => void | Promise<void>;
+  /** 取消整理预览（零变更） */
+  onTabClassificationDismiss?: (messageId: string) => void | Promise<void>;
+  /** 只读模式：整理预览卡片应用按钮禁用并说明 */
+  readOnlyMode?: boolean;
 }
 
 const SAFE_URL_RE = /^(https?:|mailto:|tel:|#|\/)/i;
@@ -98,6 +105,9 @@ export function MessageBubble({
   detailLevel = 'standard',
   onPlanChange,
   onOpenSource,
+  onTabClassificationApply,
+  onTabClassificationDismiss,
+  readOnlyMode,
 }: Props) {
   if (message.plan) {
     return (
@@ -105,6 +115,27 @@ export function MessageBubble({
         <PlanCard
           plan={message.plan}
           {...(onPlanChange ? { onChange: (next) => onPlanChange(message.id, next) } : {})}
+        />
+      </div>
+    );
+  }
+
+  if (message.tabClassification) {
+    // 历史重载后卡片只读展示，不提供可执行按钮
+    const canAct =
+      message.fromHistory !== true &&
+      (onTabClassificationApply !== undefined || onTabClassificationDismiss !== undefined);
+    return (
+      <div className="flex justify-start">
+        <TabClassificationCard
+          preview={message.tabClassification}
+          readOnlyMode={readOnlyMode}
+          {...(canAct && onTabClassificationApply
+            ? { onApply: () => onTabClassificationApply(message.id) }
+            : {})}
+          {...(canAct && onTabClassificationDismiss
+            ? { onDismiss: () => onTabClassificationDismiss(message.id) }
+            : {})}
         />
       </div>
     );

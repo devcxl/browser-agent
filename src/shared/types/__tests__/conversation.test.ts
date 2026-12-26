@@ -68,6 +68,7 @@ describe('Conversation types', () => {
         getRecentMessages: async () => [],
         generateTitle: async () => undefined,
         updateMessagePlan: async () => {},
+        updateMessageTabClassification: async () => {},
         getChatState: async () => undefined,
         saveDraft: async () => true,
         saveReadPosition: async () => true,

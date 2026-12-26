@@ -17,6 +17,16 @@ import { isApprovedPlan } from '@/shared/plan-policy';
 import type { AgentWorkspaceRecord } from '@/shared/types/workspace';
 import type { PageTargetBinding } from '@/shared/types/page-target';
 import type { ToolSideEffect } from '@/shared/types/tool';
+import type { IJsonRpcClient } from '@/shared/types';
+import type {
+  TabClassificationApplyResult,
+  TabClassificationCommandResult,
+  TabClassificationPreview,
+} from '@/shared/types/tab-classification';
+import {
+  applyTabClassificationPlan,
+  deriveTabClassificationStatus,
+} from './tab-classification-apply';
 import {
   AGENT_RUN_PROTOCOL,
   AGENT_RUN_RECORD_VERSION,
@@ -63,6 +73,17 @@ export interface AgentRunMessageStore {
     runStatus: 'interrupted' | 'resultUnknown',
   ): Promise<void>;
   deleteRunMessages(conversationId: string, runId: string): Promise<void>;
+  /** 读取某条消息上持久化的整理预览（运行已结束时用于应用/取消） */
+  loadTabClassification?(
+    conversationId: string,
+    messageId: string,
+  ): Promise<TabClassificationPreview | null>;
+  /** 持久化整理预览状态与应用结果 */
+  saveTabClassification?(
+    conversationId: string,
+    messageId: string,
+    preview: TabClassificationPreview,
+  ): Promise<void>;
 }
 
 /** 宿主实际使用的最小引擎接口（便于用替身验证单执行者与重连协议）。 */
@@ -168,6 +189,10 @@ export interface AgentRunHostOptions {
   }) => void;
   /** 跨站只读续跑核验与 Provider 恢复（#449）；未提供时只标记中断/结果未知 */
   continuation?: AgentRunContinuationHooks;
+  /** 整理预览批量应用使用的后台 RPC 通道（复用 tabGroups RPC） */
+  rpc?: IJsonRpcClient;
+  /** 整理预览应用策略：只读模式拒绝、YOLO 跳过确认直接应用 */
+  getTabClassificationPolicy?: () => Promise<{ readOnly: boolean; yolo: boolean }>;
 }
 
 const KEY_PREFIX = 'ba:agent-run:';
@@ -230,6 +255,8 @@ interface ActiveRun {
   pause?: PageTaskPauseInfo;
   /** 重启恢复出的运行正在核验/续跑，避免并发连接重复启动 */
   recovery?: Promise<void>;
+  /** 已触发过 YOLO 自动应用的整理预览 ID，避免重复应用 */
+  autoApplyPreviews: Set<string>;
 }
 
 function planBaseSignature(plan: AgentPlan): string {
@@ -262,6 +289,8 @@ export class AgentRunHost {
   private readonly conversationLocks = new Map<string, Promise<void>>();
   private active: ActiveRun | null = null;
   private readonly memoryRecords = new Map<string, AgentRunRecord>();
+  /** 正在执行批量应用的整理预览（conversationId:messageId），防止重复应用 */
+  private readonly applyingTabClassifications = new Set<string>();
   private readonly engine: AgentRunEngineLike;
   private readonly storage: AgentRunRecordArea | null;
   private readonly now: () => number;
@@ -513,6 +542,9 @@ export class AgentRunHost {
           runId: active.runId,
           message: stored,
         });
+        if (stored.tabClassification?.status === 'proposed') {
+          this.maybeAutoApplyTabClassification(active, stored);
+        }
       },
       onConfirm: (request) => {
         if (active.finished) return;
@@ -850,7 +882,235 @@ export class AgentRunHost {
         await this.handleResumeTask(client, cmd.requestId, cmd.conversationId, cmd.runId);
         return;
       }
+      case 'applyTabClassification':
+        await this.handleTabClassificationCommand(client, cmd, 'apply');
+        return;
+      case 'dismissTabClassification':
+        await this.handleTabClassificationCommand(client, cmd, 'dismiss');
+        return;
     }
+  }
+
+  // ── 整理预览批量应用（#548） ──────────────────────────
+
+  private async getTabClassificationPolicy(): Promise<{ readOnly: boolean; yolo: boolean }> {
+    try {
+      const policy = await this.options.getTabClassificationPolicy?.();
+      return policy ?? { readOnly: false, yolo: false };
+    } catch (err) {
+      console.warn('[AgentRunHost] 读取整理预览应用策略失败，按普通模式处理', err);
+      return { readOnly: false, yolo: false };
+    }
+  }
+
+  private async resolveTabClassificationPreview(
+    active: ActiveRun | null,
+    conversationId: string,
+    messageId: string,
+  ): Promise<TabClassificationPreview | null> {
+    if (active && active.conversationId === conversationId) {
+      const message = active.messages.get(messageId);
+      if (message?.tabClassification) return message.tabClassification;
+    }
+    try {
+      return (
+        (await this.options.messageStore?.loadTabClassification?.(conversationId, messageId)) ?? null
+      );
+    } catch (err) {
+      console.warn('[AgentRunHost] 读取整理预览失败', err);
+      return null;
+    }
+  }
+
+  private async persistTabClassification(
+    active: ActiveRun | null,
+    conversationId: string,
+    messageId: string,
+    preview: TabClassificationPreview,
+  ): Promise<void> {
+    try {
+      await this.options.messageStore?.saveTabClassification?.(conversationId, messageId, preview);
+    } catch (err) {
+      console.warn('[AgentRunHost] 保存整理预览状态失败', err);
+    }
+    if (!active || active.conversationId !== conversationId) return;
+    const existing = active.messages.get(messageId);
+    if (!existing) return;
+    const updated: UIMessage = { ...existing, tabClassification: preview };
+    active.messages.set(messageId, updated);
+    this.broadcast({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'message',
+      conversationId: active.conversationId,
+      runId: active.runId,
+      message: updated,
+    });
+  }
+
+  private async executeTabClassificationApply(
+    active: ActiveRun | null,
+    conversationId: string,
+    messageId: string,
+    preview: TabClassificationPreview,
+  ): Promise<TabClassificationPreview | null> {
+    const rpc = this.options.rpc;
+    if (!rpc) return null;
+    let result: TabClassificationApplyResult;
+    try {
+      result = await applyTabClassificationPlan(rpc, preview.plan);
+    } catch (err) {
+      const message = errorMessage(err);
+      const groups = preview.plan.groups.map((group) => ({
+        category: group.category,
+        color: group.color,
+        status: 'failed' as const,
+        reused: false,
+        appliedTabIds: [],
+        skippedTabs: [],
+        error: message,
+      }));
+      result = {
+        windowId: preview.plan.windowId,
+        groups,
+        appliedGroupCount: 0,
+        skippedGroupCount: 0,
+        failedGroupCount: groups.length,
+      };
+    }
+    const status = deriveTabClassificationStatus(result);
+    const next: TabClassificationPreview = {
+      ...preview,
+      status,
+      result,
+      updatedAt: this.now(),
+    };
+    delete next.reason;
+    await this.persistTabClassification(active, conversationId, messageId, next);
+    return next;
+  }
+
+  private async runExclusiveTabClassificationApply(
+    active: ActiveRun | null,
+    conversationId: string,
+    messageId: string,
+    preview: TabClassificationPreview,
+  ): Promise<TabClassificationPreview | null | 'busy'> {
+    const key = `${conversationId}:${messageId}`;
+    if (this.applyingTabClassifications.has(key)) return 'busy';
+    this.applyingTabClassifications.add(key);
+    try {
+      return await this.executeTabClassificationApply(active, conversationId, messageId, preview);
+    } finally {
+      this.applyingTabClassifications.delete(key);
+    }
+  }
+
+  private maybeAutoApplyTabClassification(active: ActiveRun, message: UIMessage): void {
+    const preview = message.tabClassification;
+    if (!preview || preview.status !== 'proposed') return;
+    if (active.autoApplyPreviews.has(preview.id)) return;
+    active.autoApplyPreviews.add(preview.id);
+    void (async () => {
+      const policy = await this.getTabClassificationPolicy();
+      // 只读模式优先于 YOLO：不自动应用，卡片保持待确认并禁用应用
+      if (policy.readOnly || !policy.yolo) return;
+      const current = active.messages.get(message.id)?.tabClassification;
+      if (!current || current.status !== 'proposed') return;
+      await this.runExclusiveTabClassificationApply(
+        active,
+        active.conversationId,
+        message.id,
+        current,
+      );
+    })().catch((err) => {
+      console.warn('[AgentRunHost] YOLO 自动应用整理预览失败', err);
+    });
+  }
+
+  private async handleTabClassificationCommand(
+    client: ClientConnection,
+    cmd: Extract<
+      AgentRunClientCommand,
+      { type: 'applyTabClassification' | 'dismissTabClassification' }
+    >,
+    action: 'apply' | 'dismiss',
+  ): Promise<void> {
+    const { conversationId, messageId } = cmd;
+    const liveActive =
+      this.active && !this.active.finished && this.active.conversationId === conversationId
+        ? this.active
+        : null;
+    if (liveActive) {
+      if (cmd.runId !== undefined && cmd.runId !== liveActive.runId) {
+        return this.respond(client.port, cmd.requestId, false, undefined, '运行不存在或已变更');
+      }
+      if (!this.requireController(client, liveActive)) {
+        return this.respond(client.port, cmd.requestId, false, undefined, '当前界面不是操作端');
+      }
+    }
+    const preview = await this.resolveTabClassificationPreview(
+      liveActive,
+      conversationId,
+      messageId,
+    );
+    if (!preview) {
+      return this.respond(client.port, cmd.requestId, true, {
+        applied: false,
+        reason: 'not-found',
+      } satisfies TabClassificationCommandResult);
+    }
+    if (preview.status !== 'proposed') {
+      return this.respond(client.port, cmd.requestId, true, {
+        applied: false,
+        reason: 'already-settled',
+        preview,
+      } satisfies TabClassificationCommandResult);
+    }
+    if (action === 'dismiss') {
+      const next: TabClassificationPreview = {
+        ...preview,
+        status: 'dismissed',
+        updatedAt: this.now(),
+      };
+      await this.persistTabClassification(liveActive, conversationId, messageId, next);
+      return this.respond(client.port, cmd.requestId, true, {
+        applied: false,
+        dismissed: true,
+        preview: next,
+      } satisfies TabClassificationCommandResult);
+    }
+    const policy = await this.getTabClassificationPolicy();
+    if (policy.readOnly) {
+      return this.respond(client.port, cmd.requestId, true, {
+        applied: false,
+        reason: 'read-only',
+        preview,
+      } satisfies TabClassificationCommandResult);
+    }
+    const applied = await this.runExclusiveTabClassificationApply(
+      liveActive,
+      conversationId,
+      messageId,
+      preview,
+    );
+    if (applied === 'busy') {
+      return this.respond(client.port, cmd.requestId, true, {
+        applied: false,
+        reason: 'already-settled',
+        preview,
+      } satisfies TabClassificationCommandResult);
+    }
+    if (!applied) {
+      return this.respond(client.port, cmd.requestId, true, {
+        applied: false,
+        reason: 'no-rpc',
+        preview,
+      } satisfies TabClassificationCommandResult);
+    }
+    this.respond(client.port, cmd.requestId, true, {
+      applied: true,
+      preview: applied,
+    } satisfies TabClassificationCommandResult);
   }
 
   private handleStart(
@@ -936,6 +1196,7 @@ export class AgentRunHost {
       draftWorker: null,
       persistChain: Promise.resolve(),
       finished: false,
+      autoApplyPreviews: new Set(),
     };
     active.callbacks = this.createCallbacks(active);
     this.active = active;
@@ -1348,6 +1609,7 @@ export class AgentRunHost {
       draftWorker: null,
       persistChain: Promise.resolve(),
       finished: false,
+      autoApplyPreviews: new Set(),
     };
     if (this.options.createTargetSession) {
       active.pageTargetSession = this.options.createTargetSession(pageTarget.windowId);

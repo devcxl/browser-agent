@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import type { AgentStatus, UIMessage, ConfirmRequest, ConfirmDecision, TokenUsage } from './types';
 import type { AgentPlan } from '@/shared/types/plan';
+import type { TabClassificationPreview } from '@/shared/types/tab-classification';
 import type { CitationSource } from '@/shared/types/citation';
 import type { DataGrantRequest, DataGrantScope } from '@/shared/types/agent';
 import type { HandoverOutcome, HandoverRequest } from '@/shared/types/handover';
@@ -55,12 +56,18 @@ interface ChatContextValue {
   markPlanConsumed: (planId: string) => void;
   /** 派发下一轮前复核权威/持久化计划状态，不信任界面旧副本 */
   resolveUsableApprovedPlan: (conversationId: string) => Promise<AgentPlan | undefined>;
+  /** 应用整理预览（运行宿主/后台批量分组） */
+  applyTabClassification: (messageId: string) => Promise<void>;
+  /** 取消整理预览（零变更，不可再应用） */
+  dismissTabClassification: (messageId: string) => Promise<void>;
 }
 
 /** 一条消息及其归属会话 */
 interface OwnedMessage {
   msg: UIMessage;
   owner: string;
+  /** 该消息来自历史记录载入：整理预览卡片只读展示，不提供可执行按钮 */
+  fromHistory?: boolean;
 }
 
 /**
@@ -354,8 +361,97 @@ export function ChatProvider({
     markPlanConsumed(planId);
   }, [agent.status, markPlanConsumed]);
 
+  const setLocalTabClassification = useCallback(
+    (messageId: string, preview: TabClassificationPreview) => {
+      setMessageState((prev) => ({
+        ...prev,
+        entries: prev.entries.map((entry) =>
+          entry.msg.id === messageId
+            ? { ...entry, msg: { ...entry.msg, tabClassification: preview } }
+            : entry,
+        ),
+      }));
+    },
+    [],
+  );
+
+  const persistTabClassificationLocally = useCallback(
+    (messageId: string, preview: TabClassificationPreview) => {
+      const owner = messageState.entries.find((entry) => entry.msg.id === messageId)?.owner;
+      if (!owner) return;
+      if (typeof manager.updateMessageTabClassification !== 'function') return;
+      void manager.updateMessageTabClassification(owner, messageId, preview).catch((err) => {
+        console.warn('[TabClassification] 保存整理预览状态失败', err);
+      });
+    },
+    [messageState.entries],
+  );
+
+  const applyTabClassification = useCallback(
+    async (messageId: string): Promise<void> => {
+      if (agent.hasControl === false) return;
+      const entry = messageState.entries.find(
+        (item) => item.msg.id === messageId && item.msg.tabClassification,
+      );
+      if (!entry) return;
+      const owner = entry.owner;
+      try {
+        const result = await agent.applyTabClassification?.(owner, messageId);
+        if (!result) return;
+        if (result.preview) {
+          setLocalTabClassification(messageId, result.preview);
+          return;
+        }
+        if (result.reason === 'read-only' && entry.msg.tabClassification) {
+          setLocalTabClassification(messageId, {
+            ...entry.msg.tabClassification,
+            reason: 'read-only',
+          });
+        }
+      } catch (err) {
+        console.warn('[TabClassification] 应用整理预览失败', err);
+      }
+    },
+    [agent, messageState.entries, setLocalTabClassification],
+  );
+
+  const dismissTabClassification = useCallback(
+    async (messageId: string): Promise<void> => {
+      if (agent.hasControl === false) return;
+      const entry = messageState.entries.find(
+        (item) => item.msg.id === messageId && item.msg.tabClassification,
+      );
+      if (!entry) return;
+      const owner = entry.owner;
+      try {
+        const result = await agent.dismissTabClassification?.(owner, messageId);
+        if (result?.preview) {
+          setLocalTabClassification(messageId, result.preview);
+          return;
+        }
+        if (result) return;
+        // 本地模式/宿主不可达：取消是零变更操作，仍在本地与记录中标记为已取消
+        const current = entry.msg.tabClassification;
+        if (!current || current.status !== 'proposed') return;
+        const next: TabClassificationPreview = {
+          ...current,
+          status: 'dismissed',
+          updatedAt: Date.now(),
+        };
+        setLocalTabClassification(messageId, next);
+        persistTabClassificationLocally(messageId, next);
+      } catch (err) {
+        console.warn('[TabClassification] 取消整理预览失败', err);
+      }
+    },
+    [agent, messageState.entries, setLocalTabClassification, persistTabClassificationLocally],
+  );
+
   const messages = useMemo(
-    () => messageState.entries.filter((e) => e.owner === activeId).map((e) => e.msg),
+    () =>
+      messageState.entries
+        .filter((e) => e.owner === activeId)
+        .map((e) => (e.fromHistory ? { ...e.msg, fromHistory: true } : e.msg)),
     [messageState.entries, activeId],
   );
 
@@ -457,7 +553,7 @@ export function ChatProvider({
           for (const msg of history) {
             if (liveIds.has(msg.id) || seenIds.has(msg.id)) continue;
             seenIds.add(msg.id);
-            merged.push({ msg, owner: active });
+            merged.push({ msg, owner: active, fromHistory: true });
           }
           for (const entry of liveById.values()) {
             if (seenIds.has(entry.msg.id)) continue;
@@ -511,6 +607,8 @@ export function ChatProvider({
         updatePlan,
         markPlanConsumed,
         resolveUsableApprovedPlan,
+        applyTabClassification,
+        dismissTabClassification,
       }}
     >
       {children}

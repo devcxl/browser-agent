@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { StoredMessage } from '@/shared/types';
+import type { TabClassificationPreview } from '@/shared/types/tab-classification';
 import {
   storedMessagesToUIMessages,
   formatTime,
@@ -157,6 +158,75 @@ describe('storedMessagesToUIMessages', () => {
     expect(result).toHaveLength(1);
     expect(result[0]!.id).toBe('plan-orphan');
     expect(result[0]!.plan).toEqual(plan);
+  });
+
+  it('整理预览行复用预览 ID 并携带 tabClassification', () => {
+    const tabClassification: TabClassificationPreview = {
+      id: 'tab-classify:tc-1',
+      plan: {
+        windowId: 7,
+        categories: ['工作'],
+        groups: [
+          {
+            category: '工作',
+            color: 'blue',
+            tabIds: [1],
+            tabs: [{ id: 1, title: '周报', hostname: 'docs.example.com' }],
+          },
+        ],
+        unclassified: [],
+        failed: [],
+        skipped: { pinned: 0, grouped: 0 },
+        sentFields: ['hostname', 'title'],
+      },
+      status: 'applied',
+      updatedAt: 2,
+    };
+    const stored: StoredMessage[] = [
+      {
+        id: 'msg-classify',
+        role: 'assistant',
+        content: '',
+        timestamp: 3000,
+        toolCalls: [{ id: 'tc-1', name: 'tab_classify', params: {} }],
+      },
+      {
+        id: tabClassification.id,
+        role: 'tool',
+        content: JSON.stringify({ success: true, data: { previewId: tabClassification.id } }),
+        toolCallId: 'tc-1',
+        tabClassification,
+        timestamp: 3001,
+      },
+    ];
+
+    const result = storedMessagesToUIMessages(stored);
+    expect(result).toHaveLength(1);
+    expect(result[0]!.id).toBe('tab-classify:tc-1');
+    expect(result[0]!.tabClassification).toEqual(tabClassification);
+  });
+
+  it('孤立整理预览行即使没有配对调用也渲染卡片', () => {
+    const tabClassification: TabClassificationPreview = {
+      id: 'tab-classify:orphan',
+      plan: {
+        windowId: 7,
+        categories: [],
+        groups: [],
+        unclassified: [],
+        failed: [],
+        skipped: { pinned: 0, grouped: 0 },
+        sentFields: ['hostname', 'title'],
+      },
+      status: 'dismissed',
+      updatedAt: 2,
+    };
+    const result = storedMessagesToUIMessages([
+      { id: tabClassification.id, role: 'tool', content: '', tabClassification, timestamp: 4000 },
+    ]);
+    expect(result).toHaveLength(1);
+    expect(result[0]!.id).toBe('tab-classify:orphan');
+    expect(result[0]!.tabClassification).toEqual(tabClassification);
   });
 
   it('splits assistant(tool_calls) with text into text + tool bubbles', () => {

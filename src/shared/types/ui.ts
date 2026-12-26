@@ -6,6 +6,7 @@ import type {
   ConversationSiteHint,
 } from './index';
 import type { RunSummary } from '@/shared/types/run-summary';
+import type { TabClassificationPreview } from '@/shared/types/tab-classification';
 import type { UIMessage as AiUIMessage } from 'ai';
 
 export type AgentStatus =
@@ -38,6 +39,10 @@ export interface UIMessage {
   toolCallDisplay?: ToolCallDisplay;
   /** 执行计划卡（仅 task_propose_plan 工具消息） */
   plan?: AgentPlan;
+  /** 整理预览卡片（仅 tab_classify 工具消息） */
+  tabClassification?: TabClassificationPreview;
+  /** 仅界面瞬态：消息从历史记录载入，卡片只读展示、不提供可执行按钮 */
+  fromHistory?: boolean;
   /** 被正文引用到的来源卡（仅最终 assistant 消息） */
   sources?: CitationSource[];
   /** 运行摘要（仅最终 assistant 消息）；缺失时不渲染摘要卡 */

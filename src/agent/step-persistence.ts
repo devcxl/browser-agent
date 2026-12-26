@@ -2,6 +2,12 @@ import type { IConversationManager, StoredMessage } from '@/shared/types/convers
 import type { ToolCallRecord } from '@/shared/types/agent';
 import type { AgentPlan } from '@/shared/types/plan';
 import { TASK_PROPOSE_PLAN_TOOL_NAME } from '@/shared/types/plan';
+import type { TabClassificationPreview } from '@/shared/types/tab-classification';
+import {
+  createTabClassificationPreview,
+  extractTabClassificationPlan,
+} from '@/shared/types/tab-classification';
+import { TAB_CLASSIFY_TOOL_NAME } from '@/tools/tabgroups/tab-classify';
 import type { RiskLevel, ToolResult } from '@/shared/types/tool';
 
 /** StepResult 中本模块使用的字段：工具调用/结果，以及识别 tool-error 所需的 content */
@@ -111,14 +117,29 @@ export async function persistStepMessages(
     },
   ];
 
-  // 用户可能在计划行落库前就批准/修订；保留已写入的计划状态与步骤。
+  // 用户可能在计划行落库前就批准/修订，或整理预览已被宿主应用/取消：
+  // 保留已写入的结算状态与结果，避免落库把状态覆盖回 proposed。
   let savedPlans: Map<string, AgentPlan> | undefined;
-  if (stepToolCalls.some((tc) => tc.toolName === TASK_PROPOSE_PLAN_TOOL_NAME)) {
+  let savedPreviews: Map<string, TabClassificationPreview> | undefined;
+  if (
+    stepToolCalls.some(
+      (tc) => tc.toolName === TASK_PROPOSE_PLAN_TOOL_NAME || tc.toolName === TAB_CLASSIFY_TOOL_NAME,
+    )
+  ) {
     const conversation = await conversationManager.get(conversationId);
+    const savedMessages = conversation?.messages ?? [];
     savedPlans = new Map(
-      (conversation?.messages ?? [])
+      savedMessages
         .filter((message): message is StoredMessage & { plan: AgentPlan } => !!message.plan)
         .map((message) => [message.id, message.plan]),
+    );
+    savedPreviews = new Map(
+      savedMessages
+        .filter(
+          (message): message is StoredMessage & { tabClassification: TabClassificationPreview } =>
+            !!message.tabClassification,
+        )
+        .map((message) => [message.id, message.tabClassification]),
     );
   }
 
@@ -129,7 +150,17 @@ export async function persistStepMessages(
       tc.toolName === TASK_PROPOSE_PLAN_TOOL_NAME ? planFromToolResult(result) : undefined;
     const savedPlan = proposedPlan ? savedPlans?.get(proposedPlan.id) : undefined;
     const plan = savedPlan && savedPlan.status !== 'proposed' ? savedPlan : proposedPlan;
-    // 计划只有一个权威来源（顶层 plan）；content 只保留引用，避免批准后两份状态互相矛盾
+
+    const classificationPlan =
+      tc.toolName === TAB_CLASSIFY_TOOL_NAME ? extractTabClassificationPlan(result) : undefined;
+    const proposedPreview = classificationPlan
+      ? createTabClassificationPreview(classificationPlan, tc.toolCallId)
+      : undefined;
+    const savedPreview = proposedPreview ? savedPreviews?.get(proposedPreview.id) : undefined;
+    const preview =
+      savedPreview && savedPreview.status !== 'proposed' ? savedPreview : proposedPreview;
+
+    // 计划/预览只有一个权威来源（顶层字段）；content 只保留引用，避免两份状态互相矛盾
     const content = plan
       ? JSON.stringify({
           success: result.success,
@@ -146,16 +177,30 @@ export async function persistStepMessages(
           },
           ...(result.sensitivity ? { sensitivity: result.sensitivity } : {}),
         })
-      : JSON.stringify(result);
+      : preview && classificationPlan
+        ? JSON.stringify({
+            success: result.success,
+            data: {
+              previewId: preview.id,
+              windowId: classificationPlan.windowId,
+              groupCount: classificationPlan.groups.length,
+              unclassifiedCount: classificationPlan.unclassified.length,
+              failedCount: classificationPlan.failed.length,
+              skipped: classificationPlan.skipped,
+            },
+            ...(result.sensitivity ? { sensitivity: result.sensitivity } : {}),
+          })
+        : JSON.stringify(result);
     rows.push({
-      // 计划消息复用计划 ID，便于 UI/状态更新按同一 ID 定位；其他结果用独立 UUID
-      id: plan?.id ?? crypto.randomUUID(),
+      // 计划/整理预览消息复用稳定 ID，便于 UI/状态更新按同一 ID 定位；其他结果用独立 UUID
+      id: plan?.id ?? preview?.id ?? crypto.randomUUID(),
       role: 'tool',
       content,
       toolCallId: tc.toolCallId,
       parentMessageId: assistantMessageId,
       sensitivity: result.sensitivity,
       ...(plan ? { plan } : {}),
+      ...(preview ? { tabClassification: preview } : {}),
     });
   }
 

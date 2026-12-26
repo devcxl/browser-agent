@@ -3,6 +3,7 @@ import type { ConfirmDecision } from '../types';
 import type { DataGrantScope } from '@/shared/types/agent';
 import type { ProviderConfig, ProviderModelConfig } from '@/shared/types';
 import type { AgentPlan } from '@/shared/types/plan';
+import type { TabClassificationCommandResult } from '@/shared/types/tab-classification';
 import type { HandoverOutcome, HandoverRequest } from '@/shared/types/handover';
 import type { CitationSource } from '@/shared/types/citation';
 import type { PageTargetBinding } from '@/shared/types/page-target';
@@ -66,6 +67,16 @@ export interface UseAgentResult extends AgentEngineState {
   focusHandoverTab: (request: HandoverRequest) => Promise<boolean>;
   openSource: (source: CitationSource) => Promise<boolean>;
   setApprovedPlan: (plan: AgentPlan | null) => Promise<boolean>;
+  /** 应用整理预览（由运行宿主/后台批量分组）；返回结构化结果 */
+  applyTabClassification: (
+    conversationId: string,
+    messageId: string,
+  ) => Promise<TabClassificationCommandResult | null>;
+  /** 取消整理预览（零变更） */
+  dismissTabClassification: (
+    conversationId: string,
+    messageId: string,
+  ) => Promise<TabClassificationCommandResult | null>;
   closeWorkspaceTabs: (conversationId: string) => Promise<CloseAgentWorkspaceResult | null>;
   collapseWorkspaceGroup: (conversationId: string) => Promise<CollapseAgentWorkspaceResult | null>;
   restoreWorkspace: (
@@ -171,6 +182,16 @@ function useAgentLocal(): UseAgentResult {
     },
     [engine],
   );
+  const applyTabClassification = useCallback(
+    async (_conversationId: string, _messageId: string) =>
+      null as TabClassificationCommandResult | null,
+    [],
+  );
+  const dismissTabClassification = useCallback(
+    async (_conversationId: string, _messageId: string) =>
+      null as TabClassificationCommandResult | null,
+    [],
+  );
   const closeWorkspaceTabs = useCallback(
     (conversationId: string) => engine.closeWorkspaceTabs(conversationId),
     [engine],
@@ -200,6 +221,8 @@ function useAgentLocal(): UseAgentResult {
     focusHandoverTab,
     openSource,
     setApprovedPlan,
+    applyTabClassification,
+    dismissTabClassification,
     closeWorkspaceTabs,
     collapseWorkspaceGroup,
     restoreWorkspace,
@@ -818,6 +841,54 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
     [request],
   );
 
+  const applyTabClassification = useCallback(
+    async (
+      conversationId: string,
+      messageId: string,
+    ): Promise<TabClassificationCommandResult | null> => {
+      const ctx = runContextRef.current;
+      const runId = ctx?.conversationId === conversationId ? ctx.runId : undefined;
+      try {
+        const result = await request({
+          protocol: AGENT_RUN_PROTOCOL,
+          type: 'applyTabClassification',
+          conversationId,
+          messageId,
+          ...(runId ? { runId } : {}),
+        } as AgentRunClientCommandInput);
+        return (result as TabClassificationCommandResult | undefined) ?? null;
+      } catch (err) {
+        console.warn('[TabClassification] 应用整理预览失败', err);
+        return null;
+      }
+    },
+    [request],
+  );
+
+  const dismissTabClassification = useCallback(
+    async (
+      conversationId: string,
+      messageId: string,
+    ): Promise<TabClassificationCommandResult | null> => {
+      const ctx = runContextRef.current;
+      const runId = ctx?.conversationId === conversationId ? ctx.runId : undefined;
+      try {
+        const result = await request({
+          protocol: AGENT_RUN_PROTOCOL,
+          type: 'dismissTabClassification',
+          conversationId,
+          messageId,
+          ...(runId ? { runId } : {}),
+        } as AgentRunClientCommandInput);
+        return (result as TabClassificationCommandResult | undefined) ?? null;
+      } catch (err) {
+        console.warn('[TabClassification] 取消整理预览失败', err);
+        return null;
+      }
+    },
+    [request],
+  );
+
   const closeWorkspaceTabs = useCallback(
     async (conversationId: string): Promise<CloseAgentWorkspaceResult | null> => {
       try {
@@ -920,6 +991,8 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
     focusHandoverTab,
     openSource,
     setApprovedPlan,
+    applyTabClassification,
+    dismissTabClassification,
     closeWorkspaceTabs,
     collapseWorkspaceGroup,
     restoreWorkspace,

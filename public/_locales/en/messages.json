@@ -2200,5 +2200,137 @@
   },
   "pageTarget_selector_runBindingHint": {
     "message": "Changing or clearing the conversation target only affects the next run, not the current run binding"
+  },
+  "tabClassification_title": {
+    "message": "Organize preview"
+  },
+  "tabClassification_statusProposed": {
+    "message": "Pending"
+  },
+  "tabClassification_statusApplied": {
+    "message": "Applied"
+  },
+  "tabClassification_statusPartiallyApplied": {
+    "message": "Partially applied"
+  },
+  "tabClassification_statusDismissed": {
+    "message": "Dismissed"
+  },
+  "tabClassification_apply": {
+    "message": "Apply"
+  },
+  "tabClassification_dismiss": {
+    "message": "Dismiss"
+  },
+  "tabClassification_readOnlyNotice": {
+    "message": "Read-only mode is on; tab groups cannot be applied"
+  },
+  "tabClassification_groups": {
+    "message": "Groups"
+  },
+  "tabClassification_noGroups": {
+    "message": "No groups to apply"
+  },
+  "tabClassification_unclassified": {
+    "message": "Unclassified"
+  },
+  "tabClassification_failed": {
+    "message": "Failed"
+  },
+  "tabClassification_skipped": {
+    "message": "Skipped"
+  },
+  "tabClassification_skippedPinned": {
+    "message": "Pinned tabs: {count}"
+  },
+  "tabClassification_skippedGrouped": {
+    "message": "Already grouped: {count}"
+  },
+  "tabClassification_skippedMissing": {
+    "message": "Missing tabs: {count}"
+  },
+  "tabClassification_failure_configuration": {
+    "message": "Configuration error"
+  },
+  "tabClassification_failure_timeout": {
+    "message": "Request timed out"
+  },
+  "tabClassification_failure_cancelled": {
+    "message": "Cancelled"
+  },
+  "tabClassification_failure_http": {
+    "message": "Request failed"
+  },
+  "tabClassification_failure_network": {
+    "message": "Network error"
+  },
+  "tabClassification_failure_invalidResponse": {
+    "message": "Invalid response"
+  },
+  "tabClassification_failure_allFailed": {
+    "message": "All tabs failed"
+  },
+  "tabClassification_result_title": {
+    "message": "Apply result"
+  },
+  "tabClassification_result_groupSuccess": {
+    "message": "Success"
+  },
+  "tabClassification_result_groupSkipped": {
+    "message": "Skipped"
+  },
+  "tabClassification_result_groupFailed": {
+    "message": "Failed"
+  },
+  "tabClassification_result_reused": {
+    "message": "Reused existing group"
+  },
+  "tabClassification_result_created": {
+    "message": "Created new group"
+  },
+  "tabClassification_result_appliedTabs": {
+    "message": "Grouped {count} tab(s)"
+  },
+  "tabClassification_result_windowMissing": {
+    "message": "Target window no longer exists; nothing was applied"
+  },
+  "tabClassification_result_skipReason_missing": {
+    "message": "Tab closed"
+  },
+  "tabClassification_result_skipReason_pinned": {
+    "message": "Pinned tab"
+  },
+  "tabClassification_result_skipReason_grouped": {
+    "message": "Already grouped"
+  },
+  "tabClassification_result_skipReason_otherWindow": {
+    "message": "Moved to another window"
+  },
+  "tabClassification_color_grey": {
+    "message": "Grey"
+  },
+  "tabClassification_color_blue": {
+    "message": "Blue"
+  },
+  "tabClassification_color_red": {
+    "message": "Red"
+  },
+  "tabClassification_color_yellow": {
+    "message": "Yellow"
+  },
+  "tabClassification_color_green": {
+    "message": "Green"
+  },
+  "tabClassification_color_pink": {
+    "message": "Pink"
+  },
+  "tabClassification_color_purple": {
+    "message": "Purple"
+  },
+  "tabClassification_color_cyan": {
+    "message": "Cyan"
+  },
+  "tabClassification_color_orange": {
+    "message": "Orange"
   }
 }

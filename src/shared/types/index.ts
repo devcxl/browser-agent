@@ -122,6 +122,30 @@ export type { WebMcpSettings } from './webmcp';
 
 export type { AgentPlan, AgentPlanStep, PlanStatus, PlanValidationResult } from './plan';
 
+export type {
+  TabClassificationPlan,
+  TabClassificationGroup,
+  TabClassificationTab,
+  TabClassificationUnclassified,
+  TabClassificationFailed,
+  TabClassificationFailureReason,
+  TabClassificationSkipped,
+  TabClassificationPreview,
+  TabClassificationPreviewStatus,
+  TabClassificationApplyResult,
+  TabClassificationApplyGroupResult,
+  TabClassificationApplyTabSkip,
+  TabClassificationApplySkipReason,
+  TabClassificationCommandResult,
+} from './tab-classification';
+
+export {
+  isTabClassificationPlan,
+  extractTabClassificationPlan,
+  createTabClassificationPreview,
+  tabClassificationPreviewId,
+} from './tab-classification';
+
 export { PLAN_LIMITS, PLAN_STATUSES, normalizeAgentPlan } from './plan';
 
 export type { AgentWorkspaceRecord } from './workspace';
