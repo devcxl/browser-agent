@@ -46,6 +46,11 @@ export default defineConfig({
       permissions,
       optional_permissions,
       host_permissions: ['<all_urls>'],
+      // 受限脚本执行使用 QuickJS WASM：仅新增 wasm-unsafe-eval，
+      // 不引入 'unsafe-eval'、sandbox 页或新权限（Chrome 103+ / Firefox 102+）。
+      content_security_policy: {
+        extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
+      },
     };
 
     if (isFirefox) {
