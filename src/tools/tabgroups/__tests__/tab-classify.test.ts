@@ -42,10 +42,7 @@ function createRpc() {
   return { rpc, request };
 }
 
-function setupRpc(
-  tabs: RpcTab[],
-  options: { lastFocusedWindowId?: number } = {},
-) {
+function setupRpc(tabs: RpcTab[], options: { lastFocusedWindowId?: number } = {}) {
   const { rpc, request } = createRpc();
   request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
     if (method === 'windows.getLastFocused') {
@@ -105,14 +102,31 @@ function makeTool(
 }
 
 const SAMPLE_TABS: RpcTab[] = [
-  { id: 1, windowId: 7, title: '周报文档', url: 'https://docs.example.com/work/weekly?token=secret#frag', pinned: false, groupId: -1 },
-  { id: 2, windowId: 7, title: '算法题', url: 'https://study.example.org/problem/42', pinned: false, groupId: -1 },
+  {
+    id: 1,
+    windowId: 7,
+    title: '周报文档',
+    url: 'https://docs.example.com/work/weekly?token=secret#frag',
+    pinned: false,
+    groupId: -1,
+  },
+  {
+    id: 2,
+    windowId: 7,
+    title: '算法题',
+    url: 'https://study.example.org/problem/42',
+    pinned: false,
+    groupId: -1,
+  },
 ];
 
 describe('tab_classify 工具契约', () => {
   it('声明只读、低风险、tabGroups 类别、敏感结果与参数 schema', () => {
     const { rpc } = setupRpc([]);
-    const tool = makeTool(rpc, makeJev(() => ({})));
+    const tool = makeTool(
+      rpc,
+      makeJev(() => ({})),
+    );
 
     expect(tool).toMatchObject({
       name: TAB_CLASSIFY_TOOL_NAME,
@@ -153,7 +167,10 @@ describe('tab_classify 参数校验', () => {
     ['超过 30 个', { categories: Array.from({ length: 31 }, (_, i) => `类${i}`) }],
   ])('categories %s 返回参数错误', async (_label, params) => {
     const { rpc } = setupRpc(SAMPLE_TABS);
-    const tool = makeTool(rpc, makeJev(() => ({})));
+    const tool = makeTool(
+      rpc,
+      makeJev(() => ({})),
+    );
 
     const result = await tool.execute(params);
 
@@ -163,7 +180,10 @@ describe('tab_classify 参数校验', () => {
 
   it('tabIds 为空或含非法值返回参数错误', async () => {
     const { rpc } = setupRpc(SAMPLE_TABS);
-    const tool = makeTool(rpc, makeJev(() => ({})));
+    const tool = makeTool(
+      rpc,
+      makeJev(() => ({})),
+    );
 
     expect(await tool.execute({ tabIds: [] })).toMatchObject({ success: false });
     expect(await tool.execute({ tabIds: ['1'] })).toMatchObject({ success: false });
@@ -189,7 +209,12 @@ describe('tab_classify 范围与跳过', () => {
     const plan = result.data as {
       windowId: number;
       categories: string[];
-      groups: Array<{ category: string; color: string; tabIds: number[]; tabs: Array<{ id: number; title: string; hostname: string }> }>;
+      groups: Array<{
+        category: string;
+        color: string;
+        tabIds: number[];
+        tabs: Array<{ id: number; title: string; hostname: string }>;
+      }>;
       unclassified: unknown[];
       failed: unknown[];
       skipped: { pinned: number; grouped: number };
@@ -236,7 +261,10 @@ describe('tab_classify 范围与跳过', () => {
       { id: 2, windowId: 8, title: 'B', url: 'https://b.com', groupId: -1 },
     ];
     const { rpc, request } = setupRpc(tabs);
-    const tool = makeTool(rpc, makeJev(() => probabilitiesFor({ 工作: 0.9 })));
+    const tool = makeTool(
+      rpc,
+      makeJev(() => probabilitiesFor({ 工作: 0.9 })),
+    );
 
     const result = await tool.execute({ windowId: 8 });
 
@@ -270,7 +298,14 @@ describe('tab_classify 范围与跳过', () => {
   it('排除 pinned 与已分组标签页并计入 skipped，不发送给 Jev', async () => {
     const tabs: RpcTab[] = [
       { id: 1, windowId: 7, title: '固定', url: 'https://pinned.com', pinned: true, groupId: -1 },
-      { id: 2, windowId: 7, title: '已分组', url: 'https://grouped.com', pinned: false, groupId: 5 },
+      {
+        id: 2,
+        windowId: 7,
+        title: '已分组',
+        url: 'https://grouped.com',
+        pinned: false,
+        groupId: 5,
+      },
       { id: 3, windowId: 7, title: '可分类', url: 'https://ok.com', pinned: false, groupId: -1 },
     ];
     const { rpc } = setupRpc(tabs);
@@ -285,13 +320,22 @@ describe('tab_classify 范围与跳过', () => {
     expect(result.data).toMatchObject({
       skipped: { pinned: 1, grouped: 1 },
     });
-    expect((result.data as { groups: Array<{ category: string }> }).groups[0]!.category).toBe('开发');
+    expect((result.data as { groups: Array<{ category: string }> }).groups[0]!.category).toBe(
+      '开发',
+    );
   });
 
   it('没有可分类标签页时返回成功提示且不调用 Jev', async () => {
     const tabs: RpcTab[] = [
       { id: 1, windowId: 7, title: '固定', url: 'https://pinned.com', pinned: true, groupId: -1 },
-      { id: 2, windowId: 7, title: '已分组', url: 'https://grouped.com', pinned: false, groupId: 3 },
+      {
+        id: 2,
+        windowId: 7,
+        title: '已分组',
+        url: 'https://grouped.com',
+        pinned: false,
+        groupId: 3,
+      },
     ];
     const { rpc } = setupRpc(tabs);
     const jev = makeJev(() => probabilitiesFor({ 工作: 0.9 }));
@@ -307,6 +351,51 @@ describe('tab_classify 范围与跳过', () => {
       },
     });
     expect(jev.classifyWithQuestions).not.toHaveBeenCalled();
+  });
+
+  it('无法确定最近聚焦窗口时返回结构化错误', async () => {
+    const { rpc, request } = createRpc();
+    request.mockImplementation(async (method: string) => {
+      if (method === 'windows.getLastFocused') return {};
+      throw new Error(`unexpected RPC ${method}`);
+    });
+    const jev = makeJev(() => probabilitiesFor({}));
+    const tool = makeTool(rpc, jev);
+
+    const result = await tool.execute({});
+
+    expect(result).toMatchObject({ success: false, error: '无法确定最近聚焦窗口' });
+    expect(jev.classifyWithQuestions).not.toHaveBeenCalled();
+  });
+
+  it('读取标签页失败时返回结构化错误', async () => {
+    const { rpc, request } = createRpc();
+    request.mockImplementation(async (method: string) => {
+      if (method === 'windows.getLastFocused') return { id: 7 };
+      if (method === 'tabs.query') throw new Error('rpc down');
+      throw new Error(`unexpected RPC ${method}`);
+    });
+    const jev = makeJev(() => probabilitiesFor({}));
+    const tool = makeTool(rpc, jev);
+
+    const result = await tool.execute({ windowId: 7 });
+
+    expect(result).toMatchObject({ success: false, error: '读取标签页失败：rpc down' });
+    expect(jev.classifyWithQuestions).not.toHaveBeenCalled();
+  });
+
+  it('tabIds 标签页缺少 windowId 时窗口记为 -1', async () => {
+    const tabs: RpcTab[] = [
+      { id: 5, title: '无窗口', url: 'https://a.example.com', pinned: false, groupId: -1 },
+    ];
+    const { rpc } = setupRpc(tabs);
+    const jev = makeJev(() => probabilitiesFor({ 开发: 0.9 }));
+    const tool = makeTool(rpc, jev);
+
+    const result = await tool.execute({ tabIds: [5] });
+
+    expect(result.success).toBe(true);
+    expect((result.data as { windowId: number }).windowId).toBe(-1);
   });
 });
 
@@ -351,9 +440,7 @@ describe('tab_classify 判定与失败语义', () => {
     const { rpc } = setupRpc(tabs);
     const jev = makeJev((state) => {
       const title = titleOf(state);
-      return title === 'A'
-        ? { 工作: 0.9, 自定义: 0.01 }
-        : { 工作: 0.01, 自定义: 0.9 };
+      return title === 'A' ? { 工作: 0.9, 自定义: 0.01 } : { 工作: 0.01, 自定义: 0.9 };
     });
     const settings: TabClassificationSettings = defaultTabClassificationSettings();
     const tool = makeTool(rpc, jev, {
@@ -427,10 +514,7 @@ describe('tab_classify 判定与失败语义', () => {
   it('Jev 关闭或无 API key 返回配置失败且不读取标签页', async () => {
     const { rpc, request } = setupRpc(SAMPLE_TABS);
     const jev = makeJev(() => probabilitiesFor({ 工作: 0.9 }));
-    for (const settings of [
-      enabledJev({ enabled: false }),
-      enabledJev({ apiKey: '   ' }),
-    ]) {
+    for (const settings of [enabledJev({ enabled: false }), enabledJev({ apiKey: '   ' })]) {
       const tool = makeTool(rpc, jev, {
         getJevSettings: vi.fn().mockResolvedValue(settings),
       });
