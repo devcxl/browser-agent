@@ -344,6 +344,9 @@
   "settings_tabs_jev": {
     "message": "Jev"
   },
+  "settings_tabs_tabClassification": {
+    "message": "标签页分类"
+  },
   "settings_tabs_skills": {
     "message": "Skills"
   },
@@ -592,6 +595,87 @@
   },
   "settings_jev_storageDisclosure": {
     "message": "API key 保存在扩展本地存储中；本地存储无法保护它免受本机访问者读取。Jev 设置（含 API key 与启用状态）不会写入数据备份。"
+  },
+  "settings_tabClassification_title": {
+    "message": "标签页分类"
+  },
+  "settings_tabClassification_description": {
+    "message": "使用 Jev 对当前窗口的标签页进行分类；应用前会展示只读的整理预览。"
+  },
+  "settings_tabClassification_disabledNotice": {
+    "message": "尚未启用：请先在 Jev 设置中填写 API key 并启用 Jev，启用后才会提供标签页分类。"
+  },
+  "settings_tabClassification_goToJev": {
+    "message": "前往 Jev 设置"
+  },
+  "settings_tabClassification_categoriesTitle": {
+    "message": "候选类别"
+  },
+  "settings_tabClassification_categoriesDescription": {
+    "message": "分类时标签页只会归入以下候选类别之一；可修改名称和颜色。"
+  },
+  "settings_tabClassification_categoryName": {
+    "message": "类别名称"
+  },
+  "settings_tabClassification_categoryColor": {
+    "message": "类别颜色"
+  },
+  "settings_tabClassification_removeCategory": {
+    "message": "删除类别"
+  },
+  "settings_tabClassification_addCategory": {
+    "message": "添加类别"
+  },
+  "settings_tabClassification_count": {
+    "message": "{count}/{max} 个类别"
+  },
+  "settings_tabClassification_dataDisclosure": {
+    "message": "分类时每个标签页只发送 hostname 与标题（不含路径、查询参数或片段），且仅在你主动发起分类时发送。"
+  },
+  "settings_tabClassification_errorEmpty": {
+    "message": "至少保留 1 个候选类别"
+  },
+  "settings_tabClassification_errorTooMany": {
+    "message": "最多保留 30 个候选类别"
+  },
+  "settings_tabClassification_errorEmptyName": {
+    "message": "类别名称不能为空"
+  },
+  "settings_tabClassification_errorNameTooLong": {
+    "message": "类别名称不能超过 20 个字符"
+  },
+  "settings_tabClassification_errorDuplicate": {
+    "message": "类别名称不能重复"
+  },
+  "settings_tabClassification_errorInvalidColor": {
+    "message": "类别颜色无效"
+  },
+  "settings_tabClassification_colors_grey": {
+    "message": "灰"
+  },
+  "settings_tabClassification_colors_blue": {
+    "message": "蓝"
+  },
+  "settings_tabClassification_colors_red": {
+    "message": "红"
+  },
+  "settings_tabClassification_colors_yellow": {
+    "message": "黄"
+  },
+  "settings_tabClassification_colors_green": {
+    "message": "绿"
+  },
+  "settings_tabClassification_colors_pink": {
+    "message": "粉"
+  },
+  "settings_tabClassification_colors_purple": {
+    "message": "紫"
+  },
+  "settings_tabClassification_colors_cyan": {
+    "message": "青"
+  },
+  "settings_tabClassification_colors_orange": {
+    "message": "橙"
   },
   "settings_expert_subSwitchHint": {
     "message": "开启 Expert Mode 后，逐个开启以下 API 域"

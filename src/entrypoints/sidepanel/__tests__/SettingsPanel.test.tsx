@@ -200,6 +200,7 @@ function SettingsHarness({
           registry={registry}
           leaveBlocked={leaveBlocked}
           onProviderDraftChange={setProviderDraft}
+          onNavigateSettingsTab={(next) => void selectTab(next)}
         />
       )}
     </div>
@@ -241,14 +242,14 @@ describe('SettingsPanel', () => {
     await mockBrowser.local.set({ preferences: { language: 'zh-CN' } });
   });
 
-  it('不再渲染顶部横向 Tab 栏，9 个设置项收在分组导航里', async () => {
+  it('不再渲染顶部横向 Tab 栏，10 个设置项收在分组导航里', async () => {
     const props = makeProps();
     renderSettingsWithProps(props);
 
     const nav = screen.getByTestId('settings-nav');
     // 全部入口都在导航里，顶部不再有横向 Tab 栏
-    expect(within(nav).getAllByTestId(/^settings-.*-tab$/)).toHaveLength(9);
-    expect(screen.getAllByTestId(/^settings-.*-tab$/)).toHaveLength(9);
+    expect(within(nav).getAllByTestId(/^settings-.*-tab$/)).toHaveLength(10);
+    expect(screen.getAllByTestId(/^settings-.*-tab$/)).toHaveLength(10);
 
     // 默认停留在外观设置
     expect(screen.getByTestId('settings-appearance-tab')).toHaveAttribute('aria-current', 'page');
@@ -268,11 +269,11 @@ describe('SettingsPanel', () => {
     expect(nav).toHaveAttribute('aria-label', '设置');
     const detail = screen.getByTestId('settings-detail');
 
-    // 4 个分组 + 9 个入口
+    // 4 个分组 + 10 个入口
     for (const group of ['界面与入口', '模型与能力', '代理与安全', '数据与隐私']) {
       expect(within(nav).getByText(group)).toBeTruthy();
     }
-    expect(within(nav).getAllByTestId(/^settings-.*-tab$/)).toHaveLength(9);
+    expect(within(nav).getAllByTestId(/^settings-.*-tab$/)).toHaveLength(10);
 
     // 双栏：导航与详情同时可见
     expect(within(nav).getByTestId('settings-appearance-tab')).toHaveAttribute(
@@ -291,10 +292,10 @@ describe('SettingsPanel', () => {
     expect(screen.queryByTestId('accent-color-value')).toBeNull();
   });
 
-  it('4 组 9 项设置都能通过分组导航进入对应详情', async () => {
+  it('4 组 10 项设置都能通过分组导航进入对应详情', async () => {
     renderSettings();
 
-    const cases: Array<{ tab: string; expectDetail: () => void }> = [
+    const cases: Array<{ tab: string; expectDetail: () => void | Promise<void> }> = [
       {
         tab: 'appearance',
         expectDetail: () => expect(screen.getByTestId('accent-color-value')).toBeTruthy(),
@@ -314,6 +315,11 @@ describe('SettingsPanel', () => {
       {
         tab: 'jev',
         expectDetail: () => expect(screen.getByTestId('jev-api-key-input')).toBeTruthy(),
+      },
+      {
+        tab: 'tabClassification',
+        expectDetail: async () =>
+          expect(await screen.findByTestId('tab-classification-disabled')).toBeTruthy(),
       },
       {
         tab: 'skills',
@@ -342,7 +348,7 @@ describe('SettingsPanel', () => {
       await userEvent.click(entry);
       expect(entry).toHaveAttribute('aria-current', 'page');
       expect(screen.getByTestId('settings-detail')).toBeTruthy();
-      expectDetail();
+      await expectDetail();
     }
   });
 
@@ -960,7 +966,7 @@ describe('SettingsPanel', () => {
     expect(screen.getByTestId('drawer-mask')).toBeInTheDocument();
     expect(
       within(screen.getByTestId('settings-nav')).getAllByTestId(/^settings-.*-tab$/),
-    ).toHaveLength(9);
+    ).toHaveLength(10);
     // 中栏内容始终存在，不需要 Push 二级页
     expect(screen.getByTestId('settings-detail')).toBeTruthy();
     expect(screen.queryByTestId('settings-back-button')).toBeNull();

@@ -371,6 +371,72 @@ describe('ConfigStore', () => {
     expect(result).toEqual({ enabled: false, apiKey: '' });
   });
 
+  it('tabClassificationSettings 缺失时返回默认 8 类，读取时归一化', async () => {
+    const store = ConfigStore.getInstance();
+
+    browserMock.mock.get.mockResolvedValueOnce({});
+    const defaults = await store.get<{
+      candidateCategories: Array<{ name: string; color: string }>;
+    }>('tabClassificationSettings');
+    expect(defaults.candidateCategories.map((item) => item.name)).toEqual([
+      '工作',
+      '学习',
+      '开发',
+      '购物',
+      '娱乐',
+      '社交',
+      '新闻',
+      '其他',
+    ]);
+
+    browserMock.mock.get.mockResolvedValueOnce({
+      tabClassificationSettings: {
+        candidateCategories: [
+          { name: ' 工作 ', color: 'blue' },
+          { name: '工作', color: 'red' },
+          { name: '无效', color: 'not-a-color' },
+        ],
+      },
+    });
+    expect(await store.get('tabClassificationSettings')).toEqual({
+      candidateCategories: [{ name: '工作', color: 'blue' }],
+    });
+  });
+
+  it('tabClassificationSettings 写入、patch 与 onChange 时归一化', async () => {
+    const store = ConfigStore.getInstance();
+
+    await store.set('tabClassificationSettings', {
+      candidateCategories: [{ name: ' 工作 ', color: 'blue' }],
+      unknown: true,
+    } as never);
+    expect(browserMock.mock.set).toHaveBeenLastCalledWith({
+      tabClassificationSettings: { candidateCategories: [{ name: '工作', color: 'blue' }] },
+    });
+
+    await store.patch({
+      tabClassificationSettings: { candidateCategories: [] },
+    });
+    expect(browserMock.mock.set).toHaveBeenLastCalledWith({
+      tabClassificationSettings: expect.objectContaining({
+        candidateCategories: expect.arrayContaining([expect.objectContaining({ name: '工作' })]),
+      }),
+    });
+
+    const callback = vi.fn();
+    store.onChange(callback);
+    for (const listener of browserMock.listeners) {
+      listener({
+        tabClassificationSettings: {
+          newValue: { candidateCategories: [{ name: ' 学习 ', color: 'cyan' }] },
+        },
+      });
+    }
+    expect(callback).toHaveBeenCalledWith({
+      tabClassificationSettings: { candidateCategories: [{ name: '学习', color: 'cyan' }] },
+    });
+  });
+
   // #13 floatingButtonSettings 写入
   it('should set floatingButtonSettings correctly', async () => {
     const store = ConfigStore.getInstance();

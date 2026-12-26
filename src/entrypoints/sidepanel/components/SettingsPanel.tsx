@@ -10,6 +10,7 @@ import { AppearanceSettingsSection } from './settings/AppearanceSettingsSection'
 import { AgentSettingsSection } from './settings/AgentSettingsSection';
 import { ExpertSettingsSection } from './settings/ExpertSettingsSection';
 import { JevSettingsSection } from './settings/JevSettingsSection';
+import { TabClassificationSettingsSection } from './settings/TabClassificationSettingsSection';
 import { SkillsSettingsSection } from './settings/SkillsSettingsSection';
 import { DataSettingsSection } from './settings/DataSettingsSection';
 import { AsrSettingsSection } from './settings/AsrSettingsSection';
@@ -73,6 +74,8 @@ interface Props {
   onProviderDraftChange: (hasDraft: boolean) => void;
   readOnlyMode?: boolean;
   onSaveReadOnlyMode?: (next: boolean) => Promise<void> | void;
+  /** 在设置分类之间跳转（例如从标签页分类前往 Jev 设置）；由上层统一执行离开校验 */
+  onNavigateSettingsTab?: (tab: SettingsTabKey) => void;
 }
 
 /**
@@ -95,6 +98,7 @@ export function SettingsPanel({
   onProviderDraftChange,
   readOnlyMode = false,
   onSaveReadOnlyMode = () => {},
+  onNavigateSettingsTab,
 }: Props) {
   const { t } = useI18n();
   const providersRef = useRef(providers);
@@ -393,6 +397,12 @@ export function SettingsPanel({
           )}
 
           {activeTab === 'jev' && <JevSettingsSection />}
+
+          {activeTab === 'tabClassification' && (
+            <TabClassificationSettingsSection
+              onOpenJevSettings={() => onNavigateSettingsTab?.('jev')}
+            />
+          )}
 
           {activeTab === 'skills' && <SkillsSettingsSection />}
 

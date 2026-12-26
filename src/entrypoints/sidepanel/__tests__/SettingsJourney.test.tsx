@@ -245,9 +245,9 @@ describe('设置与聊天共用主界面', () => {
 
     await openSettings();
 
-    // 左栏换成四组九项，底部返回会话；中栏为外观分类
+    // 左栏换成四组十项，底部返回会话；中栏为外观分类
     expect(screen.getByTestId('settings-nav')).toBeInTheDocument();
-    expect(screen.getAllByTestId(/^settings-.*-tab$/)).toHaveLength(9);
+    expect(screen.getAllByTestId(/^settings-.*-tab$/)).toHaveLength(10);
     expect(screen.getByTestId('settings-return-button')).toHaveTextContent('返回会话');
     expect(screen.getByTestId('chat-header-title')).toHaveTextContent('外观');
 

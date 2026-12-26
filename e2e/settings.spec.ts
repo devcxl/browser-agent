@@ -138,7 +138,7 @@ test.describe('Settings workspace', () => {
     await page.getByTestId('settings-button').click();
     await expect(page.getByTestId('settings-panel')).toBeVisible();
     await expect(page.getByTestId('settings-nav')).toBeVisible();
-    await expect(page.locator('[data-testid^="settings-"][data-testid$="-tab"]')).toHaveCount(9);
+    await expect(page.locator('[data-testid^="settings-"][data-testid$="-tab"]')).toHaveCount(10);
     await expect(page.getByTestId('chat-header-title')).toHaveText('外观');
     await page.getByTestId('settings-data-tab').click();
     await expect(page.getByTestId('export-all-button')).toBeVisible();
