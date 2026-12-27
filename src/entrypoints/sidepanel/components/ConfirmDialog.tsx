@@ -155,6 +155,66 @@ export function ConfirmDialog({
                 </div>
               )}
 
+              {request.codePreview && (
+                <div
+                  data-testid="confirm-code-preview"
+                  className="rounded-xl border border-hairline bg-surface-soft/60 px-3 py-2.5 space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-[11px] font-medium text-mute uppercase tracking-wider">
+                      {t('dialog.codePreviewTitle')}
+                    </p>
+                    <span
+                      data-testid="confirm-code-preview-size"
+                      className="rounded-full border border-hairline px-2 py-0.5 text-[10.5px] text-mute"
+                    >
+                      {t('dialog.codePreviewSize', { size: request.codePreview.sizeBytes })}
+                    </span>
+                    <span
+                      data-testid="confirm-code-preview-timeout"
+                      className="rounded-full border border-hairline px-2 py-0.5 text-[10.5px] text-mute"
+                    >
+                      {t('dialog.codePreviewTimeout', { timeout: request.codePreview.timeoutMs })}
+                    </span>
+                  </div>
+                  <pre
+                    data-testid="confirm-code-preview-code"
+                    className="max-h-48 overflow-auto rounded-lg bg-surface-card p-2 font-mono text-[11px] leading-relaxed text-ink whitespace-pre-wrap break-words"
+                  >
+                    {request.codePreview.code}
+                  </pre>
+                  {request.codePreview.truncated && (
+                    <p
+                      data-testid="confirm-code-preview-truncated"
+                      className="text-[11px] text-warning"
+                    >
+                      {t('dialog.codePreviewTruncated')}
+                    </p>
+                  )}
+                  <div>
+                    <p className="text-[11px] font-medium text-mute">
+                      {t('dialog.codePreviewTools')}
+                    </p>
+                    {request.codePreview.tools.length > 0 ? (
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {request.codePreview.tools.map((name) => (
+                          <code
+                            key={name}
+                            className="rounded bg-surface-card px-1.5 py-0.5 font-mono text-[10.5px] text-ink"
+                          >
+                            {name}
+                          </code>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-0.5 text-[11px] text-mute">
+                        {t('dialog.codePreviewNoTools')}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {request.affectedObjects.length > 0 && (
                 <div>
                   <p className="text-[11px] font-medium text-mute mb-1.5 uppercase tracking-wider">

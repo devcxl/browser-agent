@@ -364,4 +364,59 @@ describe('ConfirmDialog', () => {
     expect(screen.getByTestId('confirm-handoff-action')).toBeDisabled();
     expect(screen.getByTestId('confirm-dialog')).toBeDefined();
   });
+
+  it('展示 code_run 代码预览、大小、超时与可调用工具', () => {
+    render(
+      <ConfirmDialog
+        request={{
+          ...baseRequest,
+          toolName: 'code_run',
+          params: { code: 'console.log(1)', timeoutMs: 30000 },
+          codePreview: {
+            code: 'console.log(1)',
+            sizeBytes: 14,
+            timeoutMs: 30000,
+            tools: ['tab_search', 'page_snapshot'],
+            truncated: false,
+          },
+        }}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+      { wrapper: TestWrapper },
+    );
+
+    expect(screen.getByTestId('confirm-code-preview')).toBeDefined();
+    expect(screen.getByTestId('confirm-code-preview-code').textContent).toBe('console.log(1)');
+    expect(screen.getByTestId('confirm-code-preview-size').textContent).toContain('14');
+    expect(screen.getByTestId('confirm-code-preview-timeout').textContent).toContain('30000');
+    expect(screen.getByText('tab_search')).toBeDefined();
+    expect(screen.getByText('page_snapshot')).toBeDefined();
+    expect(screen.queryByTestId('confirm-code-preview-truncated')).toBeNull();
+  });
+
+  it('代码预览截断时提示，且无工具时显示空状态', () => {
+    render(
+      <ConfirmDialog
+        request={{
+          ...baseRequest,
+          toolName: 'code_run',
+          params: { code: 'x' },
+          codePreview: {
+            code: 'x'.repeat(10),
+            sizeBytes: 5000,
+            timeoutMs: 60000,
+            tools: [],
+            truncated: true,
+          },
+        }}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+      { wrapper: TestWrapper },
+    );
+
+    expect(screen.getByTestId('confirm-code-preview-truncated')).toBeDefined();
+    expect(screen.getByText('当前运行没有可调用的只读工具')).toBeDefined();
+  });
 });

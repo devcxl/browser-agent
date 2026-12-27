@@ -122,7 +122,6 @@ _Avoid_: persisting page bodies or tool inputs as a recovery summary, or replayi
 The per-tool rows inside a run summary: tool name, risk level, low-sensitivity target (title/url/tab id), success/failure, duration and sensitivity. It is a user-facing review aid, not a compliance record; `minimal` chat detail level hides it and keeps only the summary statistics.
 _Avoid_: treating the timeline as complete or tamper-proof evidence.
 
-
 **数据外发授权**:
 An explicit, per-conversation and per-provider permission for sensitive tool results to leave the browser toward a remote provider. Critical data is never sent to a remote provider.
 _Avoid_: provider-wide trust, global sensitive-data switch.
@@ -229,3 +228,7 @@ _Avoid_: voice model on a chat provider, when referring to ASR credentials.
 **受限脚本执行**:
 Running a skill's single-file JavaScript (`scripts/*.js` or `.mjs`) in a pure-computation QuickJS sandbox with no network, filesystem, skill resources or extension APIs, authorized only for built-in skills or skills the user confirmed.
 _Avoid_: treating Python or shell scripts as executable, or running scripts from unconfirmed skills.
+
+**代码编排**:
+The model-orchestrated execution of a single-file JavaScript snippet in the restricted QuickJS sandbox via the `code_run` tool: the snippet calls the current run's read-only tools through a host bridge (`tools.<name>(args)`), and every bridged call still passes through guardrail, site policy, read-only and page-target checks. Phase one rejects write/navigation tools and any call that would need nested confirmation, plan approval or site ask; final output is untrusted wrapped sensitive data.
+_Avoid_: treating code mode as a permission bypass, a general network/DOM sandbox, or a write-tool orchestration channel.

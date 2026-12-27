@@ -2434,5 +2434,23 @@
   },
   "workspace_summary": {
     "message": "工作区 · {count} 个标签页"
+  },
+  "dialog_codePreviewTitle": {
+    "message": "代码预览"
+  },
+  "dialog_codePreviewSize": {
+    "message": "{size} 字节"
+  },
+  "dialog_codePreviewTimeout": {
+    "message": "超时 {timeout}ms"
+  },
+  "dialog_codePreviewTruncated": {
+    "message": "代码较长，仅显示前 4000 个字符"
+  },
+  "dialog_codePreviewTools": {
+    "message": "可调用只读工具"
+  },
+  "dialog_codePreviewNoTools": {
+    "message": "当前运行没有可调用的只读工具"
   }
 }
