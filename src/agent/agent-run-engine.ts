@@ -478,6 +478,8 @@ export class AgentRunEngine {
     // 必须先持有本次运行的通知函数，避免延迟到达的标题事件被丢弃。
     const notifyConversationTitle = this.callbacks().onConversationTitle;
     this.error = null;
+    // 计划续跑即使调用方只传 continuation.approvedPlan，也按已批准计划装配运行上下文与消费回调
+    const effectiveApprovedPlan = approvedPlan ?? continuation?.approvedPlan;
 
     // 只读续跑不直接预取/注入页面正文：必须由模型在正常工具链路中调用
     // page_snapshot 重新获取当前页面，从而经过站点审批、敏感数据授权、过滤与
@@ -587,7 +589,7 @@ export class AgentRunEngine {
         readOnlyMode: savedPreferences?.readOnlyMode === true,
         yoloMode: savedAgentSettings?.yoloMode === true,
         sitePolicy: savedSitePolicy,
-        approvedPlan,
+        approvedPlan: effectiveApprovedPlan,
       };
       const generateTitle = () => {
         console.debug('[Title] fire-and-forget 启动', { conversationId, model });
@@ -1005,6 +1007,7 @@ export class AgentRunEngine {
           ? {
               continuation: {
                 previous: { ...continuityCheckpoint },
+                ...(continuation.approvedPlan ? { approvedPlan: continuation.approvedPlan } : {}),
               },
             }
           : {}),
@@ -1261,7 +1264,7 @@ export class AgentRunEngine {
       // 运行绑定只描述本次运行；结束后清空，用户当前选择仍由目标条维护。
       this.setRunPageTarget(null);
       // 已批准计划只对本次运行生效；结束后标记消费，下一次运行不再复用
-      if (approvedPlan) onPlanConsumed?.();
+      if (effectiveApprovedPlan) onPlanConsumed?.();
     }
   }
 

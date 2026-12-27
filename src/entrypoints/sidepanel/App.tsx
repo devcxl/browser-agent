@@ -43,7 +43,7 @@ import type { AgentSettings, ExpertModeSettings, MentionableTab, UIMessage } fro
 import type { SplitPendingInput } from '@/shared/types/split-view';
 import { useMentionableTabs } from './hooks/useMentionableTabs';
 import type { SensitivityLevel } from '@/shared/types/tool';
-import type { AsrSettings, ProviderConfig, ReasoningEffort } from '@/shared/types';
+import type { AgentPlan, AsrSettings, ProviderConfig, ReasoningEffort } from '@/shared/types';
 import {
   DEFAULT_ASR_SETTINGS,
   migrateLegacyAsrSettings,
@@ -210,6 +210,11 @@ function ChatLayout({
   const [pendingQueue, setPendingQueue] = useState<
     Array<{ id: string; conversationId: string; text: string; tabs?: MentionableTab[] }>
   >([]);
+  /** 计划批准时仍有活动运行：等运行结束后自动续跑，避免计划被提前消费或漏跑 */
+  const [pendingPlanContinuation, setPendingPlanContinuation] = useState<{
+    conversationId: string;
+    plan: AgentPlan;
+  } | null>(null);
   const mentionTabs = useMentionableTabs();
   const dequeueLockRef = useRef(false);
   const creatingConversationRef = useRef<Promise<string> | null>(null);
@@ -655,6 +660,83 @@ function ChatLayout({
       resolvePlanForRun,
     ],
   );
+
+  /** 计划批准后的自动续跑：不重发用户消息，以已批准计划作为本轮授权继续执行。 */
+  const runPlanContinuation = useCallback(
+    (conversationId: string, plan: AgentPlan): boolean => {
+      if (!activeProvider || !activeModel) return false;
+      if (!hasControlRef.current) return false;
+      if (pageTargetVerifyingRef.current) return false;
+      if (splitHandoff.pending) return false;
+
+      void dispatch(conversationId, async (_conversationId, pageTargetBinding) => {
+        if (!hasControlRef.current) return;
+        await agent.run(
+          conversationId,
+          '',
+          activeProvider,
+          activeModel.id,
+          reasoningEffort,
+          activeModel,
+          plan,
+          () => markPlanConsumed(plan.id),
+          undefined,
+          pageTargetBinding ?? undefined,
+          { previous: { completedToolCalls: 0 }, approvedPlan: plan },
+        );
+      });
+      return true;
+    },
+    [
+      activeProvider,
+      activeModel,
+      reasoningEffort,
+      agent,
+      markPlanConsumed,
+      dispatch,
+      splitHandoff.pending,
+    ],
+  );
+
+  const handlePlanChange = useCallback(
+    (messageId: string, plan: AgentPlan) => {
+      const isApproval = plan.status === 'approved' && !plan.consumedAt;
+      const runningAtClick = agent.runningConversationId;
+      void updatePlan(messageId, plan).then((owner) => {
+        if (!isApproval || !owner) return;
+        // 活动运行中的计划先由 setApprovedPlan 同步；运行结束（含模型恰好结束回合
+        // 没有真正使用计划）后仍需自动续跑，不能提前把计划标成已消费。
+        if (owner === runningAtClick || agent.status !== 'idle') {
+          setPendingPlanContinuation({ conversationId: owner, plan });
+          return;
+        }
+        if (!hasControlRef.current) return;
+        runPlanContinuation(owner, plan);
+      });
+    },
+    [updatePlan, agent.runningConversationId, agent.status, runPlanContinuation],
+  );
+
+  // 活动运行结束后补发计划续跑：等运行真正收尾、派发锁释放后再启动。
+  useEffect(() => {
+    const pending = pendingPlanContinuation;
+    if (!pending) return;
+    if (agent.status !== 'idle') return;
+    if (!hasControlRef.current) return;
+    if (pageTarget.verifying === true) return;
+    if (splitHandoff.pending) return;
+    if (dispatching || isDispatching()) return;
+    setPendingPlanContinuation(null);
+    runPlanContinuation(pending.conversationId, pending.plan);
+  }, [
+    pendingPlanContinuation,
+    agent.status,
+    pageTarget.verifying,
+    splitHandoff.pending,
+    dispatching,
+    isDispatching,
+    runPlanContinuation,
+  ]);
 
   const ensureConversation = useCallback((): Promise<string> => {
     if (conversations.activeId) return Promise.resolve(conversations.activeId);
@@ -1216,7 +1298,7 @@ function ChatLayout({
                   readPosition={readPosition.position}
                   readPositionReady={readPosition.ready}
                   onReadPositionChange={readPosition.save}
-                  onPlanChange={hasControl ? updatePlan : undefined}
+                  onPlanChange={hasControl ? handlePlanChange : undefined}
                   onTabClassificationApply={hasControl ? applyTabClassification : undefined}
                   onTabClassificationDismiss={hasControl ? dismissTabClassification : undefined}
                   readOnlyMode={readOnlyMode}

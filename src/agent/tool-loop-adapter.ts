@@ -130,6 +130,33 @@ function buildContinuationPrompt(
   ].join('\n');
 }
 
+/** 拼接计划批准后的自动续跑系统说明：让模型接着执行已批准计划，不重发用户消息。 */
+function buildPlanContinuationPrompt(plan: AgentPlan): string {
+  const steps = plan.steps
+    .map((step, index) => {
+      const tool = step.tool ? `（${step.tool}）` : '';
+      const sites = step.sites?.length ? ` [${step.sites.join(', ')}]` : '';
+      return `${index + 1}. ${step.description}${tool}${sites}`;
+    })
+    .join('\n');
+  return [
+    '## 计划已批准，继续执行',
+    `用户已批准以下执行计划（ID: ${plan.id}）：`,
+    `目标：${plan.goal}`,
+    ...(plan.sites.length > 0 ? [`涉及站点：${plan.sites.join(', ')}`] : []),
+    ...(plan.allowedTools.length > 0 ? [`允许工具：${plan.allowedTools.join(', ')}`] : []),
+    ...(steps ? [`步骤：\n${steps}`] : []),
+    ...(plan.expectedChanges.length > 0
+      ? [`预期变更：\n${plan.expectedChanges.map((item) => `- ${item}`).join('\n')}`]
+      : []),
+    ...(plan.readOnly ? ['用户选择只读执行：只允许 sideEffect=none 的只读动作。'] : []),
+    '请从上次中断处继续执行计划中尚未完成的步骤，不要重复已完成的动作，也不要重新提交同一份计划。',
+    '如果对话历史显示计划步骤已经全部完成，请直接简要总结，不要再调用工具重复执行。',
+    '若实际需要偏离计划，请先调用 task_propose_plan 提交修订计划并等待用户审阅。',
+    '计划批准不替代 high/critical 逐次确认、站点策略、数据外发授权与只读模式。',
+  ].join('\n');
+}
+
 const RECENT_TURNS_TO_KEEP = 4;
 /** 单次运行的总耗时硬上限；与 maxToolRounds 一起兜住持续产生新步骤的长任务 */
 const DEFAULT_MAX_RUN_DURATION_MS = 10 * 60_000;
@@ -1275,7 +1302,9 @@ export class ToolLoopAdapter implements IAgentRuntime {
     this.openedTabs.clear();
     this.currentBrowserContext = input.browserContext;
     this.grantedPermissions = input.grantedPermissions ?? [];
-    this.continuationOnlyReadOnly = input.continuation !== undefined;
+    const readonlyContinuation =
+      input.continuation !== undefined && input.continuation.approvedPlan === undefined;
+    this.continuationOnlyReadOnly = readonlyContinuation;
     this.pagePauseNotified = false;
     const previousContinuity = input.continuation?.previous;
     this.expectedNavigation = previousContinuity?.expectedNavigation
@@ -1739,8 +1768,13 @@ export class ToolLoopAdapter implements IAgentRuntime {
       messages.push(toModelMessage(msg, toolNames.get(msg.toolCallId ?? '')));
     }
 
-    // 4. 本轮输入始终追加且只追加一次；只读续跑改为系统说明（不注入预取页面正文）
-    if (input.continuation) {
+    // 4. 本轮输入始终追加且只追加一次；续跑改为系统说明（不重发用户消息）
+    if (input.continuation?.approvedPlan) {
+      messages.push({
+        role: 'system',
+        content: buildPlanContinuationPrompt(input.continuation.approvedPlan),
+      });
+    } else if (input.continuation) {
       messages.push({
         role: 'system',
         content: buildContinuationPrompt(input.continuation),
@@ -1813,9 +1847,11 @@ export class ToolLoopAdapter implements IAgentRuntime {
       ...(skillCatalog ? [skillCatalog] : []),
       buildBrowserContextMessage(input.browserContext),
       buildPageTargetMessage(input.pageTarget),
-      input.continuation
-        ? { role: 'system', content: buildContinuationPrompt(input.continuation) }
-        : { role: 'user', content: input.userMessage },
+      input.continuation?.approvedPlan
+        ? { role: 'system', content: buildPlanContinuationPrompt(input.continuation.approvedPlan) }
+        : input.continuation
+          ? { role: 'system', content: buildContinuationPrompt(input.continuation) }
+          : { role: 'user', content: input.userMessage },
     ];
     const rawTargetTokens = Math.max(
       1,

@@ -1823,7 +1823,12 @@ describe('AgentRunHost', () => {
       { onPlanConsumed: planConsumed },
     );
     const view = connect(host);
-    view.send({ protocol: AGENT_RUN_PROTOCOL, type: 'attach', requestId: 'a1', conversationId: 'conv-1' });
+    view.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'a1',
+      conversationId: 'conv-1',
+    });
     await flush();
     view.send({
       protocol: AGENT_RUN_PROTOCOL,
@@ -1846,16 +1851,14 @@ describe('AgentRunHost', () => {
     await flush();
     await flush();
     const onPlan = (engine.run as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]![7] as
-      | (() => void)
-      | undefined;
+      (() => void) | undefined;
     onPlan?.();
     await waitForCondition(() =>
       view
         .ofType('message')
         .some(
           (msg) =>
-            msg.message.id === 'plan-msg' &&
-            typeof msg.message.plan?.consumedAt === 'number',
+            msg.message.id === 'plan-msg' && typeof msg.message.plan?.consumedAt === 'number',
         ),
     );
     expect(planConsumed).toHaveBeenCalledWith(
@@ -1863,7 +1866,12 @@ describe('AgentRunHost', () => {
       expect.objectContaining({ id: 'p1', consumedAt: expect.any(Number) }),
     );
     const reconnected = connect(host);
-    reconnected.send({ protocol: AGENT_RUN_PROTOCOL, type: 'attach', requestId: 'b1', conversationId: 'conv-1' });
+    reconnected.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'b1',
+      conversationId: 'conv-1',
+    });
     await flush();
     const snap = reconnected.ofType('snapshot')[0];
     expect(snap?.run?.messages.find((msg) => msg.id === 'plan-msg')?.plan?.consumedAt).toEqual(
@@ -1897,13 +1905,24 @@ describe('AgentRunHost', () => {
       tab: { id: 20, windowId: 1 },
       url: 'chrome-extension://ext/sidepanel.html?split=1',
     });
-    source.send({ protocol: AGENT_RUN_PROTOCOL, type: 'attach', requestId: 'a1', conversationId: 'conv-1' });
-    main.send({ protocol: AGENT_RUN_PROTOCOL, type: 'attach', requestId: 'b1', conversationId: 'conv-1' });
+    source.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'a1',
+      conversationId: 'conv-1',
+    });
+    main.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'b1',
+      conversationId: 'conv-1',
+    });
     await flush();
     source.send({ protocol: AGENT_RUN_PROTOCOL, type: 'start', requestId: 's1', payload: PAYLOAD });
     await flush();
     await flush();
-    const pendingBefore = source.ofType('confirm').find((msg) => msg.request)?.request?.pendingRequestId;
+    const pendingBefore = source.ofType('confirm').find((msg) => msg.request)
+      ?.request?.pendingRequestId;
     expect(pendingBefore).toBeTruthy();
     const runId =
       (source.ofType('response').find((r) => r.requestId === 's1')?.result as { runId?: string })
@@ -1940,8 +1959,18 @@ describe('AgentRunHost', () => {
       tab: { id: 20, windowId: 1 },
       url: 'chrome-extension://ext/sidepanel.html?split=1',
     });
-    s.send({ protocol: AGENT_RUN_PROTOCOL, type: 'attach', requestId: 'a1', conversationId: 'conv-1' });
-    m.send({ protocol: AGENT_RUN_PROTOCOL, type: 'attach', requestId: 'b1', conversationId: 'conv-1' });
+    s.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'a1',
+      conversationId: 'conv-1',
+    });
+    m.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'b1',
+      conversationId: 'conv-1',
+    });
     await flush();
     s.send({ protocol: AGENT_RUN_PROTOCOL, type: 'start', requestId: 's1', payload: PAYLOAD });
     await flush();
@@ -1977,5 +2006,103 @@ describe('AgentRunHost', () => {
     release();
     await flush();
     await flush();
+  });
+
+  it('旧运行收尾中收到新 start 时等待收尾完成，不复用已结束的旧运行', async () => {
+    let releaseDelete: () => void = () => {};
+    const deleteGate = new Promise<void>((resolve) => {
+      releaseDelete = resolve;
+    });
+    const { host, engine, messages } = setup(async (hooks) => {
+      emitState(hooks);
+    });
+    messages.store.deleteRunMessages = vi.fn(async () => {
+      await deleteGate;
+    });
+    const a = connect(host);
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'a1',
+      conversationId: 'conv-1',
+    });
+    await flush();
+    a.send({ protocol: AGENT_RUN_PROTOCOL, type: 'start', requestId: 's1', payload: PAYLOAD });
+    await waitForCondition(
+      () => vi.mocked(messages.store.deleteRunMessages!).mock.calls.length === 1,
+    );
+
+    // 第一个运行引擎已结束、宿主仍在收尾：此时新 start 不能被当作旧运行复用
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'start',
+      requestId: 's2',
+      payload: { ...PAYLOAD, userMessage: '第二条消息' },
+    });
+    await flush();
+    expect(engine.run).toHaveBeenCalledTimes(1);
+
+    releaseDelete();
+    const runMock = engine.run as unknown as { mock: { calls: unknown[][] } };
+    await waitForCondition(() => runMock.mock.calls.length === 2);
+    await flush();
+    const first = a.ofType('response').find((r) => r.requestId === 's1')?.result as {
+      runId?: string;
+    };
+    const second = a.ofType('response').find((r) => r.requestId === 's2')?.result as {
+      started?: boolean;
+      existing?: boolean;
+      runId?: string;
+    };
+    expect(second.started).toBe(true);
+    expect(second.existing).toBe(false);
+    expect(second.runId).not.toBe(first.runId);
+    expect(runMock.mock.calls[1]![1]).toBe('第二条消息');
+  });
+
+  it('start 携带计划续跑 continuation 时透传给引擎并保留计划消费回调', async () => {
+    const planConsumed = vi.fn(async () => {});
+    const { host, engine } = setup(undefined, createArea(), { onPlanConsumed: planConsumed });
+    const a = connect(host);
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'attach',
+      requestId: 'a1',
+      conversationId: 'conv-1',
+    });
+    await flush();
+    const plan = {
+      id: 'p1',
+      goal: '整理',
+      sites: [],
+      allowedTools: [],
+      steps: [],
+      expectedChanges: [],
+      status: 'approved' as const,
+      createdAt: 1,
+    };
+    const continuation = {
+      previous: { completedToolCalls: 0 },
+      approvedPlan: plan,
+    };
+    a.send({
+      protocol: AGENT_RUN_PROTOCOL,
+      type: 'start',
+      requestId: 's1',
+      payload: { ...PAYLOAD, userMessage: '', approvedPlan: plan, continuation },
+    });
+    await flush();
+    await flush();
+
+    expect(engine.run).toHaveBeenCalledTimes(1);
+    const args = (engine.run as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]!;
+    expect(args[10]).toEqual(continuation);
+    const onPlan = args[7] as (() => void) | undefined;
+    onPlan?.();
+    await flush();
+    expect(planConsumed).toHaveBeenCalledWith(
+      'conv-1',
+      expect.objectContaining({ id: 'p1', status: 'approved', consumedAt: expect.any(Number) }),
+    );
   });
 });

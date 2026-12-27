@@ -89,10 +89,12 @@ export interface AgentRunCallbacks {
   onPageTargetUpdated?: (binding: PageTargetBinding) => void;
 }
 
-/** 跨站只读续跑输入（#449）：不复用旧快照，只允许只读步骤。 */
+/** 运行续跑输入：跨站只读续跑（#449）或计划批准后的自动续跑。 */
 export interface AgentRunContinuationInput {
   /** 上一次运行留下的低敏续跑检查点 */
   previous: RunContinuityCheckpoint;
+  /** 用户批准计划后的自动续跑：携带已批准计划，按正常权限继续执行，不限制为只读 */
+  approvedPlan?: AgentPlan;
 }
 
 export interface AgentRunInput {

@@ -50,8 +50,8 @@ interface ChatContextValue {
   /** 打开来源卡中的来源；失败返回 false */
   openSource: (source: CitationSource) => Promise<boolean>;
   conversationStatuses: Record<string, AgentStatus>;
-  /** 更新计划状态/步骤（内存 + 持久化） */
-  updatePlan: (messageId: string, plan: AgentPlan) => void;
+  /** 更新计划状态/步骤（内存 + 持久化）；返回应用到的会话 ID，未应用返回 null */
+  updatePlan: (messageId: string, plan: AgentPlan) => Promise<string | null>;
   /** 标记计划已被一次运行消费，避免跨 run 永久复用 */
   markPlanConsumed: (planId: string) => void;
   /** 派发下一轮前复核权威/持久化计划状态，不信任界面旧副本 */
@@ -120,8 +120,6 @@ export function ChatProvider({
   const loadedHistoryRef = useRef<Set<string>>(new Set());
   const runningConversationIdRef = useRef<string | null>(null);
   const prevTokenResetIdRef = useRef<string | null>(null);
-  /** 本次运行中通过计划卡批准的计划 ID；run 结束统一标记消费 */
-  const runningPlanIdRef = useRef<string | null>(null);
   /** 本地/旧协议请求缺少宿主 id 时补齐本地身份（远端旧宿主仍会拒绝不匹配） */
   const localPendingSeqRef = useRef(0);
   /** 计划更新序号：迟到的后台响应不覆盖更新的计划操作 */
@@ -283,26 +281,29 @@ export function ChatProvider({
   }, []);
 
   const updatePlan = useCallback(
-    (messageId: string, plan: AgentPlan) => {
+    (messageId: string, plan: AgentPlan): Promise<string | null> => {
       // 非操作端不能批准/修订计划，避免与操作端并发改同一计划
-      if (agent.hasControl === false) return;
+      if (agent.hasControl === false) return Promise.resolve(null);
       const owner = messageState.entries.find((entry) => entry.msg.id === messageId)?.owner;
-      if (owner === undefined) return;
+      if (owner === undefined) return Promise.resolve(null);
       // 只有当前运行会话里的计划能进入 run 级授权；历史会话的计划卡只更新记录。
       if (owner === agent.runningConversationId) {
         const seq = (planUpdateSeqRef.current += 1);
-        void Promise.resolve(agent.setApprovedPlan(plan))
+        return Promise.resolve(agent.setApprovedPlan(plan))
           .then((ok) => {
             // 后台拒绝/失败时保持原计划状态，不落库为 approved，也不保留乐观批准。
-            if (ok === false) return;
-            if (planUpdateSeqRef.current !== seq) return;
-            runningPlanIdRef.current = plan.status === 'approved' ? plan.id : null;
+            if (ok === false) return null;
+            if (planUpdateSeqRef.current !== seq) return null;
             applyPlanLocally(messageId, owner, plan);
+            return owner;
           })
-          .catch((err) => console.warn('[Plan] 同步计划状态失败', err));
-        return;
+          .catch((err) => {
+            console.warn('[Plan] 同步计划状态失败', err);
+            return null;
+          });
       }
       applyPlanLocally(messageId, owner, plan);
+      return Promise.resolve(owner);
     },
     [agent, messageState.entries, applyPlanLocally],
   );
@@ -351,14 +352,6 @@ export function ChatProvider({
     },
     [messageState.entries],
   );
-  useEffect(() => {
-    if (agent.status !== 'idle') return;
-    const planId = runningPlanIdRef.current;
-    if (!planId) return;
-    runningPlanIdRef.current = null;
-    markPlanConsumed(planId);
-  }, [agent.status, markPlanConsumed]);
-
   const setLocalTabClassification = useCallback(
     (messageId: string, preview: TabClassificationPreview) => {
       setMessageState((prev) => ({

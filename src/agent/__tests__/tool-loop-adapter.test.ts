@@ -3959,6 +3959,72 @@ describe('toolApproval 站点策略', () => {
     );
   });
 
+  it('计划批准续跑：注入续跑说明、不新增用户消息且不限制为只读', async () => {
+    const plan = {
+      id: 'plan-resume',
+      goal: '清理标签页',
+      sites: ['example.com'],
+      allowedTools: ['tabs_remove'],
+      steps: [{ description: '关闭标签页', tool: 'tabs_remove', sideEffect: 'write' as const }],
+      expectedChanges: ['关闭 1 个标签页'],
+      status: 'approved' as const,
+      createdAt: 1,
+    };
+    mockToolRegistry.register(createMockTool('tabs_remove', { success: true }, 'write'));
+    const resumeAdapter = new ToolLoopAdapter(
+      mockToolRegistry,
+      mockGuardrail,
+      mockConversationManager,
+      providerConfig,
+      'test-model',
+      {
+        maxToolRounds: 99,
+        contextWindowTokens: 128000,
+        tokenBudgetMargin: 4096,
+        approvedPlan: plan,
+      },
+    );
+
+    await resumeAdapter.run({
+      ...basicInput,
+      userMessage: '不应注入的原用户消息',
+      continuation: { previous: { completedToolCalls: 0 }, approvedPlan: plan },
+    });
+
+    expect(mockConversationManager.addMessage).not.toHaveBeenCalledWith(
+      'conv-1',
+      expect.objectContaining({ role: 'user' }),
+    );
+    const sentMessages = mockToolLoopAgentStream.mock.calls[0]?.[0].messages as Array<{
+      role: string;
+      content: string;
+    }>;
+    expect(sentMessages.some((message) => message.content === '不应注入的原用户消息')).toBe(false);
+    expect(
+      sentMessages.some(
+        (message) =>
+          message.role === 'system' &&
+          typeof message.content === 'string' &&
+          message.content.includes('计划已批准，继续执行') &&
+          message.content.includes('清理标签页'),
+      ),
+    ).toBe(true);
+
+    // 写工具仍装配，不按只读续跑过滤
+    const tools = capturedToolLoopAgentOptions?.['tools'] as Record<string, unknown>;
+    expect(tools.tabs_remove).toBeDefined();
+
+    const approval = capturedToolLoopAgentOptions?.['toolApproval'] as (opts: {
+      toolCall: { toolName: string; input: Record<string, unknown> };
+    }) => Promise<ToolApprovalDecision>;
+    await approval({ toolCall: { toolName: 'tabs_remove', input: {} } });
+    expect(mockGuardrail.check).toHaveBeenLastCalledWith(
+      'tabs_remove',
+      expect.any(Object),
+      expect.objectContaining({ approvedPlan: plan }),
+    );
+  });
+
   it('站点 block 策略由 Guardrail 直接拒绝，不再询问用户', async () => {
     mockSiteCheck('block');
     const onApproval = vi.fn();
