@@ -1,4 +1,40 @@
-import type { IJsonRpcClient, ToolDefinition, PreflightResult } from '@/shared/types';
+import type {
+  IJsonRpcClient,
+  ToolDefinition,
+  PreflightResult,
+  BookmarkTreeNode,
+} from '@/shared/types';
+
+/** 在书签树中按节点 ID 递归查找节点。 */
+function findBookmarkNode(nodes: BookmarkTreeNode[], nodeId: string): BookmarkTreeNode | undefined {
+  for (const node of nodes) {
+    if (node.id === nodeId) {
+      return node;
+    }
+    if (node.children) {
+      const found = findBookmarkNode(node.children, nodeId);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** 将书签树裁剪到指定最大层数（depth 从 1 开始计）。 */
+function pruneBookmarkTree(nodes: BookmarkTreeNode[], depth: number): BookmarkTreeNode[] {
+  return nodes.map((node) => {
+    if (!node.children) {
+      return node;
+    }
+    if (depth <= 1) {
+      const pruned = { ...node };
+      delete pruned.children;
+      return pruned;
+    }
+    return { ...node, children: pruneBookmarkTree(node.children, depth - 1) };
+  });
+}
 
 /**
  * bookmark_search：按关键字/标题/URL 搜索书签。
@@ -156,7 +192,9 @@ export function createBookmarkRemoveTool(rpc: IJsonRpcClient): ToolDefinition {
     }
 
     const results = await Promise.allSettled(
-      ids.map((id) => rpc.request('bookmarks.get', { id }) as Promise<{ title?: string; url?: string }>)
+      ids.map(
+        (id) => rpc.request('bookmarks.get', { id }) as Promise<{ title?: string; url?: string }>,
+      ),
     );
 
     const affectedObjects = results
@@ -213,12 +251,13 @@ export function createBookmarkRemoveTool(rpc: IJsonRpcClient): ToolDefinition {
 }
 
 /**
- * bookmark_tree：获取完整书签树。
+ * bookmark_tree：获取完整书签树，或指定节点下的子树。
  */
 export function createBookmarkTreeTool(rpc: IJsonRpcClient): ToolDefinition {
   return {
     name: 'bookmark_tree',
-    description: '获取完整的书签树结构（含文件夹层级）。需要了解书签整体组织时使用。',
+    description:
+      '获取书签树结构（含文件夹层级）。可选传入 nodeId 只查看该节点及其子树，避免展开整棵树；可选传入 limit 限制返回的最大层数，避免单次返回内容过多。节点 ID 可用 bookmark_search 查询。',
     category: 'bookmarks',
     riskLevel: 'low',
     sideEffect: 'none',
@@ -227,13 +266,51 @@ export function createBookmarkTreeTool(rpc: IJsonRpcClient): ToolDefinition {
     resultSensitivity: 'sensitive',
     schema: {
       type: 'object',
-      properties: {},
+      properties: {
+        nodeId: {
+          type: 'string',
+          description: '要查看的节点（文件夹）ID；不传则返回完整书签树',
+        },
+        limit: {
+          type: 'number',
+          description: '返回树的最大层数（正整数，1 表示只返回当前节点）；不传则不限制',
+        },
+      },
     },
     requireBackground: true,
-    execute: async () => {
+    execute: async (params) => {
       try {
+        let limit: number | undefined;
+        if (params.limit !== undefined) {
+          if (
+            typeof params.limit !== 'number' ||
+            !Number.isInteger(params.limit) ||
+            params.limit < 1
+          ) {
+            return { success: false, error: 'limit 必须为正整数' };
+          }
+          limit = params.limit;
+        }
+
+        const nodeId = typeof params.nodeId === 'string' ? params.nodeId.trim() : '';
         const data = await rpc.request('bookmarks.getTree', {});
-        return { success: true, data };
+
+        let tree: BookmarkTreeNode[] | undefined;
+        if (nodeId) {
+          const allNodes = Array.isArray(data) ? (data as BookmarkTreeNode[]) : [];
+          const node = findBookmarkNode(allNodes, nodeId);
+          if (!node) {
+            return { success: false, error: `未找到书签节点：${nodeId}` };
+          }
+          tree = [node];
+        } else if (limit !== undefined) {
+          tree = Array.isArray(data) ? (data as BookmarkTreeNode[]) : [];
+        }
+
+        if (tree && limit !== undefined) {
+          tree = pruneBookmarkTree(tree, limit);
+        }
+        return { success: true, data: tree ?? data };
       } catch (err) {
         return { success: false, error: err instanceof Error ? err.message : 'Unknown error' };
       }
