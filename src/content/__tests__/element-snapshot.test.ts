@@ -251,9 +251,7 @@ describe('element snapshot', () => {
     const nameOf = (selector: string) => {
       const el = document.querySelector(selector)!;
       const tag = el.tagName.toLowerCase();
-      return items.find(
-        (item) => item.tag === tag && item.name === accessibleNameOf(el),
-      )?.name;
+      return items.find((item) => item.tag === tag && item.name === accessibleNameOf(el))?.name;
     };
     const accessibleNameOf = (el: Element) => {
       // 通过快照中同 tag 元素唯一匹配读取（避免直接依赖内部函数）；每个选择器只对应一个条目
@@ -302,7 +300,6 @@ describe('element snapshot', () => {
     void root;
   });
 
-
   it('文本内容名称跳过 script/style/aria-hidden/可编辑子节点；labelledby 目标支持 aria-label 与 alt', () => {
     document.body.innerHTML = `
       <span id="lbl-aria" aria-label="引用标签"></span>
@@ -332,7 +329,8 @@ describe('element snapshot', () => {
   });
 
   it('语义查找按 role+name 命中 shadow 内容、跳过 iframe，空参数返回空', () => {
-    document.body.innerHTML = '<iframe></iframe><button aria-label="保存">A</button><div id="h"></div>';
+    document.body.innerHTML =
+      '<iframe></iframe><button aria-label="保存">A</button><div id="h"></div>';
     const iframe = document.querySelector('iframe')!;
     iframe.contentDocument!.body.innerHTML = '<button aria-label="保存">Frame</button>';
     const root = document.querySelector('#h')!.attachShadow({ mode: 'open' });
@@ -450,9 +448,12 @@ describe('element snapshot', () => {
       <button id="none" style="display: none">None</button>
       <button id="zero">Zero</button>
     `;
-    const zero = document.querySelector('#zero') as HTMLElement;
     const zeroRect = { ...DEFAULT_RECT, width: 0, height: 0 } as DOMRect;
-    vi.spyOn(zero, 'getBoundingClientRect').mockReturnValue(zeroRect);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      return this.id === 'zero' ? zeroRect : DEFAULT_RECT;
+    });
 
     const items = captureElementSnapshot().items;
 

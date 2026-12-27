@@ -3,9 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // mock @mozilla/readability 模块
 const mockParse = vi.fn();
 vi.mock('@mozilla/readability', () => ({
-  Readability: vi.fn().mockImplementation(() => ({
-    parse: mockParse,
-  })),
+  Readability: vi.fn().mockImplementation(function () {
+    return { parse: mockParse };
+  }),
 }));
 
 // 动态导入被测试模块（因为依赖 mock 先建立）
@@ -104,10 +104,12 @@ describe('ReadabilityExtractor', () => {
     });
 
     // 让 setTimeout 回调立即执行，模拟超时保护先于同步提取路径触发
-    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation((((fn: () => void) => {
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      fn: () => void,
+    ) => {
       fn();
       return 0;
-    }) as unknown) as typeof setTimeout);
+    }) as unknown as typeof setTimeout);
     try {
       const result = await extractor.extract();
       expect(result).toEqual({
@@ -125,10 +127,12 @@ describe('ReadabilityExtractor', () => {
   it('should reject with timeout error when the timeout guard fires and nothing can be extracted', async () => {
     mockParse.mockReturnValue(null);
 
-    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation((((fn: () => void) => {
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      fn: () => void,
+    ) => {
       fn();
       return 0;
-    }) as unknown) as typeof setTimeout);
+    }) as unknown as typeof setTimeout);
     try {
       const promise = extractor.extract();
       await expect(promise).rejects.toThrow('提取超时');

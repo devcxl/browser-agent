@@ -18,7 +18,9 @@ const { manager, store } = vi.hoisted(() => ({
 }));
 
 vi.mock('@/conversation', () => ({
-  ConversationManager: vi.fn(() => manager),
+  ConversationManager: vi.fn(function () {
+    return manager;
+  }),
 }));
 
 vi.mock('@/shared/db/database', () => ({
