@@ -1,5 +1,5 @@
 import type { QuickJSWASMModule } from 'quickjs-emscripten-core';
-import wasmUrl from '@jitl/quickjs-wasmfile-release-sync/wasm?url';
+import wasmUrl from '@jitl/quickjs-wasmfile-release-sync/wasm?url&no-inline';
 import { createQuickJsModule } from './quickjs-module';
 
 let modulePromise: Promise<QuickJSWASMModule> | undefined;

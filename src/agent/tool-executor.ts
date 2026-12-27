@@ -4,7 +4,13 @@ import type { IGuardrail, GuardrailContext } from '@/shared/types/guardrail';
 import type { SensitivityLevel, ToolResult, ToolResultSource } from '@/shared/types/tool';
 import type { PageTargetToolCheck } from './page-target-guard';
 import type { SiteContext } from '@/shared/site';
-import { computeResultSensitivity, maxSensitivity } from '@/shared/policy';
+import {
+  computeResultSensitivity,
+  maxSensitivity,
+  normalizeRiskLevel,
+  requiresUserConfirmation,
+} from '@/shared/policy';
+import { isCodeModeCallableTool, type CodeModeToolBridgeResult } from '@/shared/code-mode';
 import { jsonSchemaToZod } from '@/shared/json-schema-to-zod';
 import { DuplicateCallGuard, duplicateBlockResult } from './duplicate-call-guard';
 import { formatToolError } from './step-persistence';
@@ -69,7 +75,7 @@ interface Deps {
 
 /** 结果按不可信外部内容包裹并做可疑内容扫描的工具（页面/WebMCP 与技能脚本输出）。 */
 function isUntrustedResultTool(tool: Pick<ToolDefinition, 'name' | 'category'>): boolean {
-  return tool.category === 'page' || tool.name === 'skill_run';
+  return tool.category === 'page' || tool.name === 'skill_run' || tool.name === 'code_run';
 }
 
 /** 把 ToolDefinition 转成 AI SDK 工具，并负责 guardrail → preflight → execute → 过滤/截断。 */
@@ -242,6 +248,110 @@ export class ToolExecutor {
       },
       tool.maxResultChars,
     );
+  }
+
+  /**
+   * Code Mode 只读桥接调用：只执行白名单内的只读工具，复用运行级页面目标核验、
+   * Guardrail、站点策略与只读/Expert 边界；任何需要交互式确认/计划批准/站点询问的
+   * 调用返回结构化错误，不弹嵌套确认、不产生副作用。
+   */
+  async executeCodeModeTool(
+    toolName: string,
+    rawParams: unknown,
+  ): Promise<CodeModeToolBridgeResult> {
+    const tool = this.deps.registry.getTool(toolName);
+    if (!tool) {
+      return { ok: false, code: 'unavailable-tool', error: `工具不存在或未启用: ${toolName}` };
+    }
+    if (!isCodeModeCallableTool(tool)) {
+      return {
+        ok: false,
+        code: 'unavailable-tool',
+        error: `code_run 只允许调用只读工具，${toolName} 请改用普通工具调用`,
+      };
+    }
+    if (!rawParams || typeof rawParams !== 'object' || Array.isArray(rawParams)) {
+      return { ok: false, code: 'invalid-params', error: '工具参数必须是对象' };
+    }
+    const effectiveParams = this.applyBoundTab(tool, rawParams as Record<string, unknown>);
+
+    const runCheck = await this.deps.verifyRunTool?.(tool, effectiveParams);
+    if (runCheck && !runCheck.valid) {
+      return {
+        ok: false,
+        code: 'denied',
+        error: runCheck.reason ?? '运行级页面目标核验失败，已拒绝执行该工具',
+      };
+    }
+    const targetFailure = await this.checkPageTarget(tool, effectiveParams);
+    if (targetFailure) {
+      return {
+        ok: false,
+        code: 'denied',
+        error: targetFailure.error ?? '网页操作目标核验失败',
+      };
+    }
+
+    const baseContext = this.deps.getGuardrailContext();
+    const sites = tool.siteScoped ? this.deps.resolveSites?.(tool, effectiveParams) : undefined;
+    const site =
+      !sites && tool.siteScoped ? this.deps.resolveSite?.(tool, effectiveParams) : undefined;
+    const context: GuardrailContext = sites
+      ? { ...baseContext, sites, site: undefined }
+      : site
+        ? { ...baseContext, site }
+        : baseContext;
+
+    let check;
+    try {
+      check = await this.deps.guardrail.check(tool.name, effectiveParams, context);
+    } catch (err) {
+      return {
+        ok: false,
+        code: 'denied',
+        error: err instanceof Error ? err.message : '护栏检查失败，已拒绝执行',
+      };
+    }
+    if (!check.allowed) {
+      if (check.requiresPlan || check.planDrift) this.deps.onPlanRequired?.();
+      return { ok: false, code: 'denied', error: check.reason || '护栏拒绝了该工具调用' };
+    }
+
+    const yolo = context.yoloMode === true;
+    if (!yolo) {
+      const siteAsk =
+        check.sitePolicy?.decision === 'ask' ||
+        check.sitePolicies?.some((verdict) => verdict.decision === 'ask') === true;
+      const needsConfirmation =
+        check.requiresConfirmation === true ||
+        check.requiresPreflight === true ||
+        requiresUserConfirmation(normalizeRiskLevel(check.riskLevel));
+      if (siteAsk || needsConfirmation || check.requiresPlan || check.planDrift) {
+        return {
+          ok: false,
+          code: 'requires-manual-call',
+          error: `${tool.name} 需要确认、站点审批或计划批准，请改用普通工具调用`,
+        };
+      }
+    }
+
+    try {
+      const result = await tool.execute(effectiveParams);
+      if (result.success === false) {
+        return {
+          ok: false,
+          code: 'tool-failed',
+          error: result.error ?? '工具执行失败',
+        };
+      }
+      return { ok: true, result: result.data ?? null };
+    } catch (err) {
+      return {
+        ok: false,
+        code: 'tool-failed',
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
   }
 
   /** 执行工具并把异常转成结构化失败结果，避免 tool-error 绕过不可信包裹。 */

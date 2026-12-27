@@ -20,6 +20,7 @@ import type { OnRequestApproval } from '../tool-loop-types';
 import type { ToolApprovalDecision } from '../tool-approval';
 import { estimateTokens } from '@/shared/token-estimate';
 import { setScriptExecutor } from '@/shared/script-executor';
+import { setCodeModeExecutor } from '@/shared/code-mode';
 
 // ==================== Mocks ====================
 
@@ -1382,6 +1383,7 @@ describe('ToolLoopAdapter', () => {
     expect(result.activeTools).toEqual([
       'tabs_query',
       'windows_query',
+      'code_run',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
       TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -2697,6 +2699,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
     });
     expect(result.activeTools).toEqual([
       'tabs_query',
+      'code_run',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
       TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -2725,6 +2728,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
     });
     expect(result.activeTools).toEqual([
       'tabs_query',
+      'code_run',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
       TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -2754,6 +2758,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
     });
     expect(result.activeTools).toEqual([
       'tabs_query',
+      'code_run',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
       TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -2784,6 +2789,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
     });
     expect(result.activeTools).toEqual([
       'tabs_query',
+      'code_run',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
       TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -2814,6 +2820,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
     });
     expect(result.activeTools).toEqual([
       'proxy_set',
+      'code_run',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
       TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -2850,6 +2857,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
     });
     expect(step0.activeTools).toEqual([
       'tabs_query',
+      'code_run',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
       TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -2868,12 +2876,14 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
     });
     expect(step1.activeTools).toEqual([
       'tabs_query',
+      'code_run',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
       TASK_REQUEST_HANDOVER_TOOL_NAME,
     ]);
     expect(step2.activeTools).toEqual([
       'tabs_query',
+      'code_run',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
       TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -2928,6 +2938,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
     expect(result.activeTools).toEqual([
       'tabs_query',
       'debugger_attach',
+      'code_run',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
       TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -2963,6 +2974,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
     });
     expect(classified.activeTools).toEqual([
       'tabs_query',
+      'code_run',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
       TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -2977,6 +2989,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
     });
     expect(fallback.activeTools).toEqual([
       'tabs_query',
+      'code_run',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
       TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -2990,6 +3003,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
     });
     expect(nextStep.activeTools).toEqual([
       'tabs_query',
+      'code_run',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
       TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -3027,6 +3041,7 @@ describe('ToolLoopAdapter run() 事件流与异常', () => {
     expect(result.activeTools).toEqual([
       'tabs_query',
       'skill_execute',
+      'code_run',
       DISCOVERY_TOOL_NAME,
       TASK_PROPOSE_PLAN_TOOL_NAME,
       TASK_REQUEST_HANDOVER_TOOL_NAME,
@@ -6218,6 +6233,76 @@ describe('ToolLoopAdapter 技能目录与 skill 工具', () => {
     expect(modelOutput?.value).toContain('source_title: runner / scripts/demo.js');
     expect(modelOutput?.value).toContain('sensitivity: sensitive');
     expect(modelOutput?.value).toContain('hi');
+  });
+
+  it('注册 code_run 核心工具、保留在 activeTools，并以不可信内容包裹输出', async () => {
+    const readTool = createMockTool('read_probe');
+    const registry = createMockToolRegistry([readTool]);
+    const manager = createMockConversationManager();
+    const store = createSkillStore([]);
+    setCodeModeExecutor({
+      execute: async (request) => {
+        expect(request.toolNames).toEqual(['read_probe']);
+        const bridged = await request.callTool('read_probe', { id: 'x' });
+        expect(bridged).toEqual({ ok: true, result: { ok: true } });
+        return {
+          ok: true,
+          exitCode: 0,
+          stdout: 'code-ok\n',
+          stderr: '',
+          elapsedMs: 2,
+          toolCalls: [{ name: 'read_probe', ok: true, elapsedMs: 1 }],
+        };
+      },
+    });
+    try {
+      const codeAdapter = createSkillAdapter(registry, manager, store);
+      await codeAdapter.run(basicInput);
+
+      expect(capturedTools().code_run).toBeDefined();
+      expect(registry.getTool('code_run')?.description).toContain('read_probe');
+
+      const prepareStep = capturedToolLoopAgentOptions?.prepareStep as (input: {
+        messages: Array<{ role: string; content: string }>;
+        stepNumber: number;
+        model: unknown;
+      }) => Promise<{ activeTools?: string[] }>;
+      const filtered = await prepareStep({
+        messages: [{ role: 'user', content: '批量读取' }],
+        stepNumber: 0,
+        model: {},
+      });
+      expect(filtered.activeTools).toContain('code_run');
+
+      const tools = capturedTools() as Record<
+        string,
+        {
+          execute: (input: unknown, options?: unknown) => Promise<ToolResult>;
+          toModelOutput?: (options: { output: unknown }) => { value: string };
+        }
+      >;
+      const result = await tools.code_run!.execute(
+        { code: 'const r = await tools.read_probe({ id: "x" }); console.log(r.ok);' },
+        { toolCallId: 'call-code', messages: [] },
+      );
+      expect(readTool.execute).toHaveBeenCalledWith({ id: 'x' });
+      expect(result).toMatchObject({
+        success: true,
+        sensitivity: 'sensitive',
+        data: { ok: true, stdout: 'code-ok\n' },
+        source: {
+          url: 'code-run://inline',
+          title: 'code_run',
+          fetchedAt: expect.any(Number),
+        },
+      });
+      const modelOutput = tools.code_run!.toModelOutput?.({ output: result });
+      expect(modelOutput?.value).toContain('<<<UNTRUSTED_TOOL_RESULT:');
+      expect(modelOutput?.value).toContain('tool: code_run');
+      expect(modelOutput?.value).toContain('source_url: code-run://inline');
+    } finally {
+      setCodeModeExecutor(undefined);
+    }
   });
 
   it('skill_run 敏感结果在远程 Provider 未授权时请求数据授权', async () => {

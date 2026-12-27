@@ -86,6 +86,15 @@ export interface ExpertModeSettings {
   switches: Record<string, boolean>;
 }
 
+/** code_run 确认弹窗的代码预览（截断后的展示内容与元数据）。 */
+export interface CodePreview {
+  code: string;
+  sizeBytes: number;
+  timeoutMs: number;
+  tools: string[];
+  truncated: boolean;
+}
+
 export interface ConfirmRequest {
   /** 宿主为每个待确认请求生成的独立身份；客户端结算时必须回传，避免旧回调命中新请求 */
   pendingRequestId?: string;
@@ -114,6 +123,8 @@ export interface ConfirmRequest {
     axis: 'read' | 'act';
     sensitive?: boolean;
   }>;
+  /** code_run 的代码预览与可调用工具清单 */
+  codePreview?: CodePreview;
 }
 
 /** 确认弹窗的用户决定；与 Agent 审批回调的返回结构一致。 */

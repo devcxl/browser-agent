@@ -2434,5 +2434,23 @@
   },
   "workspace_summary": {
     "message": "Workspace · {count} tabs"
+  },
+  "dialog_codePreviewTitle": {
+    "message": "Code Preview"
+  },
+  "dialog_codePreviewSize": {
+    "message": "{size} bytes"
+  },
+  "dialog_codePreviewTimeout": {
+    "message": "Timeout {timeout}ms"
+  },
+  "dialog_codePreviewTruncated": {
+    "message": "Code is long; showing first 4,000 characters only"
+  },
+  "dialog_codePreviewTools": {
+    "message": "Callable read-only tools"
+  },
+  "dialog_codePreviewNoTools": {
+    "message": "No read-only tools available in this run"
   }
 }

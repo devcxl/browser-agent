@@ -131,10 +131,35 @@ export default defineConfig({
     },
   },
 
-  vite: () => ({
-    resolve: {
-      alias: { '@': '/src' },
-    },
-    plugins: [tailwindcss()],
-  }),
+  vite: () => {
+    const stripQuickJsWasmFallback = {
+      // QuickJS 变体模块内置 `new URL('emscripten-module.wasm', import.meta.url)` 兜底；
+      // 生产代码始终通过 wasmLocation 指定资源，避免 Vite 把它内联成 base64 重复占用包体。
+      name: 'strip-quickjs-wasm-fallback',
+      enforce: 'pre' as const,
+      transform(code: string, id: string) {
+        if (
+          !id.includes('@jitl/quickjs-wasmfile-release-') ||
+          !id.includes('emscripten-module') ||
+          !code.includes('emscripten-module.wasm')
+        ) {
+          return null;
+        }
+        const next = code.replace(
+          /new URL\((["'])emscripten-module\.wasm\1,\s*import\.meta\.url\)/g,
+          '""',
+        );
+        return next === code ? null : { code: next, map: null };
+      },
+    };
+    return {
+      resolve: {
+        alias: { '@': '/src' },
+      },
+      plugins: [tailwindcss(), stripQuickJsWasmFallback],
+      worker: {
+        plugins: () => [stripQuickJsWasmFallback],
+      },
+    };
+  },
 });

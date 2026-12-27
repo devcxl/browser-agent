@@ -805,10 +805,11 @@ describe('ToolLoopAdapter 分支覆盖（批次 A）', () => {
 
     // 技能存储：已有 skill_run 时跳过 register；无 removeTool 时禁用技能不调用 removeTool
     const skillRunExisting = createMockTool('skill_run');
+    const codeRunExisting = createMockTool('code_run');
     const registryNoSetNoRemove = createMockToolRegistry([createMockTool('tabs_query')], {
       setTool: false,
       removeTool: false,
-      initial: [skillRunExisting],
+      initial: [skillRunExisting, codeRunExisting],
     });
     const skillStore = {
       getEnabled: vi.fn().mockResolvedValue([]),
@@ -824,7 +825,7 @@ describe('ToolLoopAdapter 分支覆盖（批次 A）', () => {
     const skillExisting = createMockTool('skill');
     const registryNoSet2 = createMockToolRegistry([createMockTool('tabs_query')], {
       setTool: false,
-      initial: [skillRunExisting, skillExisting],
+      initial: [skillRunExisting, skillExisting, codeRunExisting],
     });
     const skillStore2 = {
       getEnabled: vi.fn().mockResolvedValue([

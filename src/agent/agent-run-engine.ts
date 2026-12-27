@@ -718,6 +718,7 @@ export class AgentRunEngine {
                     })),
                   }
                 : {}),
+              ...(request.codePreview ? { codePreview: request.codePreview } : {}),
             });
           });
         },
