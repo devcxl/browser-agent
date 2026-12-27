@@ -4,7 +4,28 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # AI SDK 家族必须成组升级，避免 provider 与 core 版本错配
+      ai-sdk:
+        patterns:
+          - '@ai-sdk/*'
+          - 'ai'
+      # 开发工具 patch/minor 合并为一个 PR，减少 PR 噪音
+      dev-tools-minor-patch:
+        dependency-type: development
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # 大版本升级需单独迁移验证，不自动开 PR
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - '*'
