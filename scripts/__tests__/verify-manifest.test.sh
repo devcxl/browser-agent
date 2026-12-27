@@ -36,7 +36,7 @@ write_valid_manifests() {
   write_manifest "$root" "chrome-mv3" '{
     "manifest_version": 3,
     "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
-    "permissions": ["tabs", "tabGroups", "windows"],
+    "permissions": ["tabs", "tabGroups", "windows", "offscreen"],
     "side_panel": { "default_path": "sidepanel.html" },
     "host_permissions": ["<all_urls>"]
   }'
@@ -96,7 +96,7 @@ MISSING_DIR="$TMP_DIR/missing"
 write_manifest "$MISSING_DIR" "chrome-mv3" '{
   "manifest_version": 3,
   "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
-  "permissions": ["tabs", "tabGroups", "windows"],
+  "permissions": ["tabs", "tabGroups", "windows", "offscreen"],
   "side_panel": { "default_path": "sidepanel.html" },
   "host_permissions": ["<all_urls>"]
 }'
@@ -125,7 +125,7 @@ write_valid_manifests "$WINDOWS_DIR"
 write_manifest "$WINDOWS_DIR" "firefox-mv3" '{
   "manifest_version": 3,
   "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
-  "permissions": ["tabs", "tabGroups", "windows"],
+  "permissions": ["tabs", "tabGroups", "windows", "offscreen"],
   "browser_specific_settings": {
     "gecko": {
       "id": "browser-agent@devcxl.cn",
@@ -158,7 +158,7 @@ MV2_DIR="$TMP_DIR/mv2"
 write_valid_manifests "$MV2_DIR"
 write_manifest "$MV2_DIR" "chrome-mv3" '{
   "manifest_version": 2,
-  "permissions": ["tabs", "tabGroups", "windows"]
+  "permissions": ["tabs", "tabGroups", "windows", "offscreen"]
 }'
 expect_fail "Chrome manifest_version != 3 时非零退出" "$MV2_DIR" "manifest_version is 3"
 
@@ -191,7 +191,7 @@ write_valid_manifests "$NO_WASM_CSP_DIR"
 write_manifest "$NO_WASM_CSP_DIR" "chrome-mv3" '{
   "manifest_version": 3,
   "content_security_policy": { "extension_pages": "script-src '\''self'\''; object-src '\''self'\''" },
-  "permissions": ["tabs", "tabGroups", "windows"],
+  "permissions": ["tabs", "tabGroups", "windows", "offscreen"],
   "side_panel": { "default_path": "sidepanel.html" },
   "host_permissions": ["<all_urls>"]
 }'
@@ -203,7 +203,7 @@ write_valid_manifests "$UNSAFE_EVAL_DIR"
 write_manifest "$UNSAFE_EVAL_DIR" "chrome-mv3" '{
   "manifest_version": 3,
   "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''unsafe-eval'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
-  "permissions": ["tabs", "tabGroups", "windows"],
+  "permissions": ["tabs", "tabGroups", "windows", "offscreen"],
   "side_panel": { "default_path": "sidepanel.html" },
   "host_permissions": ["<all_urls>"]
 }'
@@ -216,11 +216,40 @@ write_manifest "$SANDBOX_DIR" "chrome-mv3" '{
   "manifest_version": 3,
   "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
   "sandbox": { "pages": ["sandbox.html"] },
-  "permissions": ["tabs", "tabGroups", "windows"],
+  "permissions": ["tabs", "tabGroups", "windows", "offscreen"],
   "side_panel": { "default_path": "sidepanel.html" },
   "host_permissions": ["<all_urls>"]
 }'
 expect_fail "声明 sandbox 页时非零退出" "$SANDBOX_DIR" "sandbox page must NOT be declared"
+
+# 12. Chrome 缺少 offscreen 权限
+NO_OFFSCREEN_DIR="$TMP_DIR/no-offscreen"
+write_valid_manifests "$NO_OFFSCREEN_DIR"
+write_manifest "$NO_OFFSCREEN_DIR" "chrome-mv3" '{
+  "manifest_version": 3,
+  "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
+  "permissions": ["tabs", "tabGroups", "windows"],
+  "side_panel": { "default_path": "sidepanel.html" },
+  "host_permissions": ["<all_urls>"]
+}'
+expect_fail "Chrome 缺少 offscreen 权限时非零退出" "$NO_OFFSCREEN_DIR" "offscreen permission present"
+
+# 13. Firefox 出现 offscreen 权限
+FF_OFFSCREEN_DIR="$TMP_DIR/ff-offscreen"
+write_valid_manifests "$FF_OFFSCREEN_DIR"
+write_manifest "$FF_OFFSCREEN_DIR" "firefox-mv3" '{
+  "manifest_version": 3,
+  "content_security_policy": { "extension_pages": "script-src '\''self'\'' '\''wasm-unsafe-eval'\''; object-src '\''self'\''" },
+  "permissions": ["tabs", "tabGroups", "offscreen"],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "browser-agent@devcxl.cn",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["authenticationInfo", "bookmarksInfo", "browsingActivity", "personalCommunications", "websiteContent"] }
+    }
+  }
+}'
+expect_fail "Firefox 出现 offscreen 权限时非零退出" "$FF_OFFSCREEN_DIR" "offscreen permission must NOT be present"
 
 if [ "$FAILURES" -ne 0 ]; then
   echo "verify-manifest tests failed: $FAILURES"

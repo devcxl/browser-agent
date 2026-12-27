@@ -69,13 +69,14 @@ sidepanel (React, 扩展页面)          background (service worker)        cont
 
 - **工具在 sidepanel 页面内组装**，不在 background。组装点是 `src/entrypoints/sidepanel/hooks/useAgent.ts`（动态 `import()` + `registry.registerAll`）；`src/tools/index.ts` 不存在，`src/tools/phase2-register.ts` 只承载第二批（bookmarks/history/downloads/cookies/sessions/misc/expert）。
 - `src/entrypoints/background.ts` 只做 `initBackground()` + action 点击开面板；`src/background/index.ts` 是 RPC 注册总表，新增浏览器 API 能力要同时改 `*-proxy`、`src/background/index.ts` 的 `router.register`，以及 tools 层。
+- Code Mode 的 QuickJS 在 Worker 中执行：Chrome 后台 Service Worker 没有 `Worker`，通过 `src/entrypoints/code-mode-runner/` offscreen document 承载（`CodeModeOffscreenExecutor` 转发执行与 `host-call` 桥接）；Firefox 后台页直接使用 `CodeModeWorkerExecutor`。
 - 浏览器差异集中在 `src/adapters/`（`getAdapter()` 按 UA 选 Chrome/Firefox，测试用 `resetAdapter()`），不要在工具层写 `if (isFirefox)`。
 - 数据面：IndexedDB（`idb`，`src/shared/db/schema.ts`）存会话/消息/技能内容；`chrome.storage.local` 经 `src/shared/storage/config-store.ts` 存配置（单例，测试需 `resetInstance()`）。
 - 面板复用：`sidepanel.html?embedded=1` 被 content script 以 iframe 内嵌进页面（`src/content/floating-widget/panel.ts`），外层与 iframe 用 `src/shared/widget-protocol.ts` 的 postMessage 协议通信；`App.tsx` 依据 `embedded` 查询参数切换形态。
 
 ## 关键约定
 
-- **Manifest 唯一来源是 `wxt.config.ts`**，仓库里没有手写的 `manifest.json`。权限按浏览器分支生成：Firefox 需要 `tabGroups`、且不能有 `windows`；Chrome 额外有 `sidePanel` / `declarativeNetRequest`。`sidepanel.html` 列在 `web_accessible_resources` 里，供 content script 的 iframe 加载，改动该列表会直接打断浮动面板。
+- **Manifest 唯一来源是 `wxt.config.ts`**，仓库里没有手写的 `manifest.json`。权限按浏览器分支生成：Firefox 需要 `tabGroups`、且不能有 `windows` / `offscreen`；Chrome 额外有 `sidePanel` / `declarativeNetRequest` / `offscreen`（Code Mode offscreen Worker 承载页）。`sidepanel.html` 列在 `web_accessible_resources` 里，供 content script 的 iframe 加载，改动该列表会直接打断浮动面板。
 - **工具命名是「动词型复合名」**（`tab_search`、`tab_open`、`bookmark_add`、`page_read_markdown`），不是 `tabs.query` 风格；RPC method 才是点号风格（`tabs.query`）。`ToolDefinition` 必填字段见 `src/shared/types/tool.ts`：`riskLevel`、`sideEffect`（`none` / `navigation` / `write` / `destructive`）、`confirmationRequired`、`resultSensitivity`；按类型注释的约定，`high`/`critical` 应提供 `preflight`——`tool-loop-adapter` 用它算出确认弹窗里的「受影响对象」清单；缺失时不报错，但用户确认时看不到影响范围。
 - 工具结果进 LLM 上下文前会被裁剪（`src/tools/tab-sanitize.ts` 去掉 `favIconUrl` 等重量级字段）与敏感度过滤（`src/guardrail/guardrail.ts` 的 `filterResultForRemote`）。新增返回页面的工具要声明 `resultSensitivity`，否则敏感数据可能流向远程 Provider。
 - **i18n 是浏览器标准 `_locales`**：文案在 `public/_locales/{en,zh_CN}/messages.json`，代码里点号 key 映射为下划线 message name（`settings.tabs.appearance` → `settings_tabs_appearance`）。新增 UI 文案必须同时改**两个**语言包，`src/entrypoints/sidepanel/__tests__/i18n.test.tsx` 会断言 key 集合完全一致。测试环境由 `src/test/i18n-mock.ts` 直接 import 这两个 JSON，绕过 `browser.i18n`。

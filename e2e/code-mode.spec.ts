@@ -1,6 +1,6 @@
 import { test as base, expect, chromium, type Page, type BrowserContext } from '@playwright/test';
 import path from 'path';
-import { createMockResponder } from './helpers/mock-llm';
+import { createMockResponder, extractLatestToolResultTexts } from './helpers/mock-llm';
 
 const EXTENSION_PATH = path.resolve(import.meta.dirname, '../dist/chrome-mv3');
 const SIDEPANEL_PATH = 'sidepanel.html';
@@ -117,6 +117,23 @@ function stopResponse(content: string) {
   };
 }
 
+function parseCodeRunResult(requestBody: string): {
+  success?: boolean;
+  data?: {
+    ok?: boolean;
+    stdout?: string;
+    stderr?: string;
+    result?: unknown;
+    error?: { reason?: string; message?: string };
+    toolCalls?: Array<{ name?: string; ok?: boolean }>;
+  };
+} {
+  const toolResults = extractLatestToolResultTexts(JSON.parse(requestBody));
+  const text = toolResults.at(-1)?.text ?? '';
+  expect(text).not.toBe('');
+  return JSON.parse(text) as ReturnType<typeof parseCodeRunResult>;
+}
+
 test.describe('Code Mode E2E', () => {
   test('mock 模型发起 code_run → 确认预览 → 只读工具桥接调用 → 结果返回', async ({
     extensionContext,
@@ -171,9 +188,12 @@ test.describe('Code Mode E2E', () => {
 
     // 第二次模型请求应携带 code_run 的真实执行结果（只读工具桥接成功）
     expect(capturedRequests.length).toBeGreaterThanOrEqual(2);
-    expect(capturedRequests[1]).toContain('tabs=');
-    expect(capturedRequests[1]).toContain('toolCalls');
-    expect(capturedRequests[1]).toContain('tab_search');
+    const codeResult = parseCodeRunResult(capturedRequests[1]!);
+    expect(codeResult.success).toBe(true);
+    expect(codeResult.data?.ok).toBe(true);
+    expect(codeResult.data?.stdout).toContain('tabs=');
+    expect(codeResult.data?.result).toBe(2);
+    expect(codeResult.data?.toolCalls?.some((c) => c.name === 'tab_search' && c.ok)).toBe(true);
   });
 
   test('拒绝 code_run 确认时不执行脚本', async ({ extensionContext, extensionId }) => {
@@ -256,5 +276,98 @@ test.describe('Code Mode E2E', () => {
     expect(second).toContain('timeoutMs 必须是正数');
     expect(second).toContain('invalid-params');
     expect(second).not.toContain('\\"stdout\\":');
+  });
+
+  test('code_run 内调用写工具被拒绝且不产生副作用', async ({ extensionContext, extensionId }) => {
+    await seedStorage(extensionContext, extensionId, {
+      providers: [MOCK_PROVIDER],
+      preferences: { theme: 'system', sidebarExpanded: true },
+    });
+
+    const page = await extensionContext.newPage();
+    await page.goto(`chrome-extension://${extensionId}/${SIDEPANEL_PATH}`);
+    await page.waitForLoadState('domcontentloaded');
+
+    const code =
+      "let blocked = ''; try { tools.tab_open({ url: 'https://example.com/' }); } catch (e) { blocked = String(e && e.message || e); } console.log('BLOCKED=' + blocked); return 'done';";
+    const capturedRequests: string[] = [];
+    const responder = createMockResponder([
+      toolCallsResponse({
+        id: 'call_code_write',
+        name: 'code_run',
+        args: { code, timeoutMs: 10000 },
+      }),
+      stopResponse('写工具被拒绝'),
+    ]);
+    await extensionContext.route('**/v1/chat/completions', async (route) => {
+      capturedRequests.push(route.request().postData() ?? '');
+      await responder(route);
+    });
+
+    const input = page.locator('[data-testid="message-input"]');
+    await input.fill('用代码整理标签页');
+    await input.press('Enter');
+    await expect(page.locator('[data-testid="confirm-dialog"]')).toBeVisible({ timeout: 15000 });
+    await page.locator('[data-testid="confirm-button"]').click();
+    await expect(page.locator('[data-testid="message-bubble"]').last()).toContainText(
+      '写工具被拒绝',
+      {
+        timeout: 20000,
+      },
+    );
+
+    expect(capturedRequests.length).toBeGreaterThanOrEqual(2);
+    const codeResult = parseCodeRunResult(capturedRequests[1]!);
+    expect(codeResult.success).toBe(true);
+    expect(codeResult.data?.ok).toBe(true);
+    expect(codeResult.data?.result).toBe('done');
+    expect(codeResult.data?.stdout).toContain('BLOCKED=');
+    expect(extensionContext.pages().some((p) => p.url().includes('example.com'))).toBe(false);
+  });
+
+  test('code_run 超时返回结构化 timeout 错误且不挂起', async ({
+    extensionContext,
+    extensionId,
+  }) => {
+    await seedStorage(extensionContext, extensionId, {
+      providers: [MOCK_PROVIDER],
+      preferences: { theme: 'system', sidebarExpanded: true },
+    });
+
+    const page = await extensionContext.newPage();
+    await page.goto(`chrome-extension://${extensionId}/${SIDEPANEL_PATH}`);
+    await page.waitForLoadState('domcontentloaded');
+
+    const capturedRequests: string[] = [];
+    const responder = createMockResponder([
+      toolCallsResponse({
+        id: 'call_code_timeout',
+        name: 'code_run',
+        args: { code: 'while (true) {}', timeoutMs: 100 },
+      }),
+      stopResponse('超时已返回'),
+    ]);
+    await extensionContext.route('**/v1/chat/completions', async (route) => {
+      capturedRequests.push(route.request().postData() ?? '');
+      await responder(route);
+    });
+
+    const input = page.locator('[data-testid="message-input"]');
+    await input.fill('用代码整理标签页');
+    await input.press('Enter');
+    await expect(page.locator('[data-testid="confirm-dialog"]')).toBeVisible({ timeout: 15000 });
+    await page.locator('[data-testid="confirm-button"]').click();
+    await expect(page.locator('[data-testid="message-bubble"]').last()).toContainText(
+      '超时已返回',
+      {
+        timeout: 20000,
+      },
+    );
+
+    expect(capturedRequests.length).toBeGreaterThanOrEqual(2);
+    const codeResult = parseCodeRunResult(capturedRequests[1]!);
+    expect(codeResult.success).toBe(true);
+    expect(codeResult.data?.ok).toBe(false);
+    expect(codeResult.data?.error?.reason).toBe('timeout');
   });
 });
