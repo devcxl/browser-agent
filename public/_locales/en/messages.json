@@ -321,7 +321,7 @@
     "message": "Chat detail"
   },
   "settings_detailLevel_description": {
-    "message": "Controls how much agent execution detail appears in chat. The minimal level keeps only replies and one line of run summary, without the tool timeline."
+    "message": "Controls how much agent execution detail appears in chat. The minimal level keeps only replies and one line of run summary, without the tool timeline. After saving, it applies to both future and past display without deleting records or affecting execution."
   },
   "settings_detailLevel_minimal": {
     "message": "Replies only"
@@ -546,13 +546,16 @@
     "message": "Repeated identical steps or consecutive tool failures interrupt the task with a reason. Legitimate long tasks keep running until they finish."
   },
   "settings_readOnly_title": {
-    "message": "Read-only mode"
+    "message": "Default read-only"
   },
   "settings_readOnly_description": {
     "message": "Only reading, scrolling, and screenshots; clicks, navigation, and writes are blocked."
   },
+  "settings_readOnly_scope": {
+    "message": "Applies from the next run after saving; does not change a run in progress."
+  },
   "settings_readOnly_toggle": {
-    "message": "Toggle read-only mode"
+    "message": "Toggle default read-only"
   },
   "settings_agent_reasoningOptions_low": {
     "message": "Low"
@@ -1167,25 +1170,25 @@
     "message": "Other"
   },
   "data_revokeGrants": {
-    "message": "Revoke sensitive-data grants"
+    "message": "Revoke data-egress grants"
   },
   "data_revokeGrantsDesc": {
-    "message": "Clear all per-conversation grants that allow sending sensitive data to remote providers."
+    "message": "Clear all per-conversation data-egress grants to remote providers. One-time grants are not stored."
   },
   "data_revokeGrantsButton": {
     "message": "Revoke all grants"
   },
   "data_revokeGrantsDone": {
-    "message": "Revoked grants for {count} conversation(s)."
+    "message": "Revoked data-egress grants for {count} conversation(s)."
   },
   "data_revokeGrantsNone": {
-    "message": "No sensitive-data grants found."
+    "message": "No data-egress grants to revoke."
   },
   "data_webmcpTitle": {
     "message": "WebMCP experimental"
   },
   "data_webmcpDesc": {
-    "message": "Consume read-only tools registered by the current page. Page-provided descriptions and results are untrusted; only sites you allow can be used."
+    "message": "Consume read-only tools registered by the current page. Page-provided descriptions and results are untrusted; only sites you allow can be used. Authorizations are managed per origin and are independent of site permissions."
   },
   "data_webmcpEnable": {
     "message": "Enable WebMCP (Chrome 150+ experimental)"
@@ -1218,10 +1221,10 @@
     "message": "Site permissions"
   },
   "data_sitePolicyDesc": {
-    "message": "Per-registrable-domain (eTLD+1) site policies. Allowing a site only means the site layer does not block it; action approval, data egress grants, and read-only mode still apply independently."
+    "message": "Per-registrable-domain (eTLD+1) site permissions. Allowing a site only means the site layer does not block it; action approval, data-egress authorization, and the default read-only setting still apply independently. Revocations are re-read at the next tool approval and do not rewrite history."
   },
   "data_sitePolicyEmpty": {
-    "message": "No site policies saved yet."
+    "message": "No site permissions saved yet."
   },
   "data_sitePolicyRemove": {
     "message": "Remove"
@@ -1892,6 +1895,21 @@
   "settings_groups_dataPrivacy": {
     "message": "Data & Privacy"
   },
+  "settings_groups_interface_scope": {
+    "message": "Scope: theme, accent color, chat detail, and the floating button are global preferences; after saving they apply to future and past display. The floating button only affects entry and layout."
+  },
+  "settings_groups_models_scope": {
+    "message": "Scope: providers, speech recognition, Jev, tab classification, and Skills are configured independently; after saving they apply to subsequent requests and runs."
+  },
+  "settings_groups_agentSecurity_scope": {
+    "message": "Scope: default read-only, system prompt, and other preferences take effect from the next run after saving and do not change a run in progress; YOLO mode is off by default and requires an explicit save."
+  },
+  "settings_groups_dataPrivacy_scope": {
+    "message": "Scope: revoking site permissions is re-read at the next tool approval and does not rewrite history; data egress is authorized per run or per session × Provider; WebMCP is managed per origin."
+  },
+  "settings_scope_manualSave": {
+    "message": "Regular settings stay as drafts until you click Save at the top; standalone buttons such as removing or clearing site permissions, revoking data-egress grants, testing a connection, and deleting run immediately."
+  },
   "settings_back": {
     "message": "Back to settings"
   },
@@ -2160,7 +2178,7 @@
     "message": "YOLO mode (high risk)"
   },
   "settings_yolo_description": {
-    "message": "When enabled, all operation approvals, site policies, plan gates, Expert limits, permission checks, and sensitive-data egress grants are auto-approved with no interception. Use only when you fully trust the current conversation and model. Read-only mode, cross-site read-only continuation, and page-target verification still apply."
+    "message": "When enabled, all operation approvals, site policies, plan gates, Expert limits, permission checks, and sensitive-data egress grants are auto-approved with no interception. Use only when you fully trust the current conversation and model. The default read-only setting, cross-site read-only continuation, and page-target verification still apply."
   },
   "settings_yolo_warning": {
     "message": "High risk: the model can directly perform deletions, submissions, sensitive-data egress, and other actions without asking for confirmation."

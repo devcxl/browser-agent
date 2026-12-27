@@ -321,7 +321,7 @@
     "message": "对话详细度"
   },
   "settings_detailLevel_description": {
-    "message": "控制对话中展示的 Agent 执行细节。最简档位只保留回复与一行运行摘要，不显示工具时间线。"
+    "message": "控制对话中展示的 Agent 执行细节。最简档位只保留回复与一行运行摘要，不显示工具时间线。保存后作用于后续与历史显示，不删除记录，也不影响执行。"
   },
   "settings_detailLevel_minimal": {
     "message": "仅回复"
@@ -546,13 +546,16 @@
     "message": "检测到连续重复操作或工具连续失败时会自动中断并说明原因；正常的长任务会持续执行直到完成。"
   },
   "settings_readOnly_title": {
-    "message": "只读模式"
+    "message": "默认只读"
   },
   "settings_readOnly_description": {
     "message": "只允许读取、滚动与截图；点击、导航与写入都会被拒绝。"
   },
+  "settings_readOnly_scope": {
+    "message": "保存后从下一次运行生效，不改正在执行的任务。"
+  },
   "settings_readOnly_toggle": {
-    "message": "切换只读模式"
+    "message": "切换默认只读"
   },
   "settings_agent_reasoningOptions_low": {
     "message": "Low（低）"
@@ -1167,25 +1170,25 @@
     "message": "其他"
   },
   "data_revokeGrants": {
-    "message": "撤销敏感数据授权"
+    "message": "撤销数据外发授权"
   },
   "data_revokeGrantsDesc": {
-    "message": "清除所有会话对远程 Provider 的敏感数据外发授权。"
+    "message": "清除所有会话对远程 Provider 的数据外发授权；仅本次授权不会保存。"
   },
   "data_revokeGrantsButton": {
     "message": "撤销全部授权"
   },
   "data_revokeGrantsDone": {
-    "message": "已撤销 {count} 个会话的授权。"
+    "message": "已撤销 {count} 个会话的数据外发授权。"
   },
   "data_revokeGrantsNone": {
-    "message": "没有找到需要撤销的授权。"
+    "message": "没有找到需要撤销的数据外发授权。"
   },
   "data_webmcpTitle": {
     "message": "WebMCP 实验功能"
   },
   "data_webmcpDesc": {
-    "message": "消费当前页面注册的只读工具。页面提供的描述与结果不可信；只有你授权的站点可用。"
+    "message": "消费当前页面注册的只读工具。页面提供的描述与结果不可信；只有你授权的站点可用。授权按来源（origin）单独管理，与站点权限互不影响。"
   },
   "data_webmcpEnable": {
     "message": "启用 WebMCP（Chrome 150+ 实验功能）"
@@ -1218,10 +1221,10 @@
     "message": "站点权限"
   },
   "data_sitePolicyDesc": {
-    "message": "按注册域（eTLD+1）保存的站点策略。站点允许只表示站点层不拦截；操作审批、数据外发授权与只读模式仍然独立生效。"
+    "message": "按注册域（eTLD+1）保存的站点权限。站点允许只表示站点层不拦截；操作审批、数据外发授权与默认只读设置仍然独立生效。撤销后下次工具审批时重读，不追改历史。"
   },
   "data_sitePolicyEmpty": {
-    "message": "尚未保存任何站点策略。"
+    "message": "尚未保存任何站点权限。"
   },
   "data_sitePolicyRemove": {
     "message": "删除"
@@ -1892,6 +1895,21 @@
   "settings_groups_dataPrivacy": {
     "message": "数据与隐私"
   },
+  "settings_groups_interface_scope": {
+    "message": "生效范围：主题、主色、对话详细度与浮动按钮是全局偏好，保存后作用于后续与历史显示；浮动按钮只影响入口与布局。"
+  },
+  "settings_groups_models_scope": {
+    "message": "生效范围：Provider、语音识别、Jev、标签页分类与 Skills 各自独立配置，保存后用于后续请求与运行。"
+  },
+  "settings_groups_agentSecurity_scope": {
+    "message": "生效范围：默认只读与系统提示词等偏好保存后从下一次运行生效，不改正在执行的任务；YOLO 模式默认关闭且需显式保存。"
+  },
+  "settings_groups_dataPrivacy_scope": {
+    "message": "生效范围：站点权限撤销在下次工具审批时重读，不追改历史；数据外发按本次或会话 × Provider 授权；WebMCP 按来源单独管理。"
+  },
+  "settings_scope_manualSave": {
+    "message": "普通设置项先改草稿，点击顶部「保存」逐项提交；站点权限删除/清空、撤销数据外发授权、测试连接与删除等独立按钮点击即执行。"
+  },
   "settings_back": {
     "message": "返回设置"
   },
@@ -2160,7 +2178,7 @@
     "message": "YOLO 模式（高风险）"
   },
   "settings_yolo_description": {
-    "message": "开启后所有操作审批、站点策略、执行计划门槛、Expert 限制、权限检查与敏感数据外发授权都会默认同意，不再拦截。请只在完全信任当前会话与模型时使用；只读模式、跨站只读续跑与页面目标核验仍然生效。"
+    "message": "开启后所有操作审批、站点策略、执行计划门槛、Expert 限制、权限检查与敏感数据外发授权都会默认同意，不再拦截。请只在完全信任当前会话与模型时使用；默认只读设置、跨站只读续跑与页面目标核验仍然生效。"
   },
   "settings_yolo_warning": {
     "message": "高风险：模型可直接执行删除、提交、外发敏感数据等操作，不再询问确认。"

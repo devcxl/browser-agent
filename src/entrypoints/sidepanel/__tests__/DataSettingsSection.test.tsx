@@ -50,7 +50,6 @@ function renderSection() {
   );
 }
 
-
 function conversation(id: string, grants?: Record<string, { grantedAt: number }>): Conversation {
   return {
     id,
@@ -64,7 +63,7 @@ function conversation(id: string, grants?: Record<string, { grantedAt: number }>
   };
 }
 
-describe('DataSettingsSection 撤销敏感数据授权', () => {
+describe('DataSettingsSection 撤销数据外发授权', () => {
   beforeEach(() => {
     hoisted.list.mockReset();
     hoisted.update.mockReset();
@@ -72,6 +71,21 @@ describe('DataSettingsSection 撤销敏感数据授权', () => {
     hoisted.configSet.mockReset();
     hoisted.configGet.mockResolvedValue({ enabled: false, allowedOrigins: [] });
     hoisted.configSet.mockResolvedValue(undefined);
+  });
+
+  it('文案统一为站点权限与数据外发授权，并说明生效范围', async () => {
+    hoisted.list.mockResolvedValue([]);
+    hoisted.configGet.mockImplementation(async (key: string) => {
+      if (key === 'webmcpSettings') return { enabled: false, allowedOrigins: [] };
+      if (key === 'sitePolicy') return { version: 1, sites: {} };
+      return null;
+    });
+    renderSection();
+
+    expect(await screen.findByText('撤销数据外发授权')).toBeTruthy();
+    expect(screen.getByText(/仅本次授权不会保存/)).toBeTruthy();
+    expect(screen.getByText(/下次工具审批时重读/)).toBeTruthy();
+    expect(screen.getByText(/按来源（origin）单独管理/)).toBeTruthy();
   });
 
   it('只清除有授权的会话并显示数量', async () => {

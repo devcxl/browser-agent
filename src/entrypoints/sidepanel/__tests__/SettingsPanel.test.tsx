@@ -351,6 +351,29 @@ describe('SettingsPanel', () => {
     }
   });
 
+  it('按分组展示生效范围与手动保存说明，不新增弹窗或开关', async () => {
+    renderSettings();
+
+    expect(screen.getByTestId('settings-group-scope').textContent).toContain('全局偏好');
+    expect(screen.getByTestId('settings-manual-save-hint').textContent).toContain('顶部「保存」');
+
+    await userEvent.click(screen.getByTestId('settings-provider-tab'));
+    expect(screen.getByTestId('settings-group-scope').textContent).toContain('Provider');
+
+    await userEvent.click(screen.getByTestId('settings-agent-tab'));
+    expect(screen.getByTestId('settings-group-scope').textContent).toContain('下一次运行');
+    expect(screen.getByTestId('read-only-mode-scope').textContent).toContain('下一次运行');
+
+    await userEvent.click(screen.getByTestId('settings-data-tab'));
+    const dataScope = screen.getByTestId('settings-group-scope').textContent ?? '';
+    expect(dataScope).toContain('下次工具审批时重读');
+    expect(dataScope).toContain('数据外发');
+    expect(dataScope).toContain('WebMCP');
+
+    // 范围说明是普通文本，不引入新的弹窗或开关
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('Agent 设置继续收到只读模式状态并可回写', async () => {
     const onSaveReadOnlyMode = vi.fn();
     renderSettings({ readOnlyMode: true, onSaveReadOnlyMode });
