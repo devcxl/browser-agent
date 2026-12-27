@@ -46,6 +46,7 @@ export function PlanCard({ plan, onChange }: Props) {
   return (
     <div
       data-testid="plan-card"
+      data-plan-id={plan.id}
       className="w-fit min-w-[15rem] max-w-[92%] sm:max-w-[36rem] rounded-xl border border-hairline bg-surface-card shadow-sm overflow-hidden"
     >
       <div className="flex items-center gap-2 px-3 py-2 border-b border-hairline">

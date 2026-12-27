@@ -128,6 +128,27 @@
   "sidebar_status_planReview": {
     "message": "等待计划批准"
   },
+  "statusLine_running": {
+    "message": "正在处理"
+  },
+  "statusLine_streaming": {
+    "message": "正在生成回复"
+  },
+  "statusLine_confirmAction": {
+    "message": "请确认这次操作"
+  },
+  "statusLine_confirmDataGrant": {
+    "message": "请确认是否发送数据"
+  },
+  "statusLine_planReview": {
+    "message": "请审阅计划 · 查看计划"
+  },
+  "statusLine_waitingHandover": {
+    "message": "请在网页上完成此步骤"
+  },
+  "statusLine_otherRunning": {
+    "message": "另一会话正在运行 · 返回查看"
+  },
   "chat_emptyState": {
     "message": "开始对话，发送消息给 Browser Agent"
   },

@@ -128,6 +128,27 @@
   "sidebar_status_planReview": {
     "message": "Awaiting plan approval"
   },
+  "statusLine_running": {
+    "message": "Working"
+  },
+  "statusLine_streaming": {
+    "message": "Generating reply"
+  },
+  "statusLine_confirmAction": {
+    "message": "Confirm this action"
+  },
+  "statusLine_confirmDataGrant": {
+    "message": "Confirm data sharing"
+  },
+  "statusLine_planReview": {
+    "message": "Review plan · View plan"
+  },
+  "statusLine_waitingHandover": {
+    "message": "Complete this step on the page"
+  },
+  "statusLine_otherRunning": {
+    "message": "Another conversation is running · View it"
+  },
   "chat_emptyState": {
     "message": "Start a conversation, send a message to Browser Agent"
   },
