@@ -2410,5 +2410,20 @@
   },
   "tabClassification_color_orange": {
     "message": "Orange"
+  },
+  "plan_expand": {
+    "message": "Expand"
+  },
+  "plan_collapse": {
+    "message": "Collapse"
+  },
+  "sources_showAll": {
+    "message": "Show all {count} sources"
+  },
+  "sources_showLess": {
+    "message": "Show fewer sources"
+  },
+  "workspace_summary": {
+    "message": "Workspace · {count} tabs"
   }
 }

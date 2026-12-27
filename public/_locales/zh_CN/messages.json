@@ -2410,5 +2410,20 @@
   },
   "tabClassification_color_orange": {
     "message": "橙色"
+  },
+  "plan_expand": {
+    "message": "展开"
+  },
+  "plan_collapse": {
+    "message": "收起"
+  },
+  "sources_showAll": {
+    "message": "查看全部 {count} 个来源"
+  },
+  "sources_showLess": {
+    "message": "收起来源"
+  },
+  "workspace_summary": {
+    "message": "工作区 · {count} 个标签页"
   }
 }

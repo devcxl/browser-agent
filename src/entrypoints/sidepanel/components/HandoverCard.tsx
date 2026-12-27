@@ -49,7 +49,7 @@ export function HandoverCard({ request, onComplete, onCancel, onFocusTab, handof
       variants={riseIn}
       initial="hidden"
       animate="visible"
-      className="fixed bottom-3 left-3 right-3 z-40 mx-auto max-w-[36rem] rounded-xl border border-warning/40 bg-surface-card shadow-lg overflow-hidden"
+      className="mx-auto w-full max-w-[36rem] rounded-xl border border-warning/40 bg-surface-card shadow-lg overflow-hidden"
     >
       <div className="h-[3px] bg-warning" />
       <div className="px-3.5 py-3 space-y-2.5">
@@ -81,7 +81,7 @@ export function HandoverCard({ request, onComplete, onCancel, onFocusTab, handof
           </p>
           <p
             data-testid="handover-instructions"
-            className="text-xs text-ink whitespace-pre-wrap break-words"
+            className="max-h-32 overflow-y-auto pr-1 text-xs text-ink whitespace-pre-wrap break-words"
           >
             {request.instructions}
           </p>

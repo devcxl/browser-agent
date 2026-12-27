@@ -68,6 +68,63 @@ describe('PlanCard', () => {
     expect(afterToggle.status).toBe('amended');
   });
 
+  it('待审与已修订默认展开，可收起后再展开', () => {
+    render(<PlanCard plan={makePlan()} onChange={vi.fn()} />);
+    expect(screen.getByTestId('plan-toggle')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('查找工作标签页')).toBeDefined();
+    expect(screen.getByTestId('plan-approve')).toBeDefined();
+
+    fireEvent.click(screen.getByTestId('plan-toggle'));
+    expect(screen.getByTestId('plan-toggle')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('查找工作标签页')).toBeNull();
+    expect(screen.getByTestId('plan-collapsed-goal')).toHaveTextContent('整理工作标签页');
+    expect(screen.queryByTestId('plan-approve')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('plan-toggle'));
+    expect(screen.getByText('查找工作标签页')).toBeDefined();
+    expect(screen.getByTestId('plan-approve')).toBeDefined();
+  });
+
+  it('已修订计划默认展开', () => {
+    render(<PlanCard plan={makePlan({ status: 'amended', readOnly: true })} onChange={vi.fn()} />);
+    expect(screen.getByTestId('plan-toggle')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('查找工作标签页')).toBeDefined();
+    expect(screen.getByTestId('plan-approve')).toBeDefined();
+  });
+
+  it('已批准/已拒绝/已使用默认收成目标与状态，展开可回看且不出现批准按钮', () => {
+    const terminalPlans = [
+      makePlan({ status: 'approved' }),
+      makePlan({ status: 'rejected' }),
+      makePlan({ status: 'approved', consumedAt: 2 }),
+    ];
+    for (const plan of terminalPlans) {
+      const { unmount } = render(<PlanCard plan={plan} onChange={vi.fn()} />);
+      expect(screen.getByTestId('plan-toggle')).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByTestId('plan-collapsed-goal')).toHaveTextContent('整理工作标签页');
+      expect(screen.queryByText('查找工作标签页')).toBeNull();
+      expect(screen.queryByTestId('plan-approve')).toBeNull();
+      expect(screen.queryByTestId('plan-reject')).toBeNull();
+
+      fireEvent.click(screen.getByTestId('plan-toggle'));
+      expect(screen.getByText('查找工作标签页')).toBeDefined();
+      expect(screen.queryByTestId('plan-approve')).toBeNull();
+      expect(screen.queryByTestId('plan-reject')).toBeNull();
+      expect(screen.queryByTestId('plan-delete-step-0')).toBeNull();
+      unmount();
+    }
+  });
+
+  it('状态从待审变为已批准时自动收成摘要', () => {
+    const { rerender } = render(<PlanCard plan={makePlan()} onChange={vi.fn()} />);
+    expect(screen.getByTestId('plan-approve')).toBeDefined();
+
+    rerender(<PlanCard plan={makePlan({ status: 'approved' })} onChange={vi.fn()} />);
+    expect(screen.getByTestId('plan-toggle')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('plan-approve')).toBeNull();
+    expect(screen.getByTestId('plan-collapsed-goal')).toHaveTextContent('整理工作标签页');
+  });
+
   it('只剩一步时不提供删除按钮，避免产生空计划', () => {
     render(
       <PlanCard

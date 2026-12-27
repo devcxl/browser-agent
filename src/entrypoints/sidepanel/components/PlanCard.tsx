@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { AgentPlan, PlanStatus } from '@/shared/types';
 import { useI18n } from '../i18n/useI18n';
 
@@ -18,8 +18,12 @@ const STATUS_KEY: Record<PlanStatus, string> = {
 /** 执行计划卡：纯文本渲染，不执行任何工具，也不授予权限。 */
 export function PlanCard({ plan, onChange }: Props) {
   const { t } = useI18n();
-  const editable =
-    onChange !== undefined && (plan.status === 'proposed' || plan.status === 'amended');
+  const isPending = plan.status === 'proposed' || plan.status === 'amended';
+  const editable = onChange !== undefined && isPending;
+  const [expanded, setExpanded] = useState(isPending);
+  useEffect(() => {
+    setExpanded(isPending);
+  }, [isPending]);
   const statusKey =
     plan.status === 'approved' && plan.consumedAt ? 'plan.statusConsumed' : STATUS_KEY[plan.status];
 
@@ -62,133 +66,160 @@ export function PlanCard({ plan, onChange }: Props) {
             {t('plan.readOnly')}
           </span>
         )}
+        <button
+          type="button"
+          data-testid="plan-toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="ml-auto flex items-center gap-1 text-[11px] font-medium text-mute hover:text-ink transition-colors"
+        >
+          <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
+          <span>{expanded ? t('plan.collapse') : t('plan.expand')}</span>
+        </button>
       </div>
 
-      <div className="px-3 py-2.5 space-y-3 text-xs">
-        <div>
-          <p className="text-[10px] uppercase tracking-wider text-mute mb-0.5">{t('plan.goal')}</p>
-          <p className="text-ink whitespace-pre-wrap break-words">{plan.goal}</p>
-        </div>
+      {!expanded && (
+        <p
+          data-testid="plan-collapsed-goal"
+          className="px-3 py-2 text-xs text-ink whitespace-pre-wrap break-words"
+        >
+          {plan.goal}
+        </p>
+      )}
 
-        <div>
-          <p className="text-[10px] uppercase tracking-wider text-mute mb-0.5">{t('plan.sites')}</p>
-          {plan.sites.length === 0 ? (
-            <p className="text-mute">{t('plan.noSites')}</p>
-          ) : (
-            <div className="flex flex-wrap gap-1">
-              {plan.sites.map((site) => (
-                <code
-                  key={site}
-                  className="rounded bg-surface-soft px-1.5 py-0.5 font-mono text-[11px] text-ink"
-                >
-                  {site}
-                </code>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div>
-          <p className="text-[10px] uppercase tracking-wider text-mute mb-0.5">
-            {t('plan.allowedTools')}
-          </p>
-          {plan.allowedTools.length === 0 ? (
-            <p className="text-mute">{t('plan.noTools')}</p>
-          ) : (
-            <div className="flex flex-wrap gap-1">
-              {plan.allowedTools.map((tool) => (
-                <code
-                  key={tool}
-                  className="rounded bg-surface-soft px-1.5 py-0.5 font-mono text-[11px] text-ink"
-                >
-                  {tool}
-                </code>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div>
-          <p className="text-[10px] uppercase tracking-wider text-mute mb-0.5">{t('plan.steps')}</p>
-          <ol className="space-y-1.5">
-            {plan.steps.map((step, index) => (
-              <li
-                key={`${index}-${step.description}`}
-                className="flex items-start gap-2 rounded-lg border border-hairline px-2 py-1.5"
-              >
-                <span className="mt-0.5 shrink-0 text-[10px] text-mute">{index + 1}.</span>
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <p className="text-ink whitespace-pre-wrap break-words">{step.description}</p>
-                  <div className="flex flex-wrap gap-1.5 text-[10px] text-mute">
-                    <span className="rounded border border-hairline px-1 py-0.5">
-                      {t(`plan.sideEffect.${step.sideEffect}`)}
-                    </span>
-                    {step.tool && <code className="font-mono">{step.tool}</code>}
-                    {step.sites?.map((site) => (
-                      <code key={site} className="font-mono">
-                        {site}
-                      </code>
-                    ))}
-                  </div>
-                </div>
-                {editable && plan.steps.length > 1 && (
-                  <button
-                    type="button"
-                    data-testid={`plan-delete-step-${index}`}
-                    onClick={() => removeStep(index)}
-                    className="shrink-0 text-[11px] text-danger hover:underline"
-                  >
-                    {t('plan.deleteStep')}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ol>
-        </div>
-
-        <div>
-          <p className="text-[10px] uppercase tracking-wider text-mute mb-0.5">
-            {t('plan.expectedChanges')}
-          </p>
-          <ul className="list-disc pl-4 space-y-0.5 text-ink">
-            {plan.expectedChanges.map((change, index) => (
-              <li key={`${index}-${change}`} className="break-words">
-                {change}
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        {plan.risks && plan.risks.length > 0 && (
+      {expanded && (
+        <div className="px-3 py-2.5 space-y-3 text-xs">
           <div>
-            <p className="text-[10px] uppercase tracking-wider text-warning mb-0.5">
-              {t('plan.risks')}
+            <p className="text-[10px] uppercase tracking-wider text-mute mb-0.5">
+              {t('plan.goal')}
             </p>
-            <ul className="list-disc pl-4 space-y-0.5 text-warning">
-              {plan.risks.map((risk, index) => (
-                <li key={`${index}-${risk}`} className="break-words">
-                  {risk}
+            <p className="text-ink whitespace-pre-wrap break-words">{plan.goal}</p>
+          </div>
+
+          <div>
+            <p className="text-[10px] uppercase tracking-wider text-mute mb-0.5">
+              {t('plan.sites')}
+            </p>
+            {plan.sites.length === 0 ? (
+              <p className="text-mute">{t('plan.noSites')}</p>
+            ) : (
+              <div className="flex flex-wrap gap-1">
+                {plan.sites.map((site) => (
+                  <code
+                    key={site}
+                    className="rounded bg-surface-soft px-1.5 py-0.5 font-mono text-[11px] text-ink"
+                  >
+                    {site}
+                  </code>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <p className="text-[10px] uppercase tracking-wider text-mute mb-0.5">
+              {t('plan.allowedTools')}
+            </p>
+            {plan.allowedTools.length === 0 ? (
+              <p className="text-mute">{t('plan.noTools')}</p>
+            ) : (
+              <div className="flex flex-wrap gap-1">
+                {plan.allowedTools.map((tool) => (
+                  <code
+                    key={tool}
+                    className="rounded bg-surface-soft px-1.5 py-0.5 font-mono text-[11px] text-ink"
+                  >
+                    {tool}
+                  </code>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <p className="text-[10px] uppercase tracking-wider text-mute mb-0.5">
+              {t('plan.steps')}
+            </p>
+            <ol className="space-y-1.5">
+              {plan.steps.map((step, index) => (
+                <li
+                  key={`${index}-${step.description}`}
+                  className="flex items-start gap-2 rounded-lg border border-hairline px-2 py-1.5"
+                >
+                  <span className="mt-0.5 shrink-0 text-[10px] text-mute">{index + 1}.</span>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="text-ink whitespace-pre-wrap break-words">{step.description}</p>
+                    <div className="flex flex-wrap gap-1.5 text-[10px] text-mute">
+                      <span className="rounded border border-hairline px-1 py-0.5">
+                        {t(`plan.sideEffect.${step.sideEffect}`)}
+                      </span>
+                      {step.tool && <code className="font-mono">{step.tool}</code>}
+                      {step.sites?.map((site) => (
+                        <code key={site} className="font-mono">
+                          {site}
+                        </code>
+                      ))}
+                    </div>
+                  </div>
+                  {editable && plan.steps.length > 1 && (
+                    <button
+                      type="button"
+                      data-testid={`plan-delete-step-${index}`}
+                      onClick={() => removeStep(index)}
+                      className="shrink-0 text-[11px] text-danger hover:underline"
+                    >
+                      {t('plan.deleteStep')}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          <div>
+            <p className="text-[10px] uppercase tracking-wider text-mute mb-0.5">
+              {t('plan.expectedChanges')}
+            </p>
+            <ul className="list-disc pl-4 space-y-0.5 text-ink">
+              {plan.expectedChanges.map((change, index) => (
+                <li key={`${index}-${change}`} className="break-words">
+                  {change}
                 </li>
               ))}
             </ul>
           </div>
-        )}
 
-        {editable && (
-          <label className="flex cursor-pointer items-center gap-2 text-[11px] text-mute">
-            <input
-              type="checkbox"
-              data-testid="plan-read-only"
-              checked={plan.readOnly === true}
-              onChange={toggleReadOnly}
-              className="accent-primary"
-            />
-            {t('plan.readOnlyHint')}
-          </label>
-        )}
-      </div>
+          {plan.risks && plan.risks.length > 0 && (
+            <div>
+              <p className="text-[10px] uppercase tracking-wider text-warning mb-0.5">
+                {t('plan.risks')}
+              </p>
+              <ul className="list-disc pl-4 space-y-0.5 text-warning">
+                {plan.risks.map((risk, index) => (
+                  <li key={`${index}-${risk}`} className="break-words">
+                    {risk}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
-      {editable && (
+          {editable && (
+            <label className="flex cursor-pointer items-center gap-2 text-[11px] text-mute">
+              <input
+                type="checkbox"
+                data-testid="plan-read-only"
+                checked={plan.readOnly === true}
+                onChange={toggleReadOnly}
+                className="accent-primary"
+              />
+              {t('plan.readOnlyHint')}
+            </label>
+          )}
+        </div>
+      )}
+
+      {editable && expanded && (
         <div className="flex justify-end gap-2 px-3 py-2 border-t border-hairline">
           <button
             type="button"

@@ -1381,6 +1381,24 @@ function ChatLayout({
                   pageTargetSelectorProps={pageTargetSelectorProps}
                   embedded={isEmbedded}
                 />
+                {/* 接管卡作为布局尾部区域预留空间，不遮挡输入区与中止按钮 */}
+                {hasControl && handoverRequest && (
+                  <div data-testid="handover-dock" className="shrink-0 px-3 pb-3 pt-1">
+                    <HandoverCard
+                      request={handoverRequest}
+                      onComplete={() => resolveHandover('completed')}
+                      onCancel={() => resolveHandover('cancelled')}
+                      onFocusTab={(request) => {
+                        void focusHandoverTab(request);
+                      }}
+                      handoffAction={
+                        dialogHandoffBase
+                          ? { ...dialogHandoffBase, testId: 'handover-handoff-action' }
+                          : undefined
+                      }
+                    />
+                  </div>
+                )}
               </div>
 
               {showSettings && (
@@ -1436,21 +1454,6 @@ function ChatLayout({
           handoffAction={
             dialogHandoffBase
               ? { ...dialogHandoffBase, testId: 'data-grant-handoff-action' }
-              : undefined
-          }
-        />
-
-        {/* 接管卡：侧栏与嵌入式面板共用，非模态，不遮挡浏览器页面 */}
-        <HandoverCard
-          request={hasControl ? handoverRequest : null}
-          onComplete={() => resolveHandover('completed')}
-          onCancel={() => resolveHandover('cancelled')}
-          onFocusTab={(request) => {
-            void focusHandoverTab(request);
-          }}
-          handoffAction={
-            dialogHandoffBase
-              ? { ...dialogHandoffBase, testId: 'handover-handoff-action' }
               : undefined
           }
         />

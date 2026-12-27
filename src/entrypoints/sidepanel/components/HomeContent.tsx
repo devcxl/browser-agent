@@ -323,6 +323,7 @@ export function HomeContent({
             <div className="w-full max-w-[720px] mx-auto px-4 sm:px-7">
               <WorkspaceCard
                 workspace={workspace}
+                conversationId={conversationId}
                 onCloseTabs={onCloseWorkspaceTabs}
                 onCollapseGroup={onCollapseWorkspaceGroup}
               />

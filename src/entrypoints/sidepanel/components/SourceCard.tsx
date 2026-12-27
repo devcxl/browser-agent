@@ -18,8 +18,12 @@ interface Props {
 export function SourceCard({ sources, onOpen }: Props) {
   const { t } = useI18n();
   const [failedRef, setFailedRef] = useState<number | null>(null);
+  const [showAll, setShowAll] = useState(false);
 
   if (sources.length === 0) return null;
+
+  const visibleSources = showAll ? sources : sources.slice(0, 3);
+  const hasMore = sources.length > 3;
 
   const handleOpen = async (source: CitationSource) => {
     if (!onOpen) return;
@@ -43,7 +47,7 @@ export function SourceCard({ sources, onOpen }: Props) {
         <span className="text-[10px] text-mute">{t('sources.hint')}</span>
       </header>
       <ol className="px-1.5 pb-1.5 space-y-0.5">
-        {sources.map((source) => {
+        {visibleSources.map((source) => {
           const label = source.title?.trim() || source.url;
           return (
             <li key={source.ref}>
@@ -85,6 +89,19 @@ export function SourceCard({ sources, onOpen }: Props) {
           );
         })}
       </ol>
+      {hasMore && (
+        <div className="border-t border-hairline px-2.5 py-1">
+          <button
+            type="button"
+            data-testid="source-show-all"
+            aria-expanded={showAll}
+            onClick={() => setShowAll((value) => !value)}
+            className="text-[11px] font-medium text-primary hover:underline"
+          >
+            {showAll ? t('sources.showLess') : t('sources.showAll', { count: sources.length })}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

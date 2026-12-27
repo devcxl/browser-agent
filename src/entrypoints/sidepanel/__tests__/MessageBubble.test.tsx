@@ -371,6 +371,94 @@ describe('MessageBubble', () => {
       const { container } = wrappedRender(<MessageBubble message={msg} detailLevel="minimal" />);
       expect(container.textContent).toBe('');
     });
+
+    it('minimal 保留来源入口、摘要统计与异常提示', () => {
+      const msg: UIMessage = {
+        id: 'detail-minimal-keep',
+        role: 'assistant',
+        parts: [
+          { type: 'reasoning', text: '内部推理内容' },
+          { type: 'text', text: '最终回复' },
+          {
+            type: 'dynamic-tool',
+            toolCallId: 'detail-tool-2',
+            toolName: 'tabs_query',
+            state: 'output-available',
+            input: {},
+            output: {},
+          },
+        ] as any,
+        sources: [{ ref: 1, url: 'https://a.test/', title: 'A 页面' }],
+        runStatus: 'resultUnknown',
+        runSummary: {
+          steps: 2,
+          durationMs: 800,
+          toolCalls: 1,
+          failures: 1,
+          changes: 0,
+          handovers: 0,
+          outcome: 'complete',
+          timeline: [{ toolName: 'tabs_query', riskLevel: 'low', status: 'success' }],
+        },
+        timestamp: Date.now(),
+      };
+      wrappedRender(<MessageBubble message={msg} detailLevel="minimal" />);
+
+      expect(screen.getByText('最终回复')).toBeDefined();
+      expect(screen.getByTestId('source-card')).toBeDefined();
+      expect(screen.getByTestId('run-summary-steps')).toHaveTextContent('2');
+      expect(screen.getByTestId('run-summary-failures')).toHaveTextContent('1');
+      expect(screen.queryByTestId('run-summary-toggle')).toBeNull();
+      expect(screen.getByTestId('message-interrupted')).toBeInTheDocument();
+      expect(screen.queryByText('tabs_query')).toBeNull();
+      expect(screen.queryByText('内部推理内容')).toBeNull();
+    });
+
+    it('minimal 保留待审计划卡但保持只读', () => {
+      const msg: UIMessage = {
+        id: 'detail-minimal-plan',
+        role: 'tool',
+        content: 'task_propose_plan',
+        timestamp: Date.now(),
+        plan: {
+          id: 'plan-minimal',
+          goal: '整理标签页',
+          sites: [],
+          allowedTools: [],
+          steps: [{ description: '步骤', sideEffect: 'none' }],
+          expectedChanges: ['无'],
+          status: 'proposed',
+          createdAt: 1,
+        },
+      };
+      wrappedRender(<MessageBubble message={msg} detailLevel="minimal" />);
+      expect(screen.getByTestId('plan-card')).toBeDefined();
+      expect(screen.getByText('整理标签页')).toBeDefined();
+      expect(screen.getByTestId('plan-toggle')).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.queryByTestId('plan-approve')).toBeNull();
+    });
+
+    it('detailed 默认展开思考，但时间线仍默认收起', () => {
+      const msg: UIMessage = {
+        ...detailMessage(),
+        runSummary: {
+          steps: 1,
+          durationMs: 100,
+          toolCalls: 1,
+          failures: 0,
+          changes: 0,
+          handovers: 0,
+          outcome: 'complete',
+          timeline: [{ toolName: 'tabs_query', riskLevel: 'low', status: 'success' }],
+        },
+      };
+      wrappedRender(<MessageBubble message={msg} detailLevel="detailed" />);
+      expect(screen.getByText('内部推理内容')).toBeDefined();
+      expect(screen.getByTestId('run-summary-toggle')).toBeInTheDocument();
+      expect(screen.queryByTestId('run-summary-timeline')).toBeNull();
+      fireEvent.click(screen.getByTestId('run-summary-toggle'));
+      expect(screen.getByTestId('run-summary-timeline')).toBeDefined();
+    });
   });
 
   // === ToolBubble 状态与未知态视觉交互 (#231) ===
