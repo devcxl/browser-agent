@@ -45,7 +45,7 @@ Node 版本要求 >= 22（WXT 0.21 的 engines）；CI 使用 Node 24。
 - `npm run typecheck` 依赖 `.wxt/types`（gitignored 的生成产物）。干净 clone 直接跑 `npx tsc --noEmit` 会报大量 `Cannot find name 'browser'`；必须走 `npm run typecheck`，由 `pretypecheck` 钩子执行 `wxt prepare` 重建。
 - e2e 必须先在 `dist/chrome-mv3/` 有构建产物（`npm run build:chrome`），且需要完整 Chromium（`npx playwright install --with-deps chromium`）；`playwright.config.ts` 固定 `channel: 'chromium'`，headless shell 不支持 `--load-extension`。
 - e2e 串行执行（`fullyParallel: false, workers: 1`）：扩展共享持久化 context 与 `chrome.storage`，并行 worker 会互相污染。
-- CI（`.github/workflows/ci.yml`）的必过聚合 job 是 `ci`，它聚合 `lint` / `typecheck` / `test` / `firefox-smoke` / `action-contract`；`e2e` 仍不在其中。`test` 先跑 `test:run`、`test:manifest`，再跑 `npx vitest run --coverage`。
+- CI（`.github/workflows/ci.yml`）的必过聚合 job 是 `ci`，它聚合 `lint` / `typecheck` / `test` / `e2e` / `firefox-smoke` / `action-contract`。`test` 先跑 `test:run`、`test:manifest`，再跑 `npx vitest run --coverage`；`e2e` 串行运行并缓存 Playwright 浏览器，结束后上传 HTML 报告、JUnit 与失败 trace/截图 artifact。
 
 ## 覆盖率陷阱
 
