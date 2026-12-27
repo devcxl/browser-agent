@@ -1,0 +1,31 @@
+name: Real LLM Smoke
+
+on:
+  workflow_dispatch:
+  # 可选定时任务：配置好 Secrets 后可取消下面注释
+  # schedule:
+  #   - cron: '0 2 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build:chrome
+      - name: Run real LLM smoke
+        env:
+          REAL_LLM_E2E: '1'
+          REAL_LLM_ENDPOINT: ${{ secrets.REAL_LLM_ENDPOINT }}
+          REAL_LLM_API_KEY: ${{ secrets.REAL_LLM_API_KEY }}
+          REAL_LLM_MODEL: ${{ vars.REAL_LLM_MODEL }}
+        run: npx playwright test e2e/real-llm-smoke.spec.ts
