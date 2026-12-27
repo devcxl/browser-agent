@@ -11,7 +11,9 @@ const mockManager = vi.hoisted(() => ({
 }));
 
 vi.mock('@/conversation', () => ({
-  ConversationManager: vi.fn(() => mockManager),
+  ConversationManager: vi.fn(function () {
+    return mockManager;
+  }),
 }));
 
 vi.mock('../hooks/useVoiceInput', () => ({

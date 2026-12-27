@@ -49,7 +49,7 @@ vi.mock('ai', async (importOriginal) => {
   return {
     ...actual,
     generateText: generateTextMock,
-    ToolLoopAgent: vi.fn().mockImplementation((options: CapturedAgentOptions) => {
+    ToolLoopAgent: vi.fn().mockImplementation(function (options: CapturedAgentOptions) {
       capturedAgentOptions.push(options);
       return { stream: streamMock };
     }),
@@ -79,9 +79,9 @@ const GUARDRAIL: IGuardrail = {
     reason: '允许执行',
     dataSensitivity: 'low',
   } satisfies GuardrailCheck),
-  filterResultForRemote: vi.fn().mockImplementation(
-    (_tool: { resultSensitivity: string }, result: ToolResult) => result,
-  ),
+  filterResultForRemote: vi
+    .fn()
+    .mockImplementation((_tool: { resultSensitivity: string }, result: ToolResult) => result),
 };
 
 function createTool(name: string): ToolDefinition {
@@ -124,16 +124,16 @@ interface MockToolStep {
 
 /** 模拟一次含若干工具步骤的 run：同一次 run 内所有落库时间戳相同 */
 function mockToolSteps(steps: MockToolStep[], finalText = '完成'): void {
-  streamMock.mockImplementationOnce(async (options: {
-    onStepFinish: (step: unknown) => void;
-  }) => {
+  streamMock.mockImplementationOnce(async (options: { onStepFinish: (step: unknown) => void }) => {
     for (const step of steps) {
       options.onStepFinish({
-        toolCalls: [{
-          toolCallId: step.toolCallId,
-          toolName: step.toolName,
-          input: step.input,
-        }],
+        toolCalls: [
+          {
+            toolCallId: step.toolCallId,
+            toolName: step.toolName,
+            input: step.input,
+          },
+        ],
         toolResults: [{ toolCallId: step.toolCallId, output: step.result }],
         content: [],
       });
@@ -256,56 +256,62 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
       result: { success: false as const, error: `标签页 tab-${index} 不存在` },
     }));
 
-    streamMock.mockImplementationOnce(async (options: {
-      onStepFinish: (step: unknown) => void;
-    }) => {
-      // assistant / tool 行同毫秒落库（模拟一批快速写入）
-      nowValue = Date.now() + 10_000;
+    streamMock.mockImplementationOnce(
+      async (options: { onStepFinish: (step: unknown) => void }) => {
+        // assistant / tool 行同毫秒落库（模拟一批快速写入）
+        nowValue = Date.now() + 10_000;
 
-      const steps = failures.map((failure) => ({
-        toolCalls: [{
-          toolCallId: failure.toolCallId,
-          toolName: failure.toolName,
-          input: failure.input,
-        }],
-        toolResults: [{ toolCallId: failure.toolCallId, output: failure.result }],
-        content: [],
-      }));
-      for (const step of steps) {
-        options.onStepFinish(step);
-      }
+        const steps = failures.map((failure) => ({
+          toolCalls: [
+            {
+              toolCallId: failure.toolCallId,
+              toolName: failure.toolName,
+              input: failure.input,
+            },
+          ],
+          toolResults: [{ toolCallId: failure.toolCallId, output: failure.result }],
+          content: [],
+        }));
+        for (const step of steps) {
+          options.onStepFinish(step);
+        }
 
-      // 按 AI SDK 的语义调用 ToolLoopAgent 的 stopWhen：连续 3 次失败应熔断
-      const stopConditions = capturedAgentOptions.at(-1)?.stopWhen ?? [];
-      const tripped = stopConditions.some((condition) => condition({ steps }));
-      expect(tripped).toBe(true);
+        // 按 AI SDK 的语义调用 ToolLoopAgent 的 stopWhen：连续 3 次失败应熔断
+        const stopConditions = capturedAgentOptions.at(-1)?.stopWhen ?? [];
+        const tripped = stopConditions.some((condition) => condition({ steps }));
+        expect(tripped).toBe(true);
 
-      return {
-        stream: emptyStream(),
-        finalStep: Promise.resolve({
-          text: '',
-          usage: { inputTokens: 10, outputTokens: 5 },
-        }),
-        usage: Promise.resolve({ inputTokens: 10, outputTokens: 5 }),
-      };
-    });
+        return {
+          stream: emptyStream(),
+          finalStep: Promise.resolve({
+            text: '',
+            usage: { inputTokens: 10, outputTokens: 5 },
+          }),
+          usage: Promise.resolve({ inputTokens: 10, outputTokens: 5 }),
+        };
+      },
+    );
     mockFinalText('好的，我先看看当前状态。');
 
     const firstRun = await adapter.run(makeInput('帮我查三个标签页'));
     expect(firstRun.stopReason).toBe('interrupted');
-    expect(firstRun.finalMessage).toBe(
-      formatInterruptionMessage(firstRun.interruption!),
-    );
+    expect(firstRun.finalMessage).toBe(formatInterruptionMessage(firstRun.interruption!));
 
     // #230：新工具行使用独立 UUID，并通过 parentMessageId 关联调用行；
     // 读取顺序不再依赖随机 UUID 与 toolCallId 的字典序。
     const stored = await db.getMessagesByConversation(conversationId);
     for (const failure of failures) {
-      const toolRow = stored.find((message) => message.role === 'tool'
-        && message.toolCallId === failure.toolCallId
-        && message.content === JSON.stringify(failure.result));
-      const callRow = stored.find((message) => message.role === 'assistant'
-        && parseToolCalls(message.toolCalls).some((call) => call!.id === failure.toolCallId));
+      const toolRow = stored.find(
+        (message) =>
+          message.role === 'tool' &&
+          message.toolCallId === failure.toolCallId &&
+          message.content === JSON.stringify(failure.result),
+      );
+      const callRow = stored.find(
+        (message) =>
+          message.role === 'assistant' &&
+          parseToolCalls(message.toolCalls).some((call) => call!.id === failure.toolCallId),
+      );
       expect(toolRow).toBeDefined();
       expect(callRow).toBeDefined();
       // 同一批写入分配严格递增的逻辑时间戳：调用行在前、结果行紧随其后
@@ -329,8 +335,9 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
 
     // 三个真实工具结果都紧跟在携带对应 tool-call 的 assistant 消息之后
     for (const failure of failures) {
-      const callIndex = secondRunMessages.findIndex((message) => assistantToolCalls(message)
-        .some((part) => part.toolCallId === failure.toolCallId));
+      const callIndex = secondRunMessages.findIndex((message) =>
+        assistantToolCalls(message).some((part) => part.toolCallId === failure.toolCallId),
+      );
       expect(callIndex).toBeGreaterThanOrEqual(0);
       const next = secondRunMessages[callIndex + 1]!;
       expect(next.role).toBe('tool');
@@ -346,13 +353,17 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
 
     // 原始工具名与参数保真
     const callParts = secondRunMessages.flatMap(assistantToolCalls);
-    expect(callParts).toEqual(expect.arrayContaining(
-      failures.map((failure) => expect.objectContaining({
-        toolCallId: failure.toolCallId,
-        toolName: failure.toolName,
-        input: failure.input,
-      })),
-    ));
+    expect(callParts).toEqual(
+      expect.arrayContaining(
+        failures.map((failure) =>
+          expect.objectContaining({
+            toolCallId: failure.toolCallId,
+            toolName: failure.toolName,
+            input: failure.input,
+          }),
+        ),
+      ),
+    );
   });
 
   it('结果确实缺失时只给模型“状态未知”占位：不伪造成功/失败、不写回数据库、排除孤立结果', async () => {
@@ -410,13 +421,22 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
 
     await validateWithAiSdk(messages);
 
-    const callIndex = messages.findIndex((message) => assistantToolCalls(message)
-      .some((part) => part.toolCallId === '0-call-1'));
+    const callIndex = messages.findIndex((message) =>
+      assistantToolCalls(message).some((part) => part.toolCallId === '0-call-1'),
+    );
     expect(callIndex).toBeGreaterThanOrEqual(0);
     const callParts = assistantToolCalls(messages[callIndex]!);
     expect(callParts).toEqual([
-      expect.objectContaining({ toolCallId: '0-call-1', toolName: 'tabs_query', input: { id: 'tab-1' } }),
-      expect.objectContaining({ toolCallId: '0-call-2', toolName: 'tabs_query', input: { id: 'tab-2' } }),
+      expect.objectContaining({
+        toolCallId: '0-call-1',
+        toolName: 'tabs_query',
+        input: { id: 'tab-1' },
+      }),
+      expect.objectContaining({
+        toolCallId: '0-call-2',
+        toolName: 'tabs_query',
+        input: { id: 'tab-2' },
+      }),
     ]);
 
     const first = toolResultParts(messages[callIndex + 1]!);
@@ -437,17 +457,18 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     expect(unknownText).not.toContain('失败');
 
     // 孤立结果不进入模型上下文
-    expect(messages.flatMap(toolResultParts).some(
-      (part) => part.toolCallId === 'ghost-call',
-    )).toBe(false);
+    expect(messages.flatMap(toolResultParts).some((part) => part.toolCallId === 'ghost-call')).toBe(
+      false,
+    );
 
     // 占位不落库：tool 行数量与内容不变，也没有新增 call-2 的结果
     const after = await db.getMessagesByConversation(conversationId);
     const toolRowsAfter = after.filter((message) => message.role === 'tool');
     expect(toolRowsAfter).toHaveLength(toolRowsBefore.length);
     expect(toolRowsAfter.some((message) => message.toolCallId === '0-call-2')).toBe(false);
-    expect(toolRowsAfter.map((message) => message.content))
-      .toEqual(toolRowsBefore.map((message) => message.content));
+    expect(toolRowsAfter.map((message) => message.content)).toEqual(
+      toolRowsBefore.map((message) => message.content),
+    );
     const persistedAssistant = after.find((message) => message.id === assistantId);
     expect(parseToolCalls(persistedAssistant?.toolCalls)).toEqual([
       expect.objectContaining({ id: '0-call-1', name: 'tabs_query', params: { id: 'tab-1' } }),
@@ -455,18 +476,22 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     ]);
 
     // 真实索引顺序确实是「结果行在最前」的倒序，重建不能依赖行序
-    expect(after.map((message) => message.id).filter((id) => (
-      id === '0-call-1' || id === '0-orphan' || id === assistantId
-    ))).toEqual(['0-call-1', '0-orphan', assistantId]);
+    expect(
+      after
+        .map((message) => message.id)
+        .filter((id) => id === '0-call-1' || id === '0-orphan' || id === assistantId),
+    ).toEqual(['0-call-1', '0-orphan', assistantId]);
 
     // 反复读取同一历史，重建出的配对序列保持一致（确定性）
     mockFinalText('再继续。');
     await adapter.run(makeInput('再继续'));
     const secondRunMessages = streamMock.mock.calls[1]?.[0]?.messages as ModelMessage[];
-    const repeatCallIndex = secondRunMessages.findIndex((message) => assistantToolCalls(message)
-      .some((part) => part.toolCallId === '0-call-1'));
-    expect(toolResultParts(secondRunMessages[repeatCallIndex + 1]!)[0]!.output?.value)
-      .toBe(JSON.stringify(authenticResult));
+    const repeatCallIndex = secondRunMessages.findIndex((message) =>
+      assistantToolCalls(message).some((part) => part.toolCallId === '0-call-1'),
+    );
+    expect(toolResultParts(secondRunMessages[repeatCallIndex + 1]!)[0]!.output?.value).toBe(
+      JSON.stringify(authenticResult),
+    );
     const repeatUnknown = String(
       toolResultParts(secondRunMessages[repeatCallIndex + 2]!)[0]!.output?.value ?? '',
     );
@@ -474,24 +499,29 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
   });
 
   it('#234 两轮真实运行：缺失结果不写伪造结果行，下一轮仅内存合成未知且不自动重试', async () => {
-    streamMock.mockImplementationOnce(async (options: {
-      onStepFinish: (step: unknown) => void;
-    }) => {
-      options.onStepFinish({
-        toolCalls: [{
-          toolCallId: 'missing-live',
-          toolName: 'tabs_query',
-          input: { id: 'tab-1' },
-        }],
-        toolResults: [],
-        content: [],
-      });
-      return {
-        stream: emptyStream(),
-        finalStep: Promise.resolve({ text: '已尝试。', usage: { inputTokens: 10, outputTokens: 5 } }),
-        usage: Promise.resolve({ inputTokens: 10, outputTokens: 5 }),
-      };
-    });
+    streamMock.mockImplementationOnce(
+      async (options: { onStepFinish: (step: unknown) => void }) => {
+        options.onStepFinish({
+          toolCalls: [
+            {
+              toolCallId: 'missing-live',
+              toolName: 'tabs_query',
+              input: { id: 'tab-1' },
+            },
+          ],
+          toolResults: [],
+          content: [],
+        });
+        return {
+          stream: emptyStream(),
+          finalStep: Promise.resolve({
+            text: '已尝试。',
+            usage: { inputTokens: 10, outputTokens: 5 },
+          }),
+          usage: Promise.resolve({ inputTokens: 10, outputTokens: 5 }),
+        };
+      },
+    );
 
     const firstRun = await adapter.run(makeInput('查一下这个标签页'));
     expect(firstRun.toolCalls).toHaveLength(1);
@@ -499,13 +529,18 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     expect(firstRun.toolCalls[0]).not.toHaveProperty('result');
 
     const storedAfterFirst = await db.getMessagesByConversation(conversationId);
-    const callRows = storedAfterFirst.filter((message) => message.role === 'assistant'
-      && parseToolCalls(message.toolCalls).some((call) => call!.id === 'missing-live'));
+    const callRows = storedAfterFirst.filter(
+      (message) =>
+        message.role === 'assistant' &&
+        parseToolCalls(message.toolCalls).some((call) => call!.id === 'missing-live'),
+    );
     expect(callRows).toHaveLength(1);
     // 调用行仍然落库，但没有对应的假结果行
-    expect(storedAfterFirst.filter(
-      (message) => message.role === 'tool' && message.toolCallId === 'missing-live',
-    )).toHaveLength(0);
+    expect(
+      storedAfterFirst.filter(
+        (message) => message.role === 'tool' && message.toolCallId === 'missing-live',
+      ),
+    ).toHaveLength(0);
 
     nowValue += 10_000;
     mockFinalText('收到。');
@@ -515,12 +550,15 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     await validateWithAiSdk(secondMessages);
 
     // 不自动重试：历史里只保留一次原始调用
-    expect(secondMessages.flatMap(assistantToolCalls).filter(
-      (part) => part.toolCallId === 'missing-live',
-    )).toHaveLength(1);
+    expect(
+      secondMessages
+        .flatMap(assistantToolCalls)
+        .filter((part) => part.toolCallId === 'missing-live'),
+    ).toHaveLength(1);
 
-    const callIndex = secondMessages.findIndex((message) => assistantToolCalls(message)
-      .some((part) => part.toolCallId === 'missing-live'));
+    const callIndex = secondMessages.findIndex((message) =>
+      assistantToolCalls(message).some((part) => part.toolCallId === 'missing-live'),
+    );
     expect(callIndex).toBeGreaterThanOrEqual(0);
     const unknownParts = toolResultParts(secondMessages[callIndex + 1]!);
     expect(unknownParts).toHaveLength(1);
@@ -536,9 +574,11 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
 
     // 合成的未知占位绝不写回数据库
     const storedAfterSecond = await db.getMessagesByConversation(conversationId);
-    expect(storedAfterSecond.filter(
-      (message) => message.role === 'tool' && message.toolCallId === 'missing-live',
-    )).toHaveLength(0);
+    expect(
+      storedAfterSecond.filter(
+        (message) => message.role === 'tool' && message.toolCallId === 'missing-live',
+      ),
+    ).toHaveLength(0);
   });
 
   it('原始尾部是孤立 tool 结果时，上一条同文用户消息不能被误当作当前输入', async () => {
@@ -573,9 +613,9 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
       { role: 'user', content: repeatedQuestion },
     ]);
     expect(messages.at(-1)).toEqual({ role: 'user', content: repeatedQuestion });
-    expect(messages.flatMap(toolResultParts).some(
-      (part) => part.toolCallId === 'ghost-call',
-    )).toBe(false);
+    expect(messages.flatMap(toolResultParts).some((part) => part.toolCallId === 'ghost-call')).toBe(
+      false,
+    );
   });
 
   it('#230 同一 toolCallId 跨两步同毫秒落库：两行都保留、各自关联正确调用、模型侧 ID 与结果唯一', async () => {
@@ -601,20 +641,28 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     nowValue += 10_000;
 
     const stored = await db.getMessagesByConversation(conversationId);
-    const callRows = stored.filter((message) => message.role === 'assistant'
-      && parseToolCalls(message.toolCalls).some((call) => call!.id === 'dup-call'));
-    const toolRows = stored.filter((message) => message.role === 'tool'
-      && message.toolCallId === 'dup-call');
+    const callRows = stored.filter(
+      (message) =>
+        message.role === 'assistant' &&
+        parseToolCalls(message.toolCalls).some((call) => call!.id === 'dup-call'),
+    );
+    const toolRows = stored.filter(
+      (message) => message.role === 'tool' && message.toolCallId === 'dup-call',
+    );
 
     expect(callRows).toHaveLength(2);
     expect(toolRows).toHaveLength(2);
     expect(new Set(toolRows.map((row) => row.id)).size).toBe(2);
     expect(toolRows.every((row) => row.id !== 'dup-call')).toBe(true);
 
-    const parentInputById = new Map(callRows.map((row) => {
-      const call = parseToolCalls(row.toolCalls).find((candidate) => candidate!.id === 'dup-call');
-      return [row.id, call?.params.id] as const;
-    }));
+    const parentInputById = new Map(
+      callRows.map((row) => {
+        const call = parseToolCalls(row.toolCalls).find(
+          (candidate) => candidate!.id === 'dup-call',
+        );
+        return [row.id, call?.params.id] as const;
+      }),
+    );
     const expectedResultByInput = new Map<string, ToolResult>([
       ['step-1', firstResult],
       ['step-2', secondResult],
@@ -636,11 +684,12 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     await validateWithAiSdk(messages);
 
     const callParts = messages.flatMap(assistantToolCalls);
-    const dupCalls = callParts.filter((part) => (
-      part.toolName === 'tabs_query'
-      && part.input !== undefined
-      && ['step-1', 'step-2'].includes((part.input as { id: string }).id)
-    ));
+    const dupCalls = callParts.filter(
+      (part) =>
+        part.toolName === 'tabs_query' &&
+        part.input !== undefined &&
+        ['step-1', 'step-2'].includes((part.input as { id: string }).id),
+    );
     expect(dupCalls).toHaveLength(2);
     expect(new Set(dupCalls.map((part) => part.toolCallId)).size).toBe(2);
     // 模型侧 ID 只使用 provider 常规安全字符（原 ID 安全时不引入 # 等标点）
@@ -650,8 +699,11 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     }
 
     for (const inputId of ['step-1', 'step-2']) {
-      const callIndex = messages.findIndex((message) => assistantToolCalls(message)
-        .some((part) => (part.input as { id?: string } | undefined)?.id === inputId));
+      const callIndex = messages.findIndex((message) =>
+        assistantToolCalls(message).some(
+          (part) => (part.input as { id?: string } | undefined)?.id === inputId,
+        ),
+      );
       expect(callIndex).toBeGreaterThanOrEqual(0);
       const callPart = assistantToolCalls(messages[callIndex]!).find(
         (part) => (part.input as { id?: string } | undefined)?.id === inputId,
@@ -663,7 +715,9 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
         toolCallId: callPart.toolCallId,
         toolName: 'tabs_query',
       });
-      expect(resultParts[0]!.output?.value).toBe(JSON.stringify(expectedResultByInput.get(inputId)));
+      expect(resultParts[0]!.output?.value).toBe(
+        JSON.stringify(expectedResultByInput.get(inputId)),
+      );
     }
   });
 
@@ -672,30 +726,36 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     const resultA: ToolResult = { success: true, data: { conversation: 'a' } };
     const resultB: ToolResult = { success: true, data: { conversation: 'b' } };
 
-    mockToolSteps([{
-      toolCallId: 'shared-call',
-      toolName: 'tabs_query',
-      input: { id: 'conv-a' },
-      result: resultA,
-    }]);
+    mockToolSteps([
+      {
+        toolCallId: 'shared-call',
+        toolName: 'tabs_query',
+        input: { id: 'conv-a' },
+        result: resultA,
+      },
+    ]);
     await adapter.run(makeInput('会话 A 的请求'));
     nowValue += 10_000;
 
-    mockToolSteps([{
-      toolCallId: 'shared-call',
-      toolName: 'tabs_query',
-      input: { id: 'conv-b' },
-      result: resultB,
-    }]);
+    mockToolSteps([
+      {
+        toolCallId: 'shared-call',
+        toolName: 'tabs_query',
+        input: { id: 'conv-b' },
+        result: resultB,
+      },
+    ]);
     await adapter.run({ ...makeInput('会话 B 的请求'), conversationId: otherConversationId });
     nowValue += 10_000;
 
     const storedA = await db.getMessagesByConversation(conversationId);
     const storedB = await db.getMessagesByConversation(otherConversationId);
-    const toolRowsA = storedA.filter((message) => message.role === 'tool'
-      && message.toolCallId === 'shared-call');
-    const toolRowsB = storedB.filter((message) => message.role === 'tool'
-      && message.toolCallId === 'shared-call');
+    const toolRowsA = storedA.filter(
+      (message) => message.role === 'tool' && message.toolCallId === 'shared-call',
+    );
+    const toolRowsB = storedB.filter(
+      (message) => message.role === 'tool' && message.toolCallId === 'shared-call',
+    );
 
     expect(toolRowsA).toHaveLength(1);
     expect(toolRowsB).toHaveLength(1);
@@ -703,10 +763,16 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     expect(toolRowsA[0]!.content).toBe(JSON.stringify(resultA));
     expect(toolRowsB[0]!.content).toBe(JSON.stringify(resultB));
 
-    const callRowA = storedA.find((message) => message.role === 'assistant'
-      && parseToolCalls(message.toolCalls).some((call) => call!.id === 'shared-call'));
-    const callRowB = storedB.find((message) => message.role === 'assistant'
-      && parseToolCalls(message.toolCalls).some((call) => call!.id === 'shared-call'));
+    const callRowA = storedA.find(
+      (message) =>
+        message.role === 'assistant' &&
+        parseToolCalls(message.toolCalls).some((call) => call!.id === 'shared-call'),
+    );
+    const callRowB = storedB.find(
+      (message) =>
+        message.role === 'assistant' &&
+        parseToolCalls(message.toolCalls).some((call) => call!.id === 'shared-call'),
+    );
     expect(toolRowsA[0]!.parentMessageId).toBe(callRowA!.id);
     expect(toolRowsB[0]!.parentMessageId).toBe(callRowB!.id);
 
@@ -720,14 +786,18 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     await validateWithAiSdk(messagesA);
     await validateWithAiSdk(messagesB);
 
-    expect(messagesA.flatMap(toolResultParts).map((part) => part.output?.value))
-      .toContain(JSON.stringify(resultA));
-    expect(messagesA.flatMap(toolResultParts).map((part) => part.output?.value))
-      .not.toContain(JSON.stringify(resultB));
-    expect(messagesB.flatMap(toolResultParts).map((part) => part.output?.value))
-      .toContain(JSON.stringify(resultB));
-    expect(messagesB.flatMap(toolResultParts).map((part) => part.output?.value))
-      .not.toContain(JSON.stringify(resultA));
+    expect(messagesA.flatMap(toolResultParts).map((part) => part.output?.value)).toContain(
+      JSON.stringify(resultA),
+    );
+    expect(messagesA.flatMap(toolResultParts).map((part) => part.output?.value)).not.toContain(
+      JSON.stringify(resultB),
+    );
+    expect(messagesB.flatMap(toolResultParts).map((part) => part.output?.value)).toContain(
+      JSON.stringify(resultB),
+    );
+    expect(messagesB.flatMap(toolResultParts).map((part) => part.output?.value)).not.toContain(
+      JSON.stringify(resultA),
+    );
   });
 
   it('#230 旧数据同 toolCallId 多次调用只剩一行结果：归属不明，全部标记未知', async () => {
@@ -768,18 +838,22 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     const messages = streamMock.mock.calls[0]?.[0]?.messages as ModelMessage[];
     await validateWithAiSdk(messages);
 
-    const callParts = messages.flatMap(assistantToolCalls)
-      .filter((part) => ['step-1', 'step-2'].includes(
-        (part.input as { id?: string } | undefined)?.id ?? '',
-      ));
+    const callParts = messages
+      .flatMap(assistantToolCalls)
+      .filter((part) =>
+        ['step-1', 'step-2'].includes((part.input as { id?: string } | undefined)?.id ?? ''),
+      );
     expect(callParts).toHaveLength(2);
     expect(new Set(callParts.map((part) => part.toolCallId)).size).toBe(2);
 
-    const toolValues = messages.flatMap(toolResultParts).map((part) => String(part.output?.value ?? ''));
+    const toolValues = messages
+      .flatMap(toolResultParts)
+      .map((part) => String(part.output?.value ?? ''));
     expect(toolValues).not.toContain(JSON.stringify(legacyResult));
     for (const part of callParts) {
-      const callIndex = messages.findIndex((message) => assistantToolCalls(message)
-        .some((candidate) => candidate.toolCallId === part.toolCallId));
+      const callIndex = messages.findIndex((message) =>
+        assistantToolCalls(message).some((candidate) => candidate.toolCallId === part.toolCallId),
+      );
       const result = toolResultParts(messages[callIndex + 1]!)[0];
       expect(result).toMatchObject({ type: 'tool-result', toolCallId: part.toolCallId });
       expect(String(result!.output?.value ?? '')).toContain('状态未知');
@@ -815,20 +889,27 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     const messages = streamMock.mock.calls[0]?.[0]?.messages as ModelMessage[];
     await validateWithAiSdk(messages);
 
-    const callParts = assistantToolCalls(messages.find((message) => assistantToolCalls(message)
-      .some((part) => ['step-1', 'step-2'].includes(
-        (part.input as { id?: string } | undefined)?.id ?? '',
-      )))!);
+    const callParts = assistantToolCalls(
+      messages.find((message) =>
+        assistantToolCalls(message).some((part) =>
+          ['step-1', 'step-2'].includes((part.input as { id?: string } | undefined)?.id ?? ''),
+        ),
+      )!,
+    );
     expect(callParts).toHaveLength(2);
     expect(new Set(callParts.map((part) => part.toolCallId)).size).toBe(2);
 
-    const toolValues = messages.flatMap(toolResultParts).map((part) => String(part.output?.value ?? ''));
+    const toolValues = messages
+      .flatMap(toolResultParts)
+      .map((part) => String(part.output?.value ?? ''));
     expect(toolValues).not.toContain(JSON.stringify(realResult));
     for (const part of callParts) {
-      const callIndex = messages.findIndex((message) => assistantToolCalls(message)
-        .some((candidate) => candidate.toolCallId === part.toolCallId));
-      expect(String(toolResultParts(messages[callIndex + 1]!)[0]!.output?.value ?? ''))
-        .toContain('状态未知');
+      const callIndex = messages.findIndex((message) =>
+        assistantToolCalls(message).some((candidate) => candidate.toolCallId === part.toolCallId),
+      );
+      expect(String(toolResultParts(messages[callIndex + 1]!)[0]!.output?.value ?? '')).toContain(
+        '状态未知',
+      );
     }
   });
 
@@ -878,8 +959,11 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
       ['linked-step', linkedResult],
     ]);
     for (const [inputId, expected] of expectations) {
-      const callIndex = messages.findIndex((message) => assistantToolCalls(message)
-        .some((part) => (part.input as { id?: string } | undefined)?.id === inputId));
+      const callIndex = messages.findIndex((message) =>
+        assistantToolCalls(message).some(
+          (part) => (part.input as { id?: string } | undefined)?.id === inputId,
+        ),
+      );
       expect(callIndex).toBeGreaterThanOrEqual(0);
       const result = toolResultParts(messages[callIndex + 1]!)[0];
       expect(result?.output?.value).toBe(JSON.stringify(expected));
@@ -911,8 +995,9 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     expect(legacy?.parentMessageId).toBeUndefined();
 
     const stored = await db.getMessagesByConversation(conversationId);
-    expect(stored.find((message) => message.id === 'tool-linked-roundtrip')?.parentMessageId)
-      .toBe(parentId);
+    expect(stored.find((message) => message.id === 'tool-linked-roundtrip')?.parentMessageId).toBe(
+      parentId,
+    );
   });
 
   it('#230 模型侧重命名使用 provider 安全字符，且与已有原始 ID 冲突时仍唯一', () => {
@@ -986,8 +1071,7 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     expect(messages.at(-1)).toEqual({ role: 'user', content: repeated });
 
     const stored = await db.getMessagesByConversation(conversationId);
-    expect(stored.filter((row) => row.role === 'user' && row.content === repeated))
-      .toHaveLength(2);
+    expect(stored.filter((row) => row.role === 'user' && row.content === repeated)).toHaveLength(2);
   });
 
   it('#232 连续步骤回填按步骤顺序落库，后续用户消息排在所有步骤之后', async () => {
@@ -1042,7 +1126,10 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
 
       const after = await db.getMessagesByConversation(conversationId);
       // lib 为 es2022，手写 findLastIndex 语义
-      const lastUserIndex = after.reduce<number>((acc, row, i) => (row.role === 'user' ? i : acc), -1);
+      const lastUserIndex = after.reduce<number>(
+        (acc, row, i) => (row.role === 'user' ? i : acc),
+        -1,
+      );
       const firstStepIndex = after.findIndex((row) => row.role === 'tool');
       expect(lastUserIndex).toBeGreaterThan(firstStepIndex);
       expect(after.at(-1)!.role).toBe('assistant');
@@ -1070,11 +1157,13 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
         content: `历史回答-${index}-${padding}`,
       },
     ]).flat();
-    await db.appendMessages(rows.map((row, index) => ({
-      ...row,
-      conversationId,
-      timestamp: Date.now() + index,
-    })));
+    await db.appendMessages(
+      rows.map((row, index) => ({
+        ...row,
+        conversationId,
+        timestamp: Date.now() + index,
+      })),
+    );
     await conversationManager.addMessage(conversationId, {
       id: 'user-tail-same-text',
       role: 'user',
@@ -1101,12 +1190,18 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     await validateWithAiSdk(messages);
 
     expect(messages[0]).toEqual(expect.objectContaining({ role: 'system' }));
-    expect(messages.some((message) => message.role === 'system'
-      && typeof message.content === 'string'
-      && message.content.includes('压缩摘要'))).toBe(true);
+    expect(
+      messages.some(
+        (message) =>
+          message.role === 'system' &&
+          typeof message.content === 'string' &&
+          message.content.includes('压缩摘要'),
+      ),
+    ).toBe(true);
     // 尾部同文历史与本轮输入都在场，本轮输入在末尾只出现一次
-    expect(messages.filter((message) => message.role === 'user'
-      && message.content === '继续')).toEqual([
+    expect(
+      messages.filter((message) => message.role === 'user' && message.content === '继续'),
+    ).toEqual([
       { role: 'user', content: '继续' },
       { role: 'user', content: '继续' },
     ]);
@@ -1164,8 +1259,9 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
 
     await validateWithAiSdk(messages);
 
-    const callIndex = messages.findIndex((message) => assistantToolCalls(message)
-      .some((part) => part.toolCallId === 'split-call'));
+    const callIndex = messages.findIndex((message) =>
+      assistantToolCalls(message).some((part) => part.toolCallId === 'split-call'),
+    );
     expect(callIndex).toBeGreaterThanOrEqual(0);
     const resultPart = toolResultParts(messages[callIndex + 1]!)[0];
     expect(resultPart).toMatchObject({
@@ -1240,15 +1336,14 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     await validateWithAiSdk(messages);
 
     // 切点前的同 ID 调用只能通过完整历史才能发现，保留侧必须据此判定归属不明
-    const retainedCalls = messages.flatMap(assistantToolCalls).filter(
-      (part) => (part.input as { id?: string } | undefined)?.id === 'step-2',
-    );
+    const retainedCalls = messages
+      .flatMap(assistantToolCalls)
+      .filter((part) => (part.input as { id?: string } | undefined)?.id === 'step-2');
     expect(retainedCalls).toHaveLength(1);
-    const callIndex = messages.findIndex((message) => assistantToolCalls(message)
-      .some((part) => part.toolCallId === retainedCalls[0]!.toolCallId));
-    const resultValue = String(
-      toolResultParts(messages[callIndex + 1]!)[0]!.output?.value ?? '',
+    const callIndex = messages.findIndex((message) =>
+      assistantToolCalls(message).some((part) => part.toolCallId === retainedCalls[0]!.toolCallId),
     );
+    const resultValue = String(toolResultParts(messages[callIndex + 1]!)[0]!.output?.value ?? '');
     expect(resultValue).not.toBe(JSON.stringify(legacyResult));
     expect(resultValue).toContain('状态未知');
   });
@@ -1261,10 +1356,7 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     // user-2（原始下标 4），且所有候选剩余都超预算，回退 latestCutoff。
     const timestamps = Date.now() - 60_000;
     const rows: DbMessage[] = [];
-    const push = (
-      row: Omit<DbMessage, 'conversationId' | 'timestamp'>,
-      timestamp: number,
-    ) => {
+    const push = (row: Omit<DbMessage, 'conversationId' | 'timestamp'>, timestamp: number) => {
       rows.push({ conversationId, timestamp, ...row });
     };
 
@@ -1272,22 +1364,28 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     push({ id: 'r-assistant-0', role: 'assistant', content: `回答-0-${padding}` }, timestamps + 1);
     push({ id: 'r-user-1', role: 'user', content: `问题-1-${padding}` }, timestamps + 2);
     // 父调用在保留侧之外，其结果物理位置却在保留侧之内
-    push({
-      id: 'r-assistant-1',
-      role: 'assistant',
-      content: '',
-      toolCalls: JSON.stringify([
-        { id: 'reverse-call', name: 'tabs_query', params: { id: 'tab-reverse' } },
-      ]),
-    }, timestamps + 3);
+    push(
+      {
+        id: 'r-assistant-1',
+        role: 'assistant',
+        content: '',
+        toolCalls: JSON.stringify([
+          { id: 'reverse-call', name: 'tabs_query', params: { id: 'tab-reverse' } },
+        ]),
+      },
+      timestamps + 3,
+    );
     push({ id: 'r-user-2', role: 'user', content: `问题-2-${padding}` }, timestamps + 4);
-    push({
-      id: 'r-result-1',
-      role: 'tool',
-      content: JSON.stringify(reverseResult),
-      toolCallId: 'reverse-call',
-      parentMessageId: 'r-assistant-1',
-    }, timestamps + 5);
+    push(
+      {
+        id: 'r-result-1',
+        role: 'tool',
+        content: JSON.stringify(reverseResult),
+        toolCallId: 'reverse-call',
+        parentMessageId: 'r-assistant-1',
+      },
+      timestamps + 5,
+    );
     push({ id: 'r-assistant-2', role: 'assistant', content: `回答-2-${padding}` }, timestamps + 6);
     push({ id: 'r-user-3', role: 'user', content: `问题-3-${padding}` }, timestamps + 7);
     push({ id: 'r-assistant-3', role: 'assistant', content: `回答-3-${padding}` }, timestamps + 8);
@@ -1325,12 +1423,14 @@ describe('ToolLoopAdapter 历史重放（#229）', () => {
     await validateWithAiSdk(messages);
 
     // 保留侧父调用不可见 → 该结果也不能出现，且不能留下孤立结果
-    expect(messages.flatMap(assistantToolCalls).some(
-      (part) => part.toolCallId === 'reverse-call',
-    )).toBe(false);
-    expect(messages.flatMap(toolResultParts).some(
-      (part) => part.output?.value === JSON.stringify(reverseResult),
-    )).toBe(false);
+    expect(
+      messages.flatMap(assistantToolCalls).some((part) => part.toolCallId === 'reverse-call'),
+    ).toBe(false);
+    expect(
+      messages
+        .flatMap(toolResultParts)
+        .some((part) => part.output?.value === JSON.stringify(reverseResult)),
+    ).toBe(false);
 
     // 上一轮同文用户文本保留，本轮输入在末尾且只追加一次
     const repeatedUsers = messages.filter(

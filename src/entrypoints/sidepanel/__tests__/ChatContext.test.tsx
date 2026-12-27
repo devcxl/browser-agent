@@ -34,7 +34,9 @@ vi.mock('@/shared/storage', () => ({
 }));
 
 vi.mock('@/conversation', () => ({
-  ConversationManager: vi.fn(() => mockConversationManager),
+  ConversationManager: vi.fn(function () {
+    return mockConversationManager;
+  }),
 }));
 
 // ── useAgent mock：捕获 ChatProvider 注册的回调（onTokenUsage 等），供回归测试驱动 ──
@@ -165,9 +167,16 @@ function QuickMessageStarter() {
   const chat = useChat();
   const sendQuickMessage = async () => {
     const conversationId = await chat.conversations.create();
-    chat.addMessage({ id: 'quick-message', role: 'user', content: 'Quick action', timestamp: Date.now() }, conversationId);
+    chat.addMessage(
+      { id: 'quick-message', role: 'user', content: 'Quick action', timestamp: Date.now() },
+      conversationId,
+    );
   };
-  return <button type="button" data-testid="quick-message" onClick={sendQuickMessage}>Send</button>;
+  return (
+    <button type="button" data-testid="quick-message" onClick={sendQuickMessage}>
+      Send
+    </button>
+  );
 }
 
 function HandoverInspector() {
@@ -178,11 +187,21 @@ function HandoverInspector() {
       <button
         type="button"
         data-testid="open-handover"
-        onClick={() => mockAgent.callbacks.onHandover?.({ reason: 'login', instructions: '请完成登录', tabId: 3 })}
+        onClick={() =>
+          mockAgent.callbacks.onHandover?.({
+            reason: 'login',
+            instructions: '请完成登录',
+            tabId: 3,
+          })
+        }
       >
         open
       </button>
-      <button type="button" data-testid="complete-handover" onClick={() => chat.resolveHandover('completed')}>
+      <button
+        type="button"
+        data-testid="complete-handover"
+        onClick={() => chat.resolveHandover('completed')}
+      >
         complete
       </button>
       <button
@@ -460,11 +479,33 @@ describe('ChatContext message loading', () => {
     const user = userEvent.setup();
     const now = Date.now();
     mockConversationManager.list.mockResolvedValue([
-      { id: 'conv-A', title: 'Conv A', titleGenerated: true, updatedAt: now + 1, createdAt: now, messages: [], sensitiveDataGranted: false },
-      { id: 'conv-B', title: 'Conv B', titleGenerated: true, updatedAt: now, createdAt: now, messages: [], sensitiveDataGranted: false },
+      {
+        id: 'conv-A',
+        title: 'Conv A',
+        titleGenerated: true,
+        updatedAt: now + 1,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
+      {
+        id: 'conv-B',
+        title: 'Conv B',
+        titleGenerated: true,
+        updatedAt: now,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
     ]);
     mockConversationManager.get.mockResolvedValue({
-      id: 'conv-A', title: 'Conv A', titleGenerated: true, createdAt: now, updatedAt: now, messages: [], sensitiveDataGranted: false,
+      id: 'conv-A',
+      title: 'Conv A',
+      titleGenerated: true,
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+      sensitiveDataGranted: false,
     });
     mockAgent.status = 'idle';
     mockAgent.runningConversationId = null;
@@ -473,37 +514,63 @@ describe('ChatContext message loading', () => {
     function StatusInspector() {
       const chat = useChat();
       const statusFor = (id: string) => chat.conversationStatuses[id] ?? '(none)';
-      const refreshContext = () => chat.addMessage({
-        id: `status-update-${Date.now()}`,
-        role: 'user',
-        content: 'status update',
-        timestamp: Date.now(),
-      }, chat.conversations.activeId ?? 'conv-A');
+      const refreshContext = () =>
+        chat.addMessage(
+          {
+            id: `status-update-${Date.now()}`,
+            role: 'user',
+            content: 'status update',
+            timestamp: Date.now(),
+          },
+          chat.conversations.activeId ?? 'conv-A',
+        );
 
       return (
         <div>
           <div data-testid="active-id">{chat.conversations.activeId ?? '(none)'}</div>
           <div data-testid="conv-a-status">{statusFor('conv-A')}</div>
           <div data-testid="conv-b-status">{statusFor('conv-B')}</div>
-          <button type="button" data-testid="start-conv-a" onClick={() => {
-            mockAgent.runningConversationId = 'conv-A';
-            mockAgent.status = 'streaming';
-            refreshContext();
-          }}>Start A</button>
-          <button type="button" data-testid="select-conv-b" onClick={() => chat.conversations.select('conv-B')}>
+          <button
+            type="button"
+            data-testid="start-conv-a"
+            onClick={() => {
+              mockAgent.runningConversationId = 'conv-A';
+              mockAgent.status = 'streaming';
+              refreshContext();
+            }}
+          >
+            Start A
+          </button>
+          <button
+            type="button"
+            data-testid="select-conv-b"
+            onClick={() => chat.conversations.select('conv-B')}
+          >
             Select B
           </button>
-          <button type="button" data-testid="finish-run" onClick={() => {
-            mockAgent.runningConversationId = null;
-            mockAgent.status = 'idle';
-            refreshContext();
-          }}>Finish</button>
-          <button type="button" data-testid="abort-run" onClick={() => {
-            chat.agent.abort();
-            mockAgent.runningConversationId = null;
-            mockAgent.status = 'idle';
-            refreshContext();
-          }}>Abort</button>
+          <button
+            type="button"
+            data-testid="finish-run"
+            onClick={() => {
+              mockAgent.runningConversationId = null;
+              mockAgent.status = 'idle';
+              refreshContext();
+            }}
+          >
+            Finish
+          </button>
+          <button
+            type="button"
+            data-testid="abort-run"
+            onClick={() => {
+              chat.agent.abort();
+              mockAgent.runningConversationId = null;
+              mockAgent.status = 'idle';
+              refreshContext();
+            }}
+          >
+            Abort
+          </button>
         </div>
       );
     }
@@ -539,7 +606,15 @@ describe('ChatContext message loading', () => {
   it('restoreActiveConversation=false 时不恢复全局当前会话（内嵌浮窗按标签记录决定）', async () => {
     const now = Date.now();
     mockConversationManager.list.mockResolvedValue([
-      { id: 'conv-saved', title: 'Saved', titleGenerated: true, updatedAt: now, createdAt: now, messages: [], sensitiveDataGranted: false },
+      {
+        id: 'conv-saved',
+        title: 'Saved',
+        titleGenerated: true,
+        updatedAt: now,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
     ]);
     mockConfigStore.get.mockImplementation(async (key: string) =>
       key === 'activeConversationId' ? 'conv-saved' : undefined,
@@ -551,9 +626,12 @@ describe('ChatContext message loading', () => {
       </ChatProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByTestId('conv-loading').textContent).toBe('false');
-    }, { timeout: 5000 });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('conv-loading').textContent).toBe('false');
+      },
+      { timeout: 5000 },
+    );
 
     expect(screen.getByTestId('active-id').textContent).toBe('(none)');
     expect(mockConfigStore.get).not.toHaveBeenCalledWith('activeConversationId');
@@ -562,7 +640,15 @@ describe('ChatContext message loading', () => {
   it('loads messages when activeId is set from restored ConfigStore', async () => {
     const now = Date.now();
     mockConversationManager.list.mockResolvedValue([
-      { id: 'conv-1', title: 'Test', titleGenerated: true, updatedAt: now, createdAt: now, messages: [], sensitiveDataGranted: false },
+      {
+        id: 'conv-1',
+        title: 'Test',
+        titleGenerated: true,
+        updatedAt: now,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
     ]);
     mockConversationManager.get.mockResolvedValue({
       id: 'conv-1',
@@ -587,14 +673,20 @@ describe('ChatContext message loading', () => {
     );
 
     // Wait for conv loading to finish, then for messages to load
-    await waitFor(() => {
-      expect(screen.getByTestId('conv-loading').textContent).toBe('false');
-    }, { timeout: 5000 });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('conv-loading').textContent).toBe('false');
+      },
+      { timeout: 5000 },
+    );
 
     // 等待异步加载的实际结果，不能依赖 effect 启动前的初始 false 状态。
-    await waitFor(() => {
-      expect(screen.getByTestId('messages-count').textContent).toBe('3');
-    }, { timeout: 5000 });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('messages-count').textContent).toBe('3');
+      },
+      { timeout: 5000 },
+    );
 
     expect(screen.getByTestId('active-id').textContent).toBe('conv-1');
     expect(screen.getByTestId('messages-loading').textContent).toBe('false');
@@ -604,7 +696,15 @@ describe('ChatContext message loading', () => {
 
   it('shows error when message loading fails', async () => {
     mockConversationManager.list.mockResolvedValue([
-      { id: 'conv-1', title: 'Test', titleGenerated: true, updatedAt: Date.now(), createdAt: Date.now(), messages: [], sensitiveDataGranted: false },
+      {
+        id: 'conv-1',
+        title: 'Test',
+        titleGenerated: true,
+        updatedAt: Date.now(),
+        createdAt: Date.now(),
+        messages: [],
+        sensitiveDataGranted: false,
+      },
     ]);
     mockConversationManager.get.mockRejectedValue(new Error('DB error'));
     mockConfigStore.get.mockResolvedValue(undefined);
@@ -615,9 +715,12 @@ describe('ChatContext message loading', () => {
       </ChatProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByTestId('messages-error').textContent).not.toBe('(none)');
-    }, { timeout: 5000 });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('messages-error').textContent).not.toBe('(none)');
+      },
+      { timeout: 5000 },
+    );
 
     expect(screen.getByTestId('messages-error').textContent).toContain('DB error');
   });
@@ -644,11 +747,20 @@ describe('ChatContext message loading', () => {
     const now = Date.now();
     let resolveConversation: (value: unknown) => void;
     mockConversationManager.create.mockResolvedValue({
-      id: 'new-conv', title: 'New', titleGenerated: false, createdAt: now, updatedAt: now, messages: [], sensitiveDataGranted: false,
+      id: 'new-conv',
+      title: 'New',
+      titleGenerated: false,
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+      sensitiveDataGranted: false,
     });
-    mockConversationManager.get.mockImplementation(() => new Promise((resolve) => {
-      resolveConversation = resolve;
-    }));
+    mockConversationManager.get.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveConversation = resolve;
+        }),
+    );
 
     render(
       <ChatProvider>
@@ -662,7 +774,13 @@ describe('ChatContext message loading', () => {
     await waitFor(() => expect(screen.getByTestId('messages-count').textContent).toBe('1'));
 
     resolveConversation!({
-      id: 'new-conv', title: 'New', titleGenerated: false, createdAt: now, updatedAt: now, messages: [], sensitiveDataGranted: false,
+      id: 'new-conv',
+      title: 'New',
+      titleGenerated: false,
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+      sensitiveDataGranted: false,
     });
 
     await waitFor(() => expect(screen.getByTestId('messages-loading').textContent).toBe('false'));
@@ -673,11 +791,20 @@ describe('ChatContext message loading', () => {
     const now = Date.now();
     let rejectConversation: (reason?: unknown) => void;
     mockConversationManager.create.mockResolvedValue({
-      id: 'new-conv', title: 'New', titleGenerated: false, createdAt: now, updatedAt: now, messages: [], sensitiveDataGranted: false,
+      id: 'new-conv',
+      title: 'New',
+      titleGenerated: false,
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+      sensitiveDataGranted: false,
     });
-    mockConversationManager.get.mockImplementation(() => new Promise((_, reject) => {
-      rejectConversation = reject;
-    }));
+    mockConversationManager.get.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectConversation = reject;
+        }),
+    );
 
     render(
       <ChatProvider>
@@ -733,8 +860,24 @@ describe('ChatContext message loading', () => {
     });
 
     mockConversationManager.list.mockResolvedValue([
-      { id: 'conv-A', title: 'Conv A', titleGenerated: true, updatedAt: now + 200, createdAt: now, messages: [], sensitiveDataGranted: false },
-      { id: 'conv-B', title: 'Conv B', titleGenerated: true, updatedAt: now + 100, createdAt: now - 100, messages: [], sensitiveDataGranted: false },
+      {
+        id: 'conv-A',
+        title: 'Conv A',
+        titleGenerated: true,
+        updatedAt: now + 200,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
+      {
+        id: 'conv-B',
+        title: 'Conv B',
+        titleGenerated: true,
+        updatedAt: now + 100,
+        createdAt: now - 100,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
     ]);
     mockConversationManager.get.mockImplementation((id: string) => {
       if (id === 'conv-A') return convAPromise;
@@ -799,12 +942,23 @@ describe('ChatContext message loading', () => {
     const now = Date.now();
 
     mockConversationManager.list.mockResolvedValue([
-      { id: 'conv-A', title: 'Conv A', titleGenerated: true, updatedAt: now, createdAt: now, messages: [], sensitiveDataGranted: false },
+      {
+        id: 'conv-A',
+        title: 'Conv A',
+        titleGenerated: true,
+        updatedAt: now,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
     ]);
     // 载入挂起：等用户的消息先到
     let resolveConv!: (value: unknown) => void;
     mockConversationManager.get.mockImplementation(
-      () => new Promise((resolve) => { resolveConv = resolve; }),
+      () =>
+        new Promise((resolve) => {
+          resolveConv = resolve;
+        }),
     );
     mockConfigStore.get.mockResolvedValue(undefined);
 
@@ -817,7 +971,12 @@ describe('ChatContext message loading', () => {
           <button
             type="button"
             data-testid="add-message"
-            onClick={() => chat.addMessage({ id: 'new-msg', role: 'user', content: 'new message', timestamp: Date.now() }, chat.conversations.activeId ?? 'conv-A')}
+            onClick={() =>
+              chat.addMessage(
+                { id: 'new-msg', role: 'user', content: 'new message', timestamp: Date.now() },
+                chat.conversations.activeId ?? 'conv-A',
+              )
+            }
           >
             Add
           </button>
@@ -838,7 +997,11 @@ describe('ChatContext message loading', () => {
     await user.click(screen.getByTestId('add-message'));
 
     resolveConv!({
-      id: 'conv-A', title: 'Conv A', titleGenerated: true, createdAt: now, updatedAt: now,
+      id: 'conv-A',
+      title: 'Conv A',
+      titleGenerated: true,
+      createdAt: now,
+      updatedAt: now,
       messages: [
         { id: 'h1', role: 'user' as const, content: 'history 1', timestamp: now },
         { id: 'h2', role: 'assistant' as const, content: 'history 2', timestamp: now + 1 },
@@ -848,7 +1011,9 @@ describe('ChatContext message loading', () => {
 
     // 历史与新消息都在（历史在前）
     await waitFor(() => {
-      expect(screen.getByTestId('messages-content').textContent).toBe('history 1|history 2|new message');
+      expect(screen.getByTestId('messages-content').textContent).toBe(
+        'history 1|history 2|new message',
+      );
     });
   });
 
@@ -857,7 +1022,11 @@ describe('ChatContext message loading', () => {
     const now = Date.now();
 
     const convAFirst = {
-      id: 'conv-A', title: 'Conv A', titleGenerated: true, createdAt: now, updatedAt: now,
+      id: 'conv-A',
+      title: 'Conv A',
+      titleGenerated: true,
+      createdAt: now,
+      updatedAt: now,
       messages: [{ id: 'h1', role: 'user' as const, content: 'question', timestamp: now }],
       sensitiveDataGranted: false,
     };
@@ -870,13 +1039,34 @@ describe('ChatContext message loading', () => {
       ],
     };
     const convB = {
-      id: 'conv-B', title: 'Conv B', titleGenerated: true, createdAt: now, updatedAt: now,
-      messages: [], sensitiveDataGranted: false,
+      id: 'conv-B',
+      title: 'Conv B',
+      titleGenerated: true,
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+      sensitiveDataGranted: false,
     };
 
     mockConversationManager.list.mockResolvedValue([
-      { id: 'conv-A', title: 'Conv A', titleGenerated: true, updatedAt: now + 200, createdAt: now, messages: [], sensitiveDataGranted: false },
-      { id: 'conv-B', title: 'Conv B', titleGenerated: true, updatedAt: now + 100, createdAt: now - 100, messages: [], sensitiveDataGranted: false },
+      {
+        id: 'conv-A',
+        title: 'Conv A',
+        titleGenerated: true,
+        updatedAt: now + 200,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
+      {
+        id: 'conv-B',
+        title: 'Conv B',
+        titleGenerated: true,
+        updatedAt: now + 100,
+        createdAt: now - 100,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
     ]);
     let convACalls = 0;
     mockConversationManager.get.mockImplementation((id: string) => {
@@ -892,10 +1082,18 @@ describe('ChatContext message loading', () => {
         <div>
           <div data-testid="messages-content">{chat.messages.map((m) => m.content).join('|')}</div>
           <div data-testid="active-id">{chat.conversations.activeId ?? '(none)'}</div>
-          <button type="button" data-testid="select-conv-b" onClick={() => chat.conversations.select('conv-B')}>
+          <button
+            type="button"
+            data-testid="select-conv-b"
+            onClick={() => chat.conversations.select('conv-B')}
+          >
             Select B
           </button>
-          <button type="button" data-testid="select-conv-a" onClick={() => chat.conversations.select('conv-A')}>
+          <button
+            type="button"
+            data-testid="select-conv-a"
+            onClick={() => chat.conversations.select('conv-A')}
+          >
             Select A
           </button>
         </div>
@@ -942,20 +1140,48 @@ describe('ChatContext message loading', () => {
     const now = Date.now();
 
     mockConversationManager.list.mockResolvedValue([
-      { id: 'conv-A', title: 'Conv A', titleGenerated: true, updatedAt: now + 200, createdAt: now, messages: [], sensitiveDataGranted: false },
-      { id: 'conv-B', title: 'Conv B', titleGenerated: true, updatedAt: now + 100, createdAt: now - 100, messages: [], sensitiveDataGranted: false },
+      {
+        id: 'conv-A',
+        title: 'Conv A',
+        titleGenerated: true,
+        updatedAt: now + 200,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
+      {
+        id: 'conv-B',
+        title: 'Conv B',
+        titleGenerated: true,
+        updatedAt: now + 100,
+        createdAt: now - 100,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
     ]);
     // conv-A 的历史里已经有归消息（运行中又写了一遍），重载就会重复
-    mockConversationManager.get.mockImplementation((id: string) => Promise.resolve({
-      id, title: id, titleGenerated: true, createdAt: now, updatedAt: now,
-      messages: id === 'conv-A'
-        ? [
-          { id: 'q1', role: 'user' as const, content: 'question', timestamp: now },
-          { id: 'stored-reply', role: 'assistant' as const, content: 'reply', timestamp: now + 1 },
-        ]
-        : [],
-      sensitiveDataGranted: false,
-    }));
+    mockConversationManager.get.mockImplementation((id: string) =>
+      Promise.resolve({
+        id,
+        title: id,
+        titleGenerated: true,
+        createdAt: now,
+        updatedAt: now,
+        messages:
+          id === 'conv-A'
+            ? [
+                { id: 'q1', role: 'user' as const, content: 'question', timestamp: now },
+                {
+                  id: 'stored-reply',
+                  role: 'assistant' as const,
+                  content: 'reply',
+                  timestamp: now + 1,
+                },
+              ]
+            : [],
+        sensitiveDataGranted: false,
+      }),
+    );
     mockConfigStore.get.mockResolvedValue(undefined);
     mockAgent.runningConversationId = null;
     mockAgent.status = 'idle';
@@ -967,10 +1193,18 @@ describe('ChatContext message loading', () => {
           <div data-testid="messages-content">{chat.messages.map((m) => m.content).join('|')}</div>
           <div data-testid="active-id">{chat.conversations.activeId ?? '(none)'}</div>
           <div data-testid="loads">{String(mockConversationManager.get.mock.calls.length)}</div>
-          <button type="button" data-testid="select-conv-b" onClick={() => chat.conversations.select('conv-B')}>
+          <button
+            type="button"
+            data-testid="select-conv-b"
+            onClick={() => chat.conversations.select('conv-B')}
+          >
             Select B
           </button>
-          <button type="button" data-testid="select-conv-a" onClick={() => chat.conversations.select('conv-A')}>
+          <button
+            type="button"
+            data-testid="select-conv-a"
+            onClick={() => chat.conversations.select('conv-A')}
+          >
             Select A
           </button>
         </div>
@@ -996,12 +1230,20 @@ describe('ChatContext message loading', () => {
         'conv-A',
       );
       mockAgent.callbacks.onMessage?.(
-        { id: 'ui-reply-2', role: 'assistant', content: 'answer', timestamp: Date.now(), status: 'streaming' },
+        {
+          id: 'ui-reply-2',
+          role: 'assistant',
+          content: 'answer',
+          timestamp: Date.now(),
+          status: 'streaming',
+        },
         'conv-A',
       );
     });
     await waitFor(() => {
-      expect(screen.getByTestId('messages-content').textContent).toBe('question|reply|follow up|answer');
+      expect(screen.getByTestId('messages-content').textContent).toBe(
+        'question|reply|follow up|answer',
+      );
     });
     const loadsBefore = mockConversationManager.get.mock.calls.length;
 
@@ -1015,7 +1257,9 @@ describe('ChatContext message loading', () => {
       expect(screen.getByTestId('active-id').textContent).toBe('conv-A');
     });
 
-    expect(screen.getByTestId('messages-content').textContent).toBe('question|reply|follow up|answer');
+    expect(screen.getByTestId('messages-content').textContent).toBe(
+      'question|reply|follow up|answer',
+    );
     // 只有切到 conv-B 那一次新载入，回到 conv-A 没有重载
     expect(mockConversationManager.get.mock.calls.length).toBe(loadsBefore + 1);
   });
@@ -1025,14 +1269,35 @@ describe('ChatContext message loading', () => {
     const now = Date.now();
 
     mockConversationManager.list.mockResolvedValue([
-      { id: 'conv-A', title: 'Conv A', titleGenerated: true, updatedAt: now + 200, createdAt: now, messages: [], sensitiveDataGranted: false },
-      { id: 'conv-B', title: 'Conv B', titleGenerated: true, updatedAt: now + 100, createdAt: now - 100, messages: [], sensitiveDataGranted: false },
+      {
+        id: 'conv-A',
+        title: 'Conv A',
+        titleGenerated: true,
+        updatedAt: now + 200,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
+      {
+        id: 'conv-B',
+        title: 'Conv B',
+        titleGenerated: true,
+        updatedAt: now + 100,
+        createdAt: now - 100,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
     ]);
     mockConversationManager.get.mockImplementation((id: string) => {
       if (id === 'conv-A') return new Promise(() => {});
       return Promise.resolve({
-        id: 'conv-B', title: 'Conv B', titleGenerated: true, createdAt: now, updatedAt: now,
-        messages: [], sensitiveDataGranted: false,
+        id: 'conv-B',
+        title: 'Conv B',
+        titleGenerated: true,
+        createdAt: now,
+        updatedAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
       });
     });
     mockConfigStore.get.mockResolvedValue(undefined);
@@ -1043,7 +1308,11 @@ describe('ChatContext message loading', () => {
         <div>
           <div data-testid="messages-content">{chat.messages.map((m) => m.content).join('|')}</div>
           <div data-testid="active-id">{chat.conversations.activeId ?? '(none)'}</div>
-          <button type="button" data-testid="select-conv-b" onClick={() => chat.conversations.select('conv-B')}>
+          <button
+            type="button"
+            data-testid="select-conv-b"
+            onClick={() => chat.conversations.select('conv-B')}
+          >
             Select B
           </button>
         </div>
@@ -1092,14 +1361,34 @@ describe('ChatContext message loading', () => {
     const now = Date.now();
 
     mockConversationManager.list.mockResolvedValue([
-      { id: 'conv-A', title: 'Conv A', titleGenerated: true, updatedAt: now + 200, createdAt: now, messages: [], sensitiveDataGranted: false },
-      { id: 'conv-B', title: 'Conv B', titleGenerated: true, updatedAt: now + 100, createdAt: now - 100, messages: [], sensitiveDataGranted: false },
+      {
+        id: 'conv-A',
+        title: 'Conv A',
+        titleGenerated: true,
+        updatedAt: now + 200,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
+      {
+        id: 'conv-B',
+        title: 'Conv B',
+        titleGenerated: true,
+        updatedAt: now + 100,
+        createdAt: now - 100,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
     ]);
     // conv-A 的载入挂起，conv-B 立即返回一条历史
     mockConversationManager.get.mockImplementation((id: string) => {
       if (id === 'conv-A') return new Promise(() => {});
       return Promise.resolve({
-        id: 'conv-B', title: 'Conv B', titleGenerated: true, createdAt: now, updatedAt: now,
+        id: 'conv-B',
+        title: 'Conv B',
+        titleGenerated: true,
+        createdAt: now,
+        updatedAt: now,
         messages: [{ id: 'b1', role: 'user' as const, content: 'from conv-B', timestamp: now }],
         sensitiveDataGranted: false,
       });
@@ -1115,11 +1404,20 @@ describe('ChatContext message loading', () => {
           <button
             type="button"
             data-testid="add-message"
-            onClick={() => chat.addMessage({ id: 'a-msg', role: 'user', content: 'from conv-A', timestamp: Date.now() }, chat.conversations.activeId ?? 'conv-A')}
+            onClick={() =>
+              chat.addMessage(
+                { id: 'a-msg', role: 'user', content: 'from conv-A', timestamp: Date.now() },
+                chat.conversations.activeId ?? 'conv-A',
+              )
+            }
           >
             Add
           </button>
-          <button type="button" data-testid="select-conv-b" onClick={() => chat.conversations.select('conv-B')}>
+          <button
+            type="button"
+            data-testid="select-conv-b"
+            onClick={() => chat.conversations.select('conv-B')}
+          >
             Select B
           </button>
         </div>
@@ -1154,11 +1452,33 @@ describe('ChatContext message loading', () => {
   it('切换 activeId 后 tokenUsage 重置为 {0,0}（会话切换无残留旧值）', async () => {
     const now = Date.now();
     mockConversationManager.list.mockResolvedValue([
-      { id: 'conv-A', title: 'Conv A', titleGenerated: true, updatedAt: now, createdAt: now, messages: [], sensitiveDataGranted: false },
-      { id: 'conv-B', title: 'Conv B', titleGenerated: true, updatedAt: now, createdAt: now, messages: [], sensitiveDataGranted: false },
+      {
+        id: 'conv-A',
+        title: 'Conv A',
+        titleGenerated: true,
+        updatedAt: now,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
+      {
+        id: 'conv-B',
+        title: 'Conv B',
+        titleGenerated: true,
+        updatedAt: now,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
     ]);
     mockConversationManager.get.mockResolvedValue({
-      id: 'conv-A', title: 'Conv A', titleGenerated: true, createdAt: now, updatedAt: now, messages: [], sensitiveDataGranted: false,
+      id: 'conv-A',
+      title: 'Conv A',
+      titleGenerated: true,
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+      sensitiveDataGranted: false,
     });
 
     function TokenUsageInspector() {
@@ -1174,7 +1494,11 @@ describe('ChatContext message loading', () => {
           >
             Fire usage
           </button>
-          <button type="button" data-testid="select-conv-b" onClick={() => chat.conversations.select('conv-B')}>
+          <button
+            type="button"
+            data-testid="select-conv-b"
+            onClick={() => chat.conversations.select('conv-B')}
+          >
             Select B
           </button>
         </div>
@@ -1255,7 +1579,9 @@ describe('ChatContext message loading', () => {
       const chat = useChat();
       return (
         <div>
-          <div data-testid="pending-handover">{chat.handoverRequest?.pendingRequestId ?? '(none)'}</div>
+          <div data-testid="pending-handover">
+            {chat.handoverRequest?.pendingRequestId ?? '(none)'}
+          </div>
           <button
             type="button"
             data-testid="emit-pending"
@@ -1399,7 +1725,9 @@ describe('ChatContext message loading', () => {
       </ChatProvider>,
     );
 
-    await waitFor(() => expect(screen.getByTestId('fragment-content').textContent).toBe('已知片段'));
+    await waitFor(() =>
+      expect(screen.getByTestId('fragment-content').textContent).toBe('已知片段'),
+    );
     expect(mockAgent.attachConversation).toHaveBeenCalledWith('conv-A');
 
     // 模拟连接断开前残留的旧流式气泡（同 ID）
@@ -1422,7 +1750,9 @@ describe('ChatContext message loading', () => {
       mockAgent.historyRevision = 1;
       mockAgent.callbacks.onTokenUsage?.({ prompt: 1, completion: 1 });
     });
-    await waitFor(() => expect(screen.getByTestId('fragment-content').textContent).toBe('已知片段'));
+    await waitFor(() =>
+      expect(screen.getByTestId('fragment-content').textContent).toBe('已知片段'),
+    );
     expect(screen.getByTestId('fragment-run-status').textContent).toBe('interrupted');
     expect(screen.getByTestId('fragment-status').textContent).toBe('complete');
   });
@@ -1430,11 +1760,22 @@ describe('ChatContext message loading', () => {
   it('首次附着流式运行：历史与快照 live 气泡按会话/消息 ID 去重', async () => {
     const now = Date.now();
     mockConversationManager.list.mockResolvedValue([
-      { id: 'conv-A', title: 'Conv A', titleGenerated: true, updatedAt: now, createdAt: now, messages: [], sensitiveDataGranted: false },
+      {
+        id: 'conv-A',
+        title: 'Conv A',
+        titleGenerated: true,
+        updatedAt: now,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
     ]);
     let resolveConv!: (value: unknown) => void;
     mockConversationManager.get.mockImplementation(
-      () => new Promise((resolve) => { resolveConv = resolve; }),
+      () =>
+        new Promise((resolve) => {
+          resolveConv = resolve;
+        }),
     );
     mockConfigStore.get.mockResolvedValue(undefined);
     mockAgent.status = 'running';
@@ -1463,7 +1804,13 @@ describe('ChatContext message loading', () => {
         'conv-A',
       );
       mockAgent.callbacks.onMessage?.(
-        { id: 'a1', role: 'assistant', content: '流式片段', timestamp: now + 1, status: 'streaming' },
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: '流式片段',
+          timestamp: now + 1,
+          status: 'streaming',
+        },
         'conv-A',
       );
     });
@@ -1475,7 +1822,14 @@ describe('ChatContext message loading', () => {
       updatedAt: now,
       messages: [
         { id: 'u1', role: 'user', content: '一次提问', timestamp: now },
-        { id: 'a1', role: 'assistant', content: '旧草稿', timestamp: now + 1, runId: 'r1', runStatus: 'streaming' },
+        {
+          id: 'a1',
+          role: 'assistant',
+          content: '旧草稿',
+          timestamp: now + 1,
+          runId: 'r1',
+          runStatus: 'streaming',
+        },
         { id: 'h0', role: 'user', content: '更早历史', timestamp: now - 10 },
       ],
       sensitiveDataGranted: false,
@@ -1484,8 +1838,18 @@ describe('ChatContext message loading', () => {
     expect(screen.getByTestId('ids').textContent?.split('|')).toEqual(
       expect.arrayContaining(['h0', 'u1', 'a1']),
     );
-    expect(screen.getByTestId('ids').textContent?.split('|').filter((id) => id === 'u1')).toHaveLength(1);
-    expect(screen.getByTestId('ids').textContent?.split('|').filter((id) => id === 'a1')).toHaveLength(1);
+    expect(
+      screen
+        .getByTestId('ids')
+        .textContent?.split('|')
+        .filter((id) => id === 'u1'),
+    ).toHaveLength(1);
+    expect(
+      screen
+        .getByTestId('ids')
+        .textContent?.split('|')
+        .filter((id) => id === 'a1'),
+    ).toHaveLength(1);
     expect(screen.getByTestId('contents').textContent).toContain('流式片段');
     expect(screen.getByTestId('contents').textContent).toContain('更早历史');
   });
@@ -1493,7 +1857,15 @@ describe('ChatContext message loading', () => {
   it('resolveUsableApprovedPlan 以持久化/权威 consumedAt 为准，不信任界面旧副本', async () => {
     const now = Date.now();
     mockConversationManager.list.mockResolvedValue([
-      { id: 'conv-A', title: 'Conv A', titleGenerated: true, updatedAt: now, createdAt: now, messages: [], sensitiveDataGranted: false },
+      {
+        id: 'conv-A',
+        title: 'Conv A',
+        titleGenerated: true,
+        updatedAt: now,
+        createdAt: now,
+        messages: [],
+        sensitiveDataGranted: false,
+      },
     ]);
     const approvedPlan = {
       id: 'plan-1',
@@ -1511,7 +1883,15 @@ describe('ChatContext message loading', () => {
       titleGenerated: true,
       createdAt: now,
       updatedAt: now,
-      messages: [{ id: 'plan-1', role: 'tool', content: 'task_propose_plan', timestamp: now, plan: approvedPlan }],
+      messages: [
+        {
+          id: 'plan-1',
+          role: 'tool',
+          content: 'task_propose_plan',
+          timestamp: now,
+          plan: approvedPlan,
+        },
+      ],
       sensitiveDataGranted: false,
     });
     const user = userEvent.setup();
@@ -1521,7 +1901,9 @@ describe('ChatContext message loading', () => {
       </ChatProvider>,
     );
     await user.click(screen.getByTestId('resolve-for-run'));
-    await waitFor(() => expect(screen.getByTestId('resolved-plan').textContent).toBe('plan-1:fresh'));
+    await waitFor(() =>
+      expect(screen.getByTestId('resolved-plan').textContent).toBe('plan-1:fresh'),
+    );
 
     mockConversationManager.get.mockResolvedValue({
       id: 'conv-A',

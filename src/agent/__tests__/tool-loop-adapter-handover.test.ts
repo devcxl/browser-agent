@@ -26,7 +26,7 @@ vi.mock('ai', async () => {
   return {
     ...actual,
     generateText: vi.fn().mockResolvedValue({ text: '摘要' }),
-    ToolLoopAgent: vi.fn().mockImplementation((options) => {
+    ToolLoopAgent: vi.fn().mockImplementation(function (options) {
       capturedToolLoopAgentOptions = options;
       return { stream: mockToolLoopAgentStream };
     }),
@@ -40,10 +40,9 @@ vi.mock('@ai-sdk/openai-compatible', () => ({
 }));
 
 vi.mock('../tool-classifier', () => ({
-  ToolClassifier: vi.fn().mockImplementation(() => ({
-    classify: mockToolClassifierClassify,
-    reset: vi.fn(),
-  })),
+  ToolClassifier: vi.fn().mockImplementation(function () {
+    return { classify: mockToolClassifierClassify, reset: vi.fn() };
+  }),
 }));
 
 function createMockToolRegistry(tools: ToolDefinition[]): IToolRegistry {

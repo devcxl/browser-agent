@@ -8,9 +8,9 @@ const contentBridgeMocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../content-bridge', () => ({
-  ContentBridge: vi.fn().mockImplementation(() => ({
-    sendToContent: contentBridgeMocks.sendToContent,
-  })),
+  ContentBridge: vi.fn().mockImplementation(function () {
+    return { sendToContent: contentBridgeMocks.sendToContent };
+  }),
 }));
 
 // Mock the adapter module
@@ -516,7 +516,12 @@ describe('Background initialization', () => {
         method: 'split.expandWidget',
         params: { conversationId: 'conv-1' },
       },
-      { sender: { url: 'chrome-extension://ext-test/sidepanel.html?embedded=1', tab: { id: 2, windowId: 10 } } },
+      {
+        sender: {
+          url: 'chrome-extension://ext-test/sidepanel.html?embedded=1',
+          tab: { id: 2, windowId: 10 },
+        },
+      },
     );
     expect(unsupported.result).toMatchObject({ status: 'unsupported' });
     adapter.splitView.isSupported.mockReturnValue(true);

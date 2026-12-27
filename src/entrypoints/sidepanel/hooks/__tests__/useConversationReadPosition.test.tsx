@@ -9,7 +9,9 @@ const mockManager = vi.hoisted(() => ({
 }));
 
 vi.mock('@/conversation', () => ({
-  ConversationManager: vi.fn(() => mockManager),
+  ConversationManager: vi.fn(function () {
+    return mockManager;
+  }),
 }));
 
 import { useConversationReadPosition } from '../useConversationReadPosition';

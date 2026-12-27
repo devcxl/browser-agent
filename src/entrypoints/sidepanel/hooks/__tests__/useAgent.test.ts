@@ -30,7 +30,7 @@ const {
 
 // Mock ToolLoopAdapter module
 vi.mock('@/agent/tool-loop-adapter', () => ({
-  ToolLoopAdapter: vi.fn().mockImplementation((...args: any[]) => {
+  ToolLoopAdapter: vi.fn().mockImplementation(function (...args: any[]) {
     state.capturedAdapterArgs.push(args);
     state.capturedApprovalFn = args[6]; // onRequestApproval 是第 7 个参数 (index 6)
     return {
@@ -50,44 +50,49 @@ vi.mock('@/shared/db/database', () => ({
   },
 }));
 vi.mock('@/conversation', () => ({
-  ConversationManager: vi.fn().mockImplementation(() => ({
-    create: vi.fn(),
-    get: mockConvGet,
-    list: vi.fn(),
-    update: mockConvUpdate,
-    delete: vi.fn(),
-    addMessage: vi.fn(),
-    getRecentMessages: vi.fn().mockResolvedValue([]),
-    generateTitle: mockGenerateTitle,
-  })),
+  ConversationManager: vi.fn().mockImplementation(function () {
+    return {
+      create: vi.fn(),
+      get: mockConvGet,
+      list: vi.fn(),
+      update: mockConvUpdate,
+      delete: vi.fn(),
+      addMessage: vi.fn(),
+      getRecentMessages: vi.fn().mockResolvedValue([]),
+      generateTitle: mockGenerateTitle,
+    };
+  }),
 }));
 vi.mock('@/guardrail', () => ({
-  Guardrail: vi.fn().mockImplementation(() => ({
-    check: vi.fn(),
-    filterResultForRemote: vi.fn(),
-  })),
+  Guardrail: vi.fn().mockImplementation(function () {
+    return { check: vi.fn(), filterResultForRemote: vi.fn() };
+  }),
 }));
 vi.mock('@/registry', () => ({
-  ToolRegistry: vi.fn().mockImplementation(() => ({
-    register: vi.fn(),
-    registerAll: vi.fn(),
-    getAllTools: vi.fn().mockReturnValue([]),
-    getTool: vi.fn(),
-    unregisterCategory: vi.fn(),
-    getToolsByCategory: vi.fn().mockReturnValue([]),
-  })),
+  ToolRegistry: vi.fn().mockImplementation(function () {
+    return {
+      register: vi.fn(),
+      registerAll: vi.fn(),
+      getAllTools: vi.fn().mockReturnValue([]),
+      getTool: vi.fn(),
+      unregisterCategory: vi.fn(),
+      getToolsByCategory: vi.fn().mockReturnValue([]),
+    };
+  }),
 }));
 vi.mock('@/shared/jsonrpc/client', () => ({
-  JsonRpcClient: vi.fn().mockImplementation(() => ({
-    request: mockRpcRequest,
-    notify: vi.fn(),
-    onRequest: vi.fn(),
-    onNotification: vi.fn(),
-    offRequest: vi.fn(),
-    offNotification: vi.fn(),
-    disconnect: vi.fn(),
-    connected: true,
-  })),
+  JsonRpcClient: vi.fn().mockImplementation(function () {
+    return {
+      request: mockRpcRequest,
+      notify: vi.fn(),
+      onRequest: vi.fn(),
+      onNotification: vi.fn(),
+      offRequest: vi.fn(),
+      offNotification: vi.fn(),
+      disconnect: vi.fn(),
+      connected: true,
+    };
+  }),
 }));
 vi.mock('@/tools/tabs', () => ({
   createTabsTools: vi.fn().mockReturnValue([]),

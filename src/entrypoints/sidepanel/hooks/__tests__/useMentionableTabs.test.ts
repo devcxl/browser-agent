@@ -4,7 +4,9 @@ import { act, renderHook } from '@testing-library/react';
 const mockRequest = vi.hoisted(() => vi.fn());
 
 vi.mock('@/shared/jsonrpc/client', () => ({
-  JsonRpcClient: vi.fn().mockImplementation(() => ({ request: mockRequest })),
+  JsonRpcClient: vi.fn().mockImplementation(function () {
+    return { request: mockRequest };
+  }),
 }));
 
 import { useMentionableTabs } from '../useMentionableTabs';

@@ -43,7 +43,7 @@ vi.mock('ai', async () => {
       mockPruneMessages(options);
       return actual.pruneMessages(options as Parameters<typeof actual.pruneMessages>[0]);
     },
-    ToolLoopAgent: vi.fn().mockImplementation((options) => {
+    ToolLoopAgent: vi.fn().mockImplementation(function (options) {
       capturedToolLoopAgentOptions = options;
       return {
         stream: mockToolLoopAgentStream,
@@ -59,10 +59,9 @@ vi.mock('@ai-sdk/openai-compatible', () => ({
 }));
 
 vi.mock('../tool-classifier', () => ({
-  ToolClassifier: vi.fn().mockImplementation(() => ({
-    classify: mockToolClassifierClassify,
-    reset: vi.fn(),
-  })),
+  ToolClassifier: vi.fn().mockImplementation(function () {
+    return { classify: mockToolClassifierClassify, reset: vi.fn() };
+  }),
 }));
 
 function createMockToolRegistry(tools: ToolDefinition[]): IToolRegistry {
