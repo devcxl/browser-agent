@@ -10,7 +10,7 @@ const dbMock = {
 };
 
 const storeMock = {
-  get: vi.fn(async () => undefined),
+  get: vi.fn(async (): Promise<unknown> => undefined),
   set: vi.fn(async (..._args: unknown[]) => undefined),
 };
 

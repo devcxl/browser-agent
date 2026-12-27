@@ -53,7 +53,7 @@ describe('system-message 分支覆盖', () => {
   });
 
   it('页面目标缺少标题与 URL 时只输出 tabId 与 windowId', () => {
-    const content = String(buildPageTargetMessage({ windowId: 2, tabId: 1, boundAt: 1 }).content);
+    const content = String(buildPageTargetMessage({ windowId: 2, tabId: 1, url: '', boundAt: 1 }).content);
     expect(content).toContain('- tabId 1 | windowId 2\n');
   });
 
