@@ -33,6 +33,7 @@ import {
   type AgentCallbacks,
   type AgentEngineState,
 } from '@/agent/agent-run-engine';
+import { logger } from '@/shared/logger';
 
 export type { AgentCallbacks };
 
@@ -584,6 +585,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
     };
 
     connect();
+    const pendingRequests = pendingRef.current;
 
     return () => {
       disposed = true;
@@ -600,7 +602,6 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
           // ignore
         }
       }
-      const pendingRequests = pendingRef.current;
       for (const [, pending] of pendingRequests) {
         pending.reject(new Error('界面已卸载'));
       }
@@ -700,7 +701,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
       type: 'abort',
       conversationId: ctx.conversationId,
       runId: ctx.runId,
-    }).catch((err) => console.warn('[Agent] 停止运行失败', err));
+    }).catch((err) => logger.warn('[Agent] 停止运行失败', err));
   }, [request]);
 
   const takeControl = useCallback(async (): Promise<boolean> => {
@@ -719,7 +720,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
       setHasControl(true);
       return true;
     } catch (err) {
-      console.warn('[Agent] 接管操作端失败', err);
+      logger.warn('[Agent] 接管操作端失败', err);
       return false;
     }
   }, [request]);
@@ -739,7 +740,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
         });
         return true;
       } catch (err) {
-        console.warn('[Agent] 提交审批决定失败', err);
+        logger.warn('[Agent] 提交审批决定失败', err);
         return false;
       }
     },
@@ -761,7 +762,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
         });
         return true;
       } catch (err) {
-        console.warn('[Agent] 提交数据授权决定失败', err);
+        logger.warn('[Agent] 提交数据授权决定失败', err);
         return false;
       }
     },
@@ -783,7 +784,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
         });
         return true;
       } catch (err) {
-        console.warn('[Agent] 提交接管决定失败', err);
+        logger.warn('[Agent] 提交接管决定失败', err);
         return false;
       }
     },
@@ -800,7 +801,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
         } as AgentRunClientCommandInput);
         return result === true;
       } catch (err) {
-        console.warn('[Handover] 切换到目标标签页失败', err);
+        logger.warn('[Handover] 切换到目标标签页失败', err);
         return false;
       }
     },
@@ -817,7 +818,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
         } as AgentRunClientCommandInput);
         return result === true;
       } catch (err) {
-        console.warn('[Sources] 打开来源失败', err);
+        logger.warn('[Sources] 打开来源失败', err);
         return false;
       }
     },
@@ -838,7 +839,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
         });
         return true;
       } catch (err) {
-        console.warn('[Plan] 同步计划状态失败', err);
+        logger.warn('[Plan] 同步计划状态失败', err);
         return false;
       }
     },
@@ -862,7 +863,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
         } as AgentRunClientCommandInput);
         return (result as TabClassificationCommandResult | undefined) ?? null;
       } catch (err) {
-        console.warn('[TabClassification] 应用整理预览失败', err);
+        logger.warn('[TabClassification] 应用整理预览失败', err);
         return null;
       }
     },
@@ -886,7 +887,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
         } as AgentRunClientCommandInput);
         return (result as TabClassificationCommandResult | undefined) ?? null;
       } catch (err) {
-        console.warn('[TabClassification] 取消整理预览失败', err);
+        logger.warn('[TabClassification] 取消整理预览失败', err);
         return null;
       }
     },
@@ -902,7 +903,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
           conversationId,
         })) as CloseAgentWorkspaceResult | null;
       } catch (err) {
-        console.warn('[Workspace] 关闭 agent 标签失败', err);
+        logger.warn('[Workspace] 关闭 agent 标签失败', err);
         return null;
       }
     },
@@ -918,7 +919,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
           conversationId,
         })) as CollapseAgentWorkspaceResult | null;
       } catch (err) {
-        console.warn('[Workspace] 收起分组失败', err);
+        logger.warn('[Workspace] 收起分组失败', err);
         return null;
       }
     },
@@ -938,7 +939,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
           ...(stored !== undefined ? { stored } : {}),
         })) as AgentWorkspaceRecord | null;
       } catch (err) {
-        console.warn('[Workspace] 恢复工作区失败', err);
+        logger.warn('[Workspace] 恢复工作区失败', err);
         return null;
       }
     },
@@ -978,7 +979,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
       setState((prev) => ({ ...prev, pause: response.pause }));
       return false;
     } catch (err) {
-      console.warn('[Agent] 继续页面任务失败', err);
+      logger.warn('[Agent] 继续页面任务失败', err);
       return false;
     }
   }, [request]);

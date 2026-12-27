@@ -8,6 +8,7 @@ import type {
 } from '@/shared/types/page-target';
 import { PageTargetController } from '../page-target-controller';
 import { getSharedRpc } from '@/shared/shared-rpc';
+import { logger } from '@/shared/logger';
 
 export interface PageTargetControllerLike {
   listCurrentWindow(): Promise<PageTargetCandidatesResult>;
@@ -131,7 +132,7 @@ export function usePageTarget(
     try {
       controller = await getController();
     } catch (err) {
-      console.warn('[PageTarget] 建立目标查询通道失败', err);
+      logger.warn('[PageTarget] 建立目标查询通道失败', err);
       setErrorKey('pageTarget.error.loadFailed');
       return;
     }
@@ -142,7 +143,7 @@ export function usePageTarget(
       setView(result);
       setErrorKey(null);
     } catch (err) {
-      console.warn('[PageTarget] 读取当前窗口网页失败', err);
+      logger.warn('[PageTarget] 读取当前窗口网页失败', err);
       setErrorKey('pageTarget.error.loadFailed');
     } finally {
       setLoading(false);
@@ -163,7 +164,7 @@ export function usePageTarget(
       if (latestConversation !== conversation || latestBinding !== binding) return;
       setVerificationFor(conversation, verification);
     } catch (err) {
-      console.warn('[PageTarget] 核验页面目标失败', err);
+      logger.warn('[PageTarget] 核验页面目标失败', err);
       if (conversationRef.current === conversation) {
         setErrorKey('pageTarget.error.verifyFailed');
       }
@@ -244,7 +245,7 @@ export function usePageTarget(
         return true;
       } catch (err) {
         if (requestId !== verifySeqRef.current) return false;
-        console.warn('[PageTarget] 选择网页目标失败', err);
+        logger.warn('[PageTarget] 选择网页目标失败', err);
         setErrorKey('pageTarget.error.selectionFailed');
         return false;
       } finally {
@@ -297,7 +298,7 @@ export function usePageTarget(
       setVerificationFor(conversation, verification);
       return false;
     } catch (err) {
-      console.warn('[PageTarget] 定位网页目标失败', err);
+      logger.warn('[PageTarget] 定位网页目标失败', err);
       setErrorKey('pageTarget.error.focusFailed');
       return false;
     }
@@ -330,7 +331,7 @@ export function usePageTarget(
         setVerificationFor(conversation, verification);
         return null;
       } catch (err) {
-        console.warn('[PageTarget] 运行前核验页面目标失败', err);
+        logger.warn('[PageTarget] 运行前核验页面目标失败', err);
         if (conversationRef.current === conversation) {
           setErrorKey('pageTarget.error.verifyFailed');
         }

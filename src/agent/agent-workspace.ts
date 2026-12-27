@@ -2,6 +2,7 @@ import type { IJsonRpcClient } from '@/shared/types';
 import type { Tab, TabGroup } from '@/shared/types/browser';
 import type { ToolCallRecord } from '@/shared/types/agent';
 import type { AgentWorkspaceRecord } from '@/shared/types/workspace';
+import { logger } from '@/shared/logger';
 
 /** 分组标题前缀；重载后按完整标题识别本运行分组。 */
 export const AGENT_GROUP_PREFIX = 'Agent · ';
@@ -110,7 +111,7 @@ async function queryGroups(rpc: IJsonRpcClient, windowId?: number): Promise<Grou
     });
     return Array.isArray(raw) ? { ok: true, groups: raw as TabGroup[] } : { ok: false };
   } catch (err) {
-    console.warn('[Workspace] 查询标签分组失败，按不可用降级', err);
+    logger.warn('[Workspace] 查询标签分组失败，按不可用降级', err);
     return { ok: false };
   }
 }
@@ -180,7 +181,7 @@ export async function addTabToAgentWorkspace(
               : {}),
         };
       } catch (err) {
-        console.warn('[Workspace] 复用已有分组失败，改为新建分组', err);
+        logger.warn('[Workspace] 复用已有分组失败，改为新建分组', err);
       }
     }
 
@@ -198,7 +199,7 @@ export async function addTabToAgentWorkspace(
       });
     } catch (err) {
       // 建组成功但改名失败：保留 groupId，后续仍可收起/继续复用。
-      console.warn('[Workspace] 分组改名失败，保留默认标题', err);
+      logger.warn('[Workspace] 分组改名失败，保留默认标题', err);
     }
     return {
       ...next,
@@ -206,7 +207,7 @@ export async function addTabToAgentWorkspace(
       ...(tab.windowId !== undefined ? { windowId: tab.windowId } : {}),
     };
   } catch (err) {
-    console.warn('[Workspace] 自动入组失败，按未分组处理', err);
+    logger.warn('[Workspace] 自动入组失败，按未分组处理', err);
     return next;
   }
 }
@@ -239,7 +240,7 @@ export async function closeAgentWorkspaceTabs(
         const tab = (await rpc.request('tabs.get', { tabId })) as Tab | undefined;
         if (tab?.id === tabId) tabs.push(tab);
       } catch (err) {
-        console.warn(`[Workspace] 标签 ${tabId} 已不存在，从记录中剔除`, err);
+        logger.warn(`[Workspace] 标签 ${tabId} 已不存在，从记录中剔除`, err);
       }
     }),
   );
@@ -259,11 +260,11 @@ export async function closeAgentWorkspaceTabs(
       if (tab.id === undefined) return;
       const groupId = await resolveWindowGroup(tab.windowId);
       if (groupId === undefined) {
-        console.warn(`[Workspace] 标签 ${tab.id} 无法解析本运行分组，仅剔除记录`);
+        logger.warn(`[Workspace] 标签 ${tab.id} 无法解析本运行分组，仅剔除记录`);
         return;
       }
       if (tab.groupId !== groupId) {
-        console.warn(`[Workspace] 标签 ${tab.id} 不在本运行分组，拒绝删除`);
+        logger.warn(`[Workspace] 标签 ${tab.id} 不在本运行分组，拒绝删除`);
         return;
       }
       verified.push(tab.id);
@@ -281,7 +282,7 @@ export async function closeAgentWorkspaceTabs(
     await rpc.request('tabs.remove', { tabIds: verified });
     return { record: { ...record, tabIds: [] }, closedTabIds: verified };
   } catch (err) {
-    console.warn('[Workspace] 关闭 agent 标签失败，保留待清理记录', err);
+    logger.warn('[Workspace] 关闭 agent 标签失败，保留待清理记录', err);
     // 删除失败时保留仍通过分组校验的目标；未通过校验的标签已从记录中剔除。
     return { record: { ...record, tabIds: verified }, closedTabIds: [] };
   }
@@ -317,7 +318,7 @@ export async function restoreAgentWorkspace(
         if (groupId === undefined || tab.groupId !== groupId) return;
         verified.push({ tabId, windowId: tab.windowId, groupId });
       } catch (err) {
-        console.warn(`[Workspace] 恢复时标签 ${tabId} 不可用，从记录中剔除`, err);
+        logger.warn(`[Workspace] 恢复时标签 ${tabId} 不可用，从记录中剔除`, err);
       }
     }),
   );
@@ -353,7 +354,7 @@ export async function collapseAgentWorkspaceGroup(
         const tab = (await rpc.request('tabs.get', { tabId: record.tabIds[0] })) as Tab | undefined;
         windowId = tab?.windowId;
       } catch (err) {
-        console.warn('[Workspace] 收起分组时无法确定目标窗口', err);
+        logger.warn('[Workspace] 收起分组时无法确定目标窗口', err);
       }
     }
     const group = await resolveGroupByTitle(rpc, record, windowId);
@@ -364,7 +365,7 @@ export async function collapseAgentWorkspaceGroup(
     });
     return { record: { ...record, groupId: group.id, windowId: group.windowId }, collapsed: true };
   } catch (err) {
-    console.warn('[Workspace] 收起分组失败，按不可用降级', err);
+    logger.warn('[Workspace] 收起分组失败，按不可用降级', err);
     return { record, collapsed: false };
   }
 }

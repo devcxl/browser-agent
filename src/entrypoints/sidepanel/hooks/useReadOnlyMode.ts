@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { UserPreferences } from '@/shared/types';
 import { ConfigStore } from '@/shared/storage';
+import { logger } from '@/shared/logger';
 
 /**
  * 读取并订阅「只读模式」偏好。
@@ -25,7 +26,7 @@ export function useReadOnlyMode(): [boolean, (next: boolean) => Promise<void>] {
         }
       })
       .catch((error) => {
-        console.warn('[useReadOnlyMode] 读取只读模式失败，使用默认值', error);
+        logger.warn('[useReadOnlyMode] 读取只读模式失败，使用默认值', error);
       });
 
     const unsubscribe = store.onChange((changes) => {

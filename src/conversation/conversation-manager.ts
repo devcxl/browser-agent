@@ -14,6 +14,7 @@ import type { SensitivityLevel } from '@/shared/types/tool';
 import type { ILlmClient } from '@/shared/types/llm';
 import type { Database } from '@/shared/db/database';
 import { normalizeSiteHint, normalizeSiteHints } from '@/shared/conversation-site-hints';
+import { logger } from '@/shared/logger';
 
 const MAX_TITLE_LENGTH = 40;
 
@@ -332,11 +333,11 @@ export class ConversationManager implements IConversationManager {
     llmClient: ILlmClient,
     model: string,
   ): Promise<string | undefined> {
-    console.debug('[Title] 进入 generateTitle', { conversationId, model });
+    logger.debug('[Title] 进入 generateTitle', { conversationId, model });
 
     const conversation = await this.get(conversationId);
     if (!conversation || conversation.titleGenerated) {
-      console.debug('[Title] 跳过: 标题已生成', { titleGenerated: conversation?.titleGenerated });
+      logger.debug('[Title] 跳过: 标题已生成', { titleGenerated: conversation?.titleGenerated });
       return undefined;
     }
 
@@ -351,7 +352,7 @@ export class ConversationManager implements IConversationManager {
           message.role === 'assistant' && !message.toolCalls?.length && message.content.trim(),
       );
     if (!userMessage || !assistantMessage) {
-      console.debug('[Title] 跳过: 不满足生成条件', {
+      logger.debug('[Title] 跳过: 不满足生成条件', {
         hasUserText: !!userMessage,
         hasAssistantText: !!assistantMessage,
         totalMsgCount: conversation.messages.length,
@@ -373,7 +374,7 @@ export class ConversationManager implements IConversationManager {
     });
 
     const rawContent = response.choices[0]?.message?.content ?? '';
-    console.debug('[Title] LLM 响应', {
+    logger.debug('[Title] LLM 响应', {
       rawContent: rawContent.slice(0, 80),
       contentLength: rawContent.length,
       finishReason: response.choices[0]?.finish_reason,
@@ -381,16 +382,16 @@ export class ConversationManager implements IConversationManager {
 
     const title = normalizeTitle(rawContent);
     if (!title) {
-      console.debug('[Title] 跳过: normalizeTitle 返回空', { rawContent: rawContent.slice(0, 80) });
+      logger.debug('[Title] 跳过: normalizeTitle 返回空', { rawContent: rawContent.slice(0, 80) });
       return undefined;
     }
 
     const updated = await this.db.updateConversationTitleIfPending(conversationId, title);
     if (!updated) {
-      console.debug('[Title] 跳过: 写入前标题已更新');
+      logger.debug('[Title] 跳过: 写入前标题已更新');
       return undefined;
     }
-    console.debug('[Title] 已持久化标题', { conversationId, title });
+    logger.debug('[Title] 已持久化标题', { conversationId, title });
     return title;
   }
 }

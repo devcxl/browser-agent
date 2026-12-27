@@ -16,6 +16,7 @@ import {
   errorMessage,
   failAllGroups,
 } from './tab-classification-apply';
+import { logger } from '@/shared/logger';
 
 export interface TabClassificationHostPort {
   rpc?: IJsonRpcClient;
@@ -54,7 +55,7 @@ export class TabClassificationHost {
       return (await this.port.loadPolicy?.()) ?? { readOnly: false, yolo: false };
     } catch (err) {
       // 策略读取失败时 fail-closed：只读模式是整理预览应用唯一的强制点，不能因异常被绕过
-      console.warn('[AgentRunHost] 读取整理预览应用策略失败，按只读模式处理', err);
+      logger.warn('[AgentRunHost] 读取整理预览应用策略失败，按只读模式处理', err);
       return { readOnly: true, yolo: false };
     }
   }
@@ -71,7 +72,7 @@ export class TabClassificationHost {
     try {
       return (await this.port.loadStoredPreview(conversationId, messageId)) ?? null;
     } catch (err) {
-      console.warn('[AgentRunHost] 读取整理预览失败', err);
+      logger.warn('[AgentRunHost] 读取整理预览失败', err);
       return null;
     }
   }

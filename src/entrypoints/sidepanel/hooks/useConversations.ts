@@ -4,6 +4,7 @@ import { ConversationManager } from '@/conversation';
 import { Database } from '@/shared/db/database';
 import { ConfigStore } from '@/shared/storage';
 import type { ConversationSiteHint } from '@/shared/types';
+import { logger } from '@/shared/logger';
 
 const db = Database.getInstance();
 const manager = new ConversationManager(db);
@@ -148,7 +149,7 @@ export function useConversations(options: UseConversationsOptions = {}) {
         return true;
       } catch (error) {
         // 徽标只是识别辅助：失败不打断选页或对话
-        console.warn('[Conversations] 保存站点线索失败', error);
+        logger.warn('[Conversations] 保存站点线索失败', error);
         return false;
       }
     },

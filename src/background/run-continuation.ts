@@ -30,6 +30,7 @@ import type {
   SitePolicy,
   UserPreferences,
 } from '@/shared/types';
+import { logger } from '@/shared/logger';
 
 export interface BackgroundContinuationDeps {
   adapter: { tabs: Pick<IBrowserAdapter['tabs'], 'get'> };
@@ -171,7 +172,7 @@ export function createBackgroundContinuationHooks(
       ]);
     } catch (err) {
       // 权限/站点策略/配置读取失败时无法确认当前边界，必须保守暂停。
-      console.warn('[RunContinuation] 读取当前权限配置失败，保持暂停', err);
+      logger.warn('[RunContinuation] 读取当前权限配置失败，保持暂停', err);
       return pauseFor('permission-required', checkpoint, false);
     }
     const sitePolicy = normalizeSitePolicy(rawSitePolicy);

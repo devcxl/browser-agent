@@ -83,6 +83,7 @@ import {
   buildSystemMessageContent,
   injectSourceReferences,
 } from './system-message';
+import { logger } from '@/shared/logger';
 import { SourceRegistry, validateCitations } from './source-citations';
 import { resolveCookieSiteFromParams, resolveSiteFromUrl, type SiteContext } from '@/shared/site';
 import type { LowSensitivityContext } from '@/shared/types/browser';
@@ -355,7 +356,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       this.guardrailContext = { ...this.guardrailContext, sitePolicy };
       return true;
     } catch (err) {
-      console.warn('[SitePolicy] 读取站点策略失败', err);
+      logger.warn('[SitePolicy] 读取站点策略失败', err);
       return false;
     }
   }
@@ -1206,7 +1207,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       const settings = await this.loadJevSettings();
       if (settings) this.jevSettings = settings;
     } catch (err) {
-      console.warn('[Jev] 读取 Jev 配置失败，沿用上次配置', err);
+      logger.warn('[Jev] 读取 Jev 配置失败，沿用上次配置', err);
     }
   }
 
@@ -1282,7 +1283,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       try {
         rawSkills = await this.skillStore.getEnabled();
       } catch (err) {
-        console.warn('[Skills] 读取已启用技能失败，本次运行按无技能处理', err);
+        logger.warn('[Skills] 读取已启用技能失败，本次运行按无技能处理', err);
         rawSkills = [];
       }
     }
@@ -1316,7 +1317,6 @@ export class ToolLoopAdapter implements IAgentRuntime {
   }
 
   async run(input: AgentRunInput): Promise<AgentRunOutput & AgentRunInterruption> {
-    console.debug('[ToolLoopAdapter] run() 开始', { conversationId: input.conversationId });
     this.abortController = new AbortController();
     this.currentConversationId = input.conversationId;
     // buildMessages 在 ensureAgentCreated 之前就会读取数据外发策略，先同步 YOLO 开关。
@@ -1394,7 +1394,6 @@ export class ToolLoopAdapter implements IAgentRuntime {
     };
 
     try {
-      console.debug('[ToolLoopAdapter] buildMessages 开始');
       let messages = await this.buildMessages(input, currentUserMessageId);
       const compacted = await this.compactConversationIfNeeded(input, messages);
 
@@ -1409,24 +1408,16 @@ export class ToolLoopAdapter implements IAgentRuntime {
       if (compacted) {
         messages = await this.buildMessages(input, currentUserMessageId);
       }
-      console.debug('[ToolLoopAdapter] buildMessages 完成, count:', messages.length);
 
-      console.debug('[ToolLoopAdapter] ensureAgentCreated');
       await this.ensureAgentCreated(input);
 
       let accumulatedText = '';
       let accumulatedReasoning = '';
 
-      console.debug('[ToolLoopAdapter] agent.stream() 开始');
       const result = await this._agent!.stream({
         messages,
         abortSignal: this.abortController.signal,
         onStepFinish: (stepResult: StepResult<Record<string, AISdkTool>>) => {
-          console.debug('[ToolLoopAdapter] onStepFinish', {
-            hasText: !!stepResult.text,
-            reasoningLen: stepResult.reasoningText?.length ?? 0,
-            toolCount: stepResult.toolCalls?.length ?? 0,
-          });
           stepCount += 1;
           const firstNewRecord = toolCalls.length;
           recordStepToolCalls(stepResult, toolCalls, input.callbacks?.onToolCall);
@@ -1439,7 +1430,6 @@ export class ToolLoopAdapter implements IAgentRuntime {
         },
       });
 
-      console.debug('[ToolLoopAdapter] 消费 stream 事件...');
       for await (const part of result.stream) {
         if (part.type === 'text-delta') {
           accumulatedText += part.text;
@@ -1451,12 +1441,6 @@ export class ToolLoopAdapter implements IAgentRuntime {
           throw part.error instanceof Error ? part.error : new Error(String(part.error));
         }
       }
-      console.debug(
-        '[ToolLoopAdapter] stream 消费完成, text:',
-        accumulatedText.length,
-        'reasoning:',
-        accumulatedReasoning.length,
-      );
 
       const finalStep = await result.finalStep;
       // 注意：result.usage 是所有 step 的累计值（多步工具调用会把完整上下文
@@ -1480,13 +1464,6 @@ export class ToolLoopAdapter implements IAgentRuntime {
         );
       }
       await Promise.all(persistenceTasks);
-      console.debug('[ToolLoopAdapter] 执行完成', {
-        toolCalls: toolCalls.length,
-        usage,
-        interrupted: interruption?.reason,
-        budgetStop: budgetStop?.reason,
-        citedSources: validated.cited.length,
-      });
 
       const tokenUsage = usage
         ? { prompt: usage.inputTokens ?? 0, completion: usage.outputTokens ?? 0 }
@@ -1525,7 +1502,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
     } catch (err) {
       await Promise.allSettled(persistenceTasks);
       const message = err instanceof Error ? err.message : String(err);
-      console.error('[ToolLoopAdapter] run() 异常', {
+      logger.error('[ToolLoopAdapter] run() 异常', {
         errorType: err instanceof Error ? err.name : typeof err,
       });
       const aborted = err instanceof Error && err.name === 'AbortError';
@@ -1615,12 +1592,6 @@ export class ToolLoopAdapter implements IAgentRuntime {
         listCodeModeTools: () => this.toolSelector.getBaseTools().filter(isCodeModeCallableTool),
       }),
       prepareStep: async ({ messages, stepNumber, model }) => {
-        console.debug(
-          '[ToolLoopAdapter] prepareStep step:',
-          stepNumber,
-          'totalTools:',
-          Object.keys(this.tools).length,
-        );
         let toolFilter = await this.toolSelector.classifyAndFilter(messages, stepNumber, model);
         if (this.continuationOnlyReadOnly) {
           // 只读续跑/跨站后续跑：在模型可见工具集上再次过滤，与 Guardrail runReadOnly 双保险。
@@ -1651,10 +1622,6 @@ export class ToolLoopAdapter implements IAgentRuntime {
           ...(messagesWithSources !== messages ? { messages: messagesWithSources } : {}),
           ...toolFilter,
         };
-        console.debug('[ToolLoopAdapter] prepareStep result:', {
-          activeTools: result.activeTools?.length ?? 'all',
-          contextManaged: !!prunedMessages,
-        });
         return result;
       },
       onStepFinish: (stepResult: StepResult<Record<string, AISdkTool>>) => {
@@ -1932,7 +1899,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
       });
       return true;
     } catch (error) {
-      console.warn('[ToolLoopAdapter] 上下文摘要失败，继续使用原始历史', {
+      logger.warn('[ToolLoopAdapter] 上下文摘要失败，继续使用原始历史', {
         errorType: error instanceof Error ? error.name : typeof error,
       });
       return false;

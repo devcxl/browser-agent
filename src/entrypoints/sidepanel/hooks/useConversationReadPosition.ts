@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getChatConversationManager } from './chat-conversation';
 import type { ChatReadPosition } from '@/shared/types';
 import { ConversationFieldWriter, flushOnPageHide } from './conversation-field-writer';
+import { logger } from '@/shared/logger';
 
 /** 去抖：滚动事件密集，只落最后一次位置 */
 const READ_POSITION_SAVE_DELAY_MS = 300;
@@ -80,7 +81,7 @@ export function useConversationReadPosition(
       })
       .catch((error) => {
         if (cancelled) return;
-        console.warn('[ChatReadPosition] 读取阅读位置失败，按默认位置继续', error);
+        logger.warn('[ChatReadPosition] 读取阅读位置失败，按默认位置继续', error);
         setState({
           conversationId,
           position: cacheRef.current.get(conversationId) ?? null,

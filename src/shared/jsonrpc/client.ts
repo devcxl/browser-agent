@@ -7,6 +7,7 @@ import type {
   IJsonRpcClient,
 } from '@/shared/types';
 import { createRpcError, JsonRpcErrorCode } from './errors';
+import { logger } from '../logger';
 
 /** 默认请求超时 (ms) */
 const DEFAULT_TIMEOUT = 30000;
@@ -118,8 +119,7 @@ export class JsonRpcClient implements IJsonRpcClient {
       this._connected = true;
       this.reconnectAttempts = 0;
     } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error('[JsonRpcClient] Failed to connect:', err);
+      logger.error('[JsonRpcClient] Failed to connect:', err);
       this.scheduleReconnect();
     }
   }
@@ -171,14 +171,12 @@ export class JsonRpcClient implements IJsonRpcClient {
   private scheduleReconnect(): void {
     if (this.reconnectTimer) return;
     if (this.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
-      // eslint-disable-next-line no-console
-      console.error('[JsonRpcClient] Max reconnect attempts reached');
+      logger.error('[JsonRpcClient] Max reconnect attempts reached');
       return;
     }
 
     this.reconnectAttempts++;
-    // eslint-disable-next-line no-console
-    console.log(`[JsonRpcClient] Reconnecting (attempt ${this.reconnectAttempts})...`);
+    logger.info(`[JsonRpcClient] Reconnecting (attempt ${this.reconnectAttempts})...`);
 
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getChatConversationManager } from './chat-conversation';
 import { ConversationFieldWriter, flushOnPageHide } from './conversation-field-writer';
+import { logger } from '@/shared/logger';
 
 /** 去抖：连续输入只落最后一次，避免每个按键都写一次 IndexedDB */
 const DRAFT_SAVE_DELAY_MS = 400;
@@ -111,7 +112,7 @@ export function useConversationDraft(conversationId: string | null): UseConversa
       })
       .catch((error) => {
         if (cancelled) return;
-        console.warn('[ChatDraft] 读取会话草稿失败，按空草稿继续', error);
+        logger.warn('[ChatDraft] 读取会话草稿失败，按空草稿继续', error);
         setState({
           conversationId,
           text: cacheRef.current.get(conversationId) ?? '',

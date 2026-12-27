@@ -22,6 +22,7 @@ import {
 } from '@/shared/widget-session';
 import type { FloatingButtonSettings, UserPreferences } from '@/shared/types/storage';
 import type { PanelSize } from '@/shared/panel-size';
+import { logger } from '@/shared/logger';
 
 /** 全局唯一实例引用 */
 let activeWidget: FloatingWidget | null = null;
@@ -46,7 +47,7 @@ function queueFloatingSettingsUpdate(
       await store.set('floatingButtonSettings', mutator(current));
     } catch (error) {
       // storage 不可用/配额受限时不向页面抛错，但保留低噪诊断线索
-      console.warn('[BA] Floating widget settings write failed:', error);
+      logger.warn('[BA] Floating widget settings write failed:', error);
     }
   });
 }

@@ -11,6 +11,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { heightCollapse } from '../motion';
 import type { MentionableTab } from '../types';
 import { ModelPickerPopover } from './ModelPickerPopover';
+import { logger } from '@/shared/logger';
 
 interface Props {
   /**
@@ -311,7 +312,7 @@ export function MessageInput({
           setMentionOpen(false);
         })
         .catch((error) => {
-          console.warn('[ChatInput] 发送失败，保留草稿', error);
+          logger.warn('[ChatInput] 发送失败，保留草稿', error);
         });
       return;
     }

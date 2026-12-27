@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PageTargetBinding } from '@/shared/types/page-target';
+import { logger } from '@/shared/logger';
 
 interface Options {
   /** 运行前解析并核验目标；返回 null 表示按无目标纯聊天继续。 */
@@ -64,7 +65,7 @@ export function useRunDispatch({ resolvePageTarget, onTargetTimeout, timeoutMs =
         } else if (outcome.kind === 'timeout') {
           onTargetTimeout?.(conversationId);
         } else {
-          console.warn('[RunDispatch] 运行前核验页面目标失败，按无目标继续', outcome.error);
+          logger.warn('[RunDispatch] 运行前核验页面目标失败，按无目标继续', outcome.error);
         }
       } finally {
         if (timer) clearTimeout(timer);
@@ -75,7 +76,7 @@ export function useRunDispatch({ resolvePageTarget, onTargetTimeout, timeoutMs =
         await run(conversationId, target);
         return true;
       } catch (error) {
-        console.warn('[RunDispatch] 启动运行失败', error);
+        logger.warn('[RunDispatch] 启动运行失败', error);
         return false;
       } finally {
         lockedRef.current = false;

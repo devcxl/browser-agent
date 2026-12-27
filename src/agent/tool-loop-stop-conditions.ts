@@ -1,6 +1,7 @@
 import { isLoopFinished } from 'ai';
 import type { AgentConfig } from '@/shared/types/agent';
 import type { BudgetStop, CircuitBreaker } from './circuit-breaker';
+import { logger } from '@/shared/logger';
 
 interface Deps {
   agentConfig: AgentConfig;
@@ -84,7 +85,7 @@ export function createStopConditions({
       }
       const trip = circuitBreaker.tripReason;
       if (trip) {
-        console.warn('[ToolLoopAdapter] 熔断触发', {
+        logger.warn('[ToolLoopAdapter] 熔断触发', {
           reason: trip.reason,
           toolName: trip.toolName,
         });
