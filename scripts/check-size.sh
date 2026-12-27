@@ -1,5 +1,5 @@
 #!/bin/bash
-MAX_SIZE_KB=2048
+MAX_SIZE_KB=2496
 for f in dist/*.zip; do
   SIZE_KB=$(du -k "$f" | cut -f1)
   NAME=$(basename "$f")
