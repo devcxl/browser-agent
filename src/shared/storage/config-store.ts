@@ -1,4 +1,9 @@
-import { DEFAULT_SYSTEM_PROMPT, normalizeChatDetailLevel } from '@/shared/types/storage';
+import {
+  DEFAULT_CHAT_COLUMN_WIDTH,
+  DEFAULT_SYSTEM_PROMPT,
+  normalizeChatColumnWidth,
+  normalizeChatDetailLevel,
+} from '@/shared/types/storage';
 import type {
   FloatingButtonSettings,
   StorageSchema,
@@ -50,6 +55,7 @@ const DEFAULTS: StorageSchema = {
     accentColor: DEFAULT_ACCENT_COLOR,
     sidebarExpanded: true,
     chatDetailLevel: 'standard',
+    chatColumnWidth: DEFAULT_CHAT_COLUMN_WIDTH,
     readOnlyMode: false,
   },
   skills: [],
@@ -62,8 +68,9 @@ const DEFAULTS: StorageSchema = {
 };
 
 /**
- * 合并偏好默认值并校验主色、显示详细度与只读开关。
- * accentColor 缺省或非法时回退默认暖橙；readOnlyMode 非 true 一律按 false 处理。
+ * 合并偏好默认值并校验主色、显示详细度、聊天列宽与只读开关。
+ * accentColor 缺省或非法时回退默认暖橙；chatColumnWidth 非法回退 920、越界 clamp；
+ * readOnlyMode 非 true 一律按 false 处理。
  */
 function normalizePreferences(prefs: Partial<UserPreferences> | undefined): UserPreferences {
   return {
@@ -71,6 +78,7 @@ function normalizePreferences(prefs: Partial<UserPreferences> | undefined): User
     ...prefs,
     accentColor: normalizeAccentColor(prefs?.accentColor),
     chatDetailLevel: normalizeChatDetailLevel(prefs?.chatDetailLevel),
+    chatColumnWidth: normalizeChatColumnWidth(prefs?.chatColumnWidth),
     readOnlyMode: prefs?.readOnlyMode === true,
   };
 }
@@ -175,9 +183,14 @@ export class ConfigStore implements IConfigStore {
 
   async patch(patch: Partial<StorageSchema>): Promise<void> {
     const next = { ...patch };
-    // 仅在显式携带主色时校验，保持部分更新的原有语义
+    // 仅在显式携带需校验字段时归一化，保持部分更新的原有语义
     if (next.preferences && 'accentColor' in next.preferences) {
       next.preferences = normalizePreferences(next.preferences);
+    } else if (next.preferences && 'chatColumnWidth' in next.preferences) {
+      next.preferences = {
+        ...next.preferences,
+        chatColumnWidth: normalizeChatColumnWidth(next.preferences.chatColumnWidth),
+      };
     }
     if (next.tabClassificationSettings) {
       next.tabClassificationSettings = normalizeTabClassificationSettings(

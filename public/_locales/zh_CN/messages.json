@@ -353,6 +353,15 @@
   "settings_detailLevel_detailed": {
     "message": "思考过程"
   },
+  "settings_chatColumnWidth_label": {
+    "message": "聊天列宽"
+  },
+  "settings_chatColumnWidth_description": {
+    "message": "控制主界面聊天内容列的最大宽度；窗口或侧栏较窄时自动收敛，不溢出。保存后作用于当前与历史会话，不影响执行。"
+  },
+  "settings_chatColumnWidth_value": {
+    "message": "{width}px"
+  },
   "settings_tabs_provider": {
     "message": "Provider"
   },

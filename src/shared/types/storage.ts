@@ -138,6 +138,19 @@ export function normalizeChatDetailLevel(value: unknown): ChatDetailLevel {
     : DEFAULT_CHAT_DETAIL_LEVEL;
 }
 
+/** 聊天内容列宽：默认 920px，范围 920–1400px，步进 20px */
+export const DEFAULT_CHAT_COLUMN_WIDTH = 920;
+export const MIN_CHAT_COLUMN_WIDTH = 920;
+export const MAX_CHAT_COLUMN_WIDTH = 1400;
+export const CHAT_COLUMN_WIDTH_STEP = 20;
+
+/** 非法值回退默认 920；越界 clamp 到 920–1400 并按 20px 步进取整 */
+export function normalizeChatColumnWidth(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_CHAT_COLUMN_WIDTH;
+  const clamped = Math.min(MAX_CHAT_COLUMN_WIDTH, Math.max(MIN_CHAT_COLUMN_WIDTH, value));
+  return Math.round(clamped / CHAT_COLUMN_WIDTH_STEP) * CHAT_COLUMN_WIDTH_STEP;
+}
+
 export interface UserPreferences {
   /** UI 主题 */
   theme: 'light' | 'dark' | 'system';
@@ -147,6 +160,8 @@ export interface UserPreferences {
   sidebarExpanded: boolean;
   /** 对话显示详细度，默认 standard */
   chatDetailLevel: ChatDetailLevel;
+  /** 聊天内容列最大宽度（px），默认 920 */
+  chatColumnWidth: number;
   /** 只读模式：只暴露 sideEffect=none 的工具，默认 false */
   readOnlyMode: boolean;
 }

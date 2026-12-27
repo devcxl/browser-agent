@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatDetailLevel, UserPreferences } from '@/shared/types';
-import { CHAT_DETAIL_LEVELS, DEFAULT_CHAT_DETAIL_LEVEL } from '@/shared/types';
+import {
+  CHAT_COLUMN_WIDTH_STEP,
+  CHAT_DETAIL_LEVELS,
+  DEFAULT_CHAT_COLUMN_WIDTH,
+  DEFAULT_CHAT_DETAIL_LEVEL,
+  MAX_CHAT_COLUMN_WIDTH,
+  MIN_CHAT_COLUMN_WIDTH,
+  normalizeChatColumnWidth,
+} from '@/shared/types';
 import { ConfigStore } from '@/shared/storage';
 import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from '@/shared/accent-palette';
 import { useI18n } from '../../i18n/useI18n';
@@ -19,7 +27,7 @@ const ACCENT_PRESETS = [
   '#b45309',
 ] as const;
 
-/** 外观设置：主题、主色与对话详细度均为本地草稿，由分类 header 统一保存。 */
+/** 外观设置：主题、主色、对话详细度与聊天列宽均为本地草稿，由分类 header 统一保存。 */
 export function AppearanceSettingsSection() {
   const { t } = useI18n();
   const [preferences, setPreferences] = useState<Partial<UserPreferences>>({});
@@ -37,14 +45,18 @@ export function AppearanceSettingsSection() {
       .get<UserPreferences>('preferences')
       .then((prefs) => {
         replacePreferences(prefs);
-        applyTheme(prefs.theme ?? 'system', normalizeAccentColor(prefs.accentColor));
+        applyTheme(
+          prefs.theme ?? 'system',
+          normalizeAccentColor(prefs.accentColor),
+          prefs.chatColumnWidth ?? DEFAULT_CHAT_COLUMN_WIDTH,
+        );
       })
       .catch(() => {
         // 读取失败时保持默认值；后续保存会重新读取存储并合并
       });
   }, [replacePreferences]);
 
-  /** 写入时只覆盖本分类管理的三个字段，避免冲掉其他入口刚改的偏好 */
+  /** 写入时只覆盖本分类管理的字段，避免冲掉其他入口刚改的偏好 */
   const commitPreferences = useCallback(
     async (patch: Partial<UserPreferences>) => {
       const configStore = ConfigStore.getInstance();
@@ -56,13 +68,21 @@ export function AppearanceSettingsSection() {
           ? { accentColor: normalizeAccentColor(patch.accentColor) }
           : {}),
         ...(patch.chatDetailLevel !== undefined ? { chatDetailLevel: patch.chatDetailLevel } : {}),
+        ...(patch.chatColumnWidth !== undefined
+          ? { chatColumnWidth: normalizeChatColumnWidth(patch.chatColumnWidth) }
+          : {}),
       });
       const next = { ...preferencesRef.current, ...patch };
       replacePreferences(next);
-      if (patch.theme !== undefined || patch.accentColor !== undefined) {
+      if (
+        patch.theme !== undefined ||
+        patch.accentColor !== undefined ||
+        patch.chatColumnWidth !== undefined
+      ) {
         applyTheme(
           next.theme ?? 'system',
           normalizeAccentColor(next.accentColor ?? DEFAULT_ACCENT_COLOR),
+          next.chatColumnWidth ?? DEFAULT_CHAT_COLUMN_WIDTH,
         );
       }
     },
@@ -83,6 +103,12 @@ export function AppearanceSettingsSection() {
   const detailLevel = useManualSetting<ChatDetailLevel>({
     value: preferences.chatDetailLevel ?? DEFAULT_CHAT_DETAIL_LEVEL,
     commit: (next) => commitPreferences({ chatDetailLevel: next }),
+  });
+
+  const chatColumnWidth = useManualSetting<number>({
+    value: preferences.chatColumnWidth ?? DEFAULT_CHAT_COLUMN_WIDTH,
+    normalize: normalizeChatColumnWidth,
+    commit: (next) => commitPreferences({ chatColumnWidth: next }),
   });
 
   const detailLevelIndex = CHAT_DETAIL_LEVELS.indexOf(detailLevel.value);
@@ -177,6 +203,39 @@ export function AppearanceSettingsSection() {
               {t(`settings.detailLevel.${level}`)}
             </span>
           ))}
+        </div>
+      </div>
+
+      <div className="border-t border-hairline pt-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium text-ink">
+            {t('settings.chatColumnWidth.label')}
+          </span>
+          <code
+            data-testid="chat-column-width-value"
+            className="rounded bg-surface-soft px-1.5 py-0.5 text-xs text-ink"
+          >
+            {t('settings.chatColumnWidth.value', { width: chatColumnWidth.value })}
+          </code>
+        </div>
+        <p className="mt-0.5 text-xs text-mute">{t('settings.chatColumnWidth.description')}</p>
+
+        <input
+          type="range"
+          data-testid="chat-column-width-slider"
+          aria-label={t('settings.chatColumnWidth.label')}
+          aria-valuetext={t('settings.chatColumnWidth.value', { width: chatColumnWidth.value })}
+          min={MIN_CHAT_COLUMN_WIDTH}
+          max={MAX_CHAT_COLUMN_WIDTH}
+          step={CHAT_COLUMN_WIDTH_STEP}
+          value={chatColumnWidth.value}
+          onChange={(e) => chatColumnWidth.setValue(Number(e.target.value))}
+          className="mt-2 w-full accent-primary"
+        />
+
+        <div className="mt-1 flex justify-between text-[11px] text-mute">
+          <span>{MIN_CHAT_COLUMN_WIDTH}px</span>
+          <span>{MAX_CHAT_COLUMN_WIDTH}px</span>
         </div>
       </div>
     </div>

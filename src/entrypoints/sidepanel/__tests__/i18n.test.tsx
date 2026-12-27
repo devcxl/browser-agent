@@ -28,6 +28,12 @@ describe('_locales messages.json', () => {
       expect(msg.trim().length).toBeGreaterThan(0);
     }
   });
+
+  it('聊天列宽文案在中英语言包均存在', () => {
+    expect(zhMessages.settings_chatColumnWidth_label).toBe('聊天列宽');
+    expect(enMessages.settings_chatColumnWidth_label).toBe('Chat column width');
+    expect(translate('settings.chatColumnWidth.value', { width: 1200 })).toBe('1200px');
+  });
 });
 
 // ── translate ────────────────────────────────────────

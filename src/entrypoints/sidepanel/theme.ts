@@ -1,4 +1,5 @@
 import type { UserPreferences } from '@/shared/types';
+import { DEFAULT_CHAT_COLUMN_WIDTH, normalizeChatColumnWidth } from '@/shared/types';
 import {
   DEFAULT_ACCENT_COLOR,
   deriveAccentPalette,
@@ -22,7 +23,11 @@ export function resolveEffectiveTheme(theme: UserPreferences['theme']): AccentTh
 }
 
 /** 最近一次应用的外观，供系统主题变化时按原主色重新派生 */
-let activeAppearance: { theme: UserPreferences['theme']; accentColor: string } | null = null;
+let activeAppearance: {
+  theme: UserPreferences['theme'];
+  accentColor: string;
+  chatColumnWidth: number;
+} | null = null;
 let systemListenerWired = false;
 
 /**
@@ -31,12 +36,13 @@ let systemListenerWired = false;
  * - dark：强制暗色（.dark 类，直接覆盖 token）
  * - system：不施加类，由 prefers-color-scheme 决定
  *
- * 同时把主色派生值写入 CSS 变量；`theme === 'system'` 时按当前系统明暗取色，
+ * 同时把主色派生值与聊天内容列宽写入 CSS 变量；`theme === 'system'` 时按当前系统明暗取色，
  * 并在系统主题变化时自动重算。
  */
 export function applyTheme(
   theme: UserPreferences['theme'],
   accentColor: string = DEFAULT_ACCENT_COLOR,
+  chatColumnWidth: number = DEFAULT_CHAT_COLUMN_WIDTH,
 ): void {
   const el = document.documentElement;
   el.classList.toggle('dark', theme === 'dark');
@@ -49,7 +55,10 @@ export function applyTheme(
   el.style.setProperty('--accent-soft', palette.accentSoft);
   el.style.setProperty('--on-accent', palette.onAccent);
 
-  activeAppearance = { theme, accentColor: normalized };
+  const width = normalizeChatColumnWidth(chatColumnWidth);
+  el.style.setProperty('--chat-column-width', `${width}px`);
+
+  activeAppearance = { theme, accentColor: normalized, chatColumnWidth: width };
   wireSystemThemeListener();
 }
 
@@ -64,7 +73,11 @@ function wireSystemThemeListener(): void {
     systemListenerWired = true;
     query.addEventListener('change', () => {
       if (activeAppearance?.theme === 'system') {
-        applyTheme(activeAppearance.theme, activeAppearance.accentColor);
+        applyTheme(
+          activeAppearance.theme,
+          activeAppearance.accentColor,
+          activeAppearance.chatColumnWidth,
+        );
       }
     });
   } catch {

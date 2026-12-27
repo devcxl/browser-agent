@@ -353,6 +353,15 @@
   "settings_detailLevel_detailed": {
     "message": "Reasoning"
   },
+  "settings_chatColumnWidth_label": {
+    "message": "Chat column width"
+  },
+  "settings_chatColumnWidth_description": {
+    "message": "Sets the maximum width of the chat content column on the main view. It automatically shrinks on narrow windows or sidebars without overflowing. After saving, it applies to current and past conversations without affecting execution."
+  },
+  "settings_chatColumnWidth_value": {
+    "message": "{width}px"
+  },
   "settings_tabs_provider": {
     "message": "Provider"
   },

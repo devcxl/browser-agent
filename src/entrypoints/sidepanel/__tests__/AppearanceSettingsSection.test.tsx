@@ -21,6 +21,10 @@ function slider(): HTMLInputElement {
   return screen.getByTestId('chat-detail-level-slider') as HTMLInputElement;
 }
 
+function widthSlider(): HTMLInputElement {
+  return screen.getByTestId('chat-column-width-slider') as HTMLInputElement;
+}
+
 function renderSection() {
   const registry = createSettingsSaveRegistry();
   render(
@@ -73,8 +77,7 @@ describe('AppearanceSettingsSection 手动保存', () => {
     fireEvent.click(screen.getByTestId('settings-save-button'));
     await waitFor(() => {
       const prefs = storage.preferences as
-        | { accentColor?: string; chatDetailLevel?: string }
-        | undefined;
+        { accentColor?: string; chatDetailLevel?: string } | undefined;
       expect(prefs?.accentColor).toBe('#2563eb');
       expect(prefs?.chatDetailLevel).toBe('minimal');
     });
@@ -94,6 +97,51 @@ describe('AppearanceSettingsSection 手动保存', () => {
 
     await waitFor(() => expect(slider().value).toBe('0'));
     expect(slider().getAttribute('aria-valuetext')).toBe('仅回复');
+  });
+
+  it('聊天列宽默认 920px，范围 920–1400 步进 20', async () => {
+    renderSection();
+
+    await waitFor(() => expect(widthSlider().value).toBe('920'));
+    expect(widthSlider().min).toBe('920');
+    expect(widthSlider().max).toBe('1400');
+    expect(widthSlider().step).toBe('20');
+    expect(screen.getByTestId('chat-column-width-value').textContent).toBe('920px');
+  });
+
+  it('拖动聊天列宽不自动写入，保存后落盘并更新根元素 CSS 变量', async () => {
+    renderSection();
+    await waitFor(() => expect(widthSlider().value).toBe('920'));
+
+    fireEvent.change(widthSlider(), { target: { value: '1200' } });
+    expect(screen.getByTestId('chat-column-width-value').textContent).toBe('1200px');
+    expect(storage.preferences as { chatColumnWidth?: number } | undefined).toBeUndefined();
+    expect(document.documentElement.style.getPropertyValue('--chat-column-width')).not.toBe(
+      '1200px',
+    );
+
+    fireEvent.click(screen.getByTestId('settings-save-button'));
+    await waitFor(() => {
+      const prefs = storage.preferences as { chatColumnWidth?: number } | undefined;
+      expect(prefs?.chatColumnWidth).toBe(1200);
+    });
+    await waitFor(() =>
+      expect(document.documentElement.style.getPropertyValue('--chat-column-width')).toBe('1200px'),
+    );
+  });
+
+  it('读取已保存的聊天列宽并应用到 CSS 变量，非法值回退 920', async () => {
+    storage.preferences = {
+      theme: 'system',
+      sidebarExpanded: true,
+      chatDetailLevel: 'standard',
+      chatColumnWidth: 1040,
+    };
+    renderSection();
+
+    await waitFor(() => expect(widthSlider().value).toBe('1040'));
+    expect(screen.getByTestId('chat-column-width-value').textContent).toBe('1040px');
+    expect(document.documentElement.style.getPropertyValue('--chat-column-width')).toBe('1040px');
   });
 
   it('写入失败展示可重试错误，重试后保存最新选择', async () => {
