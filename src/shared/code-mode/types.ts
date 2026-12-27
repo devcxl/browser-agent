@@ -113,3 +113,55 @@ export type CodeModeWorkerToHostMessage =
   CodeModeWorkerHostCallMessage | CodeModeWorkerResultMessage;
 
 export type CodeModeHostToWorkerMessage = CodeModeWorkerRunMessage | CodeModeHostResultMessage;
+
+/** Code Mode 后台 → Worker 承载页（Chrome offscreen document）的端口名与页面路径。 */
+export const CODE_MODE_RUNNER_PORT = 'code-mode-runner';
+export const CODE_MODE_RUNNER_PAGE = 'code-mode-runner.html';
+
+export interface CodeModeRunnerHostCallMessage {
+  type: 'host-call';
+  requestId: string;
+  callId: number;
+  name: string;
+  argsJson: string;
+}
+
+export interface CodeModeRunnerResultMessage {
+  type: 'result';
+  requestId: string;
+  result: CodeModeExecutionResult;
+}
+
+export type CodeModeRunnerToHostMessage =
+  CodeModeRunnerHostCallMessage | CodeModeRunnerResultMessage;
+
+export interface CodeModeRunnerRunMessage {
+  type: 'run';
+  requestId: string;
+  request: CodeModeWorkerRequest;
+}
+
+export interface CodeModeRunnerCancelMessage {
+  type: 'cancel';
+  requestId: string;
+}
+
+export interface CodeModeRunnerHostResultMessage {
+  type: 'host-result';
+  requestId: string;
+  callId: number;
+  payload: string;
+}
+
+export type CodeModeHostToRunnerMessage =
+  CodeModeRunnerRunMessage | CodeModeRunnerCancelMessage | CodeModeRunnerHostResultMessage;
+
+/** offscreen 承载页与后台之间的最小端口接口（便于测试注入）。 */
+export interface CodeModeRunnerPortLike {
+  name: string;
+  sender?: { id?: string; url?: string };
+  postMessage(message: unknown): void;
+  disconnect(): void;
+  onMessage: { addListener(listener: (message: unknown) => void): void };
+  onDisconnect: { addListener(listener: () => void): void };
+}

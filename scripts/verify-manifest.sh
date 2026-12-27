@@ -86,6 +86,8 @@ check_platform() {
     chrome-mv3)
       require_jq "$file" '.permissions | index("tabGroups")' 'tabGroups present'
       require_jq "$file" '.permissions | index("windows")' 'windows present'
+      # Chrome MV3 Service Worker 无 Worker，Code Mode 通过 offscreen document 承载 QuickJS Worker。
+      require_jq "$file" '.permissions | index("offscreen")' 'offscreen permission present'
       require_jq "$file" '.side_panel.default_path == "sidepanel.html"' 'side panel entry present'
       require_jq "$file" '.host_permissions | index("<all_urls>")' 'host permission <all_urls> present'
       ;;
@@ -97,6 +99,11 @@ check_platform() {
         fail 'windows permission must NOT be present'
       else
         ok 'windows permission absent'
+      fi
+      if jq -e '.permissions | index("offscreen")' "$file" > /dev/null 2>&1; then
+        fail 'offscreen permission must NOT be present'
+      else
+        ok 'offscreen permission absent'
       fi
 
       if ! jq -e '.browser_specific_settings.gecko.strict_min_version' "$file" > /dev/null 2>&1; then

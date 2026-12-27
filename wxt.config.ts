@@ -35,7 +35,9 @@ export default defineConfig({
     const optional_permissions: string[] = ['management'];
 
     if (!isFirefox) {
-      permissions.push('declarativeNetRequest');
+      // Code Mode 在 Chrome MV3 Service Worker 中无法创建 Web Worker，
+      // 需要 offscreen document 承载 QuickJS Worker；Firefox 后台页本身支持 Worker。
+      permissions.push('declarativeNetRequest', 'offscreen');
       optional_permissions.push('clipboardRead', 'clipboardWrite', 'debugger');
     }
 

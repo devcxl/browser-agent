@@ -1,11 +1,11 @@
 import type { CodeModeExecutor } from './types';
-import { CodeModeWorkerExecutor } from './worker-executor';
+import { createDefaultCodeModeExecutor } from './offscreen-executor';
 
 let executor: CodeModeExecutor | undefined;
 
-/** 获取生产 Code Mode 执行器单例（Worker 与 WASM 仅在 execute 时惰性创建/加载）。 */
+/** 获取生产 Code Mode 执行器单例（Worker / offscreen 执行器在 execute 时惰性创建/加载）。 */
 export function getCodeModeExecutor(): CodeModeExecutor {
-  if (!executor) executor = new CodeModeWorkerExecutor();
+  if (!executor) executor = createDefaultCodeModeExecutor();
   return executor;
 }
 
