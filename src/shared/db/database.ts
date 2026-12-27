@@ -2,6 +2,7 @@ import type { BrowserAgentDatabase, BrowserAgentDB } from './schema';
 import type { ChatReadPosition, ConversationSiteHint, DbConversation } from '@/shared/types';
 import { mergeSiteHint } from '@/shared/conversation-site-hints';
 import { DB_NAME, StoreNames, openBrowserAgentDB } from './schema';
+import { logger } from '../logger';
 
 /**
  * 合并同一消息 ID 的现有行：已结算的计划/整理预览优先于迟到的 proposed 行，
@@ -86,8 +87,7 @@ export class Database {
       request.onsuccess = () => resolve();
       request.onerror = () => reject(request.error);
       request.onblocked = () => {
-        // eslint-disable-next-line no-console
-        console.warn('[Database] Delete blocked by open connections');
+        logger.warn('[Database] Delete blocked by open connections');
         resolve();
       };
     });

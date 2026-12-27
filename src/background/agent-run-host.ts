@@ -53,6 +53,7 @@ import {
   type AgentCallbacks,
   type AgentEngineState,
 } from '@/agent/agent-run-engine';
+import { logger } from '@/shared/logger';
 
 export interface AgentRunRecordArea {
   get(keys?: string | string[] | null): Promise<Record<string, unknown>>;
@@ -911,7 +912,7 @@ export class AgentRunHost {
     try {
       await this.options.messageStore?.saveTabClassification?.(conversationId, messageId, preview);
     } catch (err) {
-      console.warn('[AgentRunHost] 保存整理预览状态失败', err);
+      logger.warn('[AgentRunHost] 保存整理预览状态失败', err);
     }
     const active = this.active;
     if (!active || active.finished || active.conversationId !== conversationId) return;
@@ -934,7 +935,7 @@ export class AgentRunHost {
     if (active.autoApplyPreviews.has(preview.id)) return;
     active.autoApplyPreviews.add(preview.id);
     void this.tabClassification.autoApply(true, active.conversationId, message.id).catch((err) => {
-      console.warn('[AgentRunHost] YOLO 自动应用整理预览失败', err);
+      logger.warn('[AgentRunHost] YOLO 自动应用整理预览失败', err);
     });
   }
 
@@ -1143,7 +1144,7 @@ export class AgentRunHost {
         );
       }
     } catch (err) {
-      console.warn('[AgentRunHost] 启动运行失败', err);
+      logger.warn('[AgentRunHost] 启动运行失败', err);
     } finally {
       await this.trackFinish(active);
     }
@@ -1180,7 +1181,7 @@ export class AgentRunHost {
     try {
       await this.options.onPlanConsumed?.(active.conversationId, consumed);
     } catch (err) {
-      console.warn('[AgentRunHost] 标记计划已消费失败', err);
+      logger.warn('[AgentRunHost] 标记计划已消费失败', err);
     }
   }
 
@@ -1213,14 +1214,14 @@ export class AgentRunHost {
             'interrupted',
           );
         } catch (err) {
-          console.warn('[AgentRunHost] 标记暂停片段失败', err);
+          logger.warn('[AgentRunHost] 标记暂停片段失败', err);
         }
       } else {
         await this.options.messageStore?.deleteRunMessages(active.conversationId, active.runId);
         await this.removeRecord(active.conversationId);
       }
     } catch (err) {
-      console.warn('[AgentRunHost] 清理运行记录失败', err);
+      logger.warn('[AgentRunHost] 清理运行记录失败', err);
     }
     if (this.active === active) this.active = null;
     const finalState: AgentRunStateSnapshot = pause
@@ -1403,7 +1404,7 @@ export class AgentRunHost {
     try {
       decision = await this.options.continuation.verify({ record, mode: 'auto' });
     } catch (err) {
-      console.warn('[AgentRunHost] 续跑核验失败，保持暂停', err);
+      logger.warn('[AgentRunHost] 续跑核验失败，保持暂停', err);
       return {
         pause: createPageTaskPauseInfo('target-unverified', record.continuity, false),
       };
@@ -1424,7 +1425,7 @@ export class AgentRunHost {
         target: decision.target,
       });
     } catch (err) {
-      console.warn('[AgentRunHost] 解析续跑配置失败', err);
+      logger.warn('[AgentRunHost] 解析续跑配置失败', err);
     }
     if (!this.isClientActive(client, record.conversationId)) return { aborted: true };
     if (!candidate) {
@@ -1550,7 +1551,7 @@ export class AgentRunHost {
         { previous: { ...previous } },
       );
     } catch (err) {
-      console.warn('[AgentRunHost] 只读续跑失败', err);
+      logger.warn('[AgentRunHost] 只读续跑失败', err);
     } finally {
       await this.trackFinish(active);
     }
@@ -1620,7 +1621,7 @@ export class AgentRunHost {
       try {
         decision = await this.options.continuation.verify({ record, mode: 'manual' });
       } catch (err) {
-        console.warn('[AgentRunHost] 手动继续核验失败', err);
+        logger.warn('[AgentRunHost] 手动继续核验失败', err);
         if (!this.isClientActive(client, conversationId)) return;
         await respondPause(createPageTaskPauseInfo('target-unverified', record.continuity, false));
         return;
@@ -1637,7 +1638,7 @@ export class AgentRunHost {
           target: decision.target,
         });
       } catch (err) {
-        console.warn('[AgentRunHost] 解析续跑配置失败', err);
+        logger.warn('[AgentRunHost] 解析续跑配置失败', err);
       }
       if (!this.isClientActive(client, conversationId)) return;
       if (!candidate) {
@@ -1689,7 +1690,7 @@ export class AgentRunHost {
         outcome,
       );
     } catch (err) {
-      console.warn('[AgentRunHost] 标记中断草稿失败', err);
+      logger.warn('[AgentRunHost] 标记中断草稿失败', err);
     }
   }
 
@@ -1931,7 +1932,7 @@ export class AgentRunHost {
         try {
           await this.options.messageStore?.saveRunMessage(active.conversationId, stored);
         } catch (err) {
-          console.warn('[AgentRunHost] 保存运行草稿失败', err);
+          logger.warn('[AgentRunHost] 保存运行草稿失败', err);
         }
       }
     }

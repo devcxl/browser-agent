@@ -63,6 +63,7 @@ import { PageTaskPauseNotice } from './components/PageTaskPauseNotice';
 import { HomeContent } from './components/HomeContent';
 import type { OnboardingRequest } from './components/HomeContent';
 import { getProviderReadiness } from './provider-readiness';
+import { logger } from '@/shared/logger';
 
 const store = ConfigStore.getInstance();
 
@@ -248,7 +249,7 @@ function ChatLayout({
     void agent
       .takeControl()
       .catch((error) => {
-        console.warn('[Control] 接管操作端失败', error);
+        logger.warn('[Control] 接管操作端失败', error);
       })
       .finally(() => setTakeControlPending(false));
   }, [agent, hasControl, takeControlPending]);
@@ -265,13 +266,13 @@ function ChatLayout({
   );
   // 内嵌浮窗展开：能力来自后台，用户显式点击后等待主界面完成会话/目标/控制权交接。
   const widgetExpand = useWidgetSplitExpand(isEmbedded);
+  const adoptTarget = pageTarget.adoptTarget;
   const adoptPageTarget = useCallback(
-    async (conversationId: string, binding: Parameters<typeof pageTarget.adoptTarget>[1]) => {
-      const adopt = pageTarget.adoptTarget;
-      if (typeof adopt !== 'function') return true;
-      return adopt(conversationId, binding);
+    async (conversationId: string, binding: Parameters<typeof adoptTarget>[1]) => {
+      if (typeof adoptTarget !== 'function') return true;
+      return adoptTarget(conversationId, binding);
     },
-    [pageTarget.adoptTarget],
+    [adoptTarget],
   );
   // 分屏主界面认领交接并显式返回悬浮聊天；失败时保留原入口与提示。
   const splitHandoff = useSplitHandoff({
@@ -342,9 +343,11 @@ function ChatLayout({
   }, [drawerOpen]);
   /** 上次已记录的站点线索键，避免重复写入同一会话/站点 */
   const recordedSiteHintRef = useRef<string | null>(null);
+  const conversationList = conversations.list;
+  const recordSiteHint = conversations.recordSiteHint;
   // 站点线索只来自显式选页或运行绑定；浏览网页本身不创建会话、不按域名合并会话。
   useEffect(() => {
-    const conversationId = conversations.activeId;
+    const conversationId = activeConversationId;
     if (!conversationId) return;
     const binding =
       pageTarget.target ??
@@ -354,21 +357,21 @@ function ChatLayout({
     if (!hint) return;
     const key = `${conversationId}:${hint.host}`;
     if (recordedSiteHintRef.current === key) return;
-    const known = conversations.list
+    const known = conversationList
       .find((conversation) => conversation.id === conversationId)
       ?.siteHints?.some((existing) => existing.host === hint.host);
     recordedSiteHintRef.current = key;
     if (known) return;
-    const pending = conversations.recordSiteHint?.(conversationId, hint);
+    const pending = recordSiteHint?.(conversationId, hint);
     void Promise.resolve(pending).then((saved) => {
       if (saved === false && recordedSiteHintRef.current === key) {
         recordedSiteHintRef.current = null;
       }
     });
   }, [
-    conversations.activeId,
-    conversations.list,
-    conversations.recordSiteHint,
+    activeConversationId,
+    conversationList,
+    recordSiteHint,
     pageTarget.target,
     agent.runningConversationId,
     agent.runPageTarget,
@@ -424,7 +427,7 @@ function ChatLayout({
       replaceProviders(next);
       providerSaveSeqRef.current += 1;
       void queueProviderWrite(() => providersRef.current).catch((error) => {
-        console.warn('[ChatLayout] 保存 Provider 配置失败', error);
+        logger.warn('[ChatLayout] 保存 Provider 配置失败', error);
       });
     },
     [queueProviderWrite, replaceProviders],
@@ -479,7 +482,7 @@ function ChatLayout({
         const prefs = await store.get<UserPreferences>('preferences');
         applyTheme(prefs.theme ?? 'system', prefs.accentColor, prefs.chatColumnWidth);
       } catch (error) {
-        console.warn('[ChatLayout] 初始化配置失败', error);
+        logger.warn('[ChatLayout] 初始化配置失败', error);
         setProvidersLoaded(true);
       }
     })();
@@ -654,12 +657,10 @@ function ChatLayout({
       return true;
     },
     [
-      conversations,
       agent,
       activeProvider,
       activeModel,
       reasoningEffort,
-      messages,
       markPlanConsumed,
       dispatch,
       splitHandoff.pending,
@@ -744,6 +745,7 @@ function ChatLayout({
     runPlanContinuation,
   ]);
 
+  const promoteDraftTarget = pageTarget.promoteDraftTarget;
   const ensureConversation = useCallback((): Promise<string> => {
     if (conversations.activeId) return Promise.resolve(conversations.activeId);
     if (!creatingConversationRef.current) {
@@ -753,7 +755,7 @@ function ChatLayout({
           // 首次发送会新建会话：这是用户操作，可更新本标签记录；
           // 首页暂存目标显式迁移到该新会话，避免被其他已有会话继承。
           reportWidgetConversation(id);
-          pageTarget.promoteDraftTarget?.(id);
+          promoteDraftTarget?.(id);
           return id;
         })
         .finally(() => {
@@ -761,7 +763,7 @@ function ChatLayout({
         });
     }
     return creatingConversationRef.current;
-  }, [conversations, reportWidgetConversation, pageTarget.promoteDraftTarget]);
+  }, [conversations, reportWidgetConversation, promoteDraftTarget]);
 
   const handleSend = useCallback(
     (text: string, tabs?: MentionableTab[]): boolean | Promise<boolean> => {
@@ -789,7 +791,7 @@ function ChatLayout({
             return runMessage(id, text, tabs);
           })
           .catch((error) => {
-            console.warn('[Chat] 创建会话失败，保留草稿', error);
+            logger.warn('[Chat] 创建会话失败，保留草稿', error);
             return false;
           });
         firstSendRef.current = { key, promise };
@@ -819,7 +821,6 @@ function ChatLayout({
       agent,
       activeProvider,
       activeModel,
-      reasoningEffort,
       runMessage,
       dispatching,
       isDispatching,
@@ -894,7 +895,7 @@ function ChatLayout({
         setOnboardingRequest(null);
       } catch (error) {
         // 引导流程没有独立错误位：保持向导打开，让用户重试，不吞掉控制台诊断
-        console.warn('[ChatLayout] 保存 Provider 配置失败', error);
+        logger.warn('[ChatLayout] 保存 Provider 配置失败', error);
       }
     },
     [handleSaveProviders],
@@ -974,6 +975,7 @@ function ChatLayout({
     });
   }, [canLeaveSettings]);
 
+  const expandWidget = widgetExpand.expand;
   const handleEmbeddedExpand = useCallback(async () => {
     // 设置页展开前复用 #445 离开校验：未保存/保存失败不静默丢弃。
     if (showSettings) {
@@ -993,7 +995,7 @@ function ChatLayout({
         ...(item.tabs ? { tabs: item.tabs } : {}),
       }));
     }
-    const ok = await widgetExpand.expand(
+    const ok = await expandWidget(
       conversations.activeId,
       pendingInput.homeDraft || pendingInput.queue ? pendingInput : undefined,
     );
@@ -1005,7 +1007,7 @@ function ChatLayout({
     onHandoffToMain,
     pendingQueue,
     showSettings,
-    widgetExpand.expand,
+    expandWidget,
   ]);
 
   const handleReturnToWidget = useCallback(async () => {
@@ -1058,7 +1060,7 @@ function ChatLayout({
           await exportConversationJson(conversations.activeId, activeTitle);
         }
       } catch (err) {
-        console.warn('[App] 会话导出失败', err);
+        logger.warn('[App] 会话导出失败', err);
       }
     },
     [conversations.activeId, activeTitle],

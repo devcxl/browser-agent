@@ -3,6 +3,7 @@ import {
 } from '@/shared/tool-categories';
 import type { ToolCategory } from '@/shared/types/tool';
 import type { TabClassificationFailureReason } from '@/shared/types/tab-classification';
+import { logger } from '@/shared/logger';
 
 export const JEV_API_ENDPOINT = 'https://api.typesafe.ai/v1/systemone';
 export const JEV_MODEL = 'jev-1.13.0';
@@ -126,7 +127,7 @@ export class JevApiClient {
         }
 
         const decision = parseJevClassification(payload, questionNames);
-        console.debug('[JevApiClient] decision complete', {
+        logger.debug('[JevApiClient] decision complete', {
           outcome: 'success',
           model: decision.model,
           elapsedMs: Math.round(performance.now() - startedAt),
@@ -147,7 +148,7 @@ export class JevApiClient {
           try {
             await delayWithAbort(delayMs, options.signal);
           } catch {
-            console.warn('[JevApiClient] decision failed', {
+            logger.warn('[JevApiClient] decision failed', {
               outcome: 'cancelled',
               elapsedMs: Math.round(performance.now() - startedAt),
             });
@@ -155,7 +156,7 @@ export class JevApiClient {
           }
           continue;
         }
-        console.warn('[JevApiClient] decision failed', {
+        logger.warn('[JevApiClient] decision failed', {
           outcome: jevError.reason,
           elapsedMs: Math.round(performance.now() - startedAt),
         });

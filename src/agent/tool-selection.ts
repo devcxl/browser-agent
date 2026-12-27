@@ -9,6 +9,7 @@ import { isApprovedPlan } from '@/shared/plan-policy';
 import { getRequiredPermissions } from '@/shared/permissions';
 import { isToolCategory } from '@/shared/tool-categories';
 import { ToolClassifier } from './tool-classifier';
+import { logger } from '@/shared/logger';
 
 /** 常驻类别：高频操作不参与懒加载过滤，分类失效时仍有核心能力可用 */
 const CORE_TOOL_CATEGORIES: readonly ToolCategory[] = ['tabs', 'windows', 'tabGroups', 'page'];
@@ -84,21 +85,21 @@ export class ToolSelector {
           m.role === 'user' && typeof m.content === 'string',
       );
     if (!lastUserMsg) {
-      console.debug('[ToolSelector] classify: 未找到用户消息');
+      logger.debug('[ToolSelector] classify: 未找到用户消息');
       return this.fallbackToAvailableTools();
     }
 
     try {
       const jevSettings = this.deps.getJevSettings();
       const jevEnabled = jevSettings.enabled && jevSettings.apiKey.trim().length > 0;
-      console.debug('[ToolSelector] classify: 开始分类', { usingJev: jevEnabled });
+      logger.debug('[ToolSelector] classify: 开始分类', { usingJev: jevEnabled });
       const categories = jevEnabled
         ? await this.deps.classifier.classify(lastUserMsg.content, model, {
             jevSettings,
             abortSignal: this.deps.getAbortSignal(),
           })
         : await this.deps.classifier.classify(lastUserMsg.content, model);
-      console.debug('[ToolSelector] classify: 返回 categories:', categories);
+      logger.debug('[ToolSelector] classify: 返回 categories:', categories);
 
       if (categories.length === 0) {
         return this.fallbackToAvailableTools();
@@ -126,7 +127,7 @@ export class ToolSelector {
         if (!activeTools.includes(meta)) activeTools.push(meta);
       }
 
-      console.debug('[ToolSelector] classify: 过滤结果', {
+      logger.debug('[ToolSelector] classify: 过滤结果', {
         totalTools: baseTools.length,
         matchedCategories: categories,
         coreCategories: CORE_TOOL_CATEGORIES,
@@ -136,7 +137,7 @@ export class ToolSelector {
       this.lastActiveTools = activeTools;
       return { activeTools };
     } catch (err) {
-      console.warn('[ToolSelector] classify: 分类失败, 降级到可用工具', {
+      logger.warn('[ToolSelector] classify: 分类失败, 降级到可用工具', {
         errorType: err instanceof Error ? err.name : typeof err,
       });
       return this.fallbackToAvailableTools();

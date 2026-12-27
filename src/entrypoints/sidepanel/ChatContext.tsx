@@ -19,6 +19,7 @@ import { useAgent } from './hooks/useAgent';
 import { ConversationManager } from '@/conversation';
 import { Database } from '@/shared/db/database';
 import { storedMessagesToUIMessages } from './utils';
+import { logger } from '@/shared/logger';
 
 const db = Database.getInstance();
 const manager = new ConversationManager(db);
@@ -174,7 +175,7 @@ export function ChatProvider({
       if (conversationId === activeId) setWorkspace(record);
     },
     onConversationTitle: () => {
-      console.debug('[Title] UI 收到标题更新通知, 刷新会话列表');
+      logger.debug('[Title] UI 收到标题更新通知, 刷新会话列表');
       void conversations.refresh();
     },
   });
@@ -206,7 +207,7 @@ export function ChatProvider({
           // 宿主清空广播会先到达；响应成功时按 id 兜底清理，避免误清已换成的新请求。
           setConfirmRequest((prev) => (prev?.pendingRequestId === pendingRequestId ? null : prev));
         })
-        .catch((err) => console.warn('[Agent] 提交审批决定失败', err));
+        .catch((err) => logger.warn('[Agent] 提交审批决定失败', err));
     },
     [agent, confirmRequest],
   );
@@ -223,7 +224,7 @@ export function ChatProvider({
             prev?.pendingRequestId === pendingRequestId ? null : prev,
           );
         })
-        .catch((err) => console.warn('[Agent] 提交数据授权决定失败', err));
+        .catch((err) => logger.warn('[Agent] 提交数据授权决定失败', err));
     },
     [agent, dataGrantRequest],
   );
@@ -238,7 +239,7 @@ export function ChatProvider({
           if (ok === false) return;
           setHandoverRequest((prev) => (prev?.pendingRequestId === pendingRequestId ? null : prev));
         })
-        .catch((err) => console.warn('[Agent] 提交接管决定失败', err));
+        .catch((err) => logger.warn('[Agent] 提交接管决定失败', err));
     },
     [agent, handoverRequest],
   );
@@ -276,7 +277,7 @@ export function ChatProvider({
       ),
     }));
     void manager.updateMessagePlan(owner, messageId, plan).catch((err) => {
-      console.warn('[Plan] 保存计划状态失败', err);
+      logger.warn('[Plan] 保存计划状态失败', err);
     });
   }, []);
 
@@ -298,7 +299,7 @@ export function ChatProvider({
             return owner;
           })
           .catch((err) => {
-            console.warn('[Plan] 同步计划状态失败', err);
+            logger.warn('[Plan] 同步计划状态失败', err);
             return null;
           });
       }
@@ -346,7 +347,7 @@ export function ChatProvider({
       }));
       if (entry.owner) {
         void manager.updateMessagePlan(entry.owner, planId, next).catch((err) => {
-          console.warn('[Plan] 标记计划已消费失败', err);
+          logger.warn('[Plan] 标记计划已消费失败', err);
         });
       }
     },
@@ -372,7 +373,7 @@ export function ChatProvider({
       if (!owner) return;
       if (typeof manager.updateMessageTabClassification !== 'function') return;
       void manager.updateMessageTabClassification(owner, messageId, preview).catch((err) => {
-        console.warn('[TabClassification] 保存整理预览状态失败', err);
+        logger.warn('[TabClassification] 保存整理预览状态失败', err);
       });
     },
     [messageState.entries],
@@ -393,7 +394,7 @@ export function ChatProvider({
           setLocalTabClassification(messageId, result.preview);
         }
       } catch (err) {
-        console.warn('[TabClassification] 应用整理预览失败', err);
+        logger.warn('[TabClassification] 应用整理预览失败', err);
       }
     },
     [agent, messageState.entries, setLocalTabClassification],
@@ -424,7 +425,7 @@ export function ChatProvider({
         setLocalTabClassification(messageId, next);
         persistTabClassificationLocally(messageId, next);
       } catch (err) {
-        console.warn('[TabClassification] 取消整理预览失败', err);
+        logger.warn('[TabClassification] 取消整理预览失败', err);
       }
     },
     [agent, messageState.entries, setLocalTabClassification, persistTabClassificationLocally],

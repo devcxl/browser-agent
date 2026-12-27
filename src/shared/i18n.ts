@@ -6,6 +6,7 @@
  *   `settings_tabs_appearance`；
  * - 插值沿用 `{var}` 字面量占位符，由本模块替换（不依赖 Chrome placeholders）。
  */
+import { logger } from './logger';
 
 export type Locale = 'zh-CN' | 'en';
 
@@ -19,8 +20,7 @@ function applyVars(template: string, vars?: Record<string, string | number>): st
   if (!vars) return template;
   return template.replace(/\{(\w+)\}/g, (_, name: string) => {
     if (vars[name] === undefined) {
-      // eslint-disable-next-line no-console
-      console.warn(`[i18n] variable "{${name}}" not provided`);
+      logger.warn(`[i18n] variable "{${name}}" not provided`);
       return `{${name}}`;
     }
     return String(vars[name]);
@@ -42,8 +42,7 @@ export function translate(key: string, vars?: Record<string, string | number>): 
     raw = '';
   }
   if (!raw) {
-    // eslint-disable-next-line no-console
-    console.warn(`[i18n] key "${key}" not found`);
+    logger.warn(`[i18n] key "${key}" not found`);
     return applyVars(key, vars);
   }
   return applyVars(raw, vars);

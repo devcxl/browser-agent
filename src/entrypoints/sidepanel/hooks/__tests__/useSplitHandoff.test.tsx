@@ -73,25 +73,24 @@ function useHarness(options: HarnessOptions) {
   );
   const [hasControl, setHasControl] = useState(options.initialHasControl ?? false);
 
+  const { exists: existsOption, adopt: adoptOption, takeControlImpl } = options;
   const exists = useCallback(
-    (id: string) => (options.exists ?? (async () => true))(id),
-    [options.exists],
+    (id: string) => (existsOption ?? (async () => true))(id),
+    [existsOption],
   );
   const selectConversation = useCallback((id: string | null) => {
     setActive(id);
   }, []);
   const adoptPageTarget = useCallback(
     (id: string, binding: PageTargetBinding) =>
-      options.adopt ? options.adopt(id, binding) : true,
-    [options.adopt],
+      adoptOption ? adoptOption(id, binding) : true,
+    [adoptOption],
   );
   const takeControl = useCallback(async () => {
-    const ok = await (options.takeControlImpl
-      ? options.takeControlImpl()
-      : Promise.resolve(true));
+    const ok = await (takeControlImpl ? takeControlImpl() : Promise.resolve(true));
     if (ok) setHasControl(true);
     return ok;
-  }, [options.takeControlImpl]);
+  }, [takeControlImpl]);
 
   const result = useSplitHandoff({
     isEmbedded: options.isEmbedded ?? false,

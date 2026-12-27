@@ -13,6 +13,7 @@ import { captureElementSnapshot } from './element-snapshot';
 import { scrollPage } from './scroll-page';
 import { startFloatingWidget } from './floating-widget/index';
 import { WebMcpAdapter } from './webmcp';
+import { logger } from '@/shared/logger';
 
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -145,7 +146,7 @@ export default defineContentScript({
 
     // 启动浮动控件
     startFloatingWidget().catch((err: unknown) =>
-      console.warn('[BA] Floating widget init failed:', err),
+      logger.warn('[BA] Floating widget init failed:', err),
     );
   },
 });

@@ -211,4 +211,50 @@ test.describe('Code Mode E2E', () => {
     });
     expect(capturedRequests[1] ?? '').not.toContain('should-not-run');
   });
+
+  test('code_run 参数校验失败返回 invalid-params 且不执行脚本', async ({
+    extensionContext,
+    extensionId,
+  }) => {
+    await seedStorage(extensionContext, extensionId, {
+      providers: [MOCK_PROVIDER],
+      preferences: { theme: 'system', sidebarExpanded: true },
+    });
+
+    const page = await extensionContext.newPage();
+    await page.goto(`chrome-extension://${extensionId}/${SIDEPANEL_PATH}`);
+    await page.waitForLoadState('domcontentloaded');
+
+    const capturedRequests: string[] = [];
+    const responder = createMockResponder([
+      toolCallsResponse({
+        id: 'call_code_3',
+        name: 'code_run',
+        args: { code: 'console.log("CODE_RUN_SHOULD_NOT_EXECUTE")', timeoutMs: 0 },
+      }),
+      stopResponse('参数校验已拒绝'),
+    ]);
+    await extensionContext.route('**/v1/chat/completions', async (route) => {
+      capturedRequests.push(route.request().postData() ?? '');
+      await responder(route);
+    });
+
+    const input = page.locator('[data-testid="message-input"]');
+    await input.fill('用代码执行脚本');
+    await input.press('Enter');
+
+    const dialog = page.locator('[data-testid="confirm-dialog"]');
+    await expect(dialog).toBeVisible({ timeout: 15000 });
+    await page.locator('[data-testid="confirm-button"]').click();
+    await expect(dialog).toBeHidden({ timeout: 15000 });
+
+    await expect(page.locator('[data-testid="message-bubble"]').last()).toContainText(
+      '参数校验已拒绝',
+      { timeout: 20000 },
+    );
+    const second = capturedRequests[1] ?? '';
+    expect(second).toContain('timeoutMs 必须是正数');
+    expect(second).toContain('invalid-params');
+    expect(second).not.toContain('\\"stdout\\":');
+  });
 });

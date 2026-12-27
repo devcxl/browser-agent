@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { IJsonRpcClient } from '@/shared/types';
 import type { MentionableTab } from '../types';
+import { logger } from '@/shared/logger';
 
 interface RpcTab {
   id?: number;
@@ -44,7 +45,7 @@ export function useMentionableTabs(): {
           })),
       );
     } catch (err) {
-      console.warn('[MentionTabs] 读取当前窗口标签页失败', err);
+      logger.warn('[MentionTabs] 读取当前窗口标签页失败', err);
       setTabs([]);
     }
   }, []);

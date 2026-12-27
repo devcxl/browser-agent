@@ -80,6 +80,7 @@ import type { BrowserState, LowSensitivityContext } from '@/shared/types/browser
 import { openCitationSource } from '@/shared/source-navigation';
 import { getSharedRpc } from '@/shared/shared-rpc';
 import type { ISkillStore } from '@/shared/types/skill';
+import { logger } from '@/shared/logger';
 
 /** 运行起点采集一次低敏浏览器上下文；失败时回退空快照。 */
 async function collectRunBrowserContext(rpc: IJsonRpcClient): Promise<LowSensitivityContext> {
@@ -87,7 +88,7 @@ async function collectRunBrowserContext(rpc: IJsonRpcClient): Promise<LowSensiti
     const state = (await rpc.request('browser.getState')) as BrowserState;
     return buildLowSensitivityContext(state);
   } catch (err) {
-    console.warn('[BrowserContext] 采集浏览器状态失败，使用空快照', err);
+    logger.warn('[BrowserContext] 采集浏览器状态失败，使用空快照', err);
     return { currentWindow: { tabs: [] }, allWindows: [], tabGroups: [] };
   }
 }
@@ -447,12 +448,12 @@ export class AgentRunEngine {
         .then(() => Promise.resolve(convManager.update(conversationId, { agentWorkspace: record })))
         .then(() => undefined)
         .catch((err) => {
-          console.warn('[Workspace] 保存 Agent 工作区失败', err);
+          logger.warn('[Workspace] 保存 Agent 工作区失败', err);
         });
       this.workspacePersistChain = task;
       await task;
     } catch (err) {
-      console.warn('[Workspace] 保存 Agent 工作区失败', err);
+      logger.warn('[Workspace] 保存 Agent 工作区失败', err);
     }
   }
 
@@ -540,7 +541,7 @@ export class AgentRunEngine {
           conversationId,
         );
       } catch (workspaceError) {
-        console.warn('[Workspace] 读取会话标题失败，使用兜底分组标题', workspaceError);
+        logger.warn('[Workspace] 读取会话标题失败，使用兜底分组标题', workspaceError);
       }
 
       const publishWorkspace = (next: AgentWorkspaceRecord) => {
@@ -567,7 +568,7 @@ export class AgentRunEngine {
           })
           .catch((workspaceError) => {
             // 入组失败不影响工具结果；标签仍保留在记录里供「关闭 agent 标签」使用。
-            console.warn('[Workspace] 自动入组失败，按未分组处理', workspaceError);
+            logger.warn('[Workspace] 自动入组失败，按未分组处理', workspaceError);
           });
         this.workspaceChain[conversationId] = workspaceChain;
       };
@@ -592,7 +593,7 @@ export class AgentRunEngine {
         approvedPlan: effectiveApprovedPlan,
       };
       const generateTitle = () => {
-        console.debug('[Title] fire-and-forget 启动', { conversationId, model });
+        logger.debug('[Title] fire-and-forget 启动', { conversationId, model });
         void convManager
           .generateTitle(
             conversationId,
@@ -601,16 +602,16 @@ export class AgentRunEngine {
           )
           .then((title) => {
             if (title) {
-              console.debug('[Title] 生成成功, 通知 UI', { conversationId, title });
+              logger.debug('[Title] 生成成功, 通知 UI', { conversationId, title });
               notifyConversationTitle?.(conversationId, title);
             } else {
-              console.debug('[Title] 生成返回空, 可能是非默认标题或条件不满足', {
+              logger.debug('[Title] 生成返回空, 可能是非默认标题或条件不满足', {
                 conversationId,
               });
             }
           })
           .catch((titleError) =>
-            console.warn('[Conversation] Failed to generate title', titleError),
+            logger.warn('[Conversation] Failed to generate title', titleError),
           );
       };
 
@@ -639,7 +640,7 @@ export class AgentRunEngine {
                         await persistSiteDecision(target, 'block');
                       } catch (err) {
                         // 保存失败不影响本次拒绝。
-                        console.warn('[SitePolicy] 保存站点决定失败', err);
+                        logger.warn('[SitePolicy] 保存站点决定失败', err);
                       }
                     }
                   }
@@ -661,7 +662,7 @@ export class AgentRunEngine {
                     });
                   } catch (err) {
                     // 票据签发失败时后台会拒绝动作（fail closed），这里保留工具执行以便拿到明确错误。
-                    console.warn('[Policy] 审批票据签发失败', err);
+                    logger.warn('[Policy] 审批票据签发失败', err);
                   }
                 }
 
@@ -670,14 +671,14 @@ export class AgentRunEngine {
                   for (const target of alwaysAllowTargets) {
                     if (target.sensitive === true) {
                       // 不变量下沉到审批层：敏感站点即使收到 allow-always 也只按本次放行。
-                      console.warn('[SitePolicy] 敏感站点不支持始终允许，按仅本次处理');
+                      logger.warn('[SitePolicy] 敏感站点不支持始终允许，按仅本次处理');
                       continue;
                     }
                     try {
                       await persistSiteDecision(target, 'allow');
                     } catch (err) {
                       // 保存失败时本次批准仍然有效，但站点不会被记住。
-                      console.warn('[SitePolicy] 保存站点决定失败', err);
+                      logger.warn('[SitePolicy] 保存站点决定失败', err);
                     }
                   }
                 }
@@ -732,7 +733,7 @@ export class AgentRunEngine {
               })) as PageTargetVerification;
             } catch (err) {
               // 核验通道失败时 fail closed：按目标失效暂停页面操作。
-              console.warn('[PageTarget] 运行中核验目标失败', err);
+              logger.warn('[PageTarget] 运行中核验目标失败', err);
               return { status: 'missing', binding };
             }
           },
@@ -1325,7 +1326,7 @@ export class AgentRunEngine {
       }
       return true;
     } catch (err) {
-      console.warn('[Handover] 切换到目标标签页失败', err);
+      logger.warn('[Handover] 切换到目标标签页失败', err);
       return false;
     }
   }
@@ -1339,7 +1340,7 @@ export class AgentRunEngine {
       const { rpc } = await this.deps();
       return await openCitationSource(rpc, source);
     } catch (err) {
-      console.warn('[Sources] 打开来源失败', err);
+      logger.warn('[Sources] 打开来源失败', err);
       return false;
     }
   }
@@ -1378,7 +1379,7 @@ export class AgentRunEngine {
       await this.persistWorkspaceRecord(conversationId, next);
       return result;
     } catch (err) {
-      console.warn('[Workspace] 关闭 agent 标签失败', err);
+      logger.warn('[Workspace] 关闭 agent 标签失败', err);
       return null;
     }
   }
@@ -1401,7 +1402,7 @@ export class AgentRunEngine {
       await this.persistWorkspaceRecord(conversationId, result.record);
       return result;
     } catch (err) {
-      console.warn('[Workspace] 收起分组失败', err);
+      logger.warn('[Workspace] 收起分组失败', err);
       return null;
     }
   }
@@ -1441,7 +1442,7 @@ export class AgentRunEngine {
       }
       return restored;
     } catch (err) {
-      console.warn('[Workspace] 恢复工作区失败，按无工作区处理', err);
+      logger.warn('[Workspace] 恢复工作区失败，按无工作区处理', err);
       return null;
     }
   }

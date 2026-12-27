@@ -7,6 +7,7 @@
  *
  * 只负责调度；读取旧值、丢弃过期载入结果由调用方（会话草稿/阅读位置 hook）处理。
  */
+import { logger } from '@/shared/logger';
 export type ConversationFieldWrite<T> = (
   conversationId: string,
   value: T,
@@ -55,7 +56,7 @@ export class ConversationFieldWriter<T> {
       })
       .catch((error) => {
         // 保存失败只告警，本次值不重试；用户下一次输入（或下次切换会话 flush）会再写入最新值
-        console.warn('[ChatState] 保存会话草稿/阅读位置失败', error);
+        logger.warn('[ChatState] 保存会话草稿/阅读位置失败', error);
       });
     return this.chain;
   }

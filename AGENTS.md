@@ -12,13 +12,14 @@ npm run dev:chrome          # WXT 开发模式（启动浏览器 + HMR）
 npm run dev:firefox         # Firefox MV3
 npm run build:chrome        # -> dist/chrome-mv3/
 npm run build:firefox       # -> dist/firefox-mv3/
-npm run lint                # eslint src/（当前基线：0 error，131 条 no-console warning）
+npm run lint                # eslint src/ --max-warnings 0（0 error / 0 warning）
 npm run lint:fix
 npm run format              # prettier，仅 src/**/*.{ts,tsx,css,json}
 npm run typecheck           # 会自动先跑 pretypecheck = wxt prepare
 npm run test:run            # 全量 vitest，约 1–2 分钟，252+ 文件 / 3480+ 用例
 npm run test:manifest       # verify-manifest.sh 的 shell 回归测试
 npm run test:firefox-smoke  # web-ext + headless Firefox 最小加载 smoke（需 Firefox）
+npm run test:firefox-acceptance # Firefox 真实扩展验收（需 build:firefox 与 Firefox）
 npm run test                # vitest watch
 npm run test:changed        # 仅跑受未提交改动影响的测试（小改动优先）
 npm run test:e2e            # playwright（需前置构建，见下）
@@ -44,8 +45,10 @@ Node 版本要求 >= 22（WXT 0.21 的 engines）；CI 使用 Node 24。
 
 - `npm run typecheck` 依赖 `.wxt/types`（gitignored 的生成产物）。干净 clone 直接跑 `npx tsc --noEmit` 会报大量 `Cannot find name 'browser'`；必须走 `npm run typecheck`，由 `pretypecheck` 钩子执行 `wxt prepare` 重建。
 - e2e 必须先在 `dist/chrome-mv3/` 有构建产物（`npm run build:chrome`），且需要完整 Chromium（`npx playwright install --with-deps chromium`）；`playwright.config.ts` 固定 `channel: 'chromium'`，headless shell 不支持 `--load-extension`。
-- e2e 串行执行（`fullyParallel: false, workers: 1`）：扩展共享持久化 context 与 `chrome.storage`，并行 worker 会互相污染。
-- CI（`.github/workflows/ci.yml`）的必过聚合 job 是 `ci`，它聚合 `lint` / `typecheck` / `test` / `e2e` / `firefox-smoke` / `action-contract`。`test` 先跑 `test:run`、`test:manifest`，再跑 `npx vitest run --coverage`；`e2e` 串行运行并缓存 Playwright 浏览器，结束后上传 HTML 报告、JUnit 与失败 trace/截图 artifact。
+- Firefox 验收需要先 `npm run build:firefox`；`scripts/firefox-acceptance.mjs` 会按 `FIREFOX_BIN` → PATH 中 `firefox` → Playwright Firefox 缓存路径自动探测可执行文件。
+- e2e 串行执行（`fullyParallel: false, workers: 1`）：扩展共享持久化 context 与 `chrome.storage`，并行 worker 会互相污染。`e2e/tests/floating-widget*.spec.ts` 按主题拆分，便于后续均衡分片。
+- CI（`.github/workflows/ci.yml`）的必过聚合 job 是 `ci`，它聚合 `lint` / `typecheck` / `test` / `e2e` / `firefox` / `action-contract`。`test` 先跑 `test:run`、`test:manifest`，再跑 `npx vitest run --coverage`；`e2e` 串行运行并缓存 Playwright 浏览器，结束后上传 HTML 报告、JUnit 与失败 trace/截图 artifact；`firefox` 运行 smoke 与完整验收并上传失败日志。
+- 真实模型冒烟默认不在 PR CI 触发：仅手动运行 `.github/workflows/real-llm-smoke.yml` 或本地设置 `REAL_LLM_E2E=1` + `REAL_LLM_ENDPOINT` / `REAL_LLM_API_KEY` / `REAL_LLM_MODEL`，密钥只从环境或 Secrets 读取。
 
 ## 覆盖率陷阱
 
@@ -92,15 +95,16 @@ sidepanel (React, 扩展页面)          background (service worker)        cont
 - 单测与源码同目录：`**/__tests__/*.test.ts(x)`（vitest `include: ['src/**/*.test.{ts,tsx}']`）。
 - 环境是 jsdom + `fake-indexeddb`，**没有真实浏览器 API**。需要 `browser.storage` 的测试用 `src/entrypoints/sidepanel/__tests__/test-utils.ts` 的 `mockBrowserStorage()`（内置 i18n mock 与 `ConfigStore.resetInstance()`），floating widget 用 `src/content/floating-widget/__tests__/helpers/widget-harness.ts`。
 - 入口测试靠 stub WXT 的全局函数（`globalThis.defineContentScript` / `defineBackground`），参考 `src/entrypoints/__tests__/`。
-- e2e 不 mock 网络栈以外的东西：真实构建产物 + `context.route()` 拦截 LLM 请求。LLM 必须返回 **SSE `text/event-stream`**（AI SDK 的 `openai-compatible` 要求），普通 JSON 会导致回复为空——参考 `e2e/helpers/mock-llm.ts`。seed 的 provider 必须通过 `getProviderReadiness`（endpoint + 至少一个合法 model），否则侧边栏渲染引导页、输入框消失。
+- e2e 不 mock 网络栈以外的东西：真实构建产物 + `context.route()` 拦截 LLM 请求。LLM 必须返回 **SSE `text/event-stream`**（AI SDK 的 `openai-compatible` 要求），普通 JSON 会导致回复为空——参考 `e2e/helpers/mock-llm.ts`；扩展夹具与 storage/动态 mock 辅助见 `e2e/helpers/extension.ts`。seed 的 provider 必须通过 `getProviderReadiness`（endpoint + 至少一个合法 model），否则侧边栏渲染引导页、输入框消失。
+- 运行时日志统一走 `src/shared/logger.ts`（`debug` 默认关闭，测试环境开启；`info/warn/error` 转发 console），不要在 `src/` 运行时直接写 `console.*`（ESLint 已设为 error）。
 - 变异测试可选：`npx stryker run`（`stryker.conf.json`，`break: null` 不阻断，`maxConcurrentTestRunners: 2`，很慢）。
 
 ## 协作流程
 
 - `master` 已启用分支保护：**只能通过 PR 合并**。改动请走分支 → PR，不要直接 push `master`。
 - 提交信息用 conventional commits + 作用域，中文描述，例如 `fix(settings): ...`、`ci(types): ...`、`build(deps): ...`；合并后带 `(#PR号)`。历史上有 merge commit，近期以 squash 为主。
-- 依赖升级由 dependabot 每周处理（npm + github-actions）；`package.json` 的 `overrides` 锁住了 `publish-browser-extension@^6.1.1`（发布用 `wxt submit` 依赖它），不要随手移除。
-- 发布流程靠 tag 驱动：tag 必须与 `package.json` 版本一致；`release.yml` 出草稿 release，`publish-stores.yml` 在 release published 后提交商店。产物校验要求恰好 1 个 `*-chrome.zip`、1 个 `*-firefox.zip`、1 个 `*-sources.zip`，单包 ≤ 2048KB（`scripts/check-size.sh`）。
+- 依赖升级由 dependabot 每周处理（npm + github-actions）：npm 按 `ai-sdk` 与 `dev-tools-minor-patch` 分组，major 版本自动忽略需人工建迁移 issue/PR；`package.json` 的 `overrides` 锁住了 `publish-browser-extension@^6.2.0`（发布用 `wxt submit` 依赖它），不要随手移除。
+- 发布流程靠 tag 驱动：tag 必须与 `package.json` 版本一致；`release.yml` 出草稿 release，`publish-stores.yml` 在 release published 后提交商店。产物校验要求恰好 1 个 `*-chrome.zip`、1 个 `*-firefox.zip`、1 个 `*-sources.zip`，单包上限见 `scripts/check-size.sh`（当前 2496KB）。
 
 ## Agent skills
 

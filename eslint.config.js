@@ -21,11 +21,25 @@ export default [
       'react-hooks': reactHooks,
     },
     rules: {
-      'no-console': 'warn',
+      'no-console': 'error',
       'no-unused-vars': 'off',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
+    },
+  },
+  {
+    // 测试代码允许直接使用 console 输出/spy
+    files: ['src/**/*.test.{ts,tsx}', 'src/**/__tests__/**/*.{ts,tsx}'],
+    rules: {
+      'no-console': 'off',
+    },
+  },
+  {
+    // 统一日志入口内部转发到 console
+    files: ['src/shared/logger.ts'],
+    rules: {
+      'no-console': 'off',
     },
   },
 ];

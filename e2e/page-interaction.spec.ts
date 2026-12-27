@@ -723,7 +723,7 @@ test.describe('页面交互工具端到端旅程', () => {
 
     await installDynamicMockLlm(
       extensionContext,
-      (body) => {
+      async (body) => {
         const step = state.step++;
         if (step === 0) return { toolCalls: [call('page_snapshot', {})] };
         const items = snapshotItems(body);
@@ -737,30 +737,31 @@ test.describe('页面交互工具端到端旅程', () => {
         }
         if (step === 3) {
           const ref = pickRef(items, (i) => i.name === '移动按钮', '移动按钮');
-          // 在动作等待期间持续移动目标，验证必须等 bbox 稳定后才派发
-          let offset = 3;
-          let moveTimer: ReturnType<typeof setInterval> | null = setInterval(() => {
-            offset = offset >= 24 ? 3 : offset + 3;
-            void fixture
-              .evaluate((x) => {
-                document.getElementById('moving')!.style.transform = `translateX(${x}px)`;
-              }, offset)
-              .catch(() => {});
-          }, 10);
-          void fixture
-            .evaluate((x) => {
-              document.getElementById('moving')!.style.transform = `translateX(${x}px)`;
-            }, offset)
-            .catch(() => {});
+          // 在动作等待期间按帧持续移动目标，验证必须等 bbox 稳定后才派发。
+          // 移动循环放在页面内 rAF 执行，避免主线程定时器与动作等待采样竞争。
+          await fixture.evaluate(() => {
+            const el = document.getElementById('moving')!;
+            let offset = 3;
+            let stopped = false;
+            const tick = () => {
+              if (stopped) return;
+              offset = offset >= 24 ? 3 : offset + 3;
+              el.style.transform = `translateX(${offset}px)`;
+              requestAnimationFrame(tick);
+            };
+            el.style.transform = 'translateX(3px)';
+            requestAnimationFrame(tick);
+            (window as any).__stopMoving = () => {
+              stopped = true;
+              el.style.transform = '';
+              (window as any).__movingStoppedAt = Date.now();
+            };
+          });
+          await fixture.evaluate(
+            () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+          );
           setTimeout(() => {
-            if (moveTimer) clearInterval(moveTimer);
-            moveTimer = null;
-            void fixture
-              .evaluate(() => {
-                document.getElementById('moving')!.style.transform = '';
-                (window as any).__movingStoppedAt = Date.now();
-              })
-              .catch(() => {});
+            void fixture.evaluate(() => (window as any).__stopMoving?.()).catch(() => {});
           }, 260);
           return { toolCalls: [call('page_click', { ref })] };
         }

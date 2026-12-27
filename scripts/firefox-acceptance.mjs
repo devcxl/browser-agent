@@ -13,19 +13,78 @@
  *    嵌入头部展示当前网页、展开入口禁用并给出原因，抽屉可进入设置
  * 4. 原网页文档/表单在展开过程中保持原样（未重载）
  *
- * 前置条件：npm run build:firefox；环境中存在 Firefox（默认 /usr/bin/firefox）。
+ * 前置条件：npm run build:firefox；环境中存在 Firefox 可执行文件。
+ * Firefox 探测顺序与 scripts/firefox-smoke.sh 的 find_firefox 对齐：
+ * 1. 环境变量 FIREFOX_BIN
+ * 2. PATH 中的 firefox（如 /usr/bin/firefox）
+ * 3. ~/.cache/ms-playwright 下各版本目录里的 firefox/firefox（CI 通过 npx playwright install firefox 安装）
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  existsSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FIREFOX_SRC = path.join(ROOT, 'dist/firefox-mv3');
-const FIREFOX_BIN = process.env.FIREFOX_BIN || '/usr/bin/firefox';
+
+function findPlaywrightFirefox() {
+  const cacheRoot = path.join(process.env.HOME || tmpdir(), '.cache', 'ms-playwright');
+  if (!existsSync(cacheRoot)) return null;
+  const candidates = [];
+  const walk = (dir, depth) => {
+    if (depth > 4) return;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full, depth + 1);
+      } else if (entry.isFile() && full.endsWith(`${path.sep}firefox${path.sep}firefox`)) {
+        candidates.push(full);
+      }
+    }
+  };
+  walk(cacheRoot, 0);
+  candidates.sort();
+  return candidates[0] ?? null;
+}
+
+function findFirefox() {
+  if (process.env.FIREFOX_BIN) return process.env.FIREFOX_BIN;
+  const which = spawnSync('sh', ['-c', 'command -v firefox'], { encoding: 'utf8' });
+  const onPath = which.status === 0 ? which.stdout.trim() : '';
+  if (onPath) return onPath;
+  const playwright = findPlaywrightFirefox();
+  if (playwright) return playwright;
+  return null;
+}
+
+const FIREFOX_BIN = findFirefox();
+if (!FIREFOX_BIN) {
+  console.error(
+    '❌ 未找到 Firefox 可执行文件；请安装 Firefox、设置 FIREFOX_BIN 或运行 npx playwright install firefox',
+  );
+  process.exit(1);
+}
+if (!existsSync(FIREFOX_BIN) || !statSync(FIREFOX_BIN).isFile()) {
+  console.error(`❌ FIREFOX_BIN 指向的 Firefox 不可用: ${FIREFOX_BIN}`);
+  process.exit(1);
+}
 const WEB_EXT_VERSION = process.env.WEB_EXT_VERSION || '10.9.0';
 const BIDI_PORT = Number(process.env.FIREFOX_ACCEPTANCE_PORT || 9231);
 const SITE_PORT = Number(process.env.FIREFOX_ACCEPTANCE_SITE_PORT || 8766);
@@ -187,7 +246,7 @@ async function main() {
   let child = null;
   let bidi = null;
   try {
-    console.log('▶ Firefox 验收：启动真实 Firefox 并加载临时扩展');
+    console.log(`▶ Firefox 验收：启动真实 Firefox (${FIREFOX_BIN}) 并加载临时扩展`);
     child = startWebExt();
     const uuid = await waitFor(
       () => {
@@ -236,10 +295,8 @@ async function main() {
     };
     const navigate = (context, url) =>
       send('browsingContext.navigate', { context, url, wait: 'complete' });
-
     // 1) 工具栏主界面路径：独立扩展页（与 action.onClicked 创建的目标 URL 一致）
-    const mainTab = await send('browsingContext.create', { type: 'tab' });
-    const mainContext = mainTab.context;
+    const mainContext = (await getTree()).contexts[0].context;
     await send('browsingContext.setViewport', {
       context: mainContext,
       viewport: { width: 1280, height: 720 },
@@ -252,6 +309,16 @@ async function main() {
       'Firefox 主界面加载',
     );
     check('Firefox 工具栏主界面路径（sidepanel.html）可加载', true);
+
+    // 浏览器 UI 语言随环境变化（本地中文系统 vs CI 的 Playwright Firefox 默认 en-US），
+    // 期望文案从扩展 i18n 取，避免硬编码中文导致 CI 误报。
+    const msg = async (key) =>
+      evalIn(mainContext, `browser.i18n.getMessage(${JSON.stringify(key)})`);
+    const unsupportedHint = await msg('splitView_unsupportedHint');
+    const unsupportedNotice = await msg('splitView_status_unsupported');
+    const currentPageTemplate = await msg('widget_currentPage');
+    const expandUnavailable = await msg('widget_expandUnavailable');
+    const expandUnavailableDetail = await msg('widget_expandUnavailableDetail');
 
     // 写入测试 Provider / 浮窗默认配置（扩展页完整 API）
     const seeded = await evalIn(
@@ -287,7 +354,7 @@ async function main() {
           mainContext,
           `document.querySelector('[data-testid=split-view-open]')?.title ?? ''`,
         );
-        return raw === '当前浏览器不支持自动分屏，可用悬浮聊天或工具栏标签页' ? raw : null;
+        return raw === unsupportedHint ? raw : null;
       },
       10000,
       'Firefox 主界面分屏能力探测（不支持提示）',
@@ -308,8 +375,7 @@ async function main() {
     check('Firefox 主界面输入区可用', mainState.hasInput === true);
     check(
       'Firefox 主界面分屏按钮标注不支持原因',
-      mainState.split &&
-        mainState.split.title === '当前浏览器不支持自动分屏，可用悬浮聊天或工具栏标签页',
+      mainState.split && mainState.split.title === unsupportedHint,
       JSON.stringify(mainState.split),
     );
 
@@ -325,7 +391,7 @@ async function main() {
     check(
       'Firefox 点击分屏入口显示不可用提示（不新建窗口/标签）',
       typeof noticeText === 'string' &&
-        noticeText.includes('当前浏览器不支持自动分屏，请继续使用悬浮聊天或工具栏标签页'),
+        noticeText.includes(unsupportedNotice.replace(/[.。]+$/, '')),
       String(noticeText),
     );
     const tabsAfterSplitClick = (await getTree()).contexts.length;
@@ -353,14 +419,16 @@ async function main() {
     check(
       'Firefox 主界面设置分组可进入与返回',
       settingsState.opened === true &&
-        settingsState.navCount === 9 &&
+        settingsState.navCount === 10 &&
         settingsState.returned === true,
       JSON.stringify(settingsState),
     );
 
     // 2) 网页浮窗路径：真实 HTTP 页面 -> 注入 host -> 点击球展开嵌入 iframe
-    const pageTab = await send('browsingContext.create', { type: 'tab' });
-    const pageContext = pageTab.context;
+    // Playwright 的 Firefox 构建不支持 browsingContext.create(type=tab)（调用会挂起），
+    // 且从 moz-extension 页面 window.open 得到的上下文处于 privileged scope，无法 setViewport；
+    // 因此新建独立窗口承载测试网页。
+    const pageContext = (await send('browsingContext.create', { type: 'window' })).context;
     await send('browsingContext.setViewport', {
       context: pageContext,
       viewport: { width: 1280, height: 720 },
@@ -421,9 +489,10 @@ async function main() {
       ),
     );
     check('Firefox 浮窗嵌入头部渲染', frameState.header === true);
+    const currentPagePrefix = currentPageTemplate.split('{host}')[0];
     check(
       'Firefox 浮窗嵌入头部显示当前网页',
-      frameState.page.includes('当前网页：127.0.0.1'),
+      frameState.page.includes(`${currentPagePrefix}127.0.0.1`),
       frameState.page,
     );
     check('Firefox 浮窗输入区可用', frameState.input === true);
@@ -431,8 +500,8 @@ async function main() {
       'Firefox 浮窗展开按钮禁用并显示不可用原因',
       frameState.expand &&
         frameState.expand.disabled === true &&
-        frameState.expand.title === '主界面展开暂不可用' &&
-        frameState.expand.reason.includes('当前版本尚不支持把聊天展开到主界面'),
+        frameState.expand.title === expandUnavailable &&
+        frameState.expand.reason.includes(expandUnavailableDetail.replace(/[.。]+$/, '')),
       JSON.stringify(frameState.expand),
     );
 

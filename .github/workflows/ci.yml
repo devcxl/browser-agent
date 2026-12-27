@@ -95,10 +95,10 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  firefox-smoke:
+  firefox:
     needs: lint
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -106,10 +106,31 @@ jobs:
           node-version: '24'
           cache: 'npm'
       - run: npm ci
-      # Playwright 的 Firefox 构建可被 web-ext 用作临时 add-on 宿主
-      - run: npx playwright install --with-deps firefox
-      - run: npm run build:firefox
-      - run: npm run test:firefox-smoke
+      - name: Cache Playwright Firefox
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-firefox-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-firefox-
+      # Playwright 的 Firefox 构建可被 web-ext 用作临时 add-on 宿主；
+      # scripts 会在未设置 FIREFOX_BIN 时自动探测 PATH 与 ~/.cache/ms-playwright 下的 Firefox
+      - name: Install Firefox
+        run: npx playwright install --with-deps firefox
+      - name: Build Firefox extension
+        run: npm run build:firefox
+      - name: Run Firefox smoke
+        run: npm run test:firefox-smoke
+      - name: Run Firefox acceptance
+        run: npm run test:firefox-acceptance
+      - name: Upload Firefox acceptance log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: firefox-acceptance-log
+          path: /tmp/ba-ff-acceptance.log
+          retention-days: 7
+          if-no-files-found: ignore
 
   action-contract:
     runs-on: ubuntu-latest
@@ -235,7 +256,7 @@ jobs:
           echo "safety semantics verified"
 
   ci:
-    needs: [lint, typecheck, test, e2e, firefox-smoke, action-contract]
+    needs: [lint, typecheck, test, e2e, firefox, action-contract]
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -246,12 +267,12 @@ jobs:
           TYPE_CHECK_RESULT: ${{ needs.typecheck.result }}
           TEST_RESULT: ${{ needs.test.result }}
           E2E_RESULT: ${{ needs.e2e.result }}
-          FIREFOX_SMOKE_RESULT: ${{ needs.firefox-smoke.result }}
+          FIREFOX_RESULT: ${{ needs.firefox.result }}
           CONTRACT_RESULT: ${{ needs.action-contract.result }}
         run: |
           test "$LINT_RESULT" = success && \
           test "$TYPE_CHECK_RESULT" = success && \
           test "$TEST_RESULT" = success && \
           test "$E2E_RESULT" = success && \
-          test "$FIREFOX_SMOKE_RESULT" = success && \
+          test "$FIREFOX_RESULT" = success && \
           test "$CONTRACT_RESULT" = success

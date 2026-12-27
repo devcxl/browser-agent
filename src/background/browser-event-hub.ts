@@ -1,6 +1,7 @@
 import type { IBrowserAdapter } from '@/adapters/types';
 import { BrowserEvent } from '@/adapters/types';
 import type { BrowserState } from '@/shared/types';
+import { logger } from '@/shared/logger';
 
 /**
  * 浏览器事件中枢
@@ -80,8 +81,7 @@ export class BrowserEventHub {
 
       this.notifyCallback?.(state);
     } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error('[BrowserEventHub] syncState failed:', err);
+      logger.error('[BrowserEventHub] syncState failed:', err);
     }
   }
 }

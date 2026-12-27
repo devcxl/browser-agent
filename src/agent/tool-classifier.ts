@@ -12,6 +12,7 @@ import {
   JevApiClient,
   type JevDecision,
 } from './jev-api-client';
+import { logger } from '@/shared/logger';
 
 // ---------------------------------------------------------------------------
 // 分类 prompt
@@ -57,7 +58,7 @@ export class ToolClassifier {
   ): Promise<ToolCategory[]> {
     const local = classifyByKeywords(userMessage);
     if (local !== null) {
-      console.debug('[ToolClassifier] 本地规则命中:', local);
+      logger.debug('[ToolClassifier] 本地规则命中:', local);
       this.remember(userMessage, local);
       return local;
     }
@@ -68,12 +69,12 @@ export class ToolClassifier {
 
     const cached = this.cache.get(userMessage);
     if (cached) {
-      console.debug('[ToolClassifier] 缓存命中:', cached);
+      logger.debug('[ToolClassifier] 缓存命中:', cached);
       return cached;
     }
 
     try {
-      console.debug('[ToolClassifier] 开始 generateText 分类...');
+      logger.debug('[ToolClassifier] 开始 generateText 分类...');
       const t0 = performance.now();
 
       const result = await generateText({
@@ -89,7 +90,7 @@ export class ToolClassifier {
       if (raw.length === 0 && !result.text.trim() && result.finishReason !== 'length') {
         raw.push(...parseCategoryArray(result.reasoningText ?? ''));
       }
-      console.debug('[ToolClassifier] generateText 完成', {
+      logger.debug('[ToolClassifier] generateText 完成', {
         textLength: result.text.length,
         reasoningLength: result.reasoningText?.length ?? 0,
         finishReason: result.finishReason,
@@ -103,7 +104,7 @@ export class ToolClassifier {
       );
 
       if (validCategories.length !== raw.length) {
-        console.debug(
+        logger.debug(
           '[ToolClassifier] 过滤无效类别:',
           raw.filter((c) => !CATEGORY_NAMES.has(c as ToolCategory)),
         );
@@ -113,7 +114,7 @@ export class ToolClassifier {
 
       return validCategories;
     } catch (err) {
-      console.warn('[ToolClassifier] classify 失败, 返回空数组', {
+      logger.warn('[ToolClassifier] classify 失败, 返回空数组', {
         errorType: err instanceof Error ? err.name : 'unknown',
       });
       return [];
