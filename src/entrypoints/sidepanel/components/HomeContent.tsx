@@ -157,7 +157,7 @@ export function HomeContent({
       ) : isHome ? (
         <section className="flex-1 min-h-0 flex flex-col">
           <div className="flex-1 min-h-0 overflow-y-auto flex">
-            <div className="w-full max-w-[720px] mx-auto px-4 sm:px-7 py-5 sm:py-7 flex flex-col gap-4 sm:gap-5">
+            <div className="w-full max-w-[var(--chat-column-width,920px)] mx-auto px-4 sm:px-7 py-5 sm:py-7 flex flex-col gap-4 sm:gap-5">
               <div className="flex items-start gap-3">
                 <BrandMark className="w-[34px] h-[34px] rounded-[10px]" iconSize={17} />
                 <div className="min-w-0">
@@ -241,7 +241,7 @@ export function HomeContent({
             data-testid="composer-dock"
             className="shrink-0 border-t border-hairline bg-surface-card px-3 pt-2 pb-3 transition-colors focus-within:border-t-primary sm:px-6"
           >
-            <div className="w-full max-w-[720px] mx-auto">
+            <div className="w-full max-w-[var(--chat-column-width,920px)] mx-auto">
               {targetControl}
               <MessageInput
                 {...inputProps}
@@ -320,7 +320,7 @@ export function HomeContent({
               onOpenSource={onOpenSource}
               embedded={embedded}
             />
-            <div className="w-full max-w-[720px] mx-auto px-4 sm:px-7">
+            <div className="w-full max-w-[var(--chat-column-width,920px)] mx-auto px-4 sm:px-7">
               <WorkspaceCard
                 workspace={workspace}
                 conversationId={conversationId}
@@ -334,7 +334,7 @@ export function HomeContent({
             data-testid="composer-dock"
             className="shrink-0 border-t border-hairline bg-surface-card px-3 pt-2 pb-3 transition-colors focus-within:border-t-primary sm:px-6"
           >
-            <div className="w-full max-w-[720px] mx-auto">
+            <div className="w-full max-w-[var(--chat-column-width,920px)] mx-auto">
               {targetControl}
               <MessageInput
                 {...inputProps}

@@ -8,7 +8,15 @@ import type {
   DbMessage,
   IConfigStore,
 } from '../storage';
-import { DB_NAME, DB_VERSION, DEFAULT_SYSTEM_PROMPT } from '../storage';
+import {
+  DB_NAME,
+  DB_VERSION,
+  DEFAULT_SYSTEM_PROMPT,
+  DEFAULT_CHAT_COLUMN_WIDTH,
+  MIN_CHAT_COLUMN_WIDTH,
+  MAX_CHAT_COLUMN_WIDTH,
+  normalizeChatColumnWidth,
+} from '../storage';
 
 describe('Storage types', () => {
   describe('StorageSchema', () => {
@@ -25,6 +33,7 @@ describe('Storage types', () => {
           theme: 'system',
           sidebarExpanded: true,
           chatDetailLevel: 'standard',
+          chatColumnWidth: 920,
           readOnlyMode: false,
         },
         skills: [],
@@ -64,6 +73,7 @@ describe('Storage types', () => {
         theme: 'dark',
         sidebarExpanded: false,
         chatDetailLevel: 'standard',
+        chatColumnWidth: 920,
         readOnlyMode: false,
       };
       expect(p.theme).toBe('dark');
@@ -126,6 +136,23 @@ describe('Storage types', () => {
     });
   });
 
+  describe('normalizeChatColumnWidth', () => {
+    it('非法值回退默认 920', () => {
+      expect(normalizeChatColumnWidth(undefined)).toBe(DEFAULT_CHAT_COLUMN_WIDTH);
+      expect(normalizeChatColumnWidth(null)).toBe(DEFAULT_CHAT_COLUMN_WIDTH);
+      expect(normalizeChatColumnWidth('1200')).toBe(DEFAULT_CHAT_COLUMN_WIDTH);
+      expect(normalizeChatColumnWidth(Number.NaN)).toBe(DEFAULT_CHAT_COLUMN_WIDTH);
+      expect(normalizeChatColumnWidth(Number.POSITIVE_INFINITY)).toBe(DEFAULT_CHAT_COLUMN_WIDTH);
+    });
+
+    it('越界 clamp 到 920–1400 并按 20px 步进取整', () => {
+      expect(normalizeChatColumnWidth(MIN_CHAT_COLUMN_WIDTH - 100)).toBe(MIN_CHAT_COLUMN_WIDTH);
+      expect(normalizeChatColumnWidth(MAX_CHAT_COLUMN_WIDTH + 100)).toBe(MAX_CHAT_COLUMN_WIDTH);
+      expect(normalizeChatColumnWidth(1024)).toBe(1020);
+      expect(normalizeChatColumnWidth(1200)).toBe(1200);
+    });
+  });
+
   describe('IConfigStore', () => {
     it('should define the config store interface', () => {
       const store: IConfigStore = {
@@ -143,6 +170,7 @@ describe('Storage types', () => {
             theme: 'system',
             sidebarExpanded: true,
             chatDetailLevel: 'standard',
+            chatColumnWidth: 920,
             readOnlyMode: false,
           },
           skills: [],

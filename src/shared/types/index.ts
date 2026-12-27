@@ -222,6 +222,11 @@ export {
   CHAT_DETAIL_LEVELS,
   DEFAULT_CHAT_DETAIL_LEVEL,
   normalizeChatDetailLevel,
+  DEFAULT_CHAT_COLUMN_WIDTH,
+  MIN_CHAT_COLUMN_WIDTH,
+  MAX_CHAT_COLUMN_WIDTH,
+  CHAT_COLUMN_WIDTH_STEP,
+  normalizeChatColumnWidth,
 } from './storage';
 
 export type {

@@ -51,6 +51,7 @@ describe('ChatView', () => {
     const scrollContainer = container.firstChild as HTMLElement;
     expect(scrollContainer.className).toContain('flex-1');
     expect(scrollContainer.className).toContain('overflow-y-auto');
+    expect(scrollContainer.className).toContain('max-w-[var(--chat-column-width,920px)]');
   });
 
   it('message list does NOT contain max-w-3xl', () => {

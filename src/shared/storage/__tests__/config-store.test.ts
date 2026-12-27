@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ConfigStore } from '../config-store';
-import type { AsrSettings } from '@/shared/types';
+import type { AsrSettings, UserPreferences } from '@/shared/types';
 import { createI18nMock } from '@/test/i18n-mock';
 
 /**
@@ -248,6 +248,7 @@ describe('ConfigStore', () => {
         theme: 'dark',
         sidebarExpanded: false,
         chatDetailLevel: 'standard',
+        chatColumnWidth: 920,
         readOnlyMode: false,
       },
     });
@@ -256,6 +257,7 @@ describe('ConfigStore', () => {
         theme: 'dark',
         sidebarExpanded: false,
         chatDetailLevel: 'standard',
+        chatColumnWidth: 920,
         readOnlyMode: false,
       },
     });
@@ -582,6 +584,7 @@ describe('ConfigStore', () => {
         theme: 'dark',
         sidebarExpanded: false,
         chatDetailLevel: 'standard',
+        chatColumnWidth: 920,
         readOnlyMode: false,
         accentColor: 'nope',
       },
@@ -604,6 +607,95 @@ describe('ConfigStore', () => {
   it('getDefaults 包含默认主色', () => {
     const store = ConfigStore.getInstance();
     expect(store.getDefaults().preferences.accentColor).toBe('#c2410c');
+  });
+
+  // ── 聊天列宽（chatColumnWidth）读写校验 ─────────────
+
+  it('get preferences 缺省聊天列宽时回退默认 920', async () => {
+    const store = ConfigStore.getInstance();
+    browserMock.mock.get.mockResolvedValueOnce({
+      preferences: { theme: 'light', sidebarExpanded: true },
+    });
+    const prefs = await store.get<{ chatColumnWidth: number }>('preferences');
+    expect(prefs.chatColumnWidth).toBe(920);
+  });
+
+  it('get preferences 聊天列宽非法回退 920、越界 clamp', async () => {
+    const store = ConfigStore.getInstance();
+    browserMock.mock.get.mockResolvedValueOnce({
+      preferences: { chatColumnWidth: 'wide' },
+    });
+    expect((await store.get<{ chatColumnWidth: number }>('preferences')).chatColumnWidth).toBe(920);
+
+    browserMock.mock.get.mockResolvedValueOnce({ preferences: { chatColumnWidth: 800 } });
+    expect((await store.get<{ chatColumnWidth: number }>('preferences')).chatColumnWidth).toBe(920);
+
+    browserMock.mock.get.mockResolvedValueOnce({ preferences: { chatColumnWidth: 9999 } });
+    expect((await store.get<{ chatColumnWidth: number }>('preferences')).chatColumnWidth).toBe(
+      1400,
+    );
+
+    browserMock.mock.get.mockResolvedValueOnce({ preferences: { chatColumnWidth: 1200 } });
+    expect((await store.get<{ chatColumnWidth: number }>('preferences')).chatColumnWidth).toBe(
+      1200,
+    );
+  });
+
+  it('set preferences 写入时归一化聊天列宽并落库', async () => {
+    const store = ConfigStore.getInstance();
+    await store.set('preferences', {
+      theme: 'light',
+      sidebarExpanded: true,
+      chatDetailLevel: 'standard',
+      chatColumnWidth: 1500,
+      readOnlyMode: false,
+      accentColor: '#2563eb',
+    });
+    expect(browserMock.mock.set).toHaveBeenCalledWith({
+      preferences: expect.objectContaining({ chatColumnWidth: 1400 }),
+    });
+  });
+
+  it('patch preferences 携带聊天列宽时归一化，不携带时保持部分更新语义', async () => {
+    const store = ConfigStore.getInstance();
+    await store.patch({
+      preferences: {
+        theme: 'light',
+        sidebarExpanded: true,
+        chatDetailLevel: 'standard',
+        chatColumnWidth: 810,
+        readOnlyMode: false,
+      },
+    });
+    expect(browserMock.mock.set).toHaveBeenCalledWith({
+      preferences: expect.objectContaining({ chatColumnWidth: 920 }),
+    });
+
+    browserMock.mock.set.mockClear();
+    await store.patch({
+      preferences: { theme: 'dark' } as unknown as UserPreferences,
+    });
+    expect(browserMock.mock.set).toHaveBeenCalledWith({
+      preferences: { theme: 'dark' },
+    });
+  });
+
+  it('onChange 归一化聊天列宽', () => {
+    const store = ConfigStore.getInstance();
+    const callback = vi.fn();
+    store.onChange(callback);
+
+    const change: Record<string, chrome.storage.StorageChange> = {
+      preferences: { newValue: { theme: 'dark', chatColumnWidth: 5000 } },
+    };
+    for (const listener of browserMock.listeners) {
+      listener(change);
+    }
+
+    const delivered = callback.mock.calls[0]![0] as {
+      preferences: { chatColumnWidth: number };
+    };
+    expect(delivered.preferences.chatColumnWidth).toBe(1400);
   });
 
   it('sitePolicy 缺省为空策略，非法值按空处理', async () => {

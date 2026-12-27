@@ -122,8 +122,8 @@ function ChatViewComponent({
       onScroll={handleScroll}
       className={
         embedded
-          ? 'flex-1 overflow-y-auto w-full max-w-[720px] mx-auto px-2.5 pt-3 pb-2 scroll-smooth'
-          : 'flex-1 overflow-y-auto w-full max-w-[720px] mx-auto px-4 sm:px-7 pt-5 pb-3 scroll-smooth'
+          ? 'flex-1 overflow-y-auto w-full max-w-[var(--chat-column-width,920px)] mx-auto px-2.5 pt-3 pb-2 scroll-smooth'
+          : 'flex-1 overflow-y-auto w-full max-w-[var(--chat-column-width,920px)] mx-auto px-4 sm:px-7 pt-5 pb-3 scroll-smooth'
       }
     >
       <div className="w-full mx-auto flex flex-col gap-3">

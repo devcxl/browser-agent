@@ -477,7 +477,7 @@ function ChatLayout({
         });
         setExpertMode(await store.get<ExpertModeSettings>('expertModeSettings'));
         const prefs = await store.get<UserPreferences>('preferences');
-        applyTheme(prefs.theme ?? 'system', prefs.accentColor);
+        applyTheme(prefs.theme ?? 'system', prefs.accentColor, prefs.chatColumnWidth);
       } catch (error) {
         console.warn('[ChatLayout] 初始化配置失败', error);
         setProvidersLoaded(true);
@@ -485,11 +485,16 @@ function ChatLayout({
     })();
   }, [replaceProviders]);
 
-  // 设置页直接写 ConfigStore；让输入框的语音听写实时使用最新 ASR 配置。
+  // 设置页直接写 ConfigStore；让输入框的语音听写实时使用最新 ASR 配置，
+  // 外观偏好变更时同步更新主题与聊天列宽变量。
   useEffect(() => {
     return store.onChange((changes) => {
       if (changes.asrSettings) {
         setAsrSettings(normalizeAsrSettings(changes.asrSettings));
+      }
+      if (changes.preferences) {
+        const prefs = changes.preferences;
+        applyTheme(prefs.theme ?? 'system', prefs.accentColor, prefs.chatColumnWidth);
       }
     });
   }, []);

@@ -58,6 +58,20 @@ beforeEach(() => {
   mockManager.saveReadPosition.mockResolvedValue(true);
 });
 
+describe('HomeContent 聊天列宽', () => {
+  it('消息、输入与工作区容器使用可调列宽变量', async () => {
+    const { container } = render(
+      <HomeHarness conversationId="c1" inputProps={{ onSend: vi.fn() }} />,
+    );
+    await waitFor(() => expect(inputValue()).toBe(''));
+    const columns = [...container.querySelectorAll('div')].filter((el) =>
+      el.className.includes('max-w-[var(--chat-column-width,920px)]'),
+    );
+    // 首页消息区 + 输入区（以及会话态的消息/工作区/输入区）均使用该列宽
+    expect(columns.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe('HomeContent 会话草稿', () => {
   it('同一站点的两个会话各自恢复草稿，未发送内容不进入 onSend', async () => {
     mockManager.getChatState.mockImplementation(async (id: string) => ({
