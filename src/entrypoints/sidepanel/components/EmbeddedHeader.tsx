@@ -24,6 +24,8 @@ interface EmbeddedHeaderProps {
   onExpand?: () => void;
   /** 打开历史/设置抽屉 */
   onOpenDrawer?: () => void;
+  /** 非空闲状态行；存在时占用第二行替代当前网页，保持 42px 头部高度 */
+  statusLine?: ReactNode;
 }
 
 /**
@@ -44,12 +46,13 @@ export function EmbeddedHeader({
   onClose,
   onExpand,
   onOpenDrawer,
+  statusLine,
 }: EmbeddedHeaderProps) {
   const { t } = useI18n();
   const isSettings = mode === 'settings';
   const displayTitle = isSettings
-    ? (settingsTitle?.trim() || t('settings.title'))
-    : (title?.trim() || t('app.title'));
+    ? settingsTitle?.trim() || t('settings.title')
+    : title?.trim() || t('app.title');
   const canUseExpand = canExpand && typeof onExpand === 'function';
 
   return (
@@ -87,11 +90,14 @@ export function EmbeddedHeader({
         >
           {displayTitle}
         </span>
-        {!isSettings && hostname && (
-          <span data-testid="embedded-page" className="truncate text-[10.5px] text-mute">
-            {t('widget.currentPage', { host: hostname })}
-          </span>
-        )}
+        {!isSettings && statusLine
+          ? statusLine
+          : !isSettings &&
+            hostname && (
+              <span data-testid="embedded-page" className="truncate text-[10.5px] text-mute">
+                {t('widget.currentPage', { host: hostname })}
+              </span>
+            )}
       </div>
 
       {!isSettings && readOnlyMode && (

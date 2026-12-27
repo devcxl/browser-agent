@@ -102,6 +102,14 @@ describe('HandoverCard', () => {
     }
   });
 
+  it('作为布局内卡片渲染，不固定覆盖输入区，长说明内部滚动', () => {
+    render(<HandoverCard request={request} onComplete={vi.fn()} onCancel={vi.fn()} />);
+    const card = screen.getByTestId('handover-card');
+    expect(card.className).not.toMatch(/\bfixed\b/);
+    expect(card.className).not.toMatch(/\bz-40\b/);
+    expect(screen.getByTestId('handover-instructions').className).toContain('overflow-y-auto');
+  });
+
   it('声明为非模态区域，用户仍可与浏览器页面交互', () => {
     render(<HandoverCard request={request} onComplete={vi.fn()} onCancel={vi.fn()} />);
     const card = screen.getByTestId('handover-card');

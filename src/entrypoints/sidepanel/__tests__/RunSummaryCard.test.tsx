@@ -92,6 +92,14 @@ describe('RunSummaryCard', () => {
     expect(screen.queryByTestId('run-summary-timeline')).toBeNull();
   });
 
+  it('detailed 详细度下时间线仍默认收起，按需展开', () => {
+    render(<RunSummaryCard summary={baseSummary} detailLevel="detailed" />);
+    expect(screen.getByTestId('run-summary-toggle')).toBeInTheDocument();
+    expect(screen.queryByTestId('run-summary-timeline')).toBeNull();
+    fireEvent.click(screen.getByTestId('run-summary-toggle'));
+    expect(screen.getByTestId('run-summary-timeline')).toBeDefined();
+  });
+
   it('minimal 详细度只显示统计，不提供时间线入口', () => {
     render(<RunSummaryCard summary={baseSummary} detailLevel="minimal" />);
 

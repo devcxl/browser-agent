@@ -21,9 +21,7 @@ beforeEach(() => {
   mockBrowserStorage();
 });
 
-function renderSection(
-  overrides: Partial<React.ComponentProps<typeof AgentSettingsSection>> = {},
-) {
+function renderSection(overrides: Partial<React.ComponentProps<typeof AgentSettingsSection>> = {}) {
   const registry = createSettingsSaveRegistry();
   render(
     <SettingsSaveProvider registry={registry}>
@@ -42,6 +40,15 @@ function renderSection(
 }
 
 describe('AgentSettingsSection 手动保存', () => {
+  it('默认只读卡片说明保存后从下一次运行生效', () => {
+    renderSection();
+
+    const card = screen.getByTestId('read-only-mode-card');
+    expect(card.textContent).toContain('默认只读');
+    expect(screen.getByTestId('read-only-mode-scope').textContent).toContain('下一次运行生效');
+    expect(screen.getByTestId('read-only-mode-scope').textContent).toContain('不改正在执行的任务');
+  });
+
   it('只读开关只改草稿，点击 header 保存才回调', async () => {
     const onSaveReadOnlyMode = vi.fn().mockResolvedValue(undefined);
     renderSection({ onSaveReadOnlyMode });

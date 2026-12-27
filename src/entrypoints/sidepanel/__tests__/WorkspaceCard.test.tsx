@@ -17,6 +17,10 @@ beforeEach(() => {
   vi.stubGlobal('browser', { i18n: createI18nMock() });
 });
 
+async function expand(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByTestId('workspace-toggle'));
+}
+
 describe('WorkspaceCard', () => {
   it('没有工作区或没有 agent 标签时不渲染', () => {
     const { container, rerender } = render(
@@ -34,15 +38,32 @@ describe('WorkspaceCard', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('展示本运行 agent 标签数量与分组标题', () => {
+  it('默认收成一行工作区摘要，不展示管理动作', () => {
     render(<WorkspaceCard workspace={workspace} onCloseTabs={vi.fn()} onCollapseGroup={vi.fn()} />);
 
     expect(screen.getByTestId('workspace-card')).toBeInTheDocument();
-    expect(screen.getByTestId('workspace-count')).toHaveTextContent('3 个标签');
-    expect(screen.getByTestId('workspace-group')).toHaveTextContent('Agent · 整理标签');
+    expect(screen.getByTestId('workspace-summary')).toHaveTextContent('工作区 · 3 个标签页');
+    expect(screen.getByTestId('workspace-toggle')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('workspace-collapse')).toBeNull();
+    expect(screen.queryByTestId('workspace-close-tabs')).toBeNull();
+    expect(screen.queryByTestId('workspace-group')).toBeNull();
   });
 
-  it('分组不可用时显示未分组，并禁用收起按钮', () => {
+  it('展开后展示本运行 agent 标签数量、分组标题与管理动作', async () => {
+    const user = userEvent.setup();
+    render(<WorkspaceCard workspace={workspace} onCloseTabs={vi.fn()} onCollapseGroup={vi.fn()} />);
+
+    await expand(user);
+
+    expect(screen.getByTestId('workspace-toggle')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('workspace-count')).toHaveTextContent('3 个标签');
+    expect(screen.getByTestId('workspace-group')).toHaveTextContent('Agent · 整理标签');
+    expect(screen.getByTestId('workspace-collapse')).toBeInTheDocument();
+    expect(screen.getByTestId('workspace-close-tabs')).toBeInTheDocument();
+  });
+
+  it('分组不可用时显示未分组，并禁用收起按钮', async () => {
+    const user = userEvent.setup();
     render(
       <WorkspaceCard
         workspace={{ ...workspace, groupId: undefined }}
@@ -50,6 +71,8 @@ describe('WorkspaceCard', () => {
         onCollapseGroup={vi.fn()}
       />,
     );
+
+    await expand(user);
 
     expect(screen.getByTestId('workspace-group')).toHaveTextContent('未分组');
     expect(screen.getByTestId('workspace-collapse')).toBeDisabled();
@@ -67,6 +90,7 @@ describe('WorkspaceCard', () => {
       />,
     );
 
+    await expand(user);
     await user.click(screen.getByTestId('workspace-collapse'));
 
     expect(onCollapseGroup).toHaveBeenCalledTimes(1);
@@ -80,6 +104,7 @@ describe('WorkspaceCard', () => {
       <WorkspaceCard workspace={workspace} onCloseTabs={onCloseTabs} onCollapseGroup={vi.fn()} />,
     );
 
+    await expand(user);
     await user.click(screen.getByTestId('workspace-close-tabs'));
 
     expect(onCloseTabs).not.toHaveBeenCalled();
@@ -97,6 +122,7 @@ describe('WorkspaceCard', () => {
       <WorkspaceCard workspace={workspace} onCloseTabs={onCloseTabs} onCollapseGroup={vi.fn()} />,
     );
 
+    await expand(user);
     await user.click(screen.getByTestId('workspace-close-tabs'));
     await user.click(screen.getByTestId('workspace-close-cancel'));
     expect(onCloseTabs).not.toHaveBeenCalled();
@@ -120,6 +146,7 @@ describe('WorkspaceCard', () => {
       <WorkspaceCard workspace={workspace} onCloseTabs={onCloseTabs} onCollapseGroup={vi.fn()} />,
     );
 
+    await expand(user);
     await user.click(screen.getByTestId('workspace-close-tabs'));
     await user.click(screen.getByTestId('workspace-close-confirm-button'));
 
@@ -139,6 +166,7 @@ describe('WorkspaceCard', () => {
       <WorkspaceCard workspace={workspace} onCloseTabs={onCloseTabs} onCollapseGroup={vi.fn()} />,
     );
 
+    await expand(user);
     await user.click(screen.getByTestId('workspace-close-tabs'));
     await user.click(screen.getByTestId('workspace-close-confirm-button'));
 
@@ -159,6 +187,7 @@ describe('WorkspaceCard', () => {
       />,
     );
 
+    await expand(user);
     await user.click(screen.getByTestId('workspace-collapse'));
 
     await waitFor(() => {
@@ -172,6 +201,7 @@ describe('WorkspaceCard', () => {
       <WorkspaceCard workspace={workspace} onCloseTabs={vi.fn()} onCollapseGroup={vi.fn()} />,
     );
 
+    await expand(user);
     await user.click(screen.getByTestId('workspace-close-tabs'));
     expect(screen.getByTestId('workspace-close-confirm')).toBeInTheDocument();
 
@@ -184,5 +214,38 @@ describe('WorkspaceCard', () => {
     );
 
     expect(screen.queryByTestId('workspace-close-confirm')).not.toBeInTheDocument();
+  });
+
+  it('切换会话时清除确认意图并恢复为一行摘要', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <WorkspaceCard
+        workspace={workspace}
+        conversationId="conv-a"
+        onCloseTabs={vi.fn()}
+        onCollapseGroup={vi.fn()}
+      />,
+    );
+
+    await expand(user);
+    await user.click(screen.getByTestId('workspace-close-tabs'));
+    expect(screen.getByTestId('workspace-close-confirm')).toBeInTheDocument();
+
+    rerender(
+      <WorkspaceCard
+        workspace={workspace}
+        conversationId="conv-b"
+        onCloseTabs={vi.fn()}
+        onCollapseGroup={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('workspace-toggle')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('workspace-close-confirm')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('workspace-close-tabs')).toBeNull();
+
+    await expand(user);
+    expect(screen.queryByTestId('workspace-close-confirm')).not.toBeInTheDocument();
+    expect(screen.getByTestId('workspace-close-tabs')).toBeInTheDocument();
   });
 });

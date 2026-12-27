@@ -15,7 +15,7 @@ import { SkillsSettingsSection } from './settings/SkillsSettingsSection';
 import { DataSettingsSection } from './settings/DataSettingsSection';
 import { AsrSettingsSection } from './settings/AsrSettingsSection';
 import { SettingsSaveProvider, type SettingsSaveRegistry } from './settings/manual-save';
-import type { SettingsTabKey } from './settings/categories';
+import { getSettingsGroupForTab, type SettingsTabKey } from './settings/categories';
 
 /** 离开设置被阻止的原因：普通写入失败 / 未完成的 Provider 新建表单 */
 export type SettingsLeaveBlocked = 'save' | 'providerDraft' | null;
@@ -101,6 +101,7 @@ export function SettingsPanel({
   onNavigateSettingsTab,
 }: Props) {
   const { t } = useI18n();
+  const activeGroup = getSettingsGroupForTab(activeTab);
   const providersRef = useRef(providers);
   providersRef.current = providers;
 
@@ -261,6 +262,16 @@ export function SettingsPanel({
 
       <SettingsSaveProvider registry={registry}>
         <div data-testid="settings-detail" className="flex-1 min-h-0 overflow-y-auto px-4 py-4">
+          {/* 分组生效范围与手动保存说明（#577）：只补文案，不改变保存与运行逻辑 */}
+          {activeGroup && (
+            <div
+              data-testid="settings-scope-hint"
+              className="mb-3 space-y-1 rounded-lg border border-hairline bg-surface-soft px-3 py-2 text-xs leading-relaxed text-mute"
+            >
+              <p data-testid="settings-group-scope">{t(activeGroup.scopeKey)}</p>
+              <p data-testid="settings-manual-save-hint">{t('settings.scope.manualSave')}</p>
+            </div>
+          )}
           {activeTab === 'provider' &&
             (editingProvider !== undefined ? (
               <div className="space-y-2">

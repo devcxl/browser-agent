@@ -33,6 +33,8 @@ type CategoryIcon = ComponentType<{
 
 export interface SettingsCategoryGroup {
   groupKey: string;
+  /** 分组生效范围说明的 i18n key（#577） */
+  scopeKey: string;
   items: ReadonlyArray<{ key: SettingsTabKey; Icon: CategoryIcon }>;
 }
 
@@ -43,6 +45,7 @@ export interface SettingsCategoryGroup {
 export const SETTINGS_CATEGORY_GROUPS: ReadonlyArray<SettingsCategoryGroup> = [
   {
     groupKey: 'settings.groups.interface',
+    scopeKey: 'settings.groups.interface.scope',
     items: [
       { key: 'appearance', Icon: Contrast },
       { key: 'floatingButton', Icon: CircleDot },
@@ -50,6 +53,7 @@ export const SETTINGS_CATEGORY_GROUPS: ReadonlyArray<SettingsCategoryGroup> = [
   },
   {
     groupKey: 'settings.groups.models',
+    scopeKey: 'settings.groups.models.scope',
     items: [
       { key: 'provider', Icon: Cpu },
       { key: 'asr', Icon: Mic },
@@ -60,6 +64,7 @@ export const SETTINGS_CATEGORY_GROUPS: ReadonlyArray<SettingsCategoryGroup> = [
   },
   {
     groupKey: 'settings.groups.agentSecurity',
+    scopeKey: 'settings.groups.agentSecurity.scope',
     items: [
       { key: 'agent', Icon: SlidersHorizontal },
       { key: 'expert', Icon: Shield },
@@ -67,9 +72,15 @@ export const SETTINGS_CATEGORY_GROUPS: ReadonlyArray<SettingsCategoryGroup> = [
   },
   {
     groupKey: 'settings.groups.dataPrivacy',
+    scopeKey: 'settings.groups.dataPrivacy.scope',
     items: [{ key: 'data', Icon: Database }],
   },
 ];
+
+/** 按分类键找到其所属分组（用于展示分组生效范围说明）。 */
+export function getSettingsGroupForTab(tab: SettingsTabKey): SettingsCategoryGroup | undefined {
+  return SETTINGS_CATEGORY_GROUPS.find((group) => group.items.some((item) => item.key === tab));
+}
 
 /** 打开设置时的默认分类（与原型一致）。 */
 export const DEFAULT_SETTINGS_TAB: SettingsTabKey = 'appearance';

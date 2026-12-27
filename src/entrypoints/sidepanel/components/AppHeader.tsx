@@ -50,6 +50,8 @@ interface Props {
   };
   /** 本轮上下文占用；额度口径与隐藏规则沿用 ContextUsageRing */
   usage: { used: number; limit: number };
+  /** 非空闲状态行；侧边栏显示在头部下方，内嵌形态放入 EmbeddedHeader */
+  statusLine?: ReactNode;
 }
 
 /** 插件当前运行模式状态：只读优先于 YOLO；两者都未开启时展示标准模式。 */
@@ -158,6 +160,7 @@ export function AppHeader({
   splitViewProps,
   controlProps,
   usage,
+  statusLine,
 }: Props) {
   const { t } = useI18n();
   const isSettings = mode === 'settings';
@@ -182,6 +185,7 @@ export function AppHeader({
           onExpand={onEmbeddedExpand}
           onClose={onEmbeddedClose}
           onOpenDrawer={onOpenDrawer}
+          statusLine={statusLine}
         />
         {controlProps?.canTakeControl && (
           <div
@@ -359,6 +363,8 @@ export function AppHeader({
           <div className="h-full bg-primary w-1/3 animate-progress" />
         </div>
       )}
+
+      {statusLine}
     </>
   );
 }

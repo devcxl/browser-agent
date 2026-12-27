@@ -57,6 +57,7 @@ import { MotionConfig } from 'motion/react';
 import { exportConversationMarkdown, exportConversationJson } from '@/shared/data-transfer';
 
 import { AppHeader } from './components/AppHeader';
+import { AgentStatusLine, resolveStatusLine } from './components/AgentStatusLine';
 import { SplitViewNotice } from './components/SplitViewNotice';
 import { PageTaskPauseNotice } from './components/PageTaskPauseNotice';
 import { HomeContent } from './components/HomeContent';
@@ -1064,6 +1065,75 @@ function ChatLayout({
   const isOtherConversationRunning =
     agent.status !== 'idle' && conversations.activeId !== agent.runningConversationId;
 
+  // 当前会话最新的计划：只有待审阅（proposed/amended 且未消费）才提供定位入口
+  const pendingReviewPlan = useMemo(() => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const plan = messages[index]?.plan;
+      if (!plan) continue;
+      return (plan.status === 'proposed' || plan.status === 'amended') && !plan.consumedAt
+        ? plan
+        : null;
+    }
+    return null;
+  }, [messages]);
+
+  const statusLineModel = useMemo(() => {
+    if (showSettings) return null;
+    return resolveStatusLine({
+      status: agent.status,
+      isOtherConversationRunning,
+      hasControl,
+      hasConfirmRequest: confirmRequest !== null,
+      hasDataGrantRequest: dataGrantRequest !== null,
+      hasHandoverRequest: handoverRequest !== null,
+      hasPendingReviewPlan: pendingReviewPlan !== null,
+    });
+  }, [
+    showSettings,
+    agent.status,
+    isOtherConversationRunning,
+    hasControl,
+    confirmRequest,
+    dataGrantRequest,
+    handoverRequest,
+    pendingReviewPlan,
+  ]);
+
+  const handleLocatePendingPlan = useCallback(() => {
+    const planId = pendingReviewPlan?.id;
+    const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-plan-id]'));
+    const target = planId
+      ? cards.find((card) => card.getAttribute('data-plan-id') === planId)
+      : cards[cards.length - 1];
+    target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [pendingReviewPlan]);
+
+  const handleLocateHandover = useCallback(() => {
+    const card = document.querySelector<HTMLElement>('[data-testid="handover-card"]');
+    if (card) {
+      card.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    // 非操作端看不到接管卡：点击状态行显式接管，成功后卡片出现
+    if (!hasControl) handleTakeControl();
+  }, [hasControl, handleTakeControl]);
+
+  const handleReturnToRunningConversation = useCallback(() => {
+    const runningId = agent.runningConversationId;
+    if (!runningId) return;
+    handleSelectConversation(runningId);
+  }, [agent.runningConversationId, handleSelectConversation]);
+
+  const statusLine = statusLineModel ? (
+    <AgentStatusLine
+      model={statusLineModel}
+      variant={isEmbedded ? 'embedded' : 'sidebar'}
+      onLocatePlan={handleLocatePendingPlan}
+      onLocateHandover={handleLocateHandover}
+      onReturnToRunningConversation={handleReturnToRunningConversation}
+    />
+  ) : null;
+
   const inputProps = {
     onSend: handleSend,
     onAbort: agent.abort,
@@ -1263,6 +1333,7 @@ function ChatLayout({
                 },
               }}
               usage={{ used: tokenUsage.prompt, limit: contextLimit }}
+              statusLine={statusLine}
             />
 
             {/*
@@ -1310,6 +1381,24 @@ function ChatLayout({
                   pageTargetSelectorProps={pageTargetSelectorProps}
                   embedded={isEmbedded}
                 />
+                {/* 接管卡作为布局尾部区域预留空间，不遮挡输入区与中止按钮 */}
+                {hasControl && handoverRequest && (
+                  <div data-testid="handover-dock" className="shrink-0 px-3 pb-3 pt-1">
+                    <HandoverCard
+                      request={handoverRequest}
+                      onComplete={() => resolveHandover('completed')}
+                      onCancel={() => resolveHandover('cancelled')}
+                      onFocusTab={(request) => {
+                        void focusHandoverTab(request);
+                      }}
+                      handoffAction={
+                        dialogHandoffBase
+                          ? { ...dialogHandoffBase, testId: 'handover-handoff-action' }
+                          : undefined
+                      }
+                    />
+                  </div>
+                )}
               </div>
 
               {showSettings && (
@@ -1365,21 +1454,6 @@ function ChatLayout({
           handoffAction={
             dialogHandoffBase
               ? { ...dialogHandoffBase, testId: 'data-grant-handoff-action' }
-              : undefined
-          }
-        />
-
-        {/* 接管卡：侧栏与嵌入式面板共用，非模态，不遮挡浏览器页面 */}
-        <HandoverCard
-          request={hasControl ? handoverRequest : null}
-          onComplete={() => resolveHandover('completed')}
-          onCancel={() => resolveHandover('cancelled')}
-          onFocusTab={(request) => {
-            void focusHandoverTab(request);
-          }}
-          handoffAction={
-            dialogHandoffBase
-              ? { ...dialogHandoffBase, testId: 'handover-handoff-action' }
               : undefined
           }
         />

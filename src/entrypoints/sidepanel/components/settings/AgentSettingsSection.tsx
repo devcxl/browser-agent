@@ -69,6 +69,12 @@ export function AgentSettingsSection({
             <p className="mt-1 text-xs leading-relaxed text-mute">
               {t('settings.readOnly.description')}
             </p>
+            <p
+              data-testid="read-only-mode-scope"
+              className="mt-1 text-xs leading-relaxed text-mute"
+            >
+              {t('settings.readOnly.scope')}
+            </p>
           </div>
           <SettingsSwitch
             checked={readOnly.value}
