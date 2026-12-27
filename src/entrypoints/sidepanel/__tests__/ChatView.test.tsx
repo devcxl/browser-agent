@@ -412,3 +412,42 @@ describe('ChatView 阅读位置', () => {
     scrollIntoView.mockRestore();
   });
 });
+
+describe('ChatView 长会话滚动', () => {
+  it('超过 100 条消息时滚动后仍渲染最新消息（不做固定行高虚拟裁剪）', () => {
+    const many: UIMessage[] = Array.from({ length: 101 }, (_, i) => ({
+      id: `m-${i}`,
+      role: 'assistant',
+      content: `消息 ${i}`,
+      timestamp: i,
+      status: 'complete',
+    }));
+    wrappedRender(<ChatView messages={many} />);
+    const container = scrollContainer();
+
+    act(() => {
+      container.scrollTop = 2000;
+      fireEvent.scroll(container);
+    });
+
+    expect(screen.getByText('消息 100')).toBeDefined();
+  });
+
+  it('位于底部时新消息到达会滚到底部', () => {
+    const { rerender } = wrappedRender(<ChatView messages={MESSAGES} />);
+    const container = scrollContainer();
+
+    act(() => {
+      container.scrollTop = 1400;
+      fireEvent.scroll(container);
+    });
+
+    rerender(
+      <ChatView
+        messages={[...MESSAGES, { id: 'm3', role: 'assistant', content: '最新回复', timestamp: 3 }]}
+      />,
+    );
+
+    expect(container.scrollTop).toBe(2000);
+  });
+});

@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
+import React, { useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import type { AgentPlan, ChatReadPosition, CitationSource } from '@/shared/types';
 import type { UIMessage } from '../types';
 import { MessageBubble } from './MessageBubble';
@@ -30,9 +30,6 @@ interface Props {
   embedded?: boolean;
 }
 
-const OVERSCAN = 10;
-const ITEM_HEIGHT = 80;
-
 /** 恢复阅读位置必须瞬时完成：容器带 scroll-smooth 时，程序化赋值也会走平滑动画 */
 function scrollInstantly(el: HTMLElement, top: number): void {
   const previous = el.style.scrollBehavior;
@@ -57,7 +54,6 @@ function ChatViewComponent({
 }: Props) {
   const { t } = useI18n();
   const detailLevel = useChatDetailLevel();
-  const bottomRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   /**
    * 是否跟随新内容自动滚动。用 ref 而不是 state：
@@ -70,14 +66,12 @@ function ChatViewComponent({
    * 不回写阅读位置（避免恢复动作本身被当成用户滚动）。
    */
   const restoreTargetRef = useRef<number | null>(null);
-  const [scrollTop, setScrollTop] = useState(0);
 
   const handleScroll = useCallback(() => {
     if (!containerRef.current) return;
     const el = containerRef.current;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
     autoScrollRef.current = atBottom;
-    setScrollTop(el.scrollTop);
 
     // 程序化恢复位置产生的滚动：只更新本地状态，不写库
     const restoreTarget = restoreTargetRef.current;
@@ -95,10 +89,10 @@ function ChatViewComponent({
   const lastMsgContent = messages[messages.length - 1]?.content;
 
   useEffect(() => {
-    if (autoScrollRef.current && bottomRef.current) {
-      bottomRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [messages.length, lastMsgContent]);
+    if (messagesLoading || !readPositionReady) return;
+    if (!autoScrollRef.current || !containerRef.current) return;
+    scrollInstantly(containerRef.current, containerRef.current.scrollHeight);
+  }, [messages.length, lastMsgContent, messagesLoading, readPositionReady]);
 
   // 会话级阅读位置：切换会话（或历史载入完成）时恢复。
   // 用 layout effect 在绘制前完成滚动，避免先看到上一会话的位置再跳走。
@@ -121,25 +115,6 @@ function ChatViewComponent({
     }
   }, [conversationId, messagesLoading, readPositionReady, readPosition]);
 
-  // Simple virtual scroll for > 100 messages
-  const useVirtual = messages.length > 100;
-  let visibleMessages = messages;
-  let paddingTop = 0;
-  let paddingBottom = 0;
-
-  if (useVirtual && containerRef.current) {
-    const containerHeight = containerRef.current.clientHeight || 600;
-    const totalHeight = messages.length * ITEM_HEIGHT;
-    const startIndex = Math.max(0, Math.floor(scrollTop / ITEM_HEIGHT) - OVERSCAN);
-    const endIndex = Math.min(
-      messages.length,
-      Math.ceil((scrollTop + containerHeight) / ITEM_HEIGHT) + OVERSCAN,
-    );
-    visibleMessages = messages.slice(startIndex, endIndex);
-    paddingTop = startIndex * ITEM_HEIGHT;
-    paddingBottom = totalHeight - endIndex * ITEM_HEIGHT;
-  }
-
   return (
     <div
       ref={containerRef}
@@ -152,43 +127,23 @@ function ChatViewComponent({
       }
     >
       <div className="w-full mx-auto flex flex-col gap-3">
-        {useVirtual ? (
-          <div className="flex flex-col gap-3" style={{ paddingTop, paddingBottom }}>
-            {visibleMessages.map((msg) => (
-              <MessageBubble
-                key={msg.id}
-                message={msg}
-                detailLevel={detailLevel}
-                onPlanChange={onPlanChange}
-                onTabClassificationApply={onTabClassificationApply}
-                onTabClassificationDismiss={onTabClassificationDismiss}
-                readOnlyMode={readOnlyMode}
-                onOpenSource={onOpenSource}
-              />
-            ))}
+        {messages.length === 0 && (
+          <div className="flex-1 flex items-center justify-center text-mute text-sm">
+            {t('chat.emptyState')}
           </div>
-        ) : (
-          <>
-            {messages.length === 0 && (
-              <div className="flex-1 flex items-center justify-center text-mute text-sm">
-                {t('chat.emptyState')}
-              </div>
-            )}
-            {messages.map((msg) => (
-              <MessageBubble
-                key={msg.id}
-                message={msg}
-                detailLevel={detailLevel}
-                onPlanChange={onPlanChange}
-                onTabClassificationApply={onTabClassificationApply}
-                onTabClassificationDismiss={onTabClassificationDismiss}
-                readOnlyMode={readOnlyMode}
-                onOpenSource={onOpenSource}
-              />
-            ))}
-          </>
         )}
-        <div ref={bottomRef} />
+        {messages.map((msg) => (
+          <MessageBubble
+            key={msg.id}
+            message={msg}
+            detailLevel={detailLevel}
+            onPlanChange={onPlanChange}
+            onTabClassificationApply={onTabClassificationApply}
+            onTabClassificationDismiss={onTabClassificationDismiss}
+            readOnlyMode={readOnlyMode}
+            onOpenSource={onOpenSource}
+          />
+        ))}
       </div>
     </div>
   );
