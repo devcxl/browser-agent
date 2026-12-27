@@ -582,4 +582,32 @@ describe('AgentRunEngine 分支覆盖（批次 A）', () => {
     const same = await second.engine.restoreWorkspace('conv-2');
     expect(same).toEqual(workspaceRecord);
   });
+
+  it('计划续跑仅通过 continuation 携带已批准计划时也装配授权并消费', async () => {
+    const plan: AgentPlan = {
+      id: 'plan-resume',
+      goal: '整理标签页',
+      sites: ['example.com'],
+      allowedTools: ['tabs_close'],
+      steps: [{ description: '关闭标签页', tool: 'tabs_close', sideEffect: 'write' }],
+      expectedChanges: ['关闭 1 个标签页'],
+      status: 'approved',
+      createdAt: 1,
+    };
+    const onPlanConsumed = vi.fn();
+    const { engine } = setupEngine();
+
+    await runEngine(engine, {
+      continuation: { previous: { completedToolCalls: 0 }, approvedPlan: plan },
+      onPlanConsumed,
+    });
+
+    expect(state.instances).toHaveLength(1);
+    const adapterConfig = state.instances[0]!.args[5] as { approvedPlan?: AgentPlan };
+    expect(adapterConfig.approvedPlan).toEqual(plan);
+    const adapterInput = state.instances[0]!.run.mock.calls[0]![0] as AgentRunInput;
+    expect(adapterInput.continuation?.approvedPlan).toEqual(plan);
+    expect(adapterInput.continuation?.previous.completedToolCalls).toBe(0);
+    expect(onPlanConsumed).toHaveBeenCalledTimes(1);
+  });
 });

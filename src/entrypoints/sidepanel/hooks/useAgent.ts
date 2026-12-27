@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConfirmDecision } from '../types';
-import type { DataGrantScope } from '@/shared/types/agent';
+import type { AgentRunContinuationInput, DataGrantScope } from '@/shared/types/agent';
 import type { ProviderConfig, ProviderModelConfig } from '@/shared/types';
 import type { AgentPlan } from '@/shared/types/plan';
 import type { TabClassificationCommandResult } from '@/shared/types/tab-classification';
@@ -58,6 +58,7 @@ export interface UseAgentResult extends AgentEngineState {
     onPlanConsumed?: () => void,
     selectedTabs?: Array<{ id: number; windowId?: number; title?: string; url?: string }>,
     pageTarget?: PageTargetBinding,
+    continuation?: AgentRunContinuationInput,
   ) => Promise<void>;
   abort: () => void;
   setCallbacks: (cb: AgentCallbacks) => void;
@@ -279,9 +280,10 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
   const resolveWaiters = useCallback((conversationId: string, runId?: string) => {
     const remaining = new Set<RunWaiter>();
     for (const waiter of runWaitersRef.current) {
+      // 已知 runId 的终态只结算同一运行；尚未拿到 start 响应的新 waiter 不能被
+      // 同会话旧运行的 finished 提前结算（否则会误触发计划消费并脱离新运行）。
       const match =
-        waiter.conversationId === conversationId &&
-        (waiter.runId === undefined || runId === undefined || waiter.runId === runId);
+        waiter.conversationId === conversationId && (runId === undefined || waiter.runId === runId);
       if (match) waiter.resolve();
       else remaining.add(waiter);
     }
@@ -637,6 +639,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
       onPlanConsumed,
       selectedTabs,
       pageTarget,
+      continuation,
     ) => {
       const payload: AgentRunStartPayload = {
         conversationId,
@@ -649,6 +652,7 @@ function useAgentRemote(enabled: boolean): UseAgentResult {
         ...(selectedTabs && selectedTabs.length > 0 ? { selectedTabs } : {}),
         ...(pageTarget ? { pageTarget } : {}),
         ...(pageTarget?.windowId !== undefined ? { trustedWindowId: pageTarget.windowId } : {}),
+        ...(continuation ? { continuation } : {}),
       };
       // 先登记等待者，避免运行极快结束时 finished 事件先于响应到达
       let settled = false;

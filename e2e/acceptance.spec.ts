@@ -413,7 +413,8 @@ test.describe('双浏览器验收（Chrome/Chromium）', () => {
     }));
     expect(scrollMetrics.scrollHeight).toBeGreaterThan(scrollMetrics.clientHeight);
     await scroller.evaluate((el) => {
-      el.scrollTop = 40;
+      // 容器带 scroll-smooth：测试要精确设置位置，必须显式瞬时滚动
+      el.scrollTo({ top: 40, behavior: 'instant' });
     });
     const scrollBefore = await scroller.evaluate((el) => el.scrollTop);
     await splitInput.focus();

@@ -284,6 +284,8 @@ export class AgentRunHost {
   /** 按会话串行化恢复/手动继续（读取-核验-解析-启动-写回整个临界区） */
   private readonly conversationLocks = new Map<string, Promise<void>>();
   private active: ActiveRun | null = null;
+  /** 正在收尾（持久化/清理）的运行；新 start 必须等它完成，不能复用已结束的 active */
+  private pendingFinish: Promise<void> | null = null;
   private readonly memoryRecords = new Map<string, AgentRunRecord>();
   private readonly engine: AgentRunEngineLike;
   private readonly storage: AgentRunRecordArea | null;
@@ -690,7 +692,7 @@ export class AgentRunHost {
         await this.handleAttach(client, cmd.requestId, cmd.conversationId ?? null);
         return;
       case 'start':
-        this.handleStart(client, cmd.requestId, cmd.payload);
+        await this.handleStart(client, cmd.requestId, cmd.payload);
         return;
       case 'abort': {
         // 没有任何活动运行：停止是幂等的；但存在活动运行时，错误会话/旧 runId 必须明确拒绝，
@@ -965,11 +967,11 @@ export class AgentRunHost {
     this.respond(client.port, cmd.requestId, true, result satisfies TabClassificationCommandResult);
   }
 
-  private handleStart(
+  private async handleStart(
     client: ClientConnection,
     requestId: string,
     payload: AgentRunStartPayload,
-  ): void {
+  ): Promise<void> {
     if (!isValidStartPayload(payload)) {
       this.respond(client.port, requestId, true, {
         started: false,
@@ -977,6 +979,12 @@ export class AgentRunHost {
       } satisfies AgentRunStartResponse);
       return;
     }
+    // 引擎先广播 idle、宿主随后才异步收尾；此时不能把旧运行当作可复用活动运行，
+    // 否则新消息/计划续跑会被吞掉并误触发旧运行的消费回调。
+    const finishing = this.pendingFinish;
+    if (finishing) await finishing;
+    if (this.disposed) return;
+    if (this.active?.finished) this.active = null;
     const existing = this.active;
     if (existing) {
       if (existing.conversationId === payload.conversationId) {
@@ -1098,27 +1106,58 @@ export class AgentRunHost {
         };
         return;
       }
-      await this.engine.run(
-        payload.conversationId,
-        payload.userMessage,
-        payload.providerConfig,
-        payload.model,
-        payload.reasoningEffort,
-        payload.modelConfig,
-        payload.approvedPlan,
-        payload.approvedPlan
-          ? () => {
-              active.planConsumeChain = this.consumePlan(active, payload.approvedPlan!);
-            }
-          : undefined,
-        payload.selectedTabs,
-        payload.pageTarget,
-      );
+      if (payload.continuation) {
+        await this.engine.run(
+          payload.conversationId,
+          payload.userMessage,
+          payload.providerConfig,
+          payload.model,
+          payload.reasoningEffort,
+          payload.modelConfig,
+          payload.approvedPlan,
+          payload.approvedPlan
+            ? () => {
+                active.planConsumeChain = this.consumePlan(active, payload.approvedPlan!);
+              }
+            : undefined,
+          payload.selectedTabs,
+          payload.pageTarget,
+          payload.continuation,
+        );
+      } else {
+        await this.engine.run(
+          payload.conversationId,
+          payload.userMessage,
+          payload.providerConfig,
+          payload.model,
+          payload.reasoningEffort,
+          payload.modelConfig,
+          payload.approvedPlan,
+          payload.approvedPlan
+            ? () => {
+                active.planConsumeChain = this.consumePlan(active, payload.approvedPlan!);
+              }
+            : undefined,
+          payload.selectedTabs,
+          payload.pageTarget,
+        );
+      }
     } catch (err) {
       console.warn('[AgentRunHost] 启动运行失败', err);
     } finally {
-      await this.finishRun(active);
+      await this.trackFinish(active);
     }
+  }
+
+  /** 登记收尾 Promise，供新的 start 等待旧运行清理完成后再生效。 */
+  private trackFinish(active: ActiveRun): Promise<void> {
+    const finishing = this.finishRun(active);
+    this.pendingFinish = finishing;
+    const clear = () => {
+      if (this.pendingFinish === finishing) this.pendingFinish = null;
+    };
+    void finishing.then(clear, clear);
+    return finishing;
   }
 
   private async consumePlan(active: ActiveRun, plan: AgentPlan): Promise<void> {
@@ -1513,7 +1552,7 @@ export class AgentRunHost {
     } catch (err) {
       console.warn('[AgentRunHost] 只读续跑失败', err);
     } finally {
-      await this.finishRun(active);
+      await this.trackFinish(active);
     }
   }
 

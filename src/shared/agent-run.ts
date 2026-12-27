@@ -19,6 +19,7 @@ import type { ProviderConfig, ProviderModelConfig, ReasoningEffort } from './typ
 import type { DataGrantRequest, DataGrantScope } from './types/agent';
 import type { HandoverOutcome, HandoverRequest } from './types/handover';
 import type { AgentPlan } from './types/plan';
+import type { AgentRunContinuationInput } from './types/agent';
 import type { CitationSource } from './types/citation';
 import type { AgentWorkspaceRecord } from './types/workspace';
 import type { PageTargetBinding } from './types/page-target';
@@ -168,6 +169,8 @@ export interface AgentRunStartPayload {
   selectedTabs?: Array<{ id: number; windowId?: number; title?: string; url?: string }>;
   pageTarget?: PageTargetBinding;
   trustedWindowId?: number;
+  /** 计划批准后的自动续跑等续跑输入；普通用户消息不传 */
+  continuation?: AgentRunContinuationInput;
 }
 
 export type AgentRunClientCommandInput = AgentRunClientCommand extends infer C

@@ -24,10 +24,7 @@ const ACTIONABILITY_HTML = fs.readFileSync(
   'utf8',
 );
 const SEMANTICS_HTML = fs.readFileSync(path.join(FIXTURE_DIR, 'page-semantics.html'), 'utf8');
-const STABLE_REFS_HTML = fs.readFileSync(
-  path.join(FIXTURE_DIR, 'page-stable-refs.html'),
-  'utf8',
-);
+const STABLE_REFS_HTML = fs.readFileSync(path.join(FIXTURE_DIR, 'page-stable-refs.html'), 'utf8');
 
 const MOCK_PROVIDER = {
   id: 'mock-provider',
@@ -237,6 +234,20 @@ function lastUserText(body: MockBody): string {
     }
   }
   return '';
+}
+
+/** 计划批准后的自动续跑请求没有新 user 消息，用续跑系统提示识别。 */
+function hasPlanContinuationPrompt(body: MockBody): boolean {
+  return (body.messages ?? []).some((message) => {
+    if (message.role !== 'system') return false;
+    const text =
+      typeof message.content === 'string'
+        ? message.content
+        : Array.isArray(message.content)
+          ? (message.content as Array<{ text?: string }>).map((part) => part.text ?? '').join(' ')
+          : '';
+    return text.includes('计划已批准，继续执行');
+  });
 }
 
 interface SnapshotPayload {
@@ -922,6 +933,7 @@ test.describe('页面交互工具端到端旅程', () => {
     const captured: string[] = [];
     const perUserCount = new Map<string, number>();
     let callSeq = 0;
+    let continuationCalls = 0;
     const call = (name: string, args: Record<string, unknown>) => ({
       id: `plan_${callSeq++}`,
       name,
@@ -931,6 +943,18 @@ test.describe('页面交互工具端到端旅程', () => {
     await installDynamicMockLlm(
       extensionContext,
       (body) => {
+        // 计划批准后自动续跑：请求中没有新的 user 消息，通过续跑系统提示识别
+        if (hasPlanContinuationPrompt(body)) {
+          const step = continuationCalls;
+          continuationCalls += 1;
+          if (step === 0) return { toolCalls: [call('page_snapshot', {})] };
+          if (step === 1) {
+            const items = snapshotItems(body);
+            const ref = pickRef(items, (i) => i.tag === 'button' && i.name === '提交', '提交按钮');
+            return { toolCalls: [call('page_press_key', { ref, key: 'Enter' })] };
+          }
+          return { text: '提交按键已发送' };
+        }
         const user = lastUserText(body);
         const count = perUserCount.get(user) ?? 0;
         perUserCount.set(user, count + 1);
@@ -957,15 +981,6 @@ test.describe('页面交互工具端到端旅程', () => {
           }
           return { text: '计划已提交，请批准后继续。' };
         }
-        if (user.includes('执行提交')) {
-          if (count === 0) return { toolCalls: [call('page_snapshot', {})] };
-          if (count === 1) {
-            const items = snapshotItems(body);
-            const ref = pickRef(items, (i) => i.tag === 'button' && i.name === '提交', '提交按钮');
-            return { toolCalls: [call('page_press_key', { ref, key: 'Enter' })] };
-          }
-          return { text: '提交按键已发送' };
-        }
         return { text: '完成' };
       },
       captured,
@@ -979,9 +994,7 @@ test.describe('页面交互工具端到端旅程', () => {
     await sidepanel.getByTestId('plan-approve').click();
     await expect(sidepanel.getByTestId('plan-status')).toContainText('已批准');
 
-    await input.fill('执行提交');
-    await input.press('Enter');
-
+    // 批准后自动续跑；即使计划已批准，提交类按键 Enter 仍需逐次确认并展示 preflight
     const dialog = sidepanel.getByTestId('confirm-dialog');
     await expect(dialog).toBeVisible({ timeout: 20000 });
     await expect(dialog).toContainText('page_press_key');
@@ -995,10 +1008,7 @@ test.describe('页面交互工具端到端旅程', () => {
     expect(captured.length).toBeGreaterThan(0);
   });
 
-  test('浮窗单页选择器与页面交互工具联合验证', async ({
-    extensionContext,
-    extensionId,
-  }) => {
+  test('浮窗单页选择器与页面交互工具联合验证', async ({ extensionContext, extensionId }) => {
     await routeFixtures(extensionContext);
     await seedStorage(extensionContext, extensionId, {
       providers: [MOCK_PROVIDER],
@@ -1045,11 +1055,7 @@ test.describe('页面交互工具端到端旅程', () => {
         if (step === 0) return { toolCalls: [call('page_snapshot', {})] };
         const items = snapshotItems(body);
         if (step === 1) {
-          const ref = pickRef(
-            items,
-            (i) => i.tag === 'input' && i.name === '姓名',
-            '姓名输入框',
-          );
+          const ref = pickRef(items, (i) => i.tag === 'input' && i.name === '姓名', '姓名输入框');
           return {
             toolCalls: [call('page_type', { ref, text: '联合验证', mode: 'replace' })],
           };
@@ -1063,10 +1069,9 @@ test.describe('页面交互工具端到端旅程', () => {
     await input.fill('请填写页面上的姓名');
     await input.press('Enter');
 
-    await expect(floatingFrame.getByTestId('message-bubble').last()).toContainText(
-      '联合验证完成',
-      { timeout: 30000 },
-    );
+    await expect(floatingFrame.getByTestId('message-bubble').last()).toContainText('联合验证完成', {
+      timeout: 30000,
+    });
     await expect(fixture.locator('#name')).toHaveValue('联合验证');
     await expect(fixture.locator('#events')).toContainText('name:联合验证');
     await expect(trigger).toHaveText('操作目标 · 页面交互测试');
