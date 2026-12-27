@@ -29,6 +29,8 @@ import type { Skill } from '@/shared/types/skill';
 import { resolveEffectiveSkills } from '@/shared/skills/skill-catalog';
 import { createSkillTool, type SkillToolStore } from '@/tools/skill-tool';
 import { createSkillRunTool } from '@/tools/skill-run-tool';
+import { createCodeRunTool } from '@/tools/code-run-tool';
+import { isCodeModeCallableTool } from '@/shared/code-mode';
 import { createTabClassifyTool } from '@/tools/tabgroups/tab-classify';
 import { TAB_CLASSIFY_TOOL_NAME } from '@/shared/types/tab-classification';
 import type { IJsonRpcClient } from '@/shared/types';
@@ -1237,6 +1239,36 @@ export class ToolLoopAdapter implements IAgentRuntime {
   }
 
   /**
+   * 每轮运行起点重建 code_run 工具：可调用只读工具清单按当前 Guardrail 上下文
+   * （权限/Expert/只读）生成，执行时仍按同一白名单二次校验。
+   */
+  private refreshCodeRunTool(): void {
+    const tool = createCodeRunTool({
+      listCallableTools: () => this.toolSelector.getBaseTools().filter(isCodeModeCallableTool),
+      callTool: async (name, args) => {
+        const callable = this.toolSelector
+          .getBaseTools()
+          .some((item) => item.name === name && isCodeModeCallableTool(item));
+        if (!callable) {
+          return {
+            ok: false,
+            code: 'unavailable-tool',
+            error: `工具不在当前运行的只读白名单中: ${name}`,
+          };
+        }
+        return this.toolExecutor.executeCodeModeTool(name, args);
+      },
+      getAbortSignal: () => this.abortController?.signal,
+    });
+    if (this.toolRegistry.setTool) {
+      this.toolRegistry.setTool(tool);
+    } else if (!this.toolRegistry.getTool('code_run')) {
+      this.toolRegistry.register(tool);
+    }
+    this.toolExecutor.invalidate();
+  }
+
+  /**
    * 每轮运行起点刷新技能目录与 skill/skill_run 工具定义：
    * - 设置启停变更下一次运行生效；
    * - 无可用技能时不注册 skill 工具，但 skill_run 作为核心工具始终注册；
@@ -1548,6 +1580,8 @@ export class ToolLoopAdapter implements IAgentRuntime {
       handoverCancelled: previousGuardrailState.handoverCancelled,
       runReadOnly: this.continuationOnlyReadOnly,
     };
+    // code_run 的可调用清单依赖上面的权限/Expert/只读上下文，必须在构建工具前刷新
+    this.refreshCodeRunTool();
     const toolCalls: ToolCallRecord[] = [];
     this.abortController = new AbortController();
     this._agent = new ToolLoopAgent({
@@ -1578,6 +1612,7 @@ export class ToolLoopAdapter implements IAgentRuntime {
           this.planGateFailures += 1;
         },
         verifyPageToolTargets: (tool, params) => this.verifyPageToolTargets(tool, params),
+        listCodeModeTools: () => this.toolSelector.getBaseTools().filter(isCodeModeCallableTool),
       }),
       prepareStep: async ({ messages, stepNumber, model }) => {
         console.debug(

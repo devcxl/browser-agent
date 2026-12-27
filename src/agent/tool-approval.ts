@@ -5,6 +5,12 @@ import { normalizeRiskLevel, requiresUserConfirmation } from '@/shared/policy';
 import { ALWAYS_ON_META_TOOL_NAMES } from './tool-selection';
 import type { PageTargetToolCheck } from './page-target-guard';
 import type { OnRequestApproval, ToolApprovalRequest, ToolApprovalSite } from './tool-loop-types';
+import type { CodePreview } from '@/shared/types/ui';
+import {
+  isCodeModeCallableTool,
+  validateCodeModeInput,
+  DEFAULT_CODE_MODE_TIMEOUT_MS,
+} from '@/shared/code-mode';
 
 export type ToolApprovalDecision =
   { type: 'approved' } | { type: 'denied'; reason: string } | { type: 'user-approval' };
@@ -30,6 +36,32 @@ interface Deps {
     tool: ToolDefinition,
     params: Record<string, unknown>,
   ) => Promise<PageTargetToolCheck>;
+  /** 当前运行可调用的 Code Mode 只读工具（用于确认弹窗预览） */
+  listCodeModeTools?: () => ToolDefinition[];
+}
+
+const MAX_CODE_PREVIEW_CHARS = 4000;
+
+function buildCodePreview(
+  tool: ToolDefinition | undefined,
+  params: Record<string, unknown>,
+  listCodeModeTools: (() => ToolDefinition[]) | undefined,
+  registry: IToolRegistry,
+): CodePreview | undefined {
+  if (tool?.name !== 'code_run' || typeof params.code !== 'string') return undefined;
+  const source = params.code;
+  const checked = validateCodeModeInput({ code: source, timeoutMs: params.timeoutMs });
+  const tools = (
+    listCodeModeTools?.() ?? registry.getAllTools().filter(isCodeModeCallableTool)
+  ).map((item) => item.name);
+  const truncated = source.length > MAX_CODE_PREVIEW_CHARS;
+  return {
+    code: truncated ? source.slice(0, MAX_CODE_PREVIEW_CHARS) : source,
+    sizeBytes: new TextEncoder().encode(source).length,
+    timeoutMs: checked.ok ? checked.timeoutMs : DEFAULT_CODE_MODE_TIMEOUT_MS,
+    tools,
+    truncated,
+  };
 }
 
 /**
@@ -46,6 +78,7 @@ export function createToolApprovalHandler({
   refreshContext,
   onPlanRequired,
   verifyPageToolTargets,
+  listCodeModeTools,
 }: Deps) {
   return async ({
     toolCall,
@@ -184,12 +217,14 @@ export function createToolApprovalHandler({
     const pendingSiteApprovals =
       siteApprovalList && siteApprovalList.length > 0 ? siteApprovalList : undefined;
 
+    const codePreview = buildCodePreview(tool, params, listCodeModeTools, registry);
     const request: ToolApprovalRequest = {
       toolName: toolCall.toolName,
       params,
       reason: check.reason,
       riskLevel,
       affectedObjects,
+      ...(codePreview ? { codePreview } : {}),
       ...(site ? { siteKey: site.key } : {}),
       ...(pendingSiteApprovals ? { sites: pendingSiteApprovals } : {}),
       ...(needsSuspiciousConfirmation ? { suspiciousContent: true } : {}),

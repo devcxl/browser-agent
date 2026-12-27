@@ -1,3 +1,4 @@
+import type { CodePreview } from '@/shared/types/ui';
 import type { RiskLevel } from '@/shared/types/tool';
 
 /** 站点 ask 时随审批请求一起展示的站点信息。 */
@@ -37,6 +38,8 @@ export interface ToolApprovalRequest {
   siteKey?: string;
   /** 页面可疑内容导致本次变更必须确认 */
   suspiciousContent?: boolean;
+  /** code_run 的代码预览与可调用工具清单 */
+  codePreview?: CodePreview;
 }
 
 /**

@@ -16,8 +16,8 @@ const CORE_TOOL_CATEGORIES: readonly ToolCategory[] = ['tabs', 'windows', 'tabGr
 /** 常驻元工具：模型可按需请求额外工具类别 */
 export const DISCOVERY_TOOL_NAME = 'tool_request_categories';
 
-/** 始终保留的技能核心工具（不随类别匹配被过滤） */
-const ALWAYS_ON_SKILL_TOOL_NAMES: ReadonlySet<string> = new Set(['skill', 'skill_run']);
+/** 始终保留的核心工具（不随类别匹配被过滤）：技能与 Code Mode 编排 */
+const ALWAYS_ON_SKILL_TOOL_NAMES: ReadonlySet<string> = new Set(['skill', 'skill_run', 'code_run']);
 
 /** 常驻元工具不改变浏览器状态；只读模式放行。 */
 export const META_TOOL_SIDE_EFFECTS: Record<string, ToolSideEffect> = {
@@ -105,6 +105,14 @@ export class ToolSelector {
       }
 
       const baseTools = this.getBaseTools();
+      // 常驻核心工具（skill/skill_run/code_run）不算“命中类别”：分类未命中任何类别或核心类别时，
+      // 仍回退到全部可用工具，避免只剩常驻工具而丢失用户需要的工具域。
+      const categoryMatched = baseTools.some(
+        (t) => CORE_TOOL_CATEGORIES.includes(t.category) || categories.includes(t.category),
+      );
+      if (!categoryMatched) {
+        return this.fallbackToAvailableTools();
+      }
       const matchedTools = baseTools
         .filter(
           (t) =>
@@ -113,10 +121,6 @@ export class ToolSelector {
             categories.includes(t.category),
         )
         .map((t) => t.name);
-      // 元工具不算“命中类别”；没有任何匹配时仍回退到全部可用工具。
-      if (matchedTools.length === 0) {
-        return this.fallbackToAvailableTools();
-      }
       const activeTools = [...matchedTools];
       for (const meta of ALWAYS_ON_META_TOOLS) {
         if (!activeTools.includes(meta)) activeTools.push(meta);
