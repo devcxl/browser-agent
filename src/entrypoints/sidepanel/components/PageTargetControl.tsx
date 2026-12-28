@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { isOperablePageUrl } from '@/shared/page-target';
 import type {
   PageTargetBinding,
   PageTargetPageInfo,
   PageTargetVerification,
 } from '@/shared/types/page-target';
+import { siteHintBadgeText, siteHintFromUrl } from '@/shared/conversation-site-hints';
 import { useI18n } from '../i18n/useI18n';
 import { cn } from '../utils';
 
-export interface PageTargetSelectorProps {
+export interface PageTargetControlProps {
   currentPage: PageTargetPageInfo | null;
+  /** 当前会话固定的操作网页；null 表示跟随当前页。 */
   target: PageTargetBinding | null;
   verification: PageTargetVerification | null;
-  /** 用户刚选定网页后的核验中状态（独立于列表 loading） */
+  /** 用户刚固定网页后的核验中状态（独立于列表 loading） */
   verifying?: boolean;
   runTarget: PageTargetBinding | null;
   isRunning: boolean;
@@ -19,13 +22,12 @@ export interface PageTargetSelectorProps {
   loading?: boolean;
   errorKey?: string | null;
   onRefresh?: () => void;
-  onSelectTab: (tabId: number) => boolean | void | Promise<boolean | void>;
-  onUseCurrentPage: () => boolean | void | Promise<boolean | void>;
+  onPinTab: (tabId: number) => boolean | void | Promise<boolean | void>;
+  onUnpin: () => void;
   onLocate: () => boolean | void | Promise<boolean | void>;
-  onClear: () => void;
   /** 弹层打开/关闭时通知外层（用于与 @/模型/语音菜单互斥） */
   onOpenChange?: (open: boolean) => void;
-  /** 外层其他菜单打开时递增，通知本选择器关闭弹层 */
+  /** 外层其他菜单打开时递增，通知本控件关闭弹层 */
   closeSignal?: number;
 }
 
@@ -46,17 +48,9 @@ function pageTitle(page: PageTargetPageInfo | null): string {
   return page.title?.trim() || page.url?.trim() || '';
 }
 
-function isHttpUrl(url: string | undefined): boolean {
-  return typeof url === 'string' && /^https?:\/\//i.test(url.trim());
-}
-
-/** 当前页不可操作时的前端通用文案推导（不扩展后台 RPC 原因码） */
-export function currentPageUnavailableKey(
-  page: PageTargetPageInfo | null,
-): 'pageTarget.noCurrentPage' | 'pageTarget.selector.currentUnsupported' | null {
-  if (!page || !page.url?.trim()) return 'pageTarget.noCurrentPage';
-  if (!page.operable || !isHttpUrl(page.url)) return 'pageTarget.selector.currentUnsupported';
-  return null;
+/** 当前页是否可作为操作网页（普通 http(s) 网页）。 */
+export function isCurrentPageOperable(page: PageTargetPageInfo | null): boolean {
+  return page !== null && page.operable && isOperablePageUrl(page.url);
 }
 
 /** 候选列表：仅当前窗口可操作 http(s) 网页，排除当前页并按 tabId 去重 */
@@ -67,7 +61,7 @@ export function selectableCandidatePages(
   const seen = new Set<number>();
   const result: PageTargetPageInfo[] = [];
   for (const candidate of candidates) {
-    if (!candidate || !candidate.operable || !isHttpUrl(candidate.url)) continue;
+    if (!candidate || !candidate.operable || !isOperablePageUrl(candidate.url)) continue;
     if (currentPage && candidate.tabId === currentPage.tabId) continue;
     if (seen.has(candidate.tabId)) continue;
     seen.add(candidate.tabId);
@@ -77,13 +71,12 @@ export function selectableCandidatePages(
 }
 
 /**
- * 嵌入浮窗单页选择器：位于输入框顶部独立一行，管理会话级操作目标。
+ * 操作网页控件：输入框上方一行 chip + 底部选择弹层，侧边栏与嵌入浮窗共用。
  *
- * 折叠态四态：未选择 / 有效目标 / 核验中 / 目标失效；弹层为面板内底部弹层，
- * 包含当前页卡片、当前窗口候选列表、运行绑定说明与定位/清除动作。
- * 显式选页语义不变：不默认把当前页当目标，选择/清除不是操作审批。
+ * 默认跟随当前页；用户可把某个网页固定到当前会话。
+ * 选择/固定/取消固定只决定操作对象，不改变站点策略、审批、只读模式或数据外发授权。
  */
-export function PageTargetSelector({
+export function PageTargetControl({
   currentPage,
   target,
   verification,
@@ -94,13 +87,12 @@ export function PageTargetSelector({
   loading = false,
   errorKey = null,
   onRefresh = () => {},
-  onSelectTab,
-  onUseCurrentPage,
+  onPinTab,
+  onUnpin,
   onLocate,
-  onClear,
   onOpenChange,
   closeSignal,
-}: PageTargetSelectorProps) {
+}: PageTargetControlProps) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -113,23 +105,62 @@ export function PageTargetSelector({
   const titleId = useId();
 
   const status = verification?.status ?? null;
-  const invalidTarget = target !== null && status !== null && status !== 'valid';
-  const state: 'none' | 'valid' | 'verifying' | 'invalid' = verifying
+  const pinned = target !== null;
+  const invalidTarget = pinned && status !== null && status !== 'valid';
+  const currentOperable = isCurrentPageOperable(currentPage);
+  const currentUnavailableKey =
+    !currentPage || !currentPage.url?.trim()
+      ? 'pageTarget.noCurrentPage'
+      : !currentOperable
+        ? 'pageTarget.sheet.currentUnsupported'
+        : null;
+  const state: 'verifying' | 'invalid' | 'running' | 'pinned' | 'follow' | 'unavailable' = verifying
     ? 'verifying'
     : invalidTarget
       ? 'invalid'
-      : target
-        ? 'valid'
-        : 'none';
-  const targetName = target ? bindingLabel(target) : '';
-  const triggerLabel =
-    state === 'verifying'
-      ? t('pageTarget.selector.verifying')
-      : state === 'invalid'
-        ? t('pageTarget.selector.invalid')
-        : state === 'valid'
-          ? t('pageTarget.selector.selected', { name: targetName })
-          : t('pageTarget.selector.none');
+      : isRunning
+        ? 'running'
+        : pinned
+          ? 'pinned'
+          : currentOperable
+            ? 'follow'
+            : 'unavailable';
+
+  let triggerLabel: string;
+  if (verifying) {
+    triggerLabel = t('pageTarget.chip.verifying');
+  } else if (invalidTarget) {
+    triggerLabel = t('pageTarget.chip.invalid');
+  } else if (isRunning) {
+    triggerLabel = runTarget
+      ? t('pageTarget.chip.run', { title: bindingLabel(runTarget) })
+      : t('pageTarget.chip.runNone');
+  } else if (target) {
+    triggerLabel = t('pageTarget.chip.title', { title: bindingLabel(target) });
+  } else if (currentOperable) {
+    triggerLabel = t('pageTarget.chip.title', { title: pageTitle(currentPage) });
+  } else if (loading && !currentPage) {
+    triggerLabel = t('pageTarget.chip.loading');
+  } else if (currentPage && currentUnavailableKey === 'pageTarget.sheet.currentUnsupported') {
+    triggerLabel = t('pageTarget.chip.unavailable');
+  } else {
+    triggerLabel = t('pageTarget.chip.noPage');
+  }
+
+  const tag =
+    !verifying && !invalidTarget && !isRunning
+      ? target
+        ? t('pageTarget.chip.pinnedTag')
+        : currentOperable
+          ? t('pageTarget.chip.followTag')
+          : null
+      : null;
+
+  const hint = target
+    ? siteHintFromUrl(target.url, target.title)
+    : currentPage
+      ? siteHintFromUrl(currentPage.url, currentPage.title)
+      : null;
 
   const requestClose = useCallback((restoreFocus = true) => {
     shouldRestoreFocusRef.current = restoreFocus;
@@ -228,21 +259,13 @@ export function PageTargetSelector({
     () => selectableCandidatePages(candidates, currentPage),
     [candidates, currentPage],
   );
-  const currentUnavailable = currentPageUnavailableKey(currentPage);
-  const currentIsTarget = !!(
-    target &&
-    currentPage &&
-    target.windowId === currentPage.windowId &&
-    target.tabId === currentPage.tabId
-  );
-  const currentTitle = pageTitle(currentPage);
-  const canUseCurrent = currentUnavailable === null && !currentIsTarget && !verifying;
-  const hasTarget = target !== null;
-  const canLocate = hasTarget && status === 'valid' && !verifying;
+  const followDisabled = verifying || !pinned || !currentOperable;
+  const canLocate = pinned && status === 'valid' && !verifying;
   const listError = errorKey === 'pageTarget.error.loadFailed';
+  const currentLabel = pageTitle(currentPage);
 
   return (
-    <div data-testid="page-target-selector" className="mb-1.5">
+    <div data-testid="page-target-control" className="mb-1.5">
       <button
         ref={triggerRef}
         type="button"
@@ -264,16 +287,15 @@ export function PageTargetSelector({
             aria-hidden="true"
             className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-primary/25 border-t-primary"
           />
-        ) : (
+        ) : hint ? (
           <span
             aria-hidden="true"
-            className={cn(
-              'h-2 w-2 shrink-0 rounded-full',
-              state === 'valid' && 'bg-success',
-              state === 'invalid' && 'bg-danger',
-              state === 'none' && 'bg-mute',
-            )}
-          />
+            className="inline-grid h-4 w-4 shrink-0 place-items-center rounded-[4px] border border-hairline bg-surface-soft text-[9px] font-semibold text-body"
+          >
+            {siteHintBadgeText(hint)}
+          </span>
+        ) : (
+          <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-mute" />
         )}
         <span
           data-testid="page-target-trigger-label"
@@ -281,13 +303,21 @@ export function PageTargetSelector({
             'min-w-0 flex-1 truncate font-medium',
             state === 'invalid'
               ? 'text-danger-ink'
-              : state === 'none'
+              : state === 'unavailable' || state === 'verifying'
                 ? 'text-mute'
                 : 'text-ink',
           )}
         >
           {triggerLabel}
         </span>
+        {tag && (
+          <span
+            data-testid="page-target-trigger-tag"
+            className="shrink-0 text-[10.5px] font-normal text-mute"
+          >
+            {tag}
+          </span>
+        )}
         <svg
           aria-hidden="true"
           className={cn('h-3 w-3 shrink-0 text-mute transition-transform', open && 'rotate-180')}
@@ -320,7 +350,7 @@ export function PageTargetSelector({
           >
             <div className="flex items-center justify-between gap-2">
               <h2 id={titleId} className="text-[13px] font-semibold text-ink">
-                {t('pageTarget.selector.title')}
+                {t('pageTarget.sheet.title')}
               </h2>
               <button
                 type="button"
@@ -344,52 +374,62 @@ export function PageTargetSelector({
               </button>
             </div>
 
-            <section
-              data-testid="page-target-current-card"
-              className="mt-2 rounded-xl border border-hairline bg-surface-card p-3"
+            <button
+              type="button"
+              data-testid="page-target-follow-current"
+              aria-pressed={!pinned}
+              disabled={followDisabled}
+              onClick={() => void runAction(onUnpin)}
+              className={cn(
+                'mt-2 flex min-h-[48px] w-full items-start gap-2 rounded-xl border p-3 text-left transition-colors',
+                !pinned
+                  ? 'border-primary/30 bg-accent-soft'
+                  : 'border-hairline bg-surface-card hover:bg-surface-soft',
+                followDisabled && !pinned && 'cursor-default',
+                followDisabled && pinned && 'cursor-not-allowed opacity-70',
+              )}
             >
-              <div className="flex items-start gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="text-[10.5px] font-medium text-mute">
-                    {t('pageTarget.selector.currentPageTitle')}
-                  </div>
-                  <div
-                    data-testid="page-target-current"
-                    className="mt-0.5 truncate text-[12.5px] font-medium text-ink"
-                  >
-                    {currentTitle || t('pageTarget.noCurrentPage')}
-                  </div>
-                  {currentPage?.url && (
-                    <div className="truncate text-[10.5px] text-mute">{currentPage.url}</div>
-                  )}
-                  {currentUnavailable && (
-                    <p
-                      data-testid="page-target-current-reason"
-                      className="mt-1 text-[11px] text-danger-ink"
-                    >
-                      {t(currentUnavailable)}
-                    </p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  data-testid="page-target-use-current"
-                  onClick={() => void runAction(onUseCurrentPage)}
-                  disabled={!canUseCurrent}
-                  className={cn(
-                    'min-h-[40px] shrink-0 rounded-lg px-3 text-[11.5px] font-medium transition-colors',
-                    canUseCurrent
-                      ? 'bg-primary text-on-primary hover:bg-primary-active'
-                      : 'bg-surface-soft text-mute',
-                    !canUseCurrent && 'cursor-not-allowed opacity-70',
-                  )}
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'mt-1 grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full border',
+                  !pinned ? 'border-primary' : 'border-mute',
+                )}
+              >
+                {!pinned && <span className="h-1.5 w-1.5 rounded-full bg-primary" />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[12.5px] font-medium text-ink">
+                    {t('pageTarget.sheet.followTitle')}
+                  </span>
+                  <span className="shrink-0 text-[10.5px] font-medium text-primary">
+                    {pinned ? t('pageTarget.sheet.followAction') : t('pageTarget.sheet.following')}
+                  </span>
+                </span>
+                <span
+                  data-testid="page-target-current"
+                  className="mt-0.5 block truncate text-[11px] text-body"
                 >
-                  {currentIsTarget
-                    ? t('pageTarget.selector.currentSelected')
-                    : t('pageTarget.useCurrent')}
-                </button>
-              </div>
-            </section>
+                  {currentLabel || t('pageTarget.noCurrentPage')}
+                </span>
+                {currentPage?.url && (
+                  <span className="block truncate text-[10.5px] text-mute">{currentPage.url}</span>
+                )}
+                {currentUnavailableKey ? (
+                  <span
+                    data-testid="page-target-current-reason"
+                    className="mt-1 block text-[11px] text-mute"
+                  >
+                    {t(currentUnavailableKey)}
+                  </span>
+                ) : (
+                  <span className="mt-1 block text-[10.5px] text-mute">
+                    {t('pageTarget.sheet.followHint')}
+                  </span>
+                )}
+              </span>
+            </button>
 
             {invalidTarget && (
               <div
@@ -415,7 +455,7 @@ export function PageTargetSelector({
 
             <section className="mt-3">
               <h3 className="px-0.5 text-[11px] font-semibold text-mute">
-                {t('pageTarget.selector.candidatesTitle')}
+                {t('pageTarget.sheet.candidatesTitle')}
               </h3>
 
               {loading ? (
@@ -437,7 +477,7 @@ export function PageTargetSelector({
                     onClick={() => onRefresh()}
                     className="min-h-[40px] rounded-lg border border-hairline bg-canvas px-3 text-[11.5px] font-medium text-primary hover:bg-surface-soft"
                   >
-                    {t('pageTarget.selector.retry')}
+                    {t('pageTarget.sheet.retry')}
                   </button>
                 </div>
               ) : displayCandidates.length === 0 ? (
@@ -445,8 +485,8 @@ export function PageTargetSelector({
                   data-testid="page-target-empty"
                   className="mt-1 rounded-lg border border-hairline bg-surface-card px-2.5 py-3 text-[11.5px] text-mute"
                 >
-                  <p>{t('pageTarget.noCandidates')}</p>
-                  <p className="mt-0.5 text-[10.5px]">{t('pageTarget.selector.emptyHint')}</p>
+                  <p>{t('pageTarget.sheet.noCandidates')}</p>
+                  <p className="mt-0.5 text-[10.5px]">{t('pageTarget.sheet.emptyHint')}</p>
                 </div>
               ) : (
                 <ul data-testid="page-target-picker" className="mt-1 flex flex-col gap-1">
@@ -463,7 +503,7 @@ export function PageTargetSelector({
                           data-testid={`page-target-option-${candidate.tabId}`}
                           aria-pressed={selected}
                           disabled={verifying}
-                          onClick={() => void runAction(() => onSelectTab(candidate.tabId))}
+                          onClick={() => void runAction(() => onPinTab(candidate.tabId))}
                           className={cn(
                             'flex min-h-[48px] w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors',
                             selected
@@ -485,7 +525,7 @@ export function PageTargetSelector({
                               data-testid="page-target-option-selected"
                               className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-primary"
                             >
-                              {t('pageTarget.selector.selectedBadge')}
+                              {t('pageTarget.sheet.selectedBadge')}
                               <svg
                                 aria-hidden="true"
                                 className="h-3.5 w-3.5"
@@ -518,50 +558,37 @@ export function PageTargetSelector({
                     ? t('pageTarget.runBound', { title: bindingLabel(runTarget) })
                     : t('pageTarget.runNone')}
                 </p>
-                <p className="mt-0.5 text-[10.5px] text-mute">
-                  {t('pageTarget.selector.runBindingHint')}
-                </p>
+                <p className="mt-0.5 text-[10.5px] text-mute">{t('pageTarget.sheet.runHint')}</p>
               </section>
             )}
 
-            <div className="mt-3 flex items-center gap-2 border-t border-hairline pt-2">
-              <button
-                type="button"
-                data-testid="page-target-locate"
-                onClick={() => void runAction(onLocate)}
-                disabled={!canLocate}
-                className={cn(
-                  'min-h-[40px] flex-1 rounded-lg border border-hairline px-3 text-[12px] font-medium transition-colors',
-                  canLocate
-                    ? 'bg-surface-card text-ink hover:bg-surface-soft'
-                    : 'bg-surface-soft text-mute',
-                  !canLocate && 'cursor-not-allowed opacity-60',
-                )}
-              >
-                {t('pageTarget.selector.locate')}
-              </button>
-              <button
-                type="button"
-                data-testid="page-target-clear"
-                onClick={() => {
-                  onClear();
-                  requestClose(true);
-                }}
-                disabled={!hasTarget}
-                className={cn(
-                  'min-h-[40px] flex-1 rounded-lg border border-hairline px-3 text-[12px] font-medium transition-colors',
-                  hasTarget
-                    ? 'bg-surface-card text-danger-ink hover:bg-danger-soft'
-                    : 'bg-surface-soft text-mute',
-                  !hasTarget && 'cursor-not-allowed opacity-60',
-                )}
-              >
-                {t('pageTarget.selector.clear')}
-              </button>
-            </div>
-            <p className="mt-2 px-0.5 text-[10px] leading-relaxed text-mute">
-              {t('pageTarget.selectionHint')}
-            </p>
+            {pinned && (
+              <div className="mt-3 flex items-center gap-2 border-t border-hairline pt-2">
+                <button
+                  type="button"
+                  data-testid="page-target-locate"
+                  onClick={() => void runAction(onLocate)}
+                  disabled={!canLocate}
+                  className={cn(
+                    'min-h-[40px] flex-1 rounded-lg border border-hairline px-3 text-[12px] font-medium transition-colors',
+                    canLocate
+                      ? 'bg-surface-card text-ink hover:bg-surface-soft'
+                      : 'bg-surface-soft text-mute',
+                    !canLocate && 'cursor-not-allowed opacity-60',
+                  )}
+                >
+                  {t('pageTarget.sheet.locate')}
+                </button>
+                <button
+                  type="button"
+                  data-testid="page-target-unpin"
+                  onClick={() => void runAction(onUnpin)}
+                  className="min-h-[40px] flex-1 rounded-lg border border-hairline bg-surface-card px-3 text-[12px] font-medium text-danger-ink transition-colors hover:bg-danger-soft"
+                >
+                  {t('pageTarget.sheet.unpin')}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

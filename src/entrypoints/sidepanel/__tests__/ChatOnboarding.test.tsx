@@ -489,9 +489,9 @@ describe('ChatOnboarding', () => {
       expect(savedProvider?.models?.['m-high']?.defaultReasoningEffort).toBe('high');
     });
   });
-  it('首页在首轮发送前展示网页目标入口', () => {
+  it('首页在首轮发送前展示操作网页控件', () => {
     renderApp();
-    expect(screen.getByTestId('page-target-bar')).toBeInTheDocument();
-    expect(screen.getByTestId('page-target-use-current')).toBeInTheDocument();
+    expect(screen.getByTestId('page-target-control')).toBeInTheDocument();
+    expect(screen.getByTestId('page-target-trigger')).toBeInTheDocument();
   });
 });

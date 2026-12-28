@@ -3,7 +3,7 @@ import type { ComponentProps } from 'react';
 import { vi } from 'vitest';
 import type { ChatReadPosition, ProviderConfig } from '@/shared/types';
 import { HomeContent } from '../../components/HomeContent';
-import type { PageTargetSelectorProps } from '../../components/PageTargetSelector';
+import type { PageTargetControlProps } from '../../components/PageTargetControl';
 import type { UIMessage } from '../../types';
 
 interface Props {
@@ -16,7 +16,7 @@ interface Props {
   readPositionReady?: boolean;
   activeProvider?: ProviderConfig | null;
   inputProps?: Partial<ComponentProps<typeof HomeContent>['inputProps']>;
-  pageTargetSelectorProps?: PageTargetSelectorProps;
+  pageTargetControlProps?: Partial<PageTargetControlProps>;
   embedded?: boolean;
   onReadPositionChange?: (position: ChatReadPosition) => void;
 }
@@ -33,7 +33,7 @@ export function HomeHarness({
   readPositionReady = true,
   activeProvider = null,
   inputProps,
-  pageTargetSelectorProps,
+  pageTargetControlProps,
   embedded = false,
   onReadPositionChange,
 }: Props) {
@@ -65,19 +65,18 @@ export function HomeHarness({
       workspace={null}
       onCloseWorkspaceTabs={() => true}
       onCollapseWorkspaceGroup={() => true}
-      pageTargetProps={{
+      pageTargetControlProps={{
         currentPage: null,
         target: null,
         verification: null,
         runTarget: null,
         isRunning: false,
         candidates: [],
-        onSelectTab: () => {},
-        onUseCurrentPage: () => {},
+        onPinTab: () => {},
+        onUnpin: () => {},
         onLocate: () => {},
-        onClear: () => {},
+        ...pageTargetControlProps,
       }}
-      pageTargetSelectorProps={pageTargetSelectorProps}
       embedded={embedded}
     />
   );

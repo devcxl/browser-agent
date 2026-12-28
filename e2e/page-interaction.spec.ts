@@ -134,14 +134,14 @@ async function openSidepanel(context: BrowserContext, extensionId: string): Prom
 }
 
 async function selectFixturePageTarget(sidepanel: Page): Promise<void> {
-  await sidepanel.getByTestId('page-target-choose').click();
+  await sidepanel.getByTestId('page-target-trigger').click();
   const option = sidepanel
     .locator('[data-testid^="page-target-option-"]')
     .filter({ hasText: '页面交互测试' })
     .first();
   await expect(option).toBeVisible({ timeout: 10000 });
   await option.click();
-  await expect(sidepanel.getByTestId('page-target-label')).toContainText('页面交互测试', {
+  await expect(sidepanel.getByTestId('page-target-trigger-label')).toContainText('页面交互测试', {
     timeout: 10000,
   });
 }
@@ -1027,18 +1027,12 @@ test.describe('页面交互工具端到端旅程', () => {
     const floatingFrame = await waitForFloatingFrame(fixture);
     await expect(floatingFrame.getByTestId('message-input')).toBeVisible({ timeout: 15000 });
 
-    // 在浮窗单页选择器中显式选择当前网页作为操作目标
+    // 浮窗默认跟随当前页：宿主网页即可作为本轮操作网页
     const trigger = floatingFrame.getByTestId('page-target-trigger');
-    await expect(trigger).toHaveText('操作目标 · 未选择');
-    await trigger.click();
-    await expect(floatingFrame.getByTestId('page-target-sheet')).toBeVisible();
-    await expect(floatingFrame.getByTestId('page-target-current-card')).toContainText(
+    await expect(trigger).toHaveAttribute('data-state', 'follow');
+    await expect(floatingFrame.getByTestId('page-target-trigger-label')).toContainText(
       '页面交互测试',
     );
-    await floatingFrame.getByTestId('page-target-use-current').click();
-    await expect(floatingFrame.getByTestId('page-target-sheet')).toHaveCount(0);
-    await expect(trigger).toHaveText('操作目标 · 页面交互测试');
-    await expect(trigger).toHaveAttribute('data-state', 'valid');
 
     // 页面交互工具按显式目标工作：#483 的 page_snapshot → page_type 联合验证
     const captured: string[] = [];
@@ -1075,7 +1069,9 @@ test.describe('页面交互工具端到端旅程', () => {
     });
     await expect(fixture.locator('#name')).toHaveValue('联合验证');
     await expect(fixture.locator('#events')).toContainText('name:联合验证');
-    await expect(trigger).toHaveText('操作目标 · 页面交互测试');
+    await expect(floatingFrame.getByTestId('page-target-trigger-label')).toContainText(
+      '页面交互测试',
+    );
     const joined = captured.join('\n');
     expect(joined).toContain('page_snapshot');
     expect(joined).toContain('page_type');

@@ -23,46 +23,47 @@ const EMPTY_VIEW: PageTargetCandidatesResult = {
   candidates: [],
 };
 
-/** 首页尚未创建会话时的目标暂存槽；首轮运行核验通过后迁移到新会话。 */
+/** 首页尚未创建会话时的固定目标暂存槽；首轮运行核验通过后迁移到新会话。 */
 const DRAFT_TARGET_KEY = '__draft__';
 
 export interface UsePageTargetResult {
-  /** 当前会话显式选定的目标；切换会话/聚焦/加载都不会自动填充。 */
+  /** 当前会话固定的操作网页；null 表示跟随当前页。 */
   target: PageTargetBinding | null;
-  /** 最近一次核验结果，用于展示失效原因与禁用定位。 */
+  /** 固定目标的最近核验结果，用于展示失效原因与禁用定位；跟随模式下为 null。 */
   verification: PageTargetVerification | null;
-  /** 当前展示页（可能不可操作），与操作目标严格区分。 */
+  /** 当前展示页（可能不可操作）；跟随模式下作为默认操作网页。 */
   currentPage: PageTargetPageInfo | null;
   candidates: PageTargetPageInfo[];
   loading: boolean;
-  /** 正在核验用户刚选定的网页目标（独立于列表加载 loading） */
+  /** 正在核验用户刚固定的网页（独立于列表加载 loading） */
   verifying: boolean;
   /** i18n key；null 表示没有错误。 */
   errorKey: string | null;
   refresh: () => Promise<void>;
-  selectTab: (tabId: number) => Promise<boolean>;
-  useCurrentPage: () => Promise<boolean>;
-  clearTarget: () => void;
+  /** 固定某个标签页为当前会话的操作网页（核验通过后生效）。 */
+  pinTab: (tabId: number) => Promise<boolean>;
+  /** 取消固定，回到跟随当前页。 */
+  unpin: () => void;
   locate: () => Promise<boolean>;
-  /** 运行启动前重新核验；失效返回 null，由调用方按“纯聊天”继续。 */
+  /** 运行启动前解析并核验操作网页：固定目标优先，否则跟随当前页；null 表示本轮无网页目标。 */
   resolveForRun: (conversationId: string) => Promise<PageTargetBinding | null>;
   /**
    * 显式采用一个已核验的页面目标（分屏交接时沿用原配对网页标签）。
-   * 只设置该会话的目标，不自动填充其他会话，也不改变任何授权。
+   * 只设置该会话的固定目标，不自动填充其他会话，也不改变任何授权。
    */
   adoptTarget: (conversationId: string, binding: PageTargetBinding) => Promise<boolean>;
-  /** 把错误显示在目标条（例如运行前核验超时）。 */
+  /** 把错误显示在目标控件（例如运行前核验超时）。 */
   reportError: (key: string) => void;
-  /** 首轮发送新建会话时，把首页暂存目标显式迁移到该新会话。 */
+  /** 首轮发送新建会话时，把首页暂存固定目标显式迁移到该新会话。 */
   promoteDraftTarget: (conversationId: string) => void;
 }
 
 /**
- * 按会话维护网页操作目标。
+ * 按会话维护操作网页。
  *
- * - 只保存用户显式选择的绑定，不把活动标签页自动当成目标；
- * - 运行前/定位前由后台重新核验标签与窗口身份；
- * - 目标失效只影响页面操作，聊天仍可继续。
+ * - 默认跟随当前页：不保存固定目标，运行前读取当前活动网页并核验；
+ * - 固定目标由用户显式选择，运行前/定位前由后台重新核验标签与窗口身份；
+ * - 固定目标失效只影响页面操作，聊天仍可继续，绝不自动跳到其他页面。
  */
 export function usePageTarget(
   conversationId: string | null,
@@ -74,7 +75,7 @@ export function usePageTarget(
   const [loading, setLoading] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
-  /** 选择/核验请求序号：旧请求返回时不覆盖更新的选择结果 */
+  /** 固定/核验请求序号：旧请求返回时不覆盖更新的选择结果 */
   const verifySeqRef = useRef(0);
   const conversationKey = conversationId ?? DRAFT_TARGET_KEY;
 
@@ -203,7 +204,7 @@ export function usePageTarget(
     };
   }, [getController]);
 
-  const selectTab = useCallback(
+  const pinTab = useCallback(
     async (tabId: number): Promise<boolean> => {
       const conversation = conversationRef.current ?? DRAFT_TARGET_KEY;
       const page = viewRef.current.candidates.find((candidate) => candidate.tabId === tabId);
@@ -232,7 +233,7 @@ export function usePageTarget(
       setVerifying(true);
       try {
         const verification = await controller.verify(binding);
-        // 核验期间用户又发起了更新的选择/清除/切会话：丢弃旧结果
+        // 核验期间用户又发起了更新的选择/取消固定/切会话：丢弃旧结果
         if (requestId !== verifySeqRef.current) return false;
         if (verification.status !== 'valid') {
           setErrorKey(`pageTarget.status.${verification.status}`);
@@ -245,7 +246,7 @@ export function usePageTarget(
         return true;
       } catch (err) {
         if (requestId !== verifySeqRef.current) return false;
-        logger.warn('[PageTarget] 选择网页目标失败', err);
+        logger.warn('[PageTarget] 固定操作网页失败', err);
         setErrorKey('pageTarget.error.selectionFailed');
         return false;
       } finally {
@@ -255,17 +256,8 @@ export function usePageTarget(
     [getController, setTargetFor, setVerificationFor],
   );
 
-  const useCurrentPage = useCallback(async (): Promise<boolean> => {
-    const page = viewRef.current.activePage;
-    if (!page || !page.operable) {
-      setErrorKey('pageTarget.activeUnavailable');
-      return false;
-    }
-    return selectTab(page.tabId);
-  }, [selectTab]);
-
-  const clearTarget = useCallback(() => {
-    // 使进行中的核验请求失效，避免清除后被旧请求重新写回目标
+  const unpin = useCallback(() => {
+    // 使进行中的核验请求失效，避免取消固定后被旧请求重新写回目标
     verifySeqRef.current += 1;
     setVerifying(false);
     const conversation = conversationRef.current ?? DRAFT_TARGET_KEY;
@@ -298,7 +290,7 @@ export function usePageTarget(
       setVerificationFor(conversation, verification);
       return false;
     } catch (err) {
-      logger.warn('[PageTarget] 定位网页目标失败', err);
+      logger.warn('[PageTarget] 定位网页失败', err);
       setErrorKey('pageTarget.error.focusFailed');
       return false;
     }
@@ -307,32 +299,66 @@ export function usePageTarget(
   const resolveForRun = useCallback(
     async (conversation: string): Promise<PageTargetBinding | null> => {
       const explicit = targetsRef.current[conversation];
-      // 首页暂存目标只允许首轮发送（当前视图仍在首页）迁移到新会话，
+      // 首页暂存固定目标只允许首轮发送（当前视图仍在首页）迁移到新会话，
       // 不随切换到已有会话继承草稿目标。
       const draft =
         !explicit && conversationRef.current === null
           ? targetsRef.current[DRAFT_TARGET_KEY]
           : undefined;
       const binding = explicit ?? draft;
-      if (!binding) return null;
 
+      let controller: PageTargetControllerLike;
       try {
-        const controller = await getController();
-        const verification = await controller.verify(binding);
-        if (verification.status === 'valid') {
-          if (!explicit && draft) {
-            // 首页暂存目标在首轮成功核验后迁移到新会话，避免下次运行重复采用旧草稿。
-            setTargetFor(conversation, verification.binding);
-          }
-          if (draft) setTargetFor(DRAFT_TARGET_KEY, null);
-          setVerificationFor(conversation, verification);
-          return verification.binding;
-        }
-        setVerificationFor(conversation, verification);
-        return null;
+        controller = await getController();
       } catch (err) {
-        logger.warn('[PageTarget] 运行前核验页面目标失败', err);
-        if (conversationRef.current === conversation) {
+        logger.warn('[PageTarget] 建立目标查询通道失败', err);
+        if (conversationRef.current === conversation || conversationRef.current === null) {
+          setErrorKey('pageTarget.error.verifyFailed');
+        }
+        return null;
+      }
+
+      if (binding) {
+        try {
+          const verification = await controller.verify(binding);
+          if (verification.status === 'valid') {
+            if (!explicit && draft) {
+              // 首页暂存固定目标在首轮成功核验后迁移到新会话，避免下次运行重复采用旧草稿。
+              setTargetFor(conversation, verification.binding);
+            }
+            if (draft) setTargetFor(DRAFT_TARGET_KEY, null);
+            setVerificationFor(conversation, verification);
+            return verification.binding;
+          }
+          setVerificationFor(conversation, verification);
+          return null;
+        } catch (err) {
+          logger.warn('[PageTarget] 运行前核验页面目标失败', err);
+          if (conversationRef.current === conversation || conversationRef.current === null) {
+            setErrorKey('pageTarget.error.verifyFailed');
+          }
+          return null;
+        }
+      }
+
+      // 跟随当前页：每次运行前读取最新活动网页并核验，运行中不改写本轮绑定。
+      try {
+        const result = await controller.listCurrentWindow();
+        setView(result);
+        const active = result.activePage;
+        if (!active || !active.operable) return null;
+        const followBinding: PageTargetBinding = {
+          windowId: active.windowId,
+          tabId: active.tabId,
+          url: active.url,
+          ...(active.title ? { title: active.title } : {}),
+          boundAt: Date.now(),
+        };
+        const verification = await controller.verify(followBinding);
+        return verification.status === 'valid' ? verification.binding : null;
+      } catch (err) {
+        logger.warn('[PageTarget] 运行前读取当前网页失败', err);
+        if (conversationRef.current === conversation || conversationRef.current === null) {
           setErrorKey('pageTarget.error.verifyFailed');
         }
         return null;
@@ -351,12 +377,7 @@ export function usePageTarget(
       }
       try {
         const verification = await controller.verify(binding);
-        if (verification.status !== 'valid') {
-          if (conversationRef.current === conversation) {
-            setVerificationFor(conversation, verification);
-          }
-          return false;
-        }
+        if (verification.status !== 'valid') return false;
         setTargetFor(conversation, verification.binding);
         setVerificationFor(conversation, verification);
         setErrorKey(null);
@@ -372,7 +393,7 @@ export function usePageTarget(
     setErrorKey(key);
   }, []);
 
-  /** 首轮发送新建会话时显式转移首页暂存目标，避免被已有会话误继承 */
+  /** 首轮发送新建会话时显式转移首页暂存固定目标，避免被已有会话误继承 */
   const promoteDraftTarget = useCallback(
     (conversation: string) => {
       const draft = targetsRef.current[DRAFT_TARGET_KEY];
@@ -384,24 +405,27 @@ export function usePageTarget(
     [setTargetFor],
   );
 
-  return {
-    target:
-      targets[conversationKey] ??
-      (conversationId === null ? targets[DRAFT_TARGET_KEY] : null) ??
-      null,
-    verification:
-      verifications[conversationKey] ??
+  const target =
+    targets[conversationKey] ??
+    (conversationId === null ? targets[DRAFT_TARGET_KEY] : null) ??
+    null;
+  const verification = target
+    ? (verifications[conversationKey] ??
       (conversationId === null ? verifications[DRAFT_TARGET_KEY] : null) ??
-      null,
+      null)
+    : null;
+
+  return {
+    target,
+    verification,
     currentPage: view.activePage,
     candidates: view.candidates,
     loading,
     verifying,
     errorKey,
     refresh,
-    selectTab,
-    useCurrentPage,
-    clearTarget,
+    pinTab,
+    unpin,
     locate,
     resolveForRun,
     adoptTarget,

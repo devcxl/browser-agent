@@ -54,15 +54,16 @@ describe('usePageTarget', () => {
     controller = createController();
   });
 
-  it('加载当前窗口候选与当前展示页，但不会自动选定目标', async () => {
+  it('加载当前窗口候选与当前展示页，默认不固定目标（跟随当前页）', async () => {
     const { result } = renderHook(() => usePageTarget('conv-1', controller));
 
     await waitFor(() => expect(result.current.currentPage?.tabId).toBe(2));
     expect(result.current.candidates.map((item) => item.tabId)).toEqual([2, 3]);
     expect(result.current.target).toBeNull();
+    expect(result.current.verification).toBeNull();
   });
 
-  it('只有显式选择并核验有效后才成为目标；切换会话不会沿用或自动授权活动页', async () => {
+  it('固定并核验有效后才保存目标；切换会话不沿用固定目标', async () => {
     (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
     const { result, rerender } = renderHook(
       ({ conversationId }: { conversationId: string }) => usePageTarget(conversationId, controller),
@@ -71,7 +72,7 @@ describe('usePageTarget', () => {
     await waitFor(() => expect(result.current.currentPage).not.toBeNull());
 
     await act(async () => {
-      await result.current.selectTab(3);
+      await result.current.pinTab(3);
     });
     expect(controller.verify).toHaveBeenCalledWith(
       expect.objectContaining({ windowId: 10, tabId: 3 }),
@@ -95,13 +96,13 @@ describe('usePageTarget', () => {
     warn.mockRestore();
   });
 
-  it('选择不在候选内的标签页时拒绝并提示', async () => {
+  it('固定不在候选内的标签页时拒绝并提示', async () => {
     const { result } = renderHook(() => usePageTarget('conv-1', controller));
     await waitFor(() => expect(result.current.currentPage).not.toBeNull());
 
     let selected: boolean | undefined;
     await act(async () => {
-      selected = await result.current.selectTab(999);
+      selected = await result.current.pinTab(999);
     });
 
     expect(selected).toBe(false);
@@ -124,7 +125,7 @@ describe('usePageTarget', () => {
 
     let selected: boolean | undefined;
     await act(async () => {
-      selected = await result.current.selectTab(3);
+      selected = await result.current.pinTab(3);
     });
 
     expect(selected).toBe(false);
@@ -141,7 +142,7 @@ describe('usePageTarget', () => {
     const { result } = renderHook(() => usePageTarget('conv-1', controller));
     await waitFor(() => expect(result.current.currentPage).not.toBeNull());
     await act(async () => {
-      await result.current.selectTab(2);
+      await result.current.pinTab(2);
     });
     (controller.verify as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       status: 'moved',
@@ -158,21 +159,22 @@ describe('usePageTarget', () => {
     expect(result.current.verification?.status).toBe('moved');
   });
 
-  it('清除目标时同时移除核验状态', async () => {
+  it('取消固定时同时移除核验状态并回到跟随当前页', async () => {
     (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
     const { result } = renderHook(() => usePageTarget('conv-1', controller));
     await waitFor(() => expect(result.current.currentPage).not.toBeNull());
     await act(async () => {
-      await result.current.selectTab(2);
+      await result.current.pinTab(3);
     });
     expect(result.current.target).not.toBeNull();
 
     act(() => {
-      result.current.clearTarget();
+      result.current.unpin();
     });
 
     expect(result.current.target).toBeNull();
     expect(result.current.verification).toBeNull();
+    expect(result.current.currentPage?.tabId).toBe(2);
   });
 
   it('browser.stateChanged 通知触发重新读取候选', async () => {
@@ -196,7 +198,7 @@ describe('usePageTarget', () => {
     );
   });
 
-  it('首页尚无会话时可先选页，首轮运行核验后迁移到新会话', async () => {
+  it('首页尚无会话时可先固定，首轮运行核验后迁移到新会话', async () => {
     (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
     const { result, rerender } = renderHook(
       ({ conversationId }: { conversationId: string | null }) =>
@@ -206,7 +208,7 @@ describe('usePageTarget', () => {
     await waitFor(() => expect(result.current.currentPage).not.toBeNull());
 
     await act(async () => {
-      await result.current.selectTab(3);
+      await result.current.pinTab(3);
     });
     expect(result.current.target).toMatchObject({ tabId: 3 });
 
@@ -220,12 +222,12 @@ describe('usePageTarget', () => {
     expect(result.current.target).toMatchObject({ tabId: 3, windowId: 10 });
   });
 
-  it('运行前重新核验：失效目标不返回绑定，并保留可解释状态', async () => {
+  it('运行前重新核验固定目标：失效时不返回绑定且不回退当前页', async () => {
     (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
     const { result } = renderHook(() => usePageTarget('conv-1', controller));
     await waitFor(() => expect(result.current.currentPage).not.toBeNull());
     await act(async () => {
-      await result.current.selectTab(2);
+      await result.current.pinTab(3);
     });
 
     (controller.verify as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
@@ -242,7 +244,101 @@ describe('usePageTarget', () => {
     expect(result.current.verification?.status).toBe('moved');
   });
 
-  it('定位只调用后台聚焦，不改变当前选择', async () => {
+  it('跟随当前页：运行前读取最新活动页并核验', async () => {
+    (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
+    const fresh: PageTargetCandidatesResult = {
+      windowId: 10,
+      activePage: page({
+        tabId: 4,
+        title: 'Fresh',
+        url: 'https://fresh.example/',
+      }),
+      candidates: [page({ tabId: 4, title: 'Fresh', url: 'https://fresh.example/' })],
+    };
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage?.tabId).toBe(2));
+    (controller.listCurrentWindow as ReturnType<typeof vi.fn>).mockResolvedValueOnce(fresh);
+
+    let resolved: unknown;
+    await act(async () => {
+      resolved = await result.current.resolveForRun('conv-1');
+    });
+
+    expect(resolved).toMatchObject({ tabId: 4, windowId: 10 });
+    expect(controller.verify).toHaveBeenCalledWith(
+      expect.objectContaining({ tabId: 4, windowId: 10, url: 'https://fresh.example/' }),
+    );
+    expect(result.current.currentPage?.tabId).toBe(4);
+    expect(result.current.target).toBeNull();
+  });
+
+  it('跟随当前页：活动页不可操作时运行前不返回绑定且不报错', async () => {
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage?.tabId).toBe(2));
+    (controller.listCurrentWindow as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      windowId: 10,
+      activePage: page({
+        tabId: 1,
+        title: 'Browser Agent',
+        url: 'chrome-extension://ext/sidepanel.html',
+        operable: false,
+      }),
+      candidates: [],
+    });
+
+    let resolved: unknown;
+    await act(async () => {
+      resolved = await result.current.resolveForRun('conv-1');
+    });
+
+    expect(resolved).toBeNull();
+    expect(controller.verify).not.toHaveBeenCalled();
+    expect(result.current.errorKey).toBeNull();
+    expect(result.current.target).toBeNull();
+  });
+
+  it('跟随当前页：读取当前页失败时按无目标继续并提示', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+    (controller.listCurrentWindow as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error('rpc down'),
+    );
+
+    let resolved: unknown;
+    await act(async () => {
+      resolved = await result.current.resolveForRun('conv-1');
+    });
+
+    expect(resolved).toBeNull();
+    expect(result.current.errorKey).toBe('pageTarget.error.verifyFailed');
+    warn.mockRestore();
+  });
+
+  it('固定目标优先于当前页；取消固定后运行前回到当前页', async () => {
+    (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
+    const { result } = renderHook(() => usePageTarget('conv-1', controller));
+    await waitFor(() => expect(result.current.currentPage).not.toBeNull());
+    await act(async () => {
+      await result.current.pinTab(3);
+    });
+
+    let resolved: unknown;
+    await act(async () => {
+      resolved = await result.current.resolveForRun('conv-1');
+    });
+    expect(resolved).toMatchObject({ tabId: 3 });
+
+    act(() => {
+      result.current.unpin();
+    });
+    await act(async () => {
+      resolved = await result.current.resolveForRun('conv-1');
+    });
+    expect(resolved).toMatchObject({ tabId: 2 });
+  });
+
+  it('定位只调用后台聚焦，不改变当前固定选择', async () => {
     (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
     (controller.focus as ReturnType<typeof vi.fn>).mockResolvedValue({
       success: true,
@@ -251,7 +347,7 @@ describe('usePageTarget', () => {
     const { result } = renderHook(() => usePageTarget('conv-1', controller));
     await waitFor(() => expect(result.current.currentPage).not.toBeNull());
     await act(async () => {
-      await result.current.selectTab(3);
+      await result.current.pinTab(3);
     });
 
     await act(async () => {
@@ -262,31 +358,7 @@ describe('usePageTarget', () => {
     expect(result.current.target).toMatchObject({ tabId: 3 });
   });
 
-  it('活动页是扩展页/不可操作页时不能“使用此页”', async () => {
-    (controller.listCurrentWindow as ReturnType<typeof vi.fn>).mockResolvedValue({
-      windowId: 10,
-      activePage: page({
-        tabId: 1,
-        title: 'Extension',
-        url: 'chrome-extension://ext/sidepanel.html',
-        operable: false,
-      }),
-      candidates: [],
-    });
-    const { result } = renderHook(() => usePageTarget('conv-1', controller));
-    await waitFor(() => expect(result.current.currentPage?.tabId).toBe(1));
-
-    let selected: boolean | undefined;
-    await act(async () => {
-      selected = await result.current.useCurrentPage();
-    });
-
-    expect(selected).toBe(false);
-    expect(result.current.target).toBeNull();
-    expect(result.current.errorKey).toBe('pageTarget.activeUnavailable');
-  });
-
-  it('选择网页时暴露独立 verifying 状态（不复用列表 loading）并遮挡防重复', async () => {
+  it('固定时暴露独立 verifying 状态（不复用列表 loading）并遮挡防重复', async () => {
     let resolveVerify!: (value: PageTargetVerification) => void;
     let bindingArg: PageTargetVerification['binding'] | undefined;
     (controller.verify as ReturnType<typeof vi.fn>).mockImplementation((binding) => {
@@ -302,7 +374,7 @@ describe('usePageTarget', () => {
 
     let pending!: Promise<boolean>;
     act(() => {
-      pending = result.current.selectTab(3);
+      pending = result.current.pinTab(3);
     });
     await waitFor(() => expect(result.current.verifying).toBe(true));
     expect(result.current.loading).toBe(false);
@@ -316,12 +388,12 @@ describe('usePageTarget', () => {
     expect(result.current.target).toMatchObject({ tabId: 3, windowId: 10 });
   });
 
-  it('useCurrentPage 核验期间同样进入 verifying；失败后清理并保留原目标', async () => {
+  it('固定新网页失败时保留原固定目标', async () => {
     (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
     const { result } = renderHook(() => usePageTarget('conv-1', controller));
     await waitFor(() => expect(result.current.currentPage).not.toBeNull());
     await act(async () => {
-      await result.current.selectTab(3);
+      await result.current.pinTab(3);
     });
 
     let resolveVerify!: (value: PageTargetVerification) => void;
@@ -334,7 +406,7 @@ describe('usePageTarget', () => {
     });
     let pending!: Promise<boolean>;
     act(() => {
-      pending = result.current.useCurrentPage();
+      pending = result.current.pinTab(2);
     });
     await waitFor(() => expect(result.current.verifying).toBe(true));
     await act(async () => {
@@ -346,7 +418,7 @@ describe('usePageTarget', () => {
     expect(result.current.target).toMatchObject({ tabId: 3 });
   });
 
-  it('旧选择请求晚返回时不覆盖更新选择，也不错误清理 verifying', async () => {
+  it('旧固定请求晚返回时不覆盖更新选择，也不错误清理 verifying', async () => {
     const resolvers = new Map<number, (value: PageTargetVerification) => void>();
     const bindings = new Map<number, PageTargetVerification['binding']>();
     (controller.verify as ReturnType<typeof vi.fn>).mockImplementation((binding) => {
@@ -361,8 +433,8 @@ describe('usePageTarget', () => {
     let first!: Promise<boolean>;
     let second!: Promise<boolean>;
     act(() => {
-      first = result.current.selectTab(3);
-      second = result.current.selectTab(2);
+      first = result.current.pinTab(3);
+      second = result.current.pinTab(2);
     });
     await waitFor(() => expect(resolvers.has(2)).toBe(true));
     expect(result.current.verifying).toBe(true);
@@ -384,7 +456,7 @@ describe('usePageTarget', () => {
     expect(result.current.target).toMatchObject({ tabId: 2 });
   });
 
-  it('清除目标会使进行中的核验请求失效，避免旧结果回写', async () => {
+  it('取消固定会使进行中的核验请求失效，避免旧结果回写', async () => {
     let resolveVerify!: (value: PageTargetVerification) => void;
     let bindingArg: PageTargetVerification['binding'] | undefined;
     (controller.verify as ReturnType<typeof vi.fn>).mockImplementation((binding) => {
@@ -398,11 +470,11 @@ describe('usePageTarget', () => {
 
     let pending!: Promise<boolean>;
     act(() => {
-      pending = result.current.selectTab(3);
+      pending = result.current.pinTab(3);
     });
     await waitFor(() => expect(result.current.verifying).toBe(true));
     act(() => {
-      result.current.clearTarget();
+      result.current.unpin();
     });
     expect(result.current.verifying).toBe(false);
     await act(async () => {
@@ -413,7 +485,7 @@ describe('usePageTarget', () => {
     expect(result.current.verifying).toBe(false);
   });
 
-  it('首页暂存目标不随切换到已有会话继承；首轮新建会话显式迁移', async () => {
+  it('首页暂存固定目标不随切换到已有会话继承；首轮新建会话显式迁移', async () => {
     (controller.verify as ReturnType<typeof vi.fn>).mockImplementation(echoValid);
     const { result, rerender } = renderHook(
       ({ conversationId }: { conversationId: string | null }) =>
@@ -422,11 +494,11 @@ describe('usePageTarget', () => {
     );
     await waitFor(() => expect(result.current.currentPage).not.toBeNull());
     await act(async () => {
-      await result.current.selectTab(3);
+      await result.current.pinTab(3);
     });
     expect(result.current.target).toMatchObject({ tabId: 3 });
 
-    // 切换到已有会话：不显示也不运行首页草稿目标
+    // 切换到已有会话：不显示首页草稿固定目标，运行前跟随当前页
     rerender({ conversationId: 'conv-existing' });
     await waitFor(() => expect(result.current.currentPage?.tabId).toBe(2));
     expect(result.current.target).toBeNull();
@@ -436,9 +508,9 @@ describe('usePageTarget', () => {
     await act(async () => {
       resolved = await result.current.resolveForRun('conv-existing');
     });
-    expect(resolved).toBeNull();
+    expect(resolved).toMatchObject({ tabId: 2 });
 
-    // 首轮发送新建会话：显式迁移首页暂存目标
+    // 首轮发送新建会话：显式迁移首页暂存固定目标
     act(() => {
       result.current.promoteDraftTarget('conv-new');
     });
@@ -460,7 +532,7 @@ describe('usePageTarget', () => {
     const { result } = renderHook(() => usePageTarget('conv-1', controller));
     await waitFor(() => expect(result.current.currentPage).not.toBeNull());
     await act(async () => {
-      await result.current.selectTab(3);
+      await result.current.pinTab(3);
     });
     expect(result.current.verification?.status).toBe('valid');
 
@@ -485,7 +557,7 @@ describe('usePageTarget', () => {
 
     // 刷新核验尚未返回时用户改选 tab2 并成功
     await act(async () => {
-      await result.current.selectTab(2);
+      await result.current.pinTab(2);
     });
     expect(result.current.target).toMatchObject({ tabId: 2 });
     expect(result.current.verification?.status).toBe('valid');
@@ -556,7 +628,7 @@ describe('usePageTarget', () => {
     });
     expect(adopted).toBe(false);
     expect(result.current.target).toBeNull();
-    expect(result.current.verification?.status).toBe('missing');
+    expect(result.current.verification).toBeNull();
 
     (controller.verify as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('rpc down'));
     await act(async () => {

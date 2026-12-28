@@ -1,18 +1,15 @@
 import type { Dispatch, SetStateAction, ReactNode } from 'react';
-import type { ComponentProps } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useI18n } from '../i18n/useI18n';
 import { EmbeddedHeader } from './EmbeddedHeader';
 import { ContextUsageRing } from './ContextUsageRing';
-import { PageTargetSummary } from './PageTargetSummary';
 import { SplitViewControl, type SplitViewControlProps } from './SplitViewControl';
-import type { PageTargetBar } from './PageTargetBar';
 import type { NavMode } from '../hooks/useNavMode';
 
 interface Props {
   isEmbedded: boolean;
   onEmbeddedClose: () => void;
-  /** chat：会话头部；settings：设置分类头部（只保留当前网页、定位与保存状态） */
+  /** chat：会话头部；settings：设置分类头部（只保留保存状态） */
   mode?: 'chat' | 'settings';
   /** 当前只读模式状态：仅用于展示，开关位于设置页 */
   readOnlyMode?: boolean;
@@ -35,8 +32,6 @@ interface Props {
   exportMenuOpen: boolean;
   setExportMenuOpen: Dispatch<SetStateAction<boolean>>;
   onExport: (format: 'markdown' | 'json') => void;
-  /** 复用网页目标条的状态与能力，只展示当前页与定位入口 */
-  pageTargetProps: ComponentProps<typeof PageTargetBar>;
   /** 原生分屏入口；内嵌形态不展示，避免出现两个操作端。 */
   splitViewProps?: SplitViewControlProps;
   /**
@@ -156,7 +151,6 @@ export function AppHeader({
   exportMenuOpen,
   setExportMenuOpen,
   onExport,
-  pageTargetProps,
   splitViewProps,
   controlProps,
   usage,
@@ -255,16 +249,6 @@ export function AppHeader({
           </span>
           {!isSettings && <PluginModeStatus readOnlyMode={readOnlyMode} yoloMode={yoloMode} />}
         </div>
-        <div className="order-last min-w-0 basis-full border-t border-hairline pt-1.5 min-[560px]:order-none min-[560px]:flex-1 min-[560px]:basis-auto min-[560px]:border-l min-[560px]:border-t-0 min-[560px]:pl-2.5 min-[560px]:pt-0">
-          <PageTargetSummary
-            currentPage={pageTargetProps.currentPage}
-            target={pageTargetProps.target}
-            verification={pageTargetProps.verification}
-            loading={pageTargetProps.loading}
-            onLocate={pageTargetProps.onLocate}
-          />
-        </div>
-
         <div className="ml-auto flex shrink-0 items-center gap-0.5 max-[560px]:ml-auto">
           {isSettings ? (
             settingsActions
