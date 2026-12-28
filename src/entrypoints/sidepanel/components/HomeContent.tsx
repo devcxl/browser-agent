@@ -6,8 +6,7 @@ import { useI18n } from '../i18n/useI18n';
 import { BrandMark } from './BrandMark';
 import { ChatView } from './ChatView';
 import { MessageInput, type MessageInputProps } from './MessageInput';
-import { PageTargetBar } from './PageTargetBar';
-import { PageTargetSelector } from './PageTargetSelector';
+import { PageTargetControl } from './PageTargetControl';
 import { useConversationDraft } from '../hooks/useConversationDraft';
 import { ProviderQuickSetup } from './ProviderQuickSetup';
 import { ProviderWizard } from './ProviderWizard';
@@ -60,10 +59,8 @@ interface Props {
   onCloseWorkspaceTabs: () => boolean | Promise<boolean>;
   onCollapseWorkspaceGroup: () => boolean | Promise<boolean>;
   onOpenSource?: (source: CitationSource) => boolean | void | Promise<boolean | void>;
-  /** 网页操作目标条：区分当前展示页、显式目标与本次运行绑定 */
-  pageTargetProps: ComponentProps<typeof PageTargetBar>;
-  /** 嵌入浮窗单页选择器（传入时替代 PageTargetBar） */
-  pageTargetSelectorProps?: ComponentProps<typeof PageTargetSelector>;
+  /** 操作网页控件：默认跟随当前页，可固定到其他网页 */
+  pageTargetControlProps: ComponentProps<typeof PageTargetControl>;
   /** 嵌入浮窗形态：仅在此形态增高输入区并收紧消息外层留白 */
   embedded?: boolean;
 }
@@ -94,8 +91,7 @@ export function HomeContent({
   onCloseWorkspaceTabs,
   onCollapseWorkspaceGroup,
   onOpenSource,
-  pageTargetProps,
-  pageTargetSelectorProps,
+  pageTargetControlProps,
   embedded = false,
 }: Props) {
   const { t } = useI18n();
@@ -112,14 +108,12 @@ export function HomeContent({
   const handleComposerMenuOpen = useCallback(() => {
     setSelectorCloseSignal((value) => value + 1);
   }, []);
-  const targetControl = pageTargetSelectorProps ? (
-    <PageTargetSelector
-      {...pageTargetSelectorProps}
+  const targetControl = (
+    <PageTargetControl
+      {...pageTargetControlProps}
       closeSignal={selectorCloseSignal}
       onOpenChange={handleSelectorOpenChange}
     />
-  ) : (
-    <PageTargetBar {...pageTargetProps} />
   );
 
   return (

@@ -446,8 +446,11 @@ test.describe('双浏览器验收（Chrome/Chromium）', () => {
     await expect(splitPage.getByTestId('chat-header-title')).toHaveText('订单备注任务');
 
     // 5) 定位网页：使用既有标签切换（不新建标签/窗口），当前页仍是原订单页
-    await expect(splitPage.getByTestId('chat-header-locate')).toBeVisible();
-    await splitPage.getByTestId('chat-header-locate').click();
+    await expect(splitPage.getByTestId('page-target-trigger')).toBeVisible();
+    await splitPage.getByTestId('page-target-trigger').click();
+    await expect(splitPage.getByTestId('page-target-sheet')).toBeVisible();
+    await splitPage.getByTestId('page-target-locate').click();
+    await expect(splitPage.getByTestId('page-target-sheet')).toHaveCount(0);
     await expect
       .poll(
         async () => (await readTabs(context)).find((t) => t.url.startsWith(ORDER_SITE))?.active,
@@ -464,7 +467,9 @@ test.describe('双浏览器验收（Chrome/Chromium）', () => {
     // 6) 同站/异站切到新会话：草稿按会话隔离，互不污染；新会话不继承原会话目标
     await splitPage.getByTestId('new-conversation-button').click();
     await expect(splitInput).toHaveValue('');
-    await expect(splitPage.getByTestId('page-target-label')).toHaveText('未选择网页');
+    await expect(splitPage.getByTestId('page-target-trigger-label')).toHaveText(
+      '当前页不可操作 · 选择网页',
+    );
     await splitInput.fill('帮我查航班');
     await splitPage.getByTestId('send-button').click();
     await expect(splitPage.getByText('你好！我是 Browser Agent。').last()).toBeVisible({

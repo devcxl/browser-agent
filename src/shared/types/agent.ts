@@ -121,7 +121,7 @@ export interface AgentRunInput {
    */
   selectedTabs?: Array<{ tabId: number; windowId?: number; title?: string; url?: string }>;
   /**
-   * 用户在聊天里显式选定并已核验的网页操作目标。
+   * 本轮运行绑定并已核验的网页操作目标（固定目标或跟随当前页快照）。
    * 缺省表示本轮没有页面目标：页面工具不得回退到活动标签页，也不应猜测 tabId。
    */
   pageTarget?: PageTargetBinding;

@@ -1952,42 +1952,6 @@
   "settings_provider_notConfigured": {
     "message": "Not configured"
   },
-  "pageTarget_title": {
-    "message": "Operation target"
-  },
-  "pageTarget_none": {
-    "message": "No page selected"
-  },
-  "pageTarget_currentPage": {
-    "message": "Current page: {title}"
-  },
-  "pageTarget_currentPageHint": {
-    "message": "Display only; not an operation target"
-  },
-  "pageTarget_noCurrentPage": {
-    "message": "No current page detected"
-  },
-  "pageTarget_useCurrent": {
-    "message": "Use this page"
-  },
-  "pageTarget_choose": {
-    "message": "Choose page"
-  },
-  "pageTarget_change": {
-    "message": "Change page"
-  },
-  "pageTarget_locate": {
-    "message": "Locate"
-  },
-  "pageTarget_clear": {
-    "message": "Clear"
-  },
-  "pageTarget_runBound": {
-    "message": "This run targets: {title}"
-  },
-  "pageTarget_runNone": {
-    "message": "This run has no bound page"
-  },
   "pageTarget_status_valid": {
     "message": "Target is valid"
   },
@@ -2000,47 +1964,116 @@
   "pageTarget_status_restricted": {
     "message": "Target page cannot be operated"
   },
-  "pageTarget_issueHint": {
-    "message": "Page actions are paused. Choose a page in this window again."
-  },
-  "pageTarget_loading": {
-    "message": "Reading pages…"
-  },
-  "pageTarget_noCandidates": {
-    "message": "No operable pages in this window"
-  },
-  "pageTarget_activeUnavailable": {
-    "message": "Current page cannot be an operation target"
-  },
-  "pageTarget_selectionHint": {
-    "message": "Choosing a page does not relax site policy, action approval, read-only mode, or data-egress authorization."
-  },
-  "pageTarget_pickerTitle": {
-    "message": "Choose a page in this window"
-  },
-  "pageTarget_error_loadFailed": {
-    "message": "Failed to read page list"
-  },
-  "pageTarget_error_verifyFailed": {
-    "message": "Failed to verify page target"
-  },
-  "pageTarget_error_unavailable": {
-    "message": "That page is no longer available; choose again"
-  },
-  "pageTarget_error_selectionFailed": {
-    "message": "Failed to select that page; choose again"
-  },
-  "pageTarget_error_focusFailed": {
-    "message": "Failed to locate page"
-  },
   "pageTarget_status_navigated": {
     "message": "Target navigated to another site"
   },
   "pageTarget_status_untrustedWindow": {
     "message": "Target window was not verified"
   },
+  "pageTarget_issueHint": {
+    "message": "Page actions are paused. Choose a page again."
+  },
+  "pageTarget_loading": {
+    "message": "Reading pages…"
+  },
+  "pageTarget_noCurrentPage": {
+    "message": "No current page detected"
+  },
+  "pageTarget_runBound": {
+    "message": "This run: {title}"
+  },
+  "pageTarget_runNone": {
+    "message": "This run has no bound page"
+  },
+  "pageTarget_error_loadFailed": {
+    "message": "Failed to read page list"
+  },
+  "pageTarget_error_verifyFailed": {
+    "message": "Failed to verify page"
+  },
+  "pageTarget_error_unavailable": {
+    "message": "That page is no longer available; choose again"
+  },
+  "pageTarget_error_selectionFailed": {
+    "message": "Failed to pin that page; choose again"
+  },
+  "pageTarget_error_focusFailed": {
+    "message": "Failed to locate page"
+  },
   "pageTarget_error_verifyTimeout": {
-    "message": "Page target verification timed out; continuing without a target"
+    "message": "Page verification timed out; continuing without a target"
+  },
+  "pageTarget_chip_title": {
+    "message": "Working page · {title}"
+  },
+  "pageTarget_chip_followTag": {
+    "message": "Current tab"
+  },
+  "pageTarget_chip_pinnedTag": {
+    "message": "Pinned"
+  },
+  "pageTarget_chip_unavailable": {
+    "message": "Current tab can't be operated · Choose page"
+  },
+  "pageTarget_chip_noPage": {
+    "message": "Choose working page"
+  },
+  "pageTarget_chip_loading": {
+    "message": "Reading current page…"
+  },
+  "pageTarget_chip_verifying": {
+    "message": "Verifying page…"
+  },
+  "pageTarget_chip_invalid": {
+    "message": "Working page unavailable · Choose again"
+  },
+  "pageTarget_chip_run": {
+    "message": "This run · {title}"
+  },
+  "pageTarget_chip_runNone": {
+    "message": "This run · No page bound"
+  },
+  "pageTarget_sheet_title": {
+    "message": "Choose working page"
+  },
+  "pageTarget_sheet_followTitle": {
+    "message": "Follow current tab"
+  },
+  "pageTarget_sheet_following": {
+    "message": "Following"
+  },
+  "pageTarget_sheet_followAction": {
+    "message": "Use current tab"
+  },
+  "pageTarget_sheet_followHint": {
+    "message": "Used when you send a message"
+  },
+  "pageTarget_sheet_currentUnsupported": {
+    "message": "Current tab can't be operated; only regular http(s) pages are supported"
+  },
+  "pageTarget_sheet_candidatesTitle": {
+    "message": "Other pages in this window"
+  },
+  "pageTarget_sheet_noCandidates": {
+    "message": "No other operable pages in this window"
+  },
+  "pageTarget_sheet_emptyHint": {
+    "message": "Refresh the page or switch to another tab and try again"
+  },
+  "pageTarget_sheet_retry": {
+    "message": "Retry"
+  },
+  "pageTarget_sheet_selectedBadge": {
+    "message": "Selected"
+  },
+  "pageTarget_sheet_locate": {
+    "message": "Locate page"
+  },
+  "pageTarget_sheet_unpin": {
+    "message": "Unpin"
+  },
+  "pageTarget_sheet_runHint": {
+    "message": "Changing or unpinning only affects the next run"
   },
   "chat_message_interrupted": {
     "message": "Response interrupted; showing known content"
@@ -2245,51 +2278,6 @@
   },
   "widget_modeYolo": {
     "message": "YOLO"
-  },
-  "pageTarget_selector_none": {
-    "message": "Operation target · None"
-  },
-  "pageTarget_selector_selected": {
-    "message": "Operation target · {name}"
-  },
-  "pageTarget_selector_verifying": {
-    "message": "Verifying…"
-  },
-  "pageTarget_selector_invalid": {
-    "message": "Target invalid · Choose again"
-  },
-  "pageTarget_selector_title": {
-    "message": "Choose operation page"
-  },
-  "pageTarget_selector_currentPageTitle": {
-    "message": "Current page"
-  },
-  "pageTarget_selector_currentSelected": {
-    "message": "Selected as operation target"
-  },
-  "pageTarget_selector_currentUnsupported": {
-    "message": "This page cannot be an operation target; only regular http(s) pages are supported"
-  },
-  "pageTarget_selector_candidatesTitle": {
-    "message": "Operable pages in this window"
-  },
-  "pageTarget_selector_emptyHint": {
-    "message": "Refresh the page or switch to another tab and try again"
-  },
-  "pageTarget_selector_retry": {
-    "message": "Retry"
-  },
-  "pageTarget_selector_selectedBadge": {
-    "message": "Selected"
-  },
-  "pageTarget_selector_locate": {
-    "message": "Locate page"
-  },
-  "pageTarget_selector_clear": {
-    "message": "Clear target"
-  },
-  "pageTarget_selector_runBindingHint": {
-    "message": "Changing or clearing the conversation target only affects the next run, not the current run binding"
   },
   "tabClassification_title": {
     "message": "Organize preview"

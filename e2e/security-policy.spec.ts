@@ -46,14 +46,14 @@ async function openFixture(context: BrowserContext): Promise<Page> {
 }
 
 async function selectFixtureTarget(sidepanel: Page): Promise<void> {
-  await sidepanel.getByTestId('page-target-choose').click();
+  await sidepanel.getByTestId('page-target-trigger').click();
   const option = sidepanel
     .locator('[data-testid^="page-target-option-"]')
     .filter({ hasText: '页面交互测试' })
     .first();
   await expect(option).toBeVisible({ timeout: 10000 });
   await option.click();
-  await expect(sidepanel.getByTestId('page-target-label')).toContainText('页面交互测试', {
+  await expect(sidepanel.getByTestId('page-target-trigger-label')).toContainText('页面交互测试', {
     timeout: 10000,
   });
 }

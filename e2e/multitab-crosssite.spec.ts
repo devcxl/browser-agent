@@ -45,14 +45,14 @@ async function openFixture(context: BrowserContext, url: string): Promise<Page> 
 }
 
 async function selectTargetByTitle(sidepanel: Page, title: string): Promise<void> {
-  await sidepanel.getByTestId('page-target-choose').click();
+  await sidepanel.getByTestId('page-target-trigger').click();
   const option = sidepanel
     .locator('[data-testid^="page-target-option-"]')
     .filter({ hasText: title })
     .first();
   await expect(option).toBeVisible({ timeout: 10000 });
   await option.click();
-  await expect(sidepanel.getByTestId('page-target-label')).toContainText(title, {
+  await expect(sidepanel.getByTestId('page-target-trigger-label')).toContainText(title, {
     timeout: 10000,
   });
 }

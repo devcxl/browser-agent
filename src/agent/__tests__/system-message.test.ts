@@ -33,7 +33,7 @@ describe('buildPageTargetMessage', () => {
   it('没有目标时禁止把活动标签页当作默认操作对象', () => {
     const content = String(buildPageTargetMessage().content);
 
-    expect(content).toContain('没有明确选定的网页操作目标');
+    expect(content).toContain('没有可操作的网页目标');
     expect(content).toContain('不要猜测页面目标');
     expect(content).toContain('activeTab');
     expect(content).toContain('不要调用依赖页面目标的工具');

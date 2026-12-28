@@ -3,46 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AppHeader } from '../components/AppHeader';
-import type { PageTargetBinding, PageTargetPageInfo } from '@/shared/types/page-target';
 import { createI18nMock } from '@/test/i18n-mock';
-
-const currentPage: PageTargetPageInfo = {
-  tabId: 2,
-  windowId: 10,
-  title: '映像馆 / LUMA S1',
-  url: 'https://camera.example/products/s1',
-  active: true,
-  operable: true,
-};
-
-const target: PageTargetBinding = {
-  windowId: 10,
-  tabId: 3,
-  url: 'https://flight.example/search',
-  title: '航班查询',
-  boundAt: 1,
-};
-
-function pageTargetProps(
-  overrides: Partial<React.ComponentProps<typeof AppHeader>['pageTargetProps']> = {},
-): React.ComponentProps<typeof AppHeader>['pageTargetProps'] {
-  return {
-    currentPage,
-    target: null,
-    verification: null,
-    runTarget: null,
-    isRunning: false,
-    candidates: [],
-    loading: false,
-    errorKey: null,
-    onRefresh: vi.fn(),
-    onSelectTab: vi.fn(),
-    onUseCurrentPage: vi.fn(),
-    onLocate: vi.fn(),
-    onClear: vi.fn(),
-    ...overrides,
-  };
-}
 
 function renderHeader(overrides: Partial<React.ComponentProps<typeof AppHeader>> = {}) {
   const props: React.ComponentProps<typeof AppHeader> = {
@@ -57,7 +18,6 @@ function renderHeader(overrides: Partial<React.ComponentProps<typeof AppHeader>>
     exportMenuOpen: false,
     setExportMenuOpen: vi.fn(),
     onExport: vi.fn(),
-    pageTargetProps: pageTargetProps(),
     usage: { used: 45200, limit: 128000 },
     ...overrides,
   };
@@ -69,34 +29,14 @@ beforeEach(() => {
 });
 
 describe('AppHeader', () => {
-  it('头部展示会话标题、当前网页与定位入口', async () => {
-    const user = userEvent.setup();
-    const { props } = renderHeader({
-      pageTargetProps: pageTargetProps({
-        target,
-        verification: { status: 'valid', binding: target },
-        onLocate: vi.fn(),
-      }),
-    });
+  it('头部展示会话标题，不再重复展示当前网页', () => {
+    renderHeader();
 
     expect(screen.getByTestId('chat-header-title')).toHaveTextContent('挑选相机');
-    expect(screen.getByTestId('chat-header-page')).toHaveTextContent('映像馆 / LUMA S1');
+    expect(screen.queryByTestId('chat-header-page')).toBeNull();
+    expect(screen.queryByTestId('chat-header-locate')).toBeNull();
     // 语音入口已合并到输入区，头部不再提供麦克风按钮
     expect(screen.queryByTestId('voice-mode-button')).toBeNull();
-
-    await user.click(screen.getByTestId('chat-header-locate'));
-    expect(props.pageTargetProps.onLocate).toHaveBeenCalledOnce();
-  });
-
-  it('目标失效时定位入口禁用', () => {
-    renderHeader({
-      pageTargetProps: pageTargetProps({
-        target,
-        verification: { status: 'missing', binding: target },
-      }),
-    });
-
-    expect(screen.getByTestId('chat-header-locate')).toBeDisabled();
   });
 
   it('头部展示标准/只读/YOLO 当前模式状态', () => {
@@ -239,14 +179,6 @@ describe('AppHeader', () => {
     expect(screen.getByTestId('take-control-button')).toHaveTextContent('正在接管...');
   });
 
-  it('读取网页时展示加载态，不伪造当前页', () => {
-    renderHeader({
-      pageTargetProps: pageTargetProps({ currentPage: null, loading: true }),
-    });
-
-    expect(screen.getByTestId('chat-header-page')).toHaveTextContent('正在读取网页');
-  });
-
   it('主界面提供原生分屏入口；内嵌形态不渲染，避免出现两个操作端', async () => {
     const user = userEvent.setup();
     const splitViewProps = {
@@ -267,30 +199,21 @@ describe('AppHeader', () => {
     expect(screen.queryByTestId('split-view-open')).toBeNull();
   });
 
-  it('设置模式展示分类标题、当前网页与定位入口，并让出会话专用工具', async () => {
-    const user = userEvent.setup();
-    const { props } = renderHeader({
+  it('设置模式展示分类标题并让出会话专用工具', () => {
+    renderHeader({
       mode: 'settings',
       settingsTitle: '外观',
       settingsActions: <span data-testid="settings-save-slot">已保存</span>,
-      pageTargetProps: pageTargetProps({
-        target,
-        verification: { status: 'valid', binding: target },
-        onLocate: vi.fn(),
-      }),
     });
 
     expect(screen.getByTestId('chat-header-title')).toHaveTextContent('外观');
-    expect(screen.getByTestId('chat-header-page')).toHaveTextContent('映像馆 / LUMA S1');
     expect(screen.getByTestId('settings-save-slot')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-header-page')).toBeNull();
 
     // 上下文用量与导出属于会话操作，设置期间不展示
     expect(screen.queryByTestId('context-usage-ring')).toBeNull();
     expect(screen.queryByTestId('voice-mode-button')).toBeNull();
     expect(screen.queryByTestId('export-button')).toBeNull();
-
-    await user.click(screen.getByTestId('chat-header-locate'));
-    expect(props.pageTargetProps.onLocate).toHaveBeenCalledOnce();
   });
 
   it('内嵌设置模式头部切换为分类标题与保存操作，隐藏域名/徽标/展开，收起仍只关闭浮窗', async () => {

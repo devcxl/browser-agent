@@ -162,12 +162,12 @@ An explicit, model-initiated request during a run for additional tool categories
 _Avoid_: automatic tool expansion.
 
 **网页操作目标**:
-The tab and window a user explicitly selects for this conversation and the background re-verifies at run start, before page-tool approval, and before execution. It is distinct from the current displayed page and from the run-start low-sensitivity context; page tools may only act on this target, tabs the user explicitly selected for the turn, or tabs this run provably opened. The trusted window is fixed per extension connection, preferring the sender tab and otherwise the panel's own `windows.getCurrent`; target RPCs never accept another connection's window. A target that closes, moves window, becomes restricted, or navigates to another site pauses page operations and invalidates the old approval/site-policy applicability. The target carries no site policy, action approval, read-only mode, or data-egress authorization.
-_Avoid_: treating the active tab, current focused page, or same-domain tab in another window as a default page target.
+The tab and window page tools operate on: by default the current active page in the trusted window, snapshotted and re-verified at run start, before page-tool approval, and before execution; a user may instead pin a specific tab for the conversation (unpin returns to following the current page). Page tools may only act on this target, tabs the user explicitly selected for the turn, or tabs this run provably opened. The trusted window is fixed per extension connection, preferring the sender tab and otherwise the panel's own `windows.getCurrent`; target RPCs never accept another connection's window. A pinned target that closes, moves window, becomes restricted, or navigates to another site pauses page operations and invalidates the old approval/site-policy applicability; it never falls back to the current page. The target carries no site policy, action approval, read-only mode, or data-egress authorization.
+_Avoid_: treating focus changes during a run as rewriting the binding, silently substituting another page for an invalid pinned target, or using an extension page or restricted tab as a page target.
 
 **运行上下文绑定**:
-The run-start low-sensitivity snapshot of the browser state used for context and site resolution; it no longer supplies a default page target. Page operations require an explicit **网页操作目标** or another provable target source, and focus changes never rewrite that binding.
-_Avoid_: live active-tab following, or using `activeTab` as an implicit page-operation target.
+The run-start low-sensitivity snapshot of the browser state used for context and site resolution. Page operations require the **网页操作目标** resolved for this run (pinned target or the run-start snapshot of the current active page) or another provable target source, and focus changes never rewrite that binding.
+_Avoid_: live active-tab following during a run, or using `activeTab` outside the run-start target resolution.
 
 **会话草稿**:
 The unsent composer text stored on its own conversation record and restored only for that conversation; it never becomes a message, model input, run summary, or site-visible data. Sending clears only the sending conversation's draft.

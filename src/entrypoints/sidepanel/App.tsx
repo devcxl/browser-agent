@@ -41,6 +41,7 @@ import type { ConnectionTestResult } from '@/provider/connection-test';
 import { applyTheme } from './theme';
 import type { AgentSettings, ExpertModeSettings, MentionableTab, UIMessage } from './types';
 import type { SplitPendingInput } from '@/shared/types/split-view';
+import type { PageTargetBinding, PageTargetVerification } from '@/shared/types/page-target';
 import { useMentionableTabs } from './hooks/useMentionableTabs';
 import type { SensitivityLevel } from '@/shared/types/tool';
 import type { AgentPlan, AsrSettings, ProviderConfig, ReasoningEffort } from '@/shared/types';
@@ -257,10 +258,28 @@ function ChatLayout({
   const pageTarget = usePageTarget(conversations.activeId);
   const pageTargetVerifyingRef = useRef(false);
   pageTargetVerifyingRef.current = pageTarget.verifying === true;
+  // 跟随当前页时，当前页也可作为分屏对象；固定目标优先。
+  const effectiveSplitTarget = useMemo<PageTargetBinding | null>(() => {
+    if (pageTarget.target) return pageTarget.target;
+    const page = pageTarget.currentPage;
+    if (!page || !page.operable) return null;
+    return {
+      windowId: page.windowId,
+      tabId: page.tabId,
+      url: page.url,
+      ...(page.title ? { title: page.title } : {}),
+      boundAt: Date.now(),
+    };
+  }, [pageTarget.target, pageTarget.currentPage]);
+  const effectiveSplitVerification = useMemo<PageTargetVerification | null>(() => {
+    if (pageTarget.target) return pageTarget.verification;
+    if (!effectiveSplitTarget) return null;
+    return { status: 'valid', binding: effectiveSplitTarget };
+  }, [pageTarget.target, pageTarget.verification, effectiveSplitTarget]);
   // 原生分屏入口：只在主界面（非内嵌）展示，创建/复用与退出都由后台核验。
   const splitView = useSplitView(
-    pageTarget.target,
-    pageTarget.verification,
+    effectiveSplitTarget,
+    effectiveSplitVerification,
     undefined,
     conversations.activeId,
   );
@@ -1171,53 +1190,23 @@ function ChatLayout({
     },
   };
 
-  const pageTargetBarProps = {
+  const pageTargetControlProps = {
     currentPage: pageTarget.currentPage,
     target: pageTarget.target,
     verification: pageTarget.verification,
+    verifying: pageTarget.verifying,
     runTarget: agent.runningConversationId === conversations.activeId ? agent.runPageTarget : null,
     isRunning: agent.status !== 'idle' && agent.runningConversationId === conversations.activeId,
     candidates: pageTarget.candidates,
     loading: pageTarget.loading,
     errorKey: pageTarget.errorKey,
-    onRefresh: pageTarget.refresh,
-    onSelectTab: (tabId: number) => {
-      void pageTarget.selectTab(tabId);
+    onRefresh: () => {
+      void pageTarget.refresh();
     },
-    onUseCurrentPage: () => {
-      void pageTarget.useCurrentPage();
-    },
-    onLocate: () => {
-      void pageTarget.locate();
-    },
-    onClear: pageTarget.clearTarget,
-    // 当前展示页与定位入口统一放在聊天头部；内嵌形态沿用目标条自带上下文。
-    showCurrentPage: isEmbedded,
-    showLocate: isEmbedded,
+    onPinTab: (tabId: number) => pageTarget.pinTab(tabId),
+    onUnpin: pageTarget.unpin,
+    onLocate: () => pageTarget.locate(),
   };
-
-  const pageTargetSelectorProps = isEmbedded
-    ? {
-        currentPage: pageTarget.currentPage,
-        target: pageTarget.target,
-        verification: pageTarget.verification,
-        verifying: pageTarget.verifying,
-        runTarget:
-          agent.runningConversationId === conversations.activeId ? agent.runPageTarget : null,
-        isRunning:
-          agent.status !== 'idle' && agent.runningConversationId === conversations.activeId,
-        candidates: pageTarget.candidates,
-        loading: pageTarget.loading,
-        errorKey: pageTarget.errorKey,
-        onRefresh: () => {
-          void pageTarget.refresh();
-        },
-        onSelectTab: (tabId: number) => pageTarget.selectTab(tabId),
-        onUseCurrentPage: () => pageTarget.useCurrentPage(),
-        onLocate: () => pageTarget.locate(),
-        onClear: pageTarget.clearTarget,
-      }
-    : undefined;
 
   const dialogHandoffBase = isEmbedded
     ? widgetExpand.canExpand
@@ -1306,7 +1295,6 @@ function ChatLayout({
               exportMenuOpen={exportMenuOpen}
               setExportMenuOpen={setExportMenuOpen}
               onExport={handleExport}
-              pageTargetProps={pageTargetBarProps}
               controlProps={{
                 canTakeControl:
                   !hasControl &&
@@ -1384,8 +1372,7 @@ function ChatLayout({
                   onCloseWorkspaceTabs={closeWorkspaceTabs}
                   onCollapseWorkspaceGroup={collapseWorkspaceGroup}
                   onOpenSource={openSource}
-                  pageTargetProps={pageTargetBarProps}
-                  pageTargetSelectorProps={pageTargetSelectorProps}
+                  pageTargetControlProps={pageTargetControlProps}
                   embedded={isEmbedded}
                 />
                 {/* 接管卡作为布局尾部区域预留空间，不遮挡输入区与中止按钮 */}

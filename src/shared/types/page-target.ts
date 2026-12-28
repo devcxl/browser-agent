@@ -1,5 +1,5 @@
 /**
- * 网页操作目标：用户在聊天里显式选定的标签页与所属窗口。
+ * 网页操作目标：用户固定的标签页，或运行起点跟随的当前页快照。
  *
  * 目标只描述「操作发到哪里」，不携带站点策略、审批或数据外发授权；
  * 选择/定位目标不会放宽任何权限。
@@ -44,7 +44,7 @@ export interface PageTargetVerification {
 export interface PageTargetCandidatesResult {
   /** 选页窗口；无法确定时为 null。 */
   windowId: number | null;
-  /** 当前展示页（即使它不可操作，也用于区分“当前页”和“操作目标”）。 */
+  /** 当前展示页（即使不可操作也返回，供跟随当前页与不可操作提示使用）。 */
   activePage: PageTargetPageInfo | null;
   /** 只包含当前窗口可操作的网页，排除扩展自身与受限页面。 */
   candidates: PageTargetPageInfo[];

@@ -1952,42 +1952,6 @@
   "settings_provider_notConfigured": {
     "message": "未配置"
   },
-  "pageTarget_title": {
-    "message": "操作目标"
-  },
-  "pageTarget_none": {
-    "message": "未选择网页"
-  },
-  "pageTarget_currentPage": {
-    "message": "当前页：{title}"
-  },
-  "pageTarget_currentPageHint": {
-    "message": "仅显示，不代表操作目标"
-  },
-  "pageTarget_noCurrentPage": {
-    "message": "未读取到当前网页"
-  },
-  "pageTarget_useCurrent": {
-    "message": "使用此页"
-  },
-  "pageTarget_choose": {
-    "message": "选择网页"
-  },
-  "pageTarget_change": {
-    "message": "更换网页"
-  },
-  "pageTarget_locate": {
-    "message": "定位"
-  },
-  "pageTarget_clear": {
-    "message": "清除"
-  },
-  "pageTarget_runBound": {
-    "message": "本次运行目标：{title}"
-  },
-  "pageTarget_runNone": {
-    "message": "本次运行未绑定网页"
-  },
   "pageTarget_status_valid": {
     "message": "目标有效"
   },
@@ -2000,47 +1964,116 @@
   "pageTarget_status_restricted": {
     "message": "目标页面不可操作"
   },
-  "pageTarget_issueHint": {
-    "message": "已暂停相关页面操作。请在本窗口重新选择网页。"
-  },
-  "pageTarget_loading": {
-    "message": "正在读取网页…"
-  },
-  "pageTarget_noCandidates": {
-    "message": "当前窗口没有可操作的网页"
-  },
-  "pageTarget_activeUnavailable": {
-    "message": "当前页不可作为操作目标"
-  },
-  "pageTarget_selectionHint": {
-    "message": "选择网页不会放宽站点策略、操作审批、只读模式或数据外发授权。"
-  },
-  "pageTarget_pickerTitle": {
-    "message": "选择本窗口的网页"
-  },
-  "pageTarget_error_loadFailed": {
-    "message": "读取网页列表失败"
-  },
-  "pageTarget_error_verifyFailed": {
-    "message": "无法核验网页目标"
-  },
-  "pageTarget_error_unavailable": {
-    "message": "该网页已不可用，请重新选择"
-  },
-  "pageTarget_error_selectionFailed": {
-    "message": "无法选择该网页，请重新选择"
-  },
-  "pageTarget_error_focusFailed": {
-    "message": "无法定位网页"
-  },
   "pageTarget_status_navigated": {
     "message": "目标已跳转到其他站点"
   },
   "pageTarget_status_untrustedWindow": {
     "message": "目标窗口未通过核验"
   },
+  "pageTarget_issueHint": {
+    "message": "已暂停相关页面操作。请重新选择网页。"
+  },
+  "pageTarget_loading": {
+    "message": "正在读取网页…"
+  },
+  "pageTarget_noCurrentPage": {
+    "message": "未读取到当前网页"
+  },
+  "pageTarget_runBound": {
+    "message": "本次运行：{title}"
+  },
+  "pageTarget_runNone": {
+    "message": "本次运行未绑定网页"
+  },
+  "pageTarget_error_loadFailed": {
+    "message": "读取网页列表失败"
+  },
+  "pageTarget_error_verifyFailed": {
+    "message": "无法核验网页"
+  },
+  "pageTarget_error_unavailable": {
+    "message": "该网页已不可用，请重新选择"
+  },
+  "pageTarget_error_selectionFailed": {
+    "message": "无法固定该网页，请重新选择"
+  },
+  "pageTarget_error_focusFailed": {
+    "message": "无法定位网页"
+  },
   "pageTarget_error_verifyTimeout": {
-    "message": "核验网页目标超时，本轮按无目标继续"
+    "message": "核验网页超时，本轮按无目标继续"
+  },
+  "pageTarget_chip_title": {
+    "message": "操作网页 · {title}"
+  },
+  "pageTarget_chip_followTag": {
+    "message": "当前页"
+  },
+  "pageTarget_chip_pinnedTag": {
+    "message": "已固定"
+  },
+  "pageTarget_chip_unavailable": {
+    "message": "当前页不可操作 · 选择网页"
+  },
+  "pageTarget_chip_noPage": {
+    "message": "选择操作网页"
+  },
+  "pageTarget_chip_loading": {
+    "message": "正在读取当前网页…"
+  },
+  "pageTarget_chip_verifying": {
+    "message": "正在核验网页…"
+  },
+  "pageTarget_chip_invalid": {
+    "message": "操作网页失效 · 重新选择"
+  },
+  "pageTarget_chip_run": {
+    "message": "本次运行 · {title}"
+  },
+  "pageTarget_chip_runNone": {
+    "message": "本次运行 · 未绑定网页"
+  },
+  "pageTarget_sheet_title": {
+    "message": "选择操作网页"
+  },
+  "pageTarget_sheet_followTitle": {
+    "message": "跟随当前页"
+  },
+  "pageTarget_sheet_following": {
+    "message": "正在跟随"
+  },
+  "pageTarget_sheet_followAction": {
+    "message": "改用当前页"
+  },
+  "pageTarget_sheet_followHint": {
+    "message": "发送消息时以当前活动网页为准"
+  },
+  "pageTarget_sheet_currentUnsupported": {
+    "message": "当前页不可操作，仅支持普通 http(s) 网页"
+  },
+  "pageTarget_sheet_candidatesTitle": {
+    "message": "当前窗口的其他网页"
+  },
+  "pageTarget_sheet_noCandidates": {
+    "message": "当前窗口没有其他可操作网页"
+  },
+  "pageTarget_sheet_emptyHint": {
+    "message": "请刷新页面或切换到其他标签页后重试"
+  },
+  "pageTarget_sheet_retry": {
+    "message": "重试"
+  },
+  "pageTarget_sheet_selectedBadge": {
+    "message": "已选"
+  },
+  "pageTarget_sheet_locate": {
+    "message": "定位网页"
+  },
+  "pageTarget_sheet_unpin": {
+    "message": "取消固定"
+  },
+  "pageTarget_sheet_runHint": {
+    "message": "切换或取消固定只影响下一次运行"
   },
   "chat_message_interrupted": {
     "message": "回复已中断，以上为已保留的内容"
@@ -2245,51 +2278,6 @@
   },
   "widget_modeYolo": {
     "message": "YOLO"
-  },
-  "pageTarget_selector_none": {
-    "message": "操作目标 · 未选择"
-  },
-  "pageTarget_selector_selected": {
-    "message": "操作目标 · {name}"
-  },
-  "pageTarget_selector_verifying": {
-    "message": "核验中…"
-  },
-  "pageTarget_selector_invalid": {
-    "message": "目标失效 · 重新选择"
-  },
-  "pageTarget_selector_title": {
-    "message": "选择操作网页"
-  },
-  "pageTarget_selector_currentPageTitle": {
-    "message": "当前页"
-  },
-  "pageTarget_selector_currentSelected": {
-    "message": "已选为操作目标"
-  },
-  "pageTarget_selector_currentUnsupported": {
-    "message": "当前页不可作为操作目标，仅支持普通 http(s) 网页"
-  },
-  "pageTarget_selector_candidatesTitle": {
-    "message": "当前窗口可操作网页"
-  },
-  "pageTarget_selector_emptyHint": {
-    "message": "请刷新页面或切换到其他标签页后重试"
-  },
-  "pageTarget_selector_retry": {
-    "message": "重试"
-  },
-  "pageTarget_selector_selectedBadge": {
-    "message": "已选"
-  },
-  "pageTarget_selector_locate": {
-    "message": "定位网页"
-  },
-  "pageTarget_selector_clear": {
-    "message": "清除目标"
-  },
-  "pageTarget_selector_runBindingHint": {
-    "message": "切换或清除对话目标只影响下一次运行，不改变当前运行绑定"
   },
   "tabClassification_title": {
     "message": "整理预览"

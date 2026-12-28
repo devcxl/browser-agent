@@ -179,7 +179,7 @@ test.describe('浮动控件嵌入交互 E2E：头部、抽屉设置与单页选�
     }
   });
 
-  test('嵌入单页选择器：折叠态、底部弹层、当前页/候选互斥、选择与清除', async () => {
+  test('嵌入操作网页控件：折叠态、底部弹层、当前页/候选互斥、固定与取消固定', async () => {
     await seedStorage(context, extensionId, {
       providers: [MOCK_PROVIDER],
       floatingButtonSettings: {
@@ -198,7 +198,8 @@ test.describe('浮动控件嵌入交互 E2E：头部、抽屉设置与单页选�
 
       const frame = await openPanel(page, cdp);
       const trigger = frame.getByTestId('page-target-trigger');
-      await expect(trigger).toHaveText('操作目标 · 未选择');
+      await expect(trigger).toHaveAttribute('data-state', 'follow');
+      await expect(frame.getByTestId('page-target-trigger-label')).toContainText('Example Domain');
 
       // 选择器位于输入框顶部，+ 仍在底部工具栏
       const triggerBox = await trigger.boundingBox();
@@ -217,7 +218,7 @@ test.describe('浮动控件嵌入交互 E2E：头部、抽屉设置与单页选�
       expect(sendBox).not.toBeNull();
       expect(sendBox!.width).toBeGreaterThanOrEqual(40);
       expect(sendBox!.height).toBeGreaterThanOrEqual(40);
-      expect(await frame.getByTestId('page-target-bar').count()).toBe(0);
+      expect(await frame.getByTestId('page-target-control').count()).toBe(1);
       expect(await frame.getByTestId('chat-header').count()).toBe(0);
 
       // 打开 @ 标签选择器，再打开单页选择器：@ 菜单被互斥关闭，弹层出现
@@ -228,7 +229,9 @@ test.describe('浮动控件嵌入交互 E2E：头部、抽屉设置与单页选�
       const sheet = frame.getByTestId('page-target-sheet');
       await expect(sheet).toBeVisible();
       await expect(sheet).toContainText('选择操作网页');
-      await expect(frame.getByTestId('page-target-current-card')).toContainText('Example Domain');
+      const follow = frame.getByTestId('page-target-follow-current');
+      await expect(follow).toContainText('Example Domain');
+      await expect(follow).toHaveAttribute('aria-pressed', 'true');
 
       // 候选只列当前窗口其他可操作网页，不重复当前页
       const picker = frame.getByTestId('page-target-picker');
@@ -236,28 +239,28 @@ test.describe('浮动控件嵌入交互 E2E：头部、抽屉设置与单页选�
       await expect(picker).toContainText('站点 A');
       expect(await picker.textContent()).not.toContain('Example Domain');
 
-      // 选择候选：核验通过后关闭弹层并更新折叠态
+      // 固定候选：核验通过后关闭弹层并更新折叠态
       await picker.getByRole('button', { name: /站点 A/ }).click();
       await expect(sheet).toHaveCount(0);
-      await expect(trigger).toHaveText('操作目标 · 站点 A');
-      await expect(trigger).toHaveAttribute('data-state', 'valid');
+      await expect(trigger).toHaveAttribute('data-state', 'pinned');
+      await expect(frame.getByTestId('page-target-trigger-label')).toContainText('站点 A');
+      await expect(frame.getByTestId('page-target-trigger-tag')).toHaveText('已固定');
 
-      // 重新打开：已选目标带勾选，定位可用；清除立即关闭并清空目标
+      // 重新打开：已选目标带勾选，定位可用；取消固定回到跟随当前页
       await trigger.click();
       await expect(frame.getByTestId('page-target-option-selected')).toHaveText('已选');
       await expect(frame.getByTestId('page-target-locate')).toBeEnabled();
-      await frame.getByTestId('page-target-clear').click();
+      await frame.getByTestId('page-target-unpin').click();
       await expect(sheet).toHaveCount(0);
-      await expect(trigger).toHaveText('操作目标 · 未选择');
+      await expect(trigger).toHaveAttribute('data-state', 'follow');
+      await expect(frame.getByTestId('page-target-trigger-label')).toContainText('Example Domain');
 
-      // 使用当前页：核验成功关闭；再次打开显示已选态；Esc 仅关闭弹层不关浮窗
+      // 再次打开：跟随当前页为已选态；Esc 仅关闭弹层不关浮窗
       await trigger.click();
-      await frame.getByTestId('page-target-use-current').click();
-      await expect(sheet).toHaveCount(0);
-      await expect(trigger).toHaveText('操作目标 · Example Domain');
-      await trigger.click();
-      await expect(frame.getByTestId('page-target-use-current')).toBeDisabled();
-      await expect(frame.getByTestId('page-target-use-current')).toContainText('已选为操作目标');
+      await expect(frame.getByTestId('page-target-follow-current')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
       await frame.getByTestId('page-target-sheet-close').press('Escape');
       await expect(sheet).toHaveCount(0);
       await expect(trigger).toBeFocused();

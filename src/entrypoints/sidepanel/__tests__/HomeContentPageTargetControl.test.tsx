@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PageTargetPageInfo } from '@/shared/types/page-target';
 import type { ProviderConfig } from '@/shared/types';
-import type { PageTargetSelectorProps } from '../components/PageTargetSelector';
+import type { PageTargetControlProps } from '../components/PageTargetControl';
 import { HomeHarness } from './helpers/home-harness';
 import { mockBrowserStorage } from './test-utils';
 
@@ -26,9 +26,7 @@ const currentPage: PageTargetPageInfo = {
   operable: true,
 };
 
-function selectorProps(
-  overrides: Partial<PageTargetSelectorProps> = {},
-): PageTargetSelectorProps {
+function controlProps(overrides: Partial<PageTargetControlProps> = {}): PageTargetControlProps {
   return {
     currentPage,
     target: null,
@@ -40,10 +38,9 @@ function selectorProps(
     loading: false,
     errorKey: null,
     onRefresh: vi.fn(),
-    onSelectTab: vi.fn().mockResolvedValue(true),
-    onUseCurrentPage: vi.fn().mockResolvedValue(true),
+    onPinTab: vi.fn().mockResolvedValue(true),
+    onUnpin: vi.fn(),
     onLocate: vi.fn().mockResolvedValue(true),
-    onClear: vi.fn(),
     ...overrides,
   };
 }
@@ -54,21 +51,21 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 
-function expectSelectorBeforeInput() {
-  const selector = screen.getByTestId('page-target-trigger');
+function expectControlBeforeInput() {
+  const control = screen.getByTestId('page-target-trigger');
   const input = screen.getByTestId('message-input');
-  expect(selector.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(control.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByTestId('page-target-bar')).toBeNull();
 }
 
-describe('HomeContent 单页选择器接入', () => {
-  it('首页与聊天流都在输入框顶部渲染同一单页选择器，+ 仍保留在底部工具栏', () => {
+describe('HomeContent 操作网页控件接入', () => {
+  it('首页与聊天流都在输入框顶部渲染同一个控件，+ 仍保留在底部工具栏', () => {
     const first = render(
-      <HomeHarness conversationId={null} isHome pageTargetSelectorProps={selectorProps()} />,
+      <HomeHarness conversationId={null} isHome pageTargetControlProps={controlProps()} />,
     );
-    expectSelectorBeforeInput();
+    expectControlBeforeInput();
     expect(screen.getByTestId('add-context-button')).toBeInTheDocument();
-    expect(screen.getByTestId('page-target-selector')).toBeInTheDocument();
+    expect(screen.getByTestId('page-target-control')).toBeInTheDocument();
     first.unmount();
 
     const second = render(
@@ -76,12 +73,12 @@ describe('HomeContent 单页选择器接入', () => {
         conversationId="conv-1"
         isHome={false}
         messages={[{ id: 'm1', role: 'user', content: 'hi' }]}
-        pageTargetSelectorProps={selectorProps()}
+        pageTargetControlProps={controlProps()}
       />,
     );
-    expectSelectorBeforeInput();
+    expectControlBeforeInput();
     expect(screen.getByTestId('add-context-button')).toBeInTheDocument();
-    expect(screen.getByTestId('page-target-selector')).toBeInTheDocument();
+    expect(screen.getByTestId('page-target-control')).toBeInTheDocument();
     second.unmount();
   });
 
@@ -92,7 +89,7 @@ describe('HomeContent 单页选择器接入', () => {
         isHome={false}
         embedded
         messages={[{ id: 'm1', role: 'user', content: '你好' }]}
-        pageTargetSelectorProps={selectorProps()}
+        pageTargetControlProps={controlProps()}
       />,
     );
 
@@ -105,13 +102,13 @@ describe('HomeContent 单页选择器接入', () => {
     expect(screen.getAllByTestId('message-bubble')).toHaveLength(1);
   });
 
-  it('未传选择器 props 时普通侧边栏继续渲染原 PageTargetBar', () => {
+  it('未传控件 props 时使用默认空状态渲染控件', () => {
     render(<HomeHarness conversationId={null} isHome />);
-    expect(screen.getByTestId('page-target-bar')).toBeInTheDocument();
-    expect(screen.queryByTestId('page-target-selector')).toBeNull();
+    expect(screen.getByTestId('page-target-control')).toBeInTheDocument();
+    expect(screen.getByTestId('page-target-trigger')).toHaveTextContent('选择操作网页');
   });
 
-  it('打开单页选择器弹层会关闭已打开的 @ 标签选择器', async () => {
+  it('打开操作网页弹层会关闭已打开的 @ 标签选择器', async () => {
     const user = userEvent.setup();
     render(
       <HomeHarness
@@ -120,7 +117,7 @@ describe('HomeContent 单页选择器接入', () => {
         inputProps={{
           availableTabs: [{ id: 1, title: 'Tab One', url: 'https://one.test/' }],
         }}
-        pageTargetSelectorProps={selectorProps()}
+        pageTargetControlProps={controlProps()}
       />,
     );
 
@@ -132,7 +129,7 @@ describe('HomeContent 单页选择器接入', () => {
     expect(screen.getByTestId('page-target-sheet')).toBeInTheDocument();
   });
 
-  it('在输入区打开模型菜单时收起单页选择器弹层', async () => {
+  it('在输入区打开模型菜单时收起操作网页弹层', async () => {
     const user = userEvent.setup();
     render(
       <HomeHarness
@@ -143,7 +140,7 @@ describe('HomeContent 单页选择器接入', () => {
           selectedProviderId: 'p1',
           selectedModelId: 'm1',
         }}
-        pageTargetSelectorProps={selectorProps()}
+        pageTargetControlProps={controlProps()}
       />,
     );
 
