@@ -47,7 +47,7 @@
     "dompurify": "^3.5.2",
     "idb": "^8.0.4",
     "lucide-react": "^1.96.0",
-    "marked": "^18.4.4",
+    "marked": "^18.4.5",
     "motion": "^15.0.3",
     "quickjs-emscripten-core": "^0.32.0",
     "react": "^19.3.1",
